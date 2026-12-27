@@ -994,7 +994,7 @@ void LogSession::ContinueAutoSave(const QString &uuid)
 {
     mAutoSaveUuid = uuid;
     mAutoSaveUuidPublished = mHistoryManager != nullptr && mHistoryManager->Touch(uuid) &&
-                             !RestorableSessionUuid().isEmpty() && SessionHistoryManager::AddOpenWindowUuid(uuid);
+                             !RestorableSessionUuid().isEmpty() && mHistoryManager->AddOpenSession(uuid);
 }
 
 void LogSession::SetMode(Mode mode)
@@ -1358,9 +1358,9 @@ void LogSession::DetachAutoSaveUuid()
         return;
     }
     // Removing the id takes a lock that all running programs share, so skip it if the id was never published.
-    if (mAutoSaveUuidPublished)
+    if (mAutoSaveUuidPublished && mHistoryManager != nullptr)
     {
-        SessionHistoryManager::RemoveOpenWindowUuid(mAutoSaveUuid);
+        mHistoryManager->RemoveOpenSession(mAutoSaveUuid);
     }
     mAutoSaveUuid.clear();
     mAutoSaveUuidPublished = false;

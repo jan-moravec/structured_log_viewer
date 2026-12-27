@@ -134,7 +134,7 @@ private slots:
         QWidget window;
         auto *const tabs = new SessionTabs(mTest->services, &window);
         SessionArchive archive(tabs, mTest->highlightRules, mTest->services, &window);
-        const QStringList problems = archive.RestoreTabs(saved, /*generation=*/0);
+        const QStringList problems = archive.RestoreTabs(saved);
         QCOMPARE(problems.size(), 1);
         QVERIFY(problems.first().startsWith(QStringLiteral("Tab 4:")));
         QCOMPARE(tabs->count(), 4);

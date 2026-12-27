@@ -195,7 +195,7 @@ void MainWindow::ConnectParts()
 
 void MainWindow::ConnectFileMenu()
 {
-    connect(mUi->actionNewWindow, &QAction::triggered, this, &MainWindow::NewWindow);
+    connect(mUi->actionNewWindow, &QAction::triggered, this, &MainWindow::newWindowRequested);
     // Without a history, windows would not be restored together.
     mUi->actionNewWindow->setEnabled(mServices.history != nullptr);
     connect(mUi->actionNewSession, &QAction::triggered, this, &MainWindow::NewSession);
@@ -351,14 +351,6 @@ LogSession *MainWindow::activeSession() const
 LogSessionView *MainWindow::activeSessionView() const
 {
     return mTabs->ActiveView();
-}
-
-void MainWindow::NewWindow()
-{
-    auto *const window = new MainWindow(mServices);
-    window->setAttribute(Qt::WA_DeleteOnClose);
-    emit windowOpened(window);
-    ShowDialog(*window);
 }
 
 void MainWindow::NewSession()
@@ -542,13 +534,13 @@ logapp::persistence::WorkspaceWindow MainWindow::CaptureWorkspaceWindow() const
     };
 }
 
-void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, std::uint64_t generation)
+void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, const QString &snapshotFolder)
 {
     if (!window.windowUuid.isEmpty())
     {
         mWorkspaceUuid = window.windowUuid;
     }
-    const QStringList problems = mArchive->RestoreTabs(window.tabs, generation);
+    const QStringList problems = mArchive->RestoreTabs(window.tabs, snapshotFolder);
     mTabs->setCurrentIndex(std::clamp(window.activeTabIndex, 0, mTabs->count() - 1));
     if (!window.geometry.isEmpty() || !window.dockState.isEmpty())
     {

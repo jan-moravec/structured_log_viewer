@@ -155,7 +155,7 @@ The sources and headers are sorted into folders. A folder may include headers fr
 | `docks`       | The dock widgets, which connect to the session of the active tab through `Bind`     |
 | `dialogs`     | Dialogs and editors                                                                 |
 | `window`      | `MainWindow` and the parts that it is made of                                       |
-| `application` | `main`, the command line, the single-instance guard and the list of open windows    |
+| `application` | `main`, the command line, and starting, opening windows and quitting                |
 
 Include a header with its folder, such as `#include "models/log_model.hpp"`.
 

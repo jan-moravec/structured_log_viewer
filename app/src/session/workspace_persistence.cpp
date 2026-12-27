@@ -1,6 +1,5 @@
 #include "session/workspace_persistence.hpp"
 
-#include "session/session_history_manager.hpp"
 #include "support/uuid_utils.hpp"
 
 #include <QByteArray>
@@ -277,14 +276,14 @@ Workspace WorkspaceFromDoc(const QJsonDocument &doc)
 
 } // namespace
 
-QDir WorkspacePersistence::DefaultWorkspaceDir()
+WorkspacePersistence::WorkspacePersistence(const QDir &folder)
+    : mFolder(folder)
 {
-    return SessionHistoryManager::DefaultSessionsDir();
 }
 
-QString WorkspacePersistence::WorkspaceFilePath()
+QString WorkspacePersistence::WorkspaceFilePath() const
 {
-    return DefaultWorkspaceDir().filePath(QLatin1String(WORKSPACE_FILE_NAME));
+    return mFolder.filePath(QLatin1String(WORKSPACE_FILE_NAME));
 }
 
 void WorkspacePersistence::Sanitize(Workspace &workspace)
@@ -327,7 +326,7 @@ void WorkspacePersistence::Sanitize(Workspace &workspace)
     workspace.mruOrder = std::move(clampedMru);
 }
 
-Workspace WorkspacePersistence::Read()
+Workspace WorkspacePersistence::Read() const
 {
     const QString path = WorkspaceFilePath();
     const QFileInfo info(path);
@@ -355,37 +354,15 @@ Workspace WorkspacePersistence::Read()
     return WorkspaceFromDoc(doc);
 }
 
-Workspace WorkspacePersistence::Take()
+bool WorkspacePersistence::Write(Workspace workspace) const
 {
-    Workspace ws = Read();
-    if (!ws.windows.empty() || !ws.mruOrder.isEmpty())
-    {
-        Workspace empty;
-        empty.schemaVersion = SCHEMA_VERSION;
-        if (!Write(std::move(empty)))
-        {
-            qWarning() << "WorkspacePersistence: post-Take wipe failed; the workspace file "
-                          "will be re-consumed on the next launch. Check disk space and "
-                          "AppDataLocation write permissions.";
-        }
-    }
-    return ws;
-}
-
-bool WorkspacePersistence::Write(Workspace workspace)
-{
-    if (!SessionHistoryManager::IsPublishingEnabled())
-    {
-        return false;
-    }
     Sanitize(workspace);
 
-    const QDir dir = DefaultWorkspaceDir();
-    if (!dir.exists() && !dir.mkpath(QStringLiteral(".")))
+    if (!mFolder.exists() && !mFolder.mkpath(QStringLiteral(".")))
     {
         return false;
     }
-    const QString path = dir.filePath(QLatin1String(WORKSPACE_FILE_NAME));
+    const QString path = WorkspaceFilePath();
     const QJsonDocument doc = BuildDoc(workspace);
     const QByteArray raw = doc.toJson(QJsonDocument::Indented);
     return RetryWhileFileBusy(QDeadlineTimer(FILE_BUSY_TIMEOUT_MS), [&path, &raw] {
@@ -402,33 +379,6 @@ bool WorkspacePersistence::Write(Workspace workspace)
         return saveFile.commit();
     });
 }
-
-bool WorkspacePersistence::HasPersistedWorkspace()
-{
-    const Workspace ws = Read();
-    return !ws.windows.empty() || !ws.mruOrder.isEmpty();
-}
-
-void WorkspacePersistence::Clear()
-{
-    QFile::remove(WorkspaceFilePath());
-    QDir generations(DefaultWorkspaceDir().filePath(QLatin1String(GENERATIONS_DIR_NAME)));
-    if (generations.exists())
-    {
-        (void)generations.removeRecursively();
-    }
-}
-
-namespace
-{
-
-Workspace &DeferredWindowsSlot()
-{
-    static Workspace deferred;
-    return deferred;
-}
-
-} // namespace
 
 WorkspacePersistence::RestorePlan WorkspacePersistence::PlanRestore(Workspace workspace, std::size_t restoreCap)
 {
@@ -498,49 +448,22 @@ Workspace WorkspacePersistence::MergeCapturedWithDeferred(Workspace captured, co
     return captured;
 }
 
-void WorkspacePersistence::SetDeferredWindows(Workspace deferred)
-{
-    DeferredWindowsSlot() = std::move(deferred);
-}
-
-Workspace WorkspacePersistence::TakeDeferredWindows()
-{
-    Workspace out;
-    std::swap(out, DeferredWindowsSlot());
-    return out;
-}
-
-WorkspacePersistence::RestorePlan WorkspacePersistence::LoadForLaunch(std::size_t restoreCap)
-{
-    RestorePlan plan = PlanRestore(Read(), restoreCap);
-    if (plan.deferred.windows.empty())
-    {
-        SetDeferredWindows({});
-    }
-    else
-    {
-        SetDeferredWindows(plan.deferred);
-    }
-    return plan;
-}
-
-QString WorkspacePersistence::GenerationDirPath(std::uint64_t generation)
+QString WorkspacePersistence::GenerationDirPath(std::uint64_t generation) const
 {
     if (generation == 0)
     {
         return {};
     }
-    return QDir(DefaultWorkspaceDir().filePath(QLatin1String(GENERATIONS_DIR_NAME)))
-        .filePath(QString::number(generation));
+    return QDir(mFolder.filePath(QLatin1String(GENERATIONS_DIR_NAME))).filePath(QString::number(generation));
 }
 
-QString WorkspacePersistence::SessionSnapshotPath(std::uint64_t generation, const QString &sessionUuid)
+QString WorkspacePersistence::SessionSnapshotPath(const QString &generationDir, const QString &sessionUuid)
 {
-    if (generation == 0 || !logapp::LooksLikeUuid(sessionUuid))
+    if (generationDir.isEmpty() || !logapp::LooksLikeUuid(sessionUuid))
     {
         return {};
     }
-    return QDir(GenerationDirPath(generation)).filePath(sessionUuid + QStringLiteral(".json"));
+    return QDir(generationDir).filePath(sessionUuid + QStringLiteral(".json"));
 }
 
 namespace
@@ -560,7 +483,7 @@ bool CopySnapshotFile(const QString &from, const QString &to, const QDeadlineTim
 
 } // namespace
 
-bool WorkspacePersistence::WriteGenerationSnapshots(std::uint64_t generation, Workspace &workspace)
+bool WorkspacePersistence::WriteGenerationSnapshots(std::uint64_t generation, Workspace &workspace) const
 {
     if (generation == 0)
     {
@@ -573,7 +496,6 @@ bool WorkspacePersistence::WriteGenerationSnapshots(std::uint64_t generation, Wo
         return false;
     }
     const std::uint64_t previousGeneration = Read().generation;
-    const QDir recentsDir = DefaultWorkspaceDir();
     const QDeadlineTimer busyDeadline(FILE_BUSY_TIMEOUT_MS);
     for (WorkspaceWindow &window : workspace.windows)
     {
@@ -584,14 +506,16 @@ bool WorkspacePersistence::WriteGenerationSnapshots(std::uint64_t generation, Wo
                 tab.sessionUuid.clear();
                 continue;
             }
-            const QString dest = SessionSnapshotPath(generation, tab.sessionUuid);
-            const QString fromRecents = recentsDir.filePath(tab.sessionUuid + QStringLiteral(".json"));
+            const QString dest = SessionSnapshotPath(dirPath, tab.sessionUuid);
+            const QString fromRecents = mFolder.filePath(tab.sessionUuid + QStringLiteral(".json"));
             if (CopySnapshotFile(fromRecents, dest, busyDeadline))
             {
                 continue;
             }
             if (previousGeneration != 0 && previousGeneration != generation &&
-                CopySnapshotFile(SessionSnapshotPath(previousGeneration, tab.sessionUuid), dest, busyDeadline))
+                CopySnapshotFile(
+                    SessionSnapshotPath(GenerationDirPath(previousGeneration), tab.sessionUuid), dest, busyDeadline
+                ))
             {
                 continue;
             }
@@ -601,9 +525,9 @@ bool WorkspacePersistence::WriteGenerationSnapshots(std::uint64_t generation, Wo
     return true;
 }
 
-void WorkspacePersistence::CollectSupersededGenerations(std::uint64_t keepGeneration)
+void WorkspacePersistence::CollectSupersededGenerations(std::uint64_t keepGeneration) const
 {
-    const QDir root(DefaultWorkspaceDir().filePath(QLatin1String(GENERATIONS_DIR_NAME)));
+    const QDir root(mFolder.filePath(QLatin1String(GENERATIONS_DIR_NAME)));
     if (!root.exists())
     {
         return;
@@ -621,12 +545,8 @@ void WorkspacePersistence::CollectSupersededGenerations(std::uint64_t keepGenera
     }
 }
 
-bool WorkspacePersistence::Publish(Workspace workspace)
+bool WorkspacePersistence::Publish(Workspace workspace) const
 {
-    if (!SessionHistoryManager::IsPublishingEnabled())
-    {
-        return false;
-    }
     const std::uint64_t previousGeneration = Read().generation;
     const std::uint64_t generation = previousGeneration + 1;
     if (!WriteGenerationSnapshots(generation, workspace))

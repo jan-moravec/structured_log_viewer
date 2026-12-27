@@ -16,6 +16,7 @@
 #include "models/log_model.hpp"
 #include "session/session_history_manager.hpp"
 #include "support/qstring_path.hpp"
+#include "test_recent_sessions.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "window/main_window.hpp"
@@ -160,34 +161,6 @@ void LoadLayoutForTest(LogModel &model, const std::string &path);
 // dependency) into `apptest`.
 // In-memory storage backend for `SessionHistoryManager` tests so each
 // case stays isolated from `QSettings` and the user's profile.
-class InMemoryRecentsIndexStorage final : public IRecentsIndexStorage
-{
-public:
-    QList<RecentSessionEntry> Read() const override
-    {
-        return mEntries;
-    }
-
-    void Write(const QList<RecentSessionEntry> &entries) override
-    {
-        mEntries = entries;
-    }
-
-    std::optional<QString> ReadLastUuid() const override
-    {
-        return mLastUuid;
-    }
-
-    void WriteLastUuid(const std::optional<QString> &uuid) override
-    {
-        mLastUuid = uuid;
-    }
-
-private:
-    QList<RecentSessionEntry> mEntries;
-    std::optional<QString> mLastUuid;
-};
-
 class TempJsonFile
 {
 public:

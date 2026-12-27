@@ -1,7 +1,8 @@
 /**
  * @brief Shows messages, questions and file choices as modal dialogs.
  *
- * This is the UserPrompts of the program. main.cpp creates one and passes it to every window.
+ * This is the UserPrompts of the program. The main function creates one for Application, which passes it
+ * to every window.
  */
 #pragma once
 

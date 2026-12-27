@@ -304,6 +304,11 @@ endforeach()
 # The icons and the built-in themes, for the tests that look at them.
 qt_add_resources(ICON_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
 
+qt_add_executable(apptest_application src/application_test.cpp ${ICON_RESOURCES})
+target_link_libraries(apptest_application PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_application PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(NAME apptest_application COMMAND apptest_application WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_application>)
+
 qt_add_executable(apptest_log_appearance src/log_appearance_test.cpp ${ICON_RESOURCES})
 target_link_libraries(apptest_log_appearance PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_log_appearance PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)

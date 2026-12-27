@@ -933,84 +933,6 @@ private slots:
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
 
-    // `actionNewWindow` spawns a second MainWindow sharing the
-    // primary's manager. Asserts: one new top-level appears, the
-    // shared manager observes the same writes, and the spawn has
-    // `WA_DeleteOnClose`.
-    void TestNewWindowSharesHistoryManager()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-        auto primary = std::make_unique<TestWindow>(mTheme.data(), &manager);
-
-        // Each `MainWindow` constructor also installs auxiliary
-        // top-levels (preferences, record detail), so filter to
-        // just the MainWindows.
-        auto countMainWindows = []() {
-            int n = 0;
-            for (QWidget *w : QApplication::topLevelWidgets())
-            {
-                if (qobject_cast<MainWindow *>(w) != nullptr)
-                {
-                    ++n;
-                }
-            }
-            return n;
-        };
-
-        const int mainsBefore = countMainWindows();
-        const QList<QWidget *> topLevelBefore = QApplication::topLevelWidgets();
-
-        primary->findChild<QAction *>(QStringLiteral("actionNewWindow"))->trigger();
-        QCoreApplication::processEvents();
-
-        QCOMPARE(countMainWindows(), mainsBefore + 1);
-
-        // Find the newly-spawned MainWindow (the one that wasn't in
-        // `topLevelBefore`).
-        MainWindow *child = nullptr;
-        for (QWidget *w : QApplication::topLevelWidgets())
-        {
-            if (topLevelBefore.contains(w))
-            {
-                continue;
-            }
-            auto *candidate = qobject_cast<MainWindow *>(w);
-            if (candidate != nullptr && candidate != primary.get())
-            {
-                child = candidate;
-                break;
-            }
-        }
-        QVERIFY2(child != nullptr, "newly spawned window must be a MainWindow");
-        QVERIFY2(child->testAttribute(Qt::WA_DeleteOnClose), "spawned window must auto-delete on close");
-
-        // Drive a real open through the primary; the shared
-        // manager surfaces the entry to both windows.
-        const TempJsonFile fixture({QStringLiteral(R"({"msg": "shared"})")});
-        QSignalSpy primaryFinished(primary->activeSession()->Model(), &LogModel::streamingFinished);
-        primary->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
-        QVERIFY(primaryFinished.wait(60000));
-        QCoreApplication::processEvents();
-        QCOMPARE(manager.List().size(), 1);
-
-        // Close the spawned window and spin the event loop so the
-        // `deleteLater` from `WA_DeleteOnClose` runs before
-        // `primary` falls out of scope.
-        const QSignalSpy destroyedSpy(child, &QObject::destroyed);
-        child->close();
-        for (int i = 0; i < 50 && destroyedSpy.isEmpty(); ++i)
-        {
-            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-            QCoreApplication::processEvents();
-        }
-        QCOMPARE(destroyedSpy.count(), 1);
-    }
-
     // `RestoreLastSessionFromPath` reopens an auto-saved snapshot
     // into a freshly-built window (the entry point that `main()`'s
     // restore-on-launch hook uses).
@@ -1251,52 +1173,29 @@ private slots:
         QCOMPARE(manager.List().front().fileCount, 2);
     }
 
-    // `openWindowsAtQuit` round-trip preserves order. If QSettings
-    // refuses the write (registry permissions in some Windows test
-    // envs), the test skips rather than failing.
-    void TestOpenWindowsAtQuitRoundTrip()
+    // The marks for open sessions are kept in the settings, so the next start finds them.
+    static void TestOpenSessionsAreKeptInTheSettings()
     {
+        const QTemporaryDir sessionsDir;
+        QVERIFY(sessionsDir.isValid());
         const QStringList expected{QStringLiteral("uuid-a"), QStringLiteral("uuid-b"), QStringLiteral("uuid-c")};
-        const QStringList previous = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previous); });
+        SessionHistoryManager before(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+        );
+        (void)before.TakeOpenSessions();
+        before.AddOpenSessions(expected);
 
-        SessionHistoryManager::SetOpenWindowsAtQuit(expected);
-        const QStringList actual = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        // QSettings may swallow the write on some Windows test envs.
-        if (actual.isEmpty())
+        SessionHistoryManager after(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+        );
+        // The settings may refuse the write on some Windows test machines.
+        if (after.OpenSessions().isEmpty())
         {
             QSKIP("QSettings did not honour the write in this environment");
         }
-        QCOMPARE(actual, expected);
-
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), QStringList{});
-    }
-
-    // `TakeOpenWindowsAtQuit` is the atomic read-and-wipe used by
-    // `main()` at startup: returns the list and wipes it under one
-    // critical section so a sibling writer can't race between them.
-    void TestTakeOpenWindowsAtQuitReadsAndWipesAtomically()
-    {
-        const QStringList expected{QStringLiteral("uuid-x"), QStringLiteral("uuid-y")};
-        const QStringList previous = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previous); });
-
-        SessionHistoryManager::SetOpenWindowsAtQuit(expected);
-        // QSettings-on-Windows soft-skip mirrors `TestOpenWindowsAtQuitRoundTrip`.
-        if (SessionHistoryManager::OpenWindowsAtQuitUnlocked().isEmpty())
-        {
-            QSKIP("QSettings did not honour the write in this environment");
-        }
-
-        const QStringList taken = SessionHistoryManager::TakeOpenWindowsAtQuit();
-        QCOMPARE(taken, expected);
-
-        // Post-take: the persisted list is empty.
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), QStringList{});
-
-        // A second take returns empty and is a no-op (idempotent).
-        QCOMPARE(SessionHistoryManager::TakeOpenWindowsAtQuit(), QStringList{});
+        QCOMPARE(after.TakeOpenSessions(), expected);
+        QCOMPARE(before.OpenSessions(), QStringList{});
+        QCOMPARE(after.TakeOpenSessions(), QStringList{});
     }
 
     // ---------------------------------------------------------------
@@ -2566,15 +2465,10 @@ private slots:
     // `openWindowsAtQuit` is maintained eagerly so multi-window
     // restore survives `WA_DeleteOnClose`. AutoSave adds; close
     // removes.
-    void TestOpenWindowsAtQuitTrackedAcrossAutoSaveAndClose()
+    void TestOpenSessionsFollowSavingAndClosing()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-
-        // Snapshot + restore so we don't pollute the live profile.
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
 
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
@@ -2592,11 +2486,7 @@ private slots:
         QVERIFY(!uuid.isEmpty());
 
         // Some sandboxed CI Windows envs refuse the write; skip.
-        const QStringList afterAuto = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        if (afterAuto.isEmpty())
-        {
-            QSKIP("QSettings did not honour the open-windows write in this environment");
-        }
+        const QStringList afterAuto = manager.OpenSessions();
         QVERIFY2(afterAuto.contains(uuid), "AutoSave must publish the session uuid into openWindowsAtQuit");
 
         // closeEvent removes the window from the set.
@@ -2609,96 +2499,17 @@ private slots:
             QCoreApplication::processEvents();
         }
 
-        const QStringList afterClose = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
+        const QStringList afterClose = manager.OpenSessions();
         QVERIFY2(!afterClose.contains(uuid), "closeEvent must remove the window from the open-windows set");
-    }
-
-    // Regression: the primary window in `main.cpp` is not
-    // `WA_DeleteOnClose`, so it stays in `topLevelWidgets()` past
-    // `closeEvent`. Without clearing `mAutoSaveUuid` in
-    // `closeEvent`, the `aboutToQuit` snapshot would re-publish
-    // the exited window into `openWindowsAtQuit`.
-    void TestCloseEventClearsAutoSaveUuidForAboutToQuit()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-        // Heap-owned but not `WA_DeleteOnClose`: mirrors `main.cpp`'s
-        // primary -- survives `close()` long enough for the
-        // aboutToQuit replay.
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-
-        const TempJsonFile fixture({QStringLiteral(R"({"msg": "exit"})")});
-
-        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
-        QVERIFY(finishedSpy.wait(60000));
-        QCoreApplication::processEvents();
-
-        const QString uuid = wired->activeSession()->AutoSaveUuid();
-        QVERIFY(!uuid.isEmpty());
-        const QStringList afterAuto = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        if (afterAuto.isEmpty())
-        {
-            QSKIP("QSettings did not honour the open-windows write in this environment");
-        }
-        QVERIFY(afterAuto.contains(uuid));
-
-        // Simulate File -> Exit: closeEvent fires synchronously,
-        // widget stays alive.
-        wired->close();
-        QCoreApplication::processEvents();
-
-        // Replay `main.cpp`'s aboutToQuit snapshot loop on the
-        // still-live widget. With the fix,
-        // `RestorableActiveSessionUuid` is empty after closeEvent.
-        QStringList capturedOnQuit;
-        for (QWidget *widget : QApplication::topLevelWidgets())
-        {
-            auto *mw = qobject_cast<MainWindow *>(widget);
-            if (mw == nullptr)
-            {
-                continue;
-            }
-            const QString restorableUuid = mw->activeSession()->RestorableSessionUuid();
-            if (!restorableUuid.isEmpty())
-            {
-                capturedOnQuit.append(restorableUuid);
-            }
-        }
-        if (!capturedOnQuit.isEmpty())
-        {
-            SessionHistoryManager::SetOpenWindowsAtQuit(capturedOnQuit);
-        }
-
-        QVERIFY2(
-            capturedOnQuit.isEmpty(),
-            "aboutToQuit snapshot must not see a uuid from a window whose closeEvent already ran"
-        );
-        QVERIFY2(
-            !SessionHistoryManager::OpenWindowsAtQuitUnlocked().contains(uuid),
-            "the just-exited window's uuid must not be republished into openWindowsAtQuit"
-        );
     }
 
     // `NewSession` must clear `mAutoSaveUuid` and drop it from
     // `openWindowsAtQuit` so a crash before the next AutoSave
     // does not re-restore the just-discarded session.
-    void TestNewSessionDetachesFromOpenWindowsAtQuit()
+    void TestANewSessionIsNotMarkedAsOpen()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
 
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
@@ -2714,11 +2525,7 @@ private slots:
 
         const QString uuid = wired->activeSession()->AutoSaveUuid();
         QVERIFY(!uuid.isEmpty());
-        const QStringList afterAuto = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        if (afterAuto.isEmpty())
-        {
-            QSKIP("QSettings did not honour the open-windows write in this environment");
-        }
+        const QStringList afterAuto = manager.OpenSessions();
         QVERIFY(afterAuto.contains(uuid));
 
         wired->findChild<QAction *>(QStringLiteral("actionNewSession"))->trigger();
@@ -2728,93 +2535,52 @@ private slots:
             wired->activeSession()->AutoSaveUuid().isEmpty(),
             "NewSession must drop the pinned uuid so the next AutoSave produces a fresh entry"
         );
-        const QStringList afterNew = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
+        const QStringList afterNew = manager.OpenSessions();
         QVERIFY2(
             !afterNew.contains(uuid), "NewSession must remove the discarded session's uuid from openWindowsAtQuit"
         );
     }
 
-    // `Add` / `Remove` round-trip on the persisted open-windows set
-    // is idempotent and order-preserving for unaffected entries.
-    void TestOpenWindowUuidAddRemoveRoundTrip()
+    static void TestOpenSessionsKeepTheirOrder()
     {
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
+        const QTemporaryDir sessionsDir;
+        QVERIFY(sessionsDir.isValid());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        QVERIFY(!manager.AddOpenSession(QString()));
+        manager.RemoveOpenSession(QString());
+        QCOMPARE(manager.OpenSessions(), QStringList{});
 
-        // Empty / null uuids are no-ops; `AddOpenWindowUuid`
-        // returns false for empty input, true on a real publish.
-        QVERIFY(!SessionHistoryManager::AddOpenWindowUuid(QString()));
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), QStringList{});
-        SessionHistoryManager::RemoveOpenWindowUuid(QString());
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), QStringList{});
-
-        const QString uuidA = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        const QString uuidB = QUuid::createUuid().toString(QUuid::WithoutBraces);
-
-        QVERIFY(SessionHistoryManager::AddOpenWindowUuid(uuidA));
-        const QStringList probe = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        if (probe.isEmpty())
-        {
-            QSKIP("QSettings did not honour the open-windows write in this environment");
-        }
-        QCOMPARE(probe, QStringList{uuidA});
-
-        // Idempotent: re-adding does not duplicate. Returns true
-        // because the post-condition "uuid is in the set" holds.
-        QVERIFY(SessionHistoryManager::AddOpenWindowUuid(uuidA));
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), QStringList{uuidA});
-
-        // Order-preserving append for a fresh uuid.
-        QVERIFY(SessionHistoryManager::AddOpenWindowUuid(uuidB));
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), (QStringList{uuidA, uuidB}));
-
-        // Remove the middle / head entry; the rest stay put.
-        SessionHistoryManager::RemoveOpenWindowUuid(uuidA);
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), QStringList{uuidB});
-
-        // Removing a missing uuid is a no-op.
-        SessionHistoryManager::RemoveOpenWindowUuid(uuidA);
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), QStringList{uuidB});
+        const QString first = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const QString second = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QVERIFY(manager.AddOpenSession(first));
+        // A session that is marked already still counts as marked.
+        QVERIFY(manager.AddOpenSession(first));
+        QVERIFY(manager.AddOpenSession(second));
+        QCOMPARE(manager.OpenSessions(), (QStringList{first, second}));
+        manager.RemoveOpenSession(first);
+        manager.RemoveOpenSession(first);
+        QCOMPARE(manager.OpenSessions(), QStringList{second});
     }
 
-    // Batched `AddOpenWindowUuids` (used by `aboutToQuit`): merge
-    // under one lock acquisition. Appends in order, skips
-    // duplicates / empty strings, preserves pre-existing entries.
-    void TestAddOpenWindowUuidsBatchedMerge()
+    static void TestSeveralOpenSessionsAreAddedToTheOthers()
     {
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
+        const QTemporaryDir sessionsDir;
+        QVERIFY(sessionsDir.isValid());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        manager.AddOpenSessions({});
+        QCOMPARE(manager.OpenSessions(), QStringList{});
 
-        // Empty list is a no-op.
-        SessionHistoryManager::AddOpenWindowUuids(QStringList{});
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), QStringList{});
-
-        const QString uuidA = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        const QString uuidB = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        const QString uuidC = QUuid::createUuid().toString(QUuid::WithoutBraces);
-
-        // Pre-seed `uuidA` to model a sibling peer. Batched call
-        // must merge, not overwrite.
-        QVERIFY(SessionHistoryManager::AddOpenWindowUuid(uuidA));
-        const QStringList preBatch = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        if (preBatch.isEmpty())
-        {
-            QSKIP("QSettings did not honour the open-windows write in this environment");
-        }
-        QCOMPARE(preBatch, QStringList{uuidA});
-
-        // Batch: an empty string (skipped), a duplicate of `uuidA`
-        // (skipped -- idempotent), and two new uuids appended in
-        // order.
-        SessionHistoryManager::AddOpenWindowUuids(QStringList{QString(), uuidA, uuidB, uuidC});
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), (QStringList{uuidA, uuidB, uuidC}));
-
-        // A subsequent batch with no new entries is also a no-op
-        // (every uuid is already present).
-        SessionHistoryManager::AddOpenWindowUuids(QStringList{uuidA, uuidB, uuidC});
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), (QStringList{uuidA, uuidB, uuidC}));
+        const QString first = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const QString second = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const QString third = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QVERIFY(manager.AddOpenSession(first));
+        manager.AddOpenSessions({QString(), first, second, third});
+        manager.AddOpenSessions({first, second, third});
+        QCOMPARE(manager.OpenSessions(), (QStringList{first, second, third}));
     }
 
     // `RestoreLastSessionFromPath` must pin `mAutoSaveUuid` even
@@ -2998,70 +2764,6 @@ private slots:
         );
     }
 
-    // `aboutToQuit` must flush each window via
-    // `AutoSaveSessionSnapshot(true)` so post-`streamingFinished`
-    // edits survive an OS-driven quit (no `closeEvent`).
-    void TestAboutToQuitFlushesPerWindowEdits()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-
-        const TempJsonFile fixture({QStringLiteral(R"({"msg": "abq-flush"})")});
-        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
-        QVERIFY(finishedSpy.wait(60000));
-        QCoreApplication::processEvents();
-
-        const QString uuid = wired->activeSession()->AutoSaveUuid();
-        QVERIFY(!uuid.isEmpty());
-
-        // Drain the auto-save signal so the assertion below is
-        // unambiguous.
-        const QSignalSpy changedSpy(&manager, &SessionHistoryManager::changed);
-        QVERIFY(changedSpy.isValid());
-
-        // Replay the `aboutToQuit` body: per-window flush, then
-        // one batched publish under a single lock acquisition.
-        QStringList restorable;
-        for (QWidget *widget : QApplication::topLevelWidgets())
-        {
-            auto *mw = qobject_cast<MainWindow *>(widget);
-            if (mw == nullptr)
-            {
-                continue;
-            }
-            (void)mw->activeSession()->SaveSnapshot(/*publishOpenWindow=*/false);
-            const QString restorableUuid = mw->activeSession()->RestorableSessionUuid();
-            if (!restorableUuid.isEmpty())
-            {
-                restorable.append(restorableUuid);
-            }
-        }
-        SessionHistoryManager::AddOpenWindowUuids(restorable);
-
-        QVERIFY2(
-            changedSpy.count() >= 1, "aboutToQuit must invoke AutoSaveSessionSnapshot, not just AddOpenWindowUuids"
-        );
-
-        const QStringList afterQuit = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        if (afterQuit.isEmpty())
-        {
-            QSKIP("QSettings did not honour the open-windows write in this environment");
-        }
-        QVERIFY2(
-            afterQuit.contains(uuid), "aboutToQuit handler must publish the live window's uuid into openWindowsAtQuit"
-        );
-    }
-
     // External JSON (outside the sessions dir) must not pin or
     // publish a uuid -- a future AutoSave would otherwise silently
     // fork the user's file into a managed copy.
@@ -3072,10 +2774,6 @@ private slots:
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
 
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
@@ -3113,7 +2811,7 @@ private slots:
                            .arg(wired->activeSession()->AutoSaveUuid()))
         );
 
-        const QStringList openSet = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
+        const QStringList openSet = manager.OpenSessions();
         // No `QSKIP` on empty -- an empty set is what the fix
         // guarantees.
         QVERIFY2(!openSet.contains(uuid), "external uuid-shaped JSON must not be published into openWindowsAtQuit");
@@ -3128,10 +2826,6 @@ private slots:
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
 
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
@@ -3159,7 +2853,7 @@ private slots:
         QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
         QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
 
-        const QStringList openSet = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
+        const QStringList openSet = manager.OpenSessions();
         QVERIFY2(!openSet.contains(uuid), "NetworkStream uuid must not be published into openWindowsAtQuit on restore");
     }
 
@@ -3169,10 +2863,6 @@ private slots:
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
 
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
@@ -3197,7 +2887,7 @@ private slots:
         QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
         QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
 
-        const QStringList openSet = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
+        const QStringList openSet = manager.OpenSessions();
         QVERIFY2(!openSet.contains(uuid), "NetworkStream uuid must not be published into openWindowsAtQuit on reopen");
     }
 
@@ -3307,11 +2997,6 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        // Snapshot + restore so the assertion starts clean.
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
-
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
@@ -3328,95 +3013,14 @@ private slots:
         QVERIFY(!uuid.isEmpty());
 
         // Scrub the set to simulate a sibling reset.
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
+        (void)manager.TakeOpenSessions();
 
         // closeEvent runs synchronously.
         wired->close();
         QCoreApplication::processEvents();
 
-        const QStringList afterClose = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
+        const QStringList afterClose = manager.OpenSessions();
         QVERIFY2(!afterClose.contains(uuid), "closeEvent must leave the open-windows set free of this window's uuid");
-    }
-
-    // H1 regression: after `File -> Exit` runs `closeEvent`, the
-    // primary stays in `topLevelWidgets()`. Without resetting
-    // session-mode state in `closeEvent`, the `aboutToQuit`
-    // fan-AutoSave would mint a fresh uuid and resurrect the
-    // window on next launch.
-    void TestCloseEventThenAboutToQuitDoesNotResurrectClosedWindow()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&]() { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-
-        // Stage 1: open a static session; auto-save publishes the
-        // uuid into `openWindowsAtQuit`.
-        const TempJsonFile fixture({QStringLiteral(R"({"msg": "h1-regr"})")});
-        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
-        QVERIFY(finishedSpy.wait(60000));
-        QCoreApplication::processEvents();
-
-        const QString origUuid = wired->activeSession()->AutoSaveUuid();
-        QVERIFY(!origUuid.isEmpty());
-        QCOMPARE(manager.List().size(), 1);
-
-        // Stage 2: close the window; with the fix, closeEvent
-        // also resets session-mode state to Idle.
-        wired->close();
-        QCoreApplication::processEvents();
-
-        // Sanity: the just-closed uuid is gone from the open set.
-        const QStringList afterClose = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        QVERIFY2(!afterClose.contains(origUuid), "closeEvent should remove the window's uuid from openWindowsAtQuit");
-
-        // Stage 3: replicate the production `aboutToQuit` body:
-        // per-window flush, then one batched publish.
-        QStringList restorableUuids;
-        for (QWidget *widget : QApplication::topLevelWidgets())
-        {
-            auto *mw = qobject_cast<MainWindow *>(widget);
-            if (mw == nullptr || mw != wired.get())
-            {
-                continue;
-            }
-            (void)mw->activeSession()->SaveSnapshot(/*publishOpenWindow=*/false);
-            const QString uuid = mw->activeSession()->RestorableSessionUuid();
-            if (!uuid.isEmpty())
-            {
-                restorableUuids.append(uuid);
-            }
-        }
-        SessionHistoryManager::AddOpenWindowUuids(restorableUuids);
-        QCoreApplication::processEvents();
-
-        // 1: recents index size unchanged (no duplicate entry).
-        QCOMPARE(manager.List().size(), 1);
-        QCOMPARE(manager.List().front().uuid, origUuid);
-
-        // 2: no fresh uuid in the open-windows set.
-        const QStringList afterQuit = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        QVERIFY2(
-            afterQuit.isEmpty() || (afterQuit.size() == 1 && afterQuit.front() == origUuid),
-            qPrintable(QStringLiteral(
-                           "aboutToQuit fan-flush must not resurrect the closed window via "
-                           "a fresh uuid; got: %1"
-            )
-                           .arg(afterQuit.join(QStringLiteral(", "))))
-        );
-
-        // 3: no duplicate JSON on disk.
-        const QStringList sessionFiles =
-            QDir(sessionsDir.path()).entryList(QStringList{QStringLiteral("*.json")}, QDir::Files);
-        QCOMPARE(sessionFiles.size(), 1);
     }
 
     // `RestoreLastSessionOnLaunch` round-trip; default is `true`.

@@ -253,7 +253,7 @@ std::vector<logapp::persistence::WorkspaceTab> SessionArchive::CaptureTabs() con
 }
 
 QStringList SessionArchive::RestoreTabs(
-    const std::vector<logapp::persistence::WorkspaceTab> &tabs, std::uint64_t generation
+    const std::vector<logapp::persistence::WorkspaceTab> &tabs, const QString &snapshotFolder
 )
 {
     QStringList problems;
@@ -266,7 +266,7 @@ QStringList SessionArchive::RestoreTabs(
         {
             continue;
         }
-        if (const QString problem = RestoreTab(*session, tabs[i], generation); !problem.isEmpty())
+        if (const QString problem = RestoreTab(*session, tabs[i], snapshotFolder); !problem.isEmpty())
         {
             problems.append(tr("Tab %1: %2").arg(i + 1).arg(problem));
         }
@@ -277,10 +277,10 @@ QStringList SessionArchive::RestoreTabs(
 }
 
 QString SessionArchive::RestoreTab(
-    const LogSession &session, const logapp::persistence::WorkspaceTab &tab, std::uint64_t generation
+    const LogSession &session, const logapp::persistence::WorkspaceTab &tab, const QString &snapshotFolder
 ) const
 {
-    QString path = logapp::persistence::WorkspacePersistence::SessionSnapshotPath(generation, tab.sessionUuid);
+    QString path = logapp::persistence::WorkspacePersistence::SessionSnapshotPath(snapshotFolder, tab.sessionUuid);
     if (!QFileInfo::exists(path) && mServices.history != nullptr)
     {
         path = mServices.history->PathForUuid(tab.sessionUuid);

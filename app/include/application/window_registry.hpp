@@ -6,7 +6,7 @@
  * is before the application saves its state, so WindowRegistry keeps the state a window had when it closed. It drops
  * that state again if the application goes on, because the user then closed only that window.
  *
- * Used by the program entry point. It must be destroyed before the theme and the session history that the windows use.
+ * Application uses it. It must be destroyed before the theme and the session history that the windows use.
  */
 #pragma once
 
@@ -33,9 +33,7 @@ public:
     WindowRegistry &operator=(WindowRegistry &&) = delete;
 
     /**
-     * @brief Takes ownership of a window, and of every window that is later opened from it.
-     *
-     * The window is destroyed when it is closed.
+     * @brief Takes ownership of a window, which is destroyed when it is closed.
      */
     void Add(MainWindow *window);
 
