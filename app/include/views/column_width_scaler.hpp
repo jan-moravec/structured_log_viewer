@@ -23,7 +23,8 @@ public:
      *
      * A column never gets too narrow for its header, because the font of the header does not change. The table must
      * still have the widths for the old letters. The last column fills the rest of the table and keeps doing so. The
-     * level column stays as it is while it shows icons.
+     * level column stays as it is while it shows icons. A hidden column is scaled too, so it fits when it is shown
+     * again.
      */
     void Scale(qreal oldLetterWidth, qreal newLetterWidth);
 
@@ -40,6 +41,9 @@ private:
         /** @brief The width it got. If the column has another one now, somebody else changed it. */
         int width = 0;
     };
+
+    /** @brief Scales one column, which must not be hidden. The margins are the space beside its text. */
+    void ScaleColumn(int column, int margins, qreal oldLetterWidth, qreal newLetterWidth);
 
     QTableView *mTable;
     QHash<int, Scaled> mColumns;

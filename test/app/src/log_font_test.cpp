@@ -34,9 +34,12 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QList>
+#include <QPoint>
+#include <QPointF>
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QRawFont>
+#include <QRectF>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QStyleOptionViewItem>
@@ -44,6 +47,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QWheelEvent>
 
 #include <array>
 #include <optional>
@@ -312,6 +316,43 @@ private slots:
         ChangeApplicationFont(Resized(mAppFont, 36));
         QVERIFY(header->sectionSize(changed) > 250);
         QVERIFY(header->sectionSize(changed) < 350);
+    }
+
+    void TestAHiddenColumnComesBackInTheRightWidth()
+    {
+        QHeaderView *const header = Table()->horizontalHeader();
+        const int column = Column("msg");
+        QVERIFY(header->visualIndex(column) < header->count() - 1);
+        ChangeApplicationFont(Resized(mAppFont, 9));
+        header->resizeSection(column, 100);
+        header->hideSection(column);
+        ChangeApplicationFont(Resized(mAppFont, 27));
+        QVERIFY(header->isSectionHidden(column));
+        QCOMPARE(header->sectionSize(column), 0);
+        header->showSection(column);
+        QVERIFY(header->sectionSize(column) > 250);
+        QVERIFY(header->sectionSize(column) < 350);
+    }
+
+    /** The last column fills the table, which must not become the width of a hidden one. */
+    void TestAHiddenLastColumnComesBackInTheRightWidth()
+    {
+        QHeaderView *const header = Table()->horizontalHeader();
+        const int column = header->logicalIndex(header->count() - 1);
+        ChangeApplicationFont(Resized(mAppFont, 9));
+        header->setStretchLastSection(false);
+        header->resizeSection(column, 100);
+        header->hideSection(column);
+        header->setStretchLastSection(true);
+        ChangeApplicationFont(Resized(mAppFont, 27));
+        QVERIFY(header->isSectionHidden(column));
+        QVERIFY(header->stretchLastSection());
+        QVERIFY(header->length() >= header->viewport()->width());
+
+        header->setStretchLastSection(false);
+        header->showSection(column);
+        QVERIFY(header->sectionSize(column) > 250);
+        QVERIFY(header->sectionSize(column) < 350);
     }
 
     void TestTheColumnWithLevelIconsKeepsItsWidth()
@@ -594,6 +635,39 @@ private slots:
         QVERIFY(list->findText(Included()) >= 2);
     }
 
+    void TestTheFontListWorksWithTheKeyboardAndTheWheel()
+    {
+        {
+            PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+            editor.show();
+            QComboBox *const list = FontList(editor);
+            QCOMPARE(list->count(), 2);
+            QTest::keyClick(list, Qt::Key_End);
+            // The last font of the system, not the last of the two entries from before the fonts were looked up.
+            QVERIFY(list->count() > 2);
+            QCOMPARE(list->currentIndex(), list->count() - 1);
+            QCOMPARE(TestSettings().LogFont(), Custom(list->currentText()));
+        }
+        QCOMPARE(TestSettings().LogFont(), LogFontChoice{});
+
+        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        editor.show();
+        QComboBox *const list = FontList(editor);
+        const QPointF center = QRectF(list->rect()).center();
+        QWheelEvent wheel(
+            center,
+            list->mapToGlobal(center),
+            QPoint(),
+            QPoint(0, -120),
+            Qt::NoButton,
+            Qt::NoModifier,
+            Qt::NoScrollPhase,
+            /*inverted=*/false
+        );
+        QApplication::sendEvent(list, &wheel);
+        QVERIFY(list->count() > 2);
+    }
+
     void TestDefaultEntryNamesTheFontOfTheTheme()
     {
         WriteTheme(QStringLiteral("Own Font"), QStringLiteral(R"({"fontFamily": "Courier New"})"));
@@ -637,6 +711,15 @@ private slots:
         QCOMPARE(list->currentText(), other);
         QCOMPARE(list->count(), fixedWidth.size() + 1);
         QCOMPARE(TestSettings().LogFont(), Custom(other));
+    }
+
+    void TestAutomaticSizeCanBeInPixels()
+    {
+        QFont font = mAppFont;
+        font.setPixelSize(21);
+        ChangeApplicationFont(font);
+        QCOMPARE(mTheme->LogFont().family(), Included());
+        QCOMPARE(mTheme->LogFont().pixelSize(), 21);
     }
 
     void TestAutomaticSizeFollowsTheDesktopFont()

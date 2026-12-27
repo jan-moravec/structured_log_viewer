@@ -1,6 +1,7 @@
 #include "views/column_width_scaler.hpp"
 
 #include <QHeaderView>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QTableView>
 #include <QtMath>
@@ -26,26 +27,44 @@ void ColumnWidthScaler::Scale(qreal oldLetterWidth, qreal newLetterWidth)
     }
     // The space beside the text does not grow with the letters.
     const int margins = 2 * (mTable->style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, mTable) + 1);
-    for (int position = 0; position < last; ++position)
+    for (int position = 0; position < header->count(); ++position)
     {
         const int column = header->logicalIndex(position);
         // A column with a delegate of its own shows icons, which do not grow.
-        if (header->isSectionHidden(column) || mTable->itemDelegateForColumn(column) != nullptr)
+        if (position == last || mTable->itemDelegateForColumn(column) != nullptr)
         {
             continue;
         }
-        const int width = header->sectionSize(column);
-        Scaled &scaled = mColumns[column];
-        if (scaled.width != width)
+        if (!header->isSectionHidden(column))
         {
-            scaled = {.letters = std::max(width - margins, 0) / oldLetterWidth, .width = width};
+            ScaleColumn(column, margins, oldLetterWidth, newLetterWidth);
+            continue;
         }
-        const int wanted = qCeil(scaled.letters * newLetterWidth) + margins;
-        // The user may have made the column narrower than its header.
-        const int least = std::min(width, header->sectionSizeHint(column));
-        header->resizeSection(column, std::max(wanted, least));
-        scaled.width = header->sectionSize(column);
+        // The header tells the width of a column only while it is shown. Nobody else has to know about this moment.
+        const QSignalBlocker blocker(header);
+        const bool stretch = header->stretchLastSection();
+        header->setStretchLastSection(false);
+        header->showSection(column);
+        ScaleColumn(column, margins, oldLetterWidth, newLetterWidth);
+        header->hideSection(column);
+        header->setStretchLastSection(stretch);
     }
+}
+
+void ColumnWidthScaler::ScaleColumn(int column, int margins, qreal oldLetterWidth, qreal newLetterWidth)
+{
+    QHeaderView *const header = mTable->horizontalHeader();
+    const int width = header->sectionSize(column);
+    Scaled &scaled = mColumns[column];
+    if (scaled.width != width)
+    {
+        scaled = {.letters = std::max(width - margins, 0) / oldLetterWidth, .width = width};
+    }
+    const int wanted = qCeil(scaled.letters * newLetterWidth) + margins;
+    // The user may have made the column narrower than its header.
+    const int least = std::min(width, header->sectionSizeHint(column));
+    header->resizeSection(column, std::max(wanted, least));
+    scaled.width = header->sectionSize(column);
 }
 
 void ColumnWidthScaler::Forget()
