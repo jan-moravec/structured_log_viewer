@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QMainWindow>
 #include <QPalette>
+#include <QRegularExpression>
 #include <QTest>
 #include <QToolButton>
 
@@ -274,8 +275,8 @@ private slots:
 
     void TestFindReportsAnInvalidPatternWithoutSearching()
     {
-        // Matching with an invalid expression writes a warning for every cell.
-        QTest::failOnWarning();
+        // Matching with an invalid expression writes a warning for every cell. The platform writes warnings of its own.
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("invalid QRegularExpression")));
         const OverviewRailModel *const rail = mFirst->view.OverviewRailModelPtr();
         Count(QStringLiteral("error"));
         QVERIFY(rail->HasMatchTicks());

@@ -19,6 +19,7 @@
 #include <QTest>
 
 #include <cstdlib>
+#include <functional>
 #include <optional>
 
 namespace
@@ -215,7 +216,7 @@ private slots:
             table.setFont(font);
         }
         mModel.clear();
-        auto *const item = new QStandardItem(QStringLiteral("iiiiiiiiiiiiiiiiiiiiH"));
+        auto *const item = new QStandardItem(QStringLiteral("iiiiiiiiiiiiiiiiiiii H"));
         item->setTextAlignment(mAlignment);
         mModel.appendRow(item);
         const auto paint = [&table, this] {
@@ -236,18 +237,36 @@ private slots:
         const auto marks = MarksOf(paint());
         QVERIFY(marks.has_value());
 
-        // The last letter ends where the last painted pixel is.
-        const QRgb base = plain.pixel(WIDTH - 1, HEIGHT / 2);
-        int end = WIDTH;
-        while (end > 0 && plain.pixel(end - 1, HEIGHT / 2) == base)
-        {
-            --end;
-        }
-        QVERIFY(end > 0);
-        QVERIFY2(
-            std::abs(marks->to - end) <= TOLERANCE + 1,
-            qPrintable(QStringLiteral("mark to %1, text to %2").arg(marks->to).arg(end))
-        );
+        // How wide the space around a letter is depends on the font. Without any font, Qt draws boxes with wide gaps.
+        const auto isPainted = [&plain](int x) {
+            for (int y = 0; y < HEIGHT; ++y)
+            {
+                if (plain.pixel(x, y) != plain.pixel(WIDTH - 1, 0))
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto last = [](int end, const auto &found) {
+            while (end > 0 && !found(end - 1))
+            {
+                --end;
+            }
+            return end;
+        };
+        const int letterEnd = last(WIDTH, isPainted);
+        const int letterStart = last(letterEnd, std::not_fn(isPainted));
+        const int previousEnd = last(letterStart, isPainted);
+        QVERIFY(previousEnd > 0);
+        const QString places = QStringLiteral("mark %1 to %2, letter %3 to %4, previous letter to %5")
+                                   .arg(marks->from)
+                                   .arg(marks->to)
+                                   .arg(letterStart)
+                                   .arg(letterEnd)
+                                   .arg(previousEnd);
+        QVERIFY2(marks->from <= letterStart + 1 && marks->to >= letterEnd - 1, qPrintable(places));
+        QVERIFY2(marks->from >= previousEnd - 1, qPrintable(places));
     }
 };
 
