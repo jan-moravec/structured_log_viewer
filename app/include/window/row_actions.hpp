@@ -44,7 +44,6 @@ public:
      */
     void ShowRowMenu(const QPoint &position);
 
-protected:
     /** @brief Leaves F4 to a text field, a spin box or a list that has the focus. */
     bool eventFilter(QObject *watched, QEvent *event) override;
 

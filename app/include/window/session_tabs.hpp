@@ -74,6 +74,9 @@ public:
     void StartRename(int index);
     void CancelRename();
 
+    /** @brief Handles F2 in the tab strip, and Enter and Escape while a tab is renamed. */
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 signals:
     void tabAdded(LogSession *session, LogSessionView *view);
 
@@ -82,10 +85,6 @@ signals:
 
     /** @brief Another tab is selected. In contrast to currentChanged this is not sent when the user moves tabs. */
     void activeTabChanged();
-
-protected:
-    /** @brief Handles F2 in the tab strip, and Enter and Escape while a tab is renamed. */
-    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void ShowTabMenu(const QPoint &position);
