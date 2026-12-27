@@ -14,6 +14,7 @@
 #include <QTest>
 #include <QUuid>
 
+#include <cstdint>
 #include <optional>
 
 using logapp::persistence::RestorePolicy;
@@ -611,6 +612,27 @@ private slots:
         mWorkspace->CollectSupersededGenerations(2);
         QVERIFY(!QDir(mWorkspace->GenerationDirPath(1)).exists());
         QVERIFY(QDir(mWorkspace->GenerationDirPath(2)).exists());
+    }
+
+    /** The history keeps only the latest sessions, and a window that was not restored may wait longer than that. */
+    void TestASessionThatTheHistoryDroppedStaysSaved()
+    {
+        const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QVERIFY(SaveSession(uuid));
+        Workspace workspace;
+        workspace.windows.push_back({.windowUuid = QStringLiteral("window"), .tabs = {{.sessionUuid = uuid}}});
+        QVERIFY(mWorkspace->Publish(workspace));
+        QVERIFY(QFile::remove(mFolder->filePath(uuid + QStringLiteral(".json"))));
+
+        QVERIFY(mWorkspace->Publish(workspace));
+        const Workspace saved = mWorkspace->Read();
+        QCOMPARE(saved.generation, std::uint64_t{2});
+        QCOMPARE(saved.windows.front().tabs.front().sessionUuid, uuid);
+        QVERIFY(
+            QFile::exists(
+                WorkspacePersistence::SessionSnapshotPath(mWorkspace->GenerationDirPath(saved.generation), uuid)
+            )
+        );
     }
 };
 

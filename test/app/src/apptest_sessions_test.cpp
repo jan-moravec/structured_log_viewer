@@ -1855,6 +1855,15 @@ private slots:
         QVERIFY(parsed.files.isEmpty());
     }
 
+    void TestCliParserTurnsRotatedFilesOff()
+    {
+        const QStringList args{QStringLiteral("app"), QStringLiteral("--no-rotation-history"), QStringLiteral("a.log")};
+        const logapp::ParsedCli parsed = logapp::ParseCli(args, QProcessEnvironment());
+        QVERIFY(parsed.disableRotationHistory);
+        QCOMPARE(parsed.files.size(), 1);
+        QVERIFY(!logapp::ParseCli({QStringLiteral("app")}, QProcessEnvironment()).disableRotationHistory);
+    }
+
     void TestCliParserStdinCoexistsWithFileArgs()
     {
         // The parser preserves both signals. `main()` opens files

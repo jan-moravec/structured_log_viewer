@@ -13,6 +13,8 @@
 #include "window/session_opener.hpp"
 #include "window/session_tabs.hpp"
 
+#include <loglib/config/log_configuration.hpp>
+
 #include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
@@ -28,6 +30,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUuid>
 
 #include <cstddef>
 #include <memory>
@@ -332,6 +335,43 @@ private slots:
         QVERIFY(WaitForRows(Windows()[0]->activeSession(), 4));
         QVERIFY(WaitForRows(Windows()[1]->activeSession(), 5));
         QCOMPARE(mProgram->History().List().size(), 2);
+    }
+
+    void TestACrashWithVeryManySessionsBringsSomeBack()
+    {
+        constexpr auto LIMIT = static_cast<qsizetype>(WorkspacePersistence::DEFAULT_RESTORE_CAP);
+        Start();
+        mProgram->Settings().SetMaxRecentSessions(static_cast<int>(LIMIT) + 5);
+        QStringList open;
+        for (qsizetype i = 0; i <= LIMIT; ++i)
+        {
+            open.append(mProgram->History().WriteSnapshotAndPublish(
+                loglib::LogConfiguration(), QString(), /*publishOpenWindow=*/false
+            ));
+        }
+        mProgram.reset();
+        QSettingsRecentsIndexStorage().WriteOpenSessions(open);
+
+        Start();
+        QCOMPARE(Windows().size(), WorkspacePersistence::DEFAULT_RESTORE_CAP);
+        // The one that was left out can still be opened from the menu.
+        QVERIFY(QFileInfo::exists(mProgram->History().PathForUuid(open.back())));
+        QCOMPARE(mProgram->History().List().size(), LIMIT + 1);
+    }
+
+    void TestAFolderFullOfOldFilesIsReported()
+    {
+        // The start deletes 5000 files at most.
+        constexpr int COUNT = 5001;
+        const QDir folder(mSessions->path());
+        for (int i = 0; i < COUNT; ++i)
+        {
+            QFile file(folder.filePath(QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".json")));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        Start();
+        QVERIFY(Windows().front()->statusBar()->currentMessage().contains(QStringLiteral("orphan session files")));
+        QCOMPARE(folder.entryList({QStringLiteral("*.json")}, QDir::Files).size(), 1);
     }
 
     void TestTheLastSessionComesBackWithoutAnyOther()
