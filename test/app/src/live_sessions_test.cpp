@@ -4,6 +4,7 @@
 #include "models/log_filter_model.hpp"
 #include "session/live_stream.hpp"
 #include "session/session_loader.hpp"
+#include "support/uuid_utils.hpp"
 #include "test_session_tabs.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
@@ -322,6 +323,171 @@ private slots:
         QCOMPARE(loaded->tlsCertChainPath, config.tlsCertChainPath);
         QCOMPARE(loaded->tlsPrivateKeyPath, config.tlsPrivateKeyPath);
         QCOMPARE(loaded->tlsCaBundlePath, config.tlsCaBundlePath);
+    }
+
+    static void TestAStreamIsDescribedCompletely_data()
+    {
+        using Format = NetworkStreamConfig::Format;
+        QTest::addColumn<bool>("isUdp");
+        QTest::addColumn<QString>("host");
+        QTest::addColumn<int>("format");
+        QTest::addColumn<QString>("address");
+        QTest::newRow("detected") << false << "127.0.0.1" << static_cast<int>(Format::AutoDetect)
+                                  << "tcp://127.0.0.1:5514";
+        QTest::newRow("json") << true << "0.0.0.0" << static_cast<int>(Format::Json) << "udp://0.0.0.0:5514";
+        QTest::newRow("logfmt") << false << "::1" << static_cast<int>(Format::Logfmt) << "tcp://[::1]:5514";
+        QTest::newRow("csv") << true << "::" << static_cast<int>(Format::Csv) << "udp://[::]:5514";
+        QTest::newRow("regex") << false << "127.0.0.1" << static_cast<int>(Format::Regex) << "tcp://127.0.0.1:5514";
+    }
+
+    static void TestAStreamIsDescribedCompletely()
+    {
+        QFETCH(const bool, isUdp);
+        QFETCH(const QString, host);
+        QFETCH(const int, format);
+        QFETCH(const QString, address);
+        NetworkStreamConfig config = LocalStream(isUdp ? Protocol::Udp : Protocol::Tcp, 5514);
+        config.bindAddress = host;
+        config.format = static_cast<NetworkStreamConfig::Format>(format);
+        if (config.format == NetworkStreamConfig::Format::Regex)
+        {
+            config.regex = {
+                .pattern = QStringLiteral("(?P<msg>.*)"),
+                .continuationMode = loglib::ContinuationMode::Indented,
+                .headerAnchor = QStringLiteral("^x"),
+            };
+        }
+        const loglib::SourceDescriptor source = DescribeListener(config);
+        QCOMPARE(QString::fromStdString(source.locators.front().path), address);
+        const std::optional<NetworkStreamConfig> read = ListenerConfigOf(source);
+        QVERIFY(read.has_value());
+        QCOMPARE(read->protocol, config.protocol);
+        QCOMPARE(read->bindAddress, config.bindAddress);
+        QCOMPARE(read->port, config.port);
+        QCOMPARE(read->format, config.format);
+        QCOMPARE(read->regex.pattern, config.regex.pattern);
+        QCOMPARE(read->regex.continuationMode, config.regex.continuationMode);
+        QCOMPARE(read->regex.headerAnchor, config.regex.headerAnchor);
+        QVERIFY(!read->tlsEnabled);
+    }
+
+    static void TestABrokenAddressIsReported_data()
+    {
+        QTest::addColumn<QString>("address");
+        QTest::newRow("protocol") << "http://127.0.0.1:80";
+        QTest::newRow("no port") << "tcp://localhost";
+        QTest::newRow("no host") << "tcp://:5514";
+        QTest::newRow("port too large") << "tcp://127.0.0.1:99999";
+        QTest::newRow("text after the port") << "udp://127.0.0.1:5514x";
+    }
+
+    void TestABrokenAddressIsReported()
+    {
+        QFETCH(const QString, address);
+        loglib::LogConfiguration saved;
+        saved.source = loglib::SourceDescriptor{
+            .kind = loglib::SourceDescriptor::Kind::NetworkStream,
+            .locators = {{.path = address.toStdString(), .key = address.toStdString()}},
+        };
+        QVERIFY(!ListenerConfigOf(*saved.source).has_value());
+        Session()->Loader()->OpenSession(saved, QStringLiteral("saved.json"));
+        QVERIFY(!Session()->ListenError().isEmpty());
+        QVERIFY(Session()->CanStartListening());
+    }
+
+    /** Older versions saved only the address and the format. */
+    void TestAnOlderSessionOfAStreamListens()
+    {
+        loglib::LogConfiguration saved;
+        saved.source = loglib::SourceDescriptor{
+            .kind = loglib::SourceDescriptor::Kind::NetworkStream,
+            .locators = {{.path = "udp://127.0.0.1:0", .key = "udp://127.0.0.1:0"}},
+        };
+        const std::optional<NetworkStreamConfig> config = ListenerConfigOf(*saved.source);
+        QVERIFY(config.has_value());
+        QVERIFY2(
+            config->format == NetworkStreamConfig::Format::AutoDetect, "JSON was also saved for a format not known yet"
+        );
+        Session()->Loader()->OpenSession(saved, QStringLiteral("saved.json"));
+        QVERIFY(Session()->Model()->IsStreamingActive());
+
+        // An encrypted stream without its certificates must not listen without encryption.
+        saved.source->locators = {{.path = "tcp+tls://127.0.0.1:0", .key = "tcp+tls://127.0.0.1:0"}};
+        Session()->Loader()->OpenSession(saved, QStringLiteral("saved.json"));
+        QVERIFY(!Session()->Model()->IsStreamingActive());
+        QVERIFY(!Session()->ListenError().isEmpty());
+    }
+
+    void TestTwoTabsOfTheSameFileAreSavedApart()
+    {
+        const QString log = mTest->WriteLog(QStringLiteral("app.log"), 4);
+        Session()->Loader()->OpenLiveTail(log);
+        QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 4, TIMEOUT_MS);
+        const QString first = Session()->AutoSaveUuid();
+        ChangeView(Session());
+
+        // The entry opens in another tab, which must not overwrite the filters of the first one.
+        mOpener->OpenRecent(first);
+        QCOMPARE(mTest->tabs->count(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 4, TIMEOUT_MS);
+        QVERIFY(!Session()->AutoSaveUuid().isEmpty());
+        QVERIFY(Session()->AutoSaveUuid() != first);
+        QCOMPARE(mTest->tabs->SessionAt(0)->AutoSaveUuid(), first);
+    }
+
+    /** The user cleared the list, so closing a tab that has not changed must not fill it again. */
+    void TestAClearedEntryStaysAway()
+    {
+        Session()->Loader()->OpenLiveTail(mTest->WriteLog(QStringLiteral("app.log"), 4));
+        QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 4, TIMEOUT_MS);
+        mTest->history.Clear();
+        CloseTab();
+        QVERIFY(Entries().isEmpty());
+    }
+
+    /** A log is empty right after it was rotated. Its format is still known from the last time. */
+    void TestAnEmptyFileKeepsItsFormat()
+    {
+        const auto write = [this](QIODevice::OpenMode mode, const QByteArray &text) {
+            QFile file(mTest->Path(QStringLiteral("app.log")));
+            return file.open(mode) && file.write(text) == text.size();
+        };
+        QVERIFY(write(QIODevice::WriteOnly, "level=info n=1\nlevel=info n=2\n"));
+        Session()->Loader()->OpenLiveTail(mTest->Path(QStringLiteral("app.log")));
+        QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 2, TIMEOUT_MS);
+        CloseTab();
+
+        QVERIFY(write(QIODevice::WriteOnly, ""));
+        mOpener->OpenRecent(Entries().first().uuid);
+        QVERIFY(Session()->IsLiveTailSession());
+        QVERIFY(write(QIODevice::Append, "level=info n=3\n"));
+        QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 1, TIMEOUT_MS);
+        QCOMPARE(Session()->CurrentSource()->format.format, loglib::LogFormat::Logfmt);
+        QVERIFY(Session()->ParseErrorLog().batches.empty());
+    }
+
+    /** The rotated files stay open, and the next time the program tries to follow the log again. */
+    void TestALogThatVanishesWhileItsRotatedFilesLoadIsStillNamed()
+    {
+        const QString log = mTest->WriteLog(QStringLiteral("app.log"), 4);
+        QVERIFY(!mTest->WriteLog(QStringLiteral("app.log.1"), 2).isEmpty());
+        Session()->Loader()->OpenLiveTail(log);
+        QCOMPARE(Session()->Loader()->FileToFollow(), logapp::CanonicalDisplayPath(log));
+        QVERIFY(QFile::remove(log));
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 2));
+        QTRY_VERIFY_WITH_TIMEOUT(Session()->Loader()->FileToFollow().isEmpty(), TIMEOUT_MS);
+        QVERIFY(Session()->IsFileTail());
+        QCOMPARE(Session()->CurrentSource()->locators.size(), std::size_t{2});
+        QCOMPARE(Entries().size(), 1);
+        QCOMPARE(Entries().first().label, QStringLiteral("app.log"));
+    }
+
+    void TestOnlyAStreamHasAnAddressToChange()
+    {
+        mOpener->ChangeAddress();
+        QVERIFY(!Session()->Loader()->StartListening());
+        QVERIFY(!Session()->CurrentSource().has_value());
+        QVERIFY(TestPrompts().Messages().isEmpty());
     }
 
     void TestAMissingCertificateKeepsTheTab()
