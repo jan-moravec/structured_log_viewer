@@ -42,7 +42,12 @@ public:
     Q_DECLARE_FLAGS(LaunchFlagsBitmask, LaunchFlags)
     Q_FLAG(LaunchFlagsBitmask)
 
-    explicit SingleInstanceGuard(QObject *parent = nullptr);
+    /**
+     * @brief Prepares the guard. It does nothing before TryAcquire.
+     *
+     * @param socketName Where the instances find each other. Those with another name do not know of this one.
+     */
+    explicit SingleInstanceGuard(QString socketName = DefaultSocketName(), QObject *parent = nullptr);
     ~SingleInstanceGuard() override;
 
     /**
@@ -61,9 +66,6 @@ public:
     {
         return mSocketName;
     }
-
-    /** @brief Keeps tests apart from each other and from the program of the user. Call it before TryAcquire. */
-    void SetSocketNameForTest(const QString &name);
 
 signals:
     /**

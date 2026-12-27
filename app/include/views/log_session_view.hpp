@@ -219,15 +219,6 @@ public:
         mLastGotoTimestampInput.clear();
     }
 
-    /**
-     * @brief Sets the sticky timestamp input for tests.
-     * @param value Value to store.
-     */
-    void SetLastGotoTimestampInputForTest(QString value) noexcept
-    {
-        mLastGotoTimestampInput = std::move(value);
-    }
-
     /** @brief Scrolls the viewport to the newest visible row. */
     void JumpToNewestRow();
 

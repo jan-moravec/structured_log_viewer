@@ -98,15 +98,6 @@ public:
     /** @brief Replaces the filter and applies it. An empty one shows every row. */
     void SetFilterExpression(loglib::CompiledFilterExpression expression);
 
-    /** @brief Shows the rows that pass all the rules. For tests. */
-    void SetFilterRules(std::vector<loglib::RowPredicate> rules);
-
-    /** @brief The current filter. For tests. */
-    [[nodiscard]] const loglib::CompiledFilterExpression &FilterExpressionForTest() const noexcept
-    {
-        return mCompiledExpression;
-    }
-
     /** @brief Drops the prepared sort order. Call it when a column lost its dictionary. */
     void InvalidateOrdering();
 
@@ -138,14 +129,6 @@ public:
      * QModelIndex per row. Empty when no LogModel is bound.
      */
     [[nodiscard]] std::vector<size_t> LogRowsInDisplayOrder() const;
-
-#ifdef LOGAPP_BUILD_TESTING
-    /** @brief Whether a sort order is prepared. For tests. */
-    [[nodiscard]] bool HasOrderingForTest() const
-    {
-        return mOrdering.has_value();
-    }
-#endif
 
     // QAbstractProxyModel / QAbstractItemModel overrides.
     [[nodiscard]] QModelIndex index(int row, int column, const QModelIndex &parent = QModelIndex()) const override;

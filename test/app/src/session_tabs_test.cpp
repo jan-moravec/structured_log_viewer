@@ -3059,7 +3059,7 @@ private slots:
         }
         if (!diagnosticsDialog.isNull())
         {
-            diagnosticsDialog->RequestEditColumnForTest(0);
+            emit diagnosticsDialog->editColumnRequested(0);
         }
 
         QCOMPARE(ColumnVisibility(*sessionB), visibilityB);
@@ -3948,12 +3948,12 @@ private slots:
         QVERIFY(!window.Tabs()->SessionAt(0)->Model()->Sink()->IsPaused());
         QVERIFY2(!pause->isChecked(), "Pause must show the state of the tab that is shown");
         QVERIFY2(follow->isChecked(), "scrolling away in one tab must not stop following in another");
-        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->PendingNewRowsSuppressedForTest());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->PendingNewRowsSuppressed());
 
         window.Tabs()->setCurrentIndex(1);
         QVERIFY(pause->isChecked());
         QVERIFY(!follow->isChecked());
-        QVERIFY(!window.Tabs()->ViewAt(1)->TableView()->PendingNewRowsSuppressedForTest());
+        QVERIFY(!window.Tabs()->ViewAt(1)->TableView()->PendingNewRowsSuppressed());
 
         // One press must be enough to resume, whichever tab was shown before.
         pause->trigger();
@@ -4770,9 +4770,10 @@ private slots:
             const std::optional<AnchorManager::Key> key = window.activeSession()->Model()->Anchors().KeyOf(2);
             QVERIFY(key.has_value());
             window.activeSession()->Anchors()->SetAnchor(*key, 0);
-            dock->RefreshForTest();
-            QCOMPARE(dock->TreeForTest()->topLevelItemCount(), 1);
-            const QTreeWidgetItem *item = dock->TreeForTest()->topLevelItem(0);
+            emit dock->visibilityChanged(true);
+            const auto *tree = dock->findChild<QTreeWidget *>();
+            QCOMPARE(tree->topLevelItemCount(), 1);
+            const QTreeWidgetItem *item = tree->topLevelItem(0);
             QCOMPARE(item->text(0), QStringLiteral("line 3 - log.jsonl"));
             QVERIFY(item->toolTip(0).contains(QStringLiteral("line 3<")));
         };

@@ -97,6 +97,11 @@ public:
     /// suppression also clears any pending tally.
     void SetPendingNewRowsSuppressed(bool suppressed);
 
+    [[nodiscard]] bool PendingNewRowsSuppressed() const noexcept
+    {
+        return mPendingNewRowsSuppressed;
+    }
+
     /// Zero the running counter and fade the pill out. Called from
     /// the pill-click handler so the announcement clears even when
     /// the resulting scroll lands short of the visual tail (custom
@@ -169,19 +174,6 @@ public slots:
     /// Remove the anchor from every selected row. Silently skips
     /// rows that aren't anchored.
     void ClearAnchorOnSelection();
-
-#ifdef LOGAPP_BUILD_TESTING
-public:
-    /// Test seam over the protected `selectionCommand`; lets the
-    /// row-click-semantics regression test inspect selection flags
-    /// without synthesising real mouse events.
-    [[nodiscard]] QItemSelectionModel::SelectionFlags SelectionCommandForTest(
-        const QModelIndex &index, const QEvent *event = nullptr
-    ) const
-    {
-        return selectionCommand(index, event);
-    }
-#endif
 
 signals:
     /// User manually scrolled away from the configured tail edge.
@@ -358,40 +350,4 @@ private:
     /// swallow the viewport `Resize` event that would otherwise
     /// re-enter `updateGeometries` and wipe the margin.
     bool mApplyingRailMargin = false;
-
-#ifdef LOGAPP_BUILD_TESTING
-public:
-    [[nodiscard]] JumpToTailPill *TailPillForTest() const noexcept
-    {
-        return mTailPill;
-    }
-    [[nodiscard]] int PendingNewRowsForTest() const noexcept
-    {
-        return mPendingNewRows;
-    }
-    [[nodiscard]] bool PendingNewRowsSuppressedForTest() const noexcept
-    {
-        return mPendingNewRowsSuppressed;
-    }
-    /// Direct seam over `mAtTailEdge` so the `rangeChanged`
-    /// regression test can observe the transition without
-    /// round-tripping through `OnRowsInserted` (which the view
-    /// machinery can re-reset before the test reads it).
-    [[nodiscard]] bool AtTailEdgeForTest() const noexcept
-    {
-        return mAtTailEdge;
-    }
-    /// Test seam over the protected `updateGeometries` slot so
-    /// tests can force a layout pass without waiting for a
-    /// resize / model-reset trigger.
-    void UpdateGeometriesForTest()
-    {
-        updateGeometries();
-    }
-    /// Test seam over the protected `viewportMargins()` accessor.
-    [[nodiscard]] QMargins ViewportMarginsForTest() const
-    {
-        return viewportMargins();
-    }
-#endif
 };

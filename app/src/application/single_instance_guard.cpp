@@ -14,6 +14,8 @@
 #include <QString>
 #include <QTimer>
 
+#include <utility>
+
 #ifdef Q_OS_WIN
 #include <lmcons.h>
 #include <windows.h>
@@ -117,8 +119,8 @@ QString TakeoverLockPath(const QString &socketName)
 }
 } // namespace
 
-SingleInstanceGuard::SingleInstanceGuard(QObject *parent)
-    : QObject(parent), mSocketName(DefaultSocketName())
+SingleInstanceGuard::SingleInstanceGuard(QString socketName, QObject *parent)
+    : QObject(parent), mSocketName(std::move(socketName))
 {
 }
 
@@ -137,19 +139,6 @@ SingleInstanceGuard::~SingleInstanceGuard()
         mServer->close();
         QLocalServer::removeServer(mSocketName);
     }
-}
-
-void SingleInstanceGuard::SetSocketNameForTest(const QString &name)
-{
-    // A server that is already running would keep the old name.
-    Q_ASSERT(mServer == nullptr);
-    if (mServer != nullptr)
-    {
-        qWarning() << "SingleInstanceGuard::SetSocketNameForTest ignored after TryAcquire; "
-                      "the existing server remains bound to the previous socket name";
-        return;
-    }
-    mSocketName = name;
 }
 
 bool SingleInstanceGuard::TryAcquire(

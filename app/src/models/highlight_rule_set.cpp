@@ -84,11 +84,6 @@ bool HighlightRuleSet::HasActiveRules() const noexcept
     return mActiveCount > 0;
 }
 
-const std::vector<int> &HighlightRuleSet::ResolvedColumnsForTest() const noexcept
-{
-    return mResolvedColumn;
-}
-
 int HighlightRuleSet::ResolveColumnByKeys(
     const std::vector<std::string> &keys, const std::vector<loglib::Column> &columns
 ) noexcept
@@ -135,15 +130,12 @@ void HighlightRuleSet::RecompileAll(const std::vector<loglib::Column> &columns, 
         mRules.resize(static_cast<std::size_t>(std::numeric_limits<std::int16_t>::max()));
     }
     mCompiled.clear();
-    mResolvedColumn.clear();
     mCompiled.reserve(mRules.size());
-    mResolvedColumn.reserve(mRules.size());
     std::size_t inactive = 0;
     std::size_t active = 0;
     for (const auto &rule : mRules)
     {
         const int resolved = ResolveColumnByKeys(rule.condition.columnKeys, columns);
-        mResolvedColumn.push_back(resolved);
         auto compiled = CompileRule(rule, resolved, table);
         if (compiled.has_value())
         {
@@ -226,7 +218,6 @@ void HighlightRuleSet::RebindColumns(const std::vector<loglib::Column> &columns,
         // Fast path: nothing to recompile. Still reset the caches
         // in case a prior state left them populated.
         mCompiled.clear();
-        mResolvedColumn.clear();
         mInactiveCount = 0;
         mActiveCount = 0;
         return;

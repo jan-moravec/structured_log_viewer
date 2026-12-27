@@ -1038,20 +1038,15 @@ private slots:
 
     // Pins the table's Explorer/Excel selection idiom (plain click
     // replaces, Ctrl-click toggles, Shift-click extends) at whole-row
-    // granularity. Driven through `selectionCommand()` directly to
-    // avoid the offscreen-QPA realisation issues.
+    // granularity.
     void TestTableExtendedSelectionRowClickSemantics()
     {
         auto *tableView = mWindow->findChild<LogTableView *>();
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
+        mWindow->show();
 
-        QCOMPARE(tableView->selectionMode(), QAbstractItemView::ExtendedSelection);
-        QCOMPARE(tableView->selectionBehavior(), QAbstractItemView::SelectRows);
-
-        // Populate a few rows so `selectionCommand` runs against a
-        // valid proxy index.
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
@@ -1059,61 +1054,26 @@ private slots:
         const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 5, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
-        QVERIFY(tableView->model()->rowCount() >= 1);
+        QCOMPARE(tableView->model()->rowCount(), 5);
 
-        const QModelIndex clickedIndex = tableView->model()->index(0, 0);
-        QVERIFY(clickedIndex.isValid());
-
-        // Left-button press with the given modifiers; position is
-        // irrelevant for `selectionCommand`.
-        auto makePress = [](Qt::KeyboardModifiers mods) {
-            return QMouseEvent(
-                QEvent::MouseButtonPress, QPointF(0, 0), QPointF(0, 0), Qt::LeftButton, Qt::LeftButton, mods
-            );
+        // Clicks the first cell of a row and returns the rows that are
+        // selected as a whole.
+        const auto click = [tableView](int row, Qt::KeyboardModifiers modifiers) {
+            const QRect cell = tableView->visualRect(tableView->model()->index(row, 0));
+            QTest::mouseClick(tableView->viewport(), Qt::LeftButton, modifiers, cell.center());
+            QList<int> rows;
+            for (const QModelIndex &index : tableView->selectionModel()->selectedRows())
+            {
+                rows.append(index.row());
+            }
+            std::ranges::sort(rows);
+            return rows;
         };
-
-        // Plain click replaces the current selection (row granularity).
-        {
-            const QMouseEvent ev = makePress(Qt::NoModifier);
-            const QItemSelectionModel::SelectionFlags flags = tableView->SelectionCommandForTest(clickedIndex, &ev);
-            QVERIFY2(
-                flags.testFlag(QItemSelectionModel::ClearAndSelect),
-                "Plain click on a row must replace the existing selection (ClearAndSelect)."
-            );
-            QVERIFY2(flags.testFlag(QItemSelectionModel::Rows), "Plain click must operate on whole rows (Rows flag).");
-            QVERIFY2(
-                !flags.testFlag(QItemSelectionModel::Toggle),
-                "Plain click must NOT merely toggle the row -- that is the MultiSelection regression."
-            );
-        }
-
-        // Ctrl-click toggles one row in/out of the selection.
-        {
-            const QMouseEvent ev = makePress(Qt::ControlModifier);
-            const QItemSelectionModel::SelectionFlags flags = tableView->SelectionCommandForTest(clickedIndex, &ev);
-            QVERIFY2(
-                flags.testFlag(QItemSelectionModel::Toggle),
-                "Ctrl-click must toggle the clicked row in or out of the selection."
-            );
-            QVERIFY2(flags.testFlag(QItemSelectionModel::Rows), "Ctrl-click must operate on whole rows (Rows flag).");
-            QVERIFY2(!flags.testFlag(QItemSelectionModel::Clear), "Ctrl-click must NOT clear the existing selection.");
-            QVERIFY2(
-                !flags.testFlag(QItemSelectionModel::ClearAndSelect),
-                "Ctrl-click must NOT replace the existing selection."
-            );
-        }
-
-        // Shift-click extends from the selection anchor.
-        {
-            const QMouseEvent ev = makePress(Qt::ShiftModifier);
-            const QItemSelectionModel::SelectionFlags flags = tableView->SelectionCommandForTest(clickedIndex, &ev);
-            QVERIFY2(
-                flags.testFlag(QItemSelectionModel::SelectCurrent),
-                "Shift-click must extend the current selection (SelectCurrent)."
-            );
-            QVERIFY2(flags.testFlag(QItemSelectionModel::Rows), "Shift-click must operate on whole rows (Rows flag).");
-            QVERIFY2(!flags.testFlag(QItemSelectionModel::Toggle), "Shift-click is a range extension, not a toggle.");
-        }
+        QCOMPARE(click(1, Qt::NoModifier), QList<int>{1});
+        QCOMPARE(click(3, Qt::ControlModifier), (QList<int>{1, 3}));
+        QCOMPARE(click(1, Qt::ControlModifier), QList<int>{3});
+        QCOMPARE(click(0, Qt::NoModifier), QList<int>{0});
+        QCOMPARE(click(2, Qt::ShiftModifier), (QList<int>{0, 1, 2}));
 
         model->EndStreaming(false);
     }
@@ -1572,9 +1532,9 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY2(dock != nullptr, "MainWindow must own an AnchorsDock");
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
-        auto *clearBtn = dock->ClearAllButtonForTest();
+        auto *clearBtn = dock->findChild<QPushButton *>(QStringLiteral("anchorsClearAll"));
         QVERIFY(clearBtn != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -1594,9 +1554,8 @@ private slots:
         anchors->SetAnchor(*key2, 5);
         QCoreApplication::processEvents();
 
-        // Offscreen QPA keeps the dock hidden so refresh signals
-        // elide; invoke explicitly.
-        dock->RefreshForTest();
+        // A hidden dock lists the anchors once it is shown.
+        emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 2);
 
         // `itemActivated` on the anchor column -> jump. The signal
@@ -1635,7 +1594,7 @@ private slots:
         emit clearBtn->clicked();
         QCoreApplication::processEvents();
         QVERIFY2(anchors->Empty(), "Clear all button must wipe every anchor");
-        dock->RefreshForTest();
+        emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 0);
 
         model->EndStreaming(false);
@@ -2127,7 +2086,7 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -2150,7 +2109,7 @@ private slots:
         anchors->SetAnchor(*key0, 0);
         anchors->SetAnchor(*key1, 1);
         anchors->SetAnchor(*key2, 2);
-        dock->RefreshForTest();
+        emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 3);
 
         // Middle item current + selected; then re-run Refresh.
@@ -2162,11 +2121,10 @@ private slots:
         QCOMPARE(tree->selectedItems().count(), 1);
         QVERIFY(tree->currentItem() == middle);
 
-        // Touch key0 -> `anchorChanged` -> `Refresh()`. Offscreen
-        // QPA gates Refresh, so call the test seam directly.
+        // Change key0 and let the dock list the anchors again.
         anchors->SetAnchor(*key0, 5);
         QCoreApplication::processEvents();
-        dock->RefreshForTest();
+        emit dock->visibilityChanged(true);
 
         // Three anchors, middle still selected + current.
         QCOMPARE(tree->topLevelItemCount(), 3);
@@ -2192,7 +2150,7 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -2207,7 +2165,7 @@ private slots:
         const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 2);
-        dock->RefreshForTest();
+        emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 1);
 
         // Edit the note column: setText fires `itemChanged`, which
@@ -2379,7 +2337,7 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -2401,7 +2359,6 @@ private slots:
         const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 2);
-        dock->RefreshForTest();
         QCOMPARE(tree->topLevelItemCount(), 1);
         // Park focus on the note column of the first item.
         tree->setCurrentItem(tree->topLevelItem(0), /*column=*/1);
@@ -2458,7 +2415,7 @@ private slots:
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
         dock->show();
         emit dock->visibilityChanged(true);
@@ -2468,7 +2425,6 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
         QVERIFY(anchors->SetAnchor(k1, 1));
         QVERIFY(anchors->SetAnchor(k2, 2));
-        dock->RefreshForTest();
         QCOMPARE(tree->topLevelItemCount(), 2);
 
         // Snapshot the item pointers so we can prove they survive
@@ -2521,7 +2477,7 @@ private slots:
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
         mWindow->show();
         mWindow->activateWindow();
@@ -2531,7 +2487,6 @@ private slots:
         const AnchorManager::Key k{.locator = "c:/logs/a.json", .lineId = 42};
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
         QVERIFY(anchors->SetAnchor(k, 1));
-        dock->RefreshForTest();
         QCOMPARE(tree->topLevelItemCount(), 1);
         tree->setCurrentItem(tree->topLevelItem(0), /*column=*/0);
         tree->setFocus(Qt::OtherFocusReason);
@@ -2693,7 +2648,7 @@ private slots:
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
 
         // Seed three anchors so the multi-selection has substance
@@ -2708,7 +2663,7 @@ private slots:
             // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
             QVERIFY(anchors->SetAnchor(k, 1));
         }
-        dock->RefreshForTest();
+        emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 3);
 
         // Select two of the three; the third stays untouched so we
@@ -2755,9 +2710,9 @@ private slots:
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
-        auto *clearBtn = dock->ClearAllButtonForTest();
+        auto *clearBtn = dock->findChild<QPushButton *>(QStringLiteral("anchorsClearAll"));
         QVERIFY(clearBtn != nullptr);
 
         // Force the dock visible so the surgical `OnAnchorChanged`
@@ -2880,7 +2835,7 @@ private slots:
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
         // Force the dock visible so `OnAnchorNoteChanged`'s
         // visibility gate lets the surgical refresh through.
@@ -2897,7 +2852,6 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
         QVERIFY(anchors->SetAnchor(k1, 1));
         QVERIFY(anchors->SetAnchor(k2, 2));
-        dock->RefreshForTest();
         QCOMPARE(tree->topLevelItemCount(), 2);
 
         // The tree's row order is sorted by `(locator, lineId)`
@@ -2987,7 +2941,7 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -3022,7 +2976,7 @@ private slots:
         QVERIFY(modelTipStr.contains(QStringLiteral("&amp;")));
 
         // AnchorsDock tree item tooltip: same escaping treatment.
-        dock->RefreshForTest();
+        emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 1);
         const QString itemTip = tree->topLevelItem(0)->toolTip(1);
         QVERIFY2(
@@ -3060,7 +3014,7 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -3102,7 +3056,7 @@ private slots:
             qPrintable(QStringLiteral("literal `\\n` must be replaced with <br/>, got: %1").arg(modelTipStr))
         );
 
-        dock->RefreshForTest();
+        emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 1);
         const QString itemTip = tree->topLevelItem(0)->toolTip(1);
         QVERIFY2(
@@ -5498,8 +5452,6 @@ private slots:
     }
 
     // `dataChanged` covering only unpinned rows must NOT refresh.
-    // Observed via `RefreshCountForTest` (content-equality would pass
-    // either way since `SetContent` is idempotent).
     void TestRecordDetailDockSkipsDataChangedOutsidePinnedRow()
     {
         const TempJsonFile fixture(
@@ -5523,11 +5475,10 @@ private slots:
         QVERIFY(dock.Widget()->Content().valid);
         QCOMPARE(dock.CurrentSourceRow(), 0);
 
-        // Snapshot post-pin so we measure only dataChanged work.
-        const int refreshesBefore = dock.RefreshCountForTest();
+        MarkRecordDetails(dock);
 
         // Emit dataChanged on rows 1..2 only -- range check should
-        // short-circuit. Without it the counter would tick.
+        // short-circuit.
         const QModelIndex topLeft = run.model->index(1, kColumn);
         const QModelIndex bottomRight = run.model->index(2, kColumn);
         QVERIFY(topLeft.isValid());
@@ -5535,20 +5486,20 @@ private slots:
         emit run.model->dataChanged(topLeft, bottomRight, {Qt::DisplayRole});
         QCoreApplication::processEvents();
 
-        QCOMPARE(dock.RefreshCountForTest(), refreshesBefore);
+        QVERIFY(AreRecordDetailsMarked(dock));
 
-        // Sanity: dataChanged covering the pinned row DOES tick.
+        // Sanity: dataChanged covering the pinned row does refresh.
         const QModelIndex pinnedTopLeft = run.model->index(0, kColumn);
         const QModelIndex pinnedBottomRight = run.model->index(0, kColumn);
         emit run.model->dataChanged(pinnedTopLeft, pinnedBottomRight, {Qt::DisplayRole});
         QCoreApplication::processEvents();
-        QCOMPARE(dock.RefreshCountForTest(), refreshesBefore + 1);
+        QVERIFY(!AreRecordDetailsMarked(dock));
     }
 
     // On dock re-show the dock's own visibility hook refreshes first;
     // when the table selection still points at the same row,
     // `UpdateRecordDetailsFromSelection` must skip the duplicate
-    // rebuild. Observed via `RefreshCountForTest`.
+    // rebuild.
     void TestUpdateRecordDetailsFromSelectionSkipsWhenAlreadyPinned()
     {
         const TempJsonFile fixture(
@@ -5595,9 +5546,9 @@ private slots:
         // `UpdateRecordDetailsFromSelection` must short-circuit.
         // Sample AFTER the re-emit so the dock's own resume-refresh
         // is in the baseline.
-        const int refreshesBefore = dock->RefreshCountForTest();
+        MarkRecordDetails(*dock);
         mWindow->findChild<RecordDetails *>()->FollowSelection();
-        QCOMPARE(dock->RefreshCountForTest(), refreshesBefore);
+        QVERIFY(AreRecordDetailsMarked(*dock));
 
         // Sanity: moving the selection does re-pin.
         const QModelIndex otherProxyIndex = table->model()->index(2, 0);
@@ -5605,11 +5556,11 @@ private slots:
         table->selectionModel()->setCurrentIndex(otherProxyIndex, QItemSelectionModel::ClearAndSelect);
         mWindow->findChild<RecordDetails *>()->FollowSelection();
         QCOMPARE(dock->CurrentSourceRow(), 2);
-        QVERIFY(dock->RefreshCountForTest() > refreshesBefore);
+        QVERIFY(!AreRecordDetailsMarked(*dock));
     }
 
     // Buried-tab transition (`visibilityChanged(false)` without
-    // `hide()`) skips refreshes; the resuming `(true)` refreshes once.
+    // `hide()`) skips refreshes; the resuming `(true)` refreshes.
     void TestRecordDetailDockSkipsRefreshWhileTabInactiveAndCatchesUpOnResume()
     {
         const TempJsonFile fixture(
@@ -5637,16 +5588,16 @@ private slots:
         // is unchanged.
         emit dock.visibilityChanged(false);
 
-        const int refreshesBefore = dock.RefreshCountForTest();
+        MarkRecordDetails(dock);
         const QModelIndex pinnedIdx = run.model->index(0, kColumn);
         emit run.model->dataChanged(pinnedIdx, pinnedIdx, {Qt::DisplayRole});
         QCoreApplication::processEvents();
-        QCOMPARE(dock.RefreshCountForTest(), refreshesBefore);
+        QVERIFY(AreRecordDetailsMarked(dock));
 
-        // Tab resumes -> one refresh.
+        // Tab resumes -> refresh.
         emit dock.visibilityChanged(true);
         QCoreApplication::processEvents();
-        QCOMPARE(dock.RefreshCountForTest(), refreshesBefore + 1);
+        QVERIFY(!AreRecordDetailsMarked(dock));
     }
 
     // The dock self-clears on `modelReset` without any host help.

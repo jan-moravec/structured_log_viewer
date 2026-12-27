@@ -1,5 +1,7 @@
 #pragma once
 
+#include "theme/system_color_scheme.hpp"
+
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/highlight_rule.hpp>
 #include <loglib/core/log_level.hpp>
@@ -16,6 +18,7 @@
 
 #include <array>
 #include <map>
+#include <memory>
 #include <optional>
 
 class AppSettings;
@@ -47,7 +50,12 @@ public:
     /// onto `qApp`. Construct after `QApplication` so the
     /// startup-style/font snapshot reads the real defaults.
     /// @p settings is not owned and must outlive this object.
-    explicit ThemeControl(const AppSettings &settings, QObject *parent = nullptr);
+    /// @p systemColorScheme decides between Light and Dark in Auto mode.
+    explicit ThemeControl(
+        const AppSettings &settings,
+        std::unique_ptr<SystemColorScheme> systemColorScheme = SystemColorScheme::OfDesktop(),
+        QObject *parent = nullptr
+    );
 
     /// Re-run the auto-switch (e.g. after an OS dark-mode toggle).
     /// No-op when the resolved theme is unchanged.
@@ -192,30 +200,12 @@ public:
     /// `std::runtime_error` on rejection.
     [[nodiscard]] static QString SanitiseThemeName(const QString &name);
 
-    /// True iff a Force-mode `QStyleHints::colorScheme` override
-    /// is currently held. Exposed as a public instance method so
-    /// tests can exercise the Force/Auto state machine without
-    /// build-flag gating.
-    [[nodiscard]] bool IsColorSchemeForcedForTest() const noexcept;
-
-    /// Pin the cached OS colour scheme. Pass
-    /// `Qt::ColorScheme::Unknown` to release the pin. Test hook
-    /// for the Auto-mode resolver; production code lets
-    /// `QStyleHints::colorSchemeChanged` drive the cache.
-    void SetOsColorSchemeForTest(Qt::ColorScheme scheme) noexcept;
-
 signals:
     /// Emitted when the resolved active theme changes. Receivers
     /// should refresh per-cell brushes and table chrome.
     void themeChanged();
 
 private:
-    /// Slot for `QStyleHints::colorSchemeChanged`. Caches the
-    /// OS-reported scheme. Skipped during our own apply path and
-    /// while a Force override is held (Qt then reports our forced
-    /// value, not the OS).
-    void OnPlatformColorSchemeChanged(Qt::ColorScheme scheme);
-
     /// Take over the theme preference and apply it.
     void SetActiveSelection(const QString &nameOrAuto);
 
@@ -322,11 +312,6 @@ private:
     /// `MainWindow::event` -> `Reevaluate`.
     bool mApplyingTheme = false;
 
-    /// True while we hold a Force-mode `QStyleHints::colorScheme`
-    /// override. Qt has no way to query this, so we track it
-    /// ourselves.
-    bool mColorSchemeForced = false;
-
     /// Process style/font captured at the first `LoadConfiguration`,
     /// before any theme runs. Restored when a theme omits the
     /// corresponding `app.*` field, so switching themes reverts
@@ -335,16 +320,8 @@ private:
     QString mStartupStyleName;
     QFont mStartupFont;
 
-    /// Test hook: when true, production code skips refreshing
-    /// `mOsColorScheme` from `QStyleHints`, trusting the test's
-    /// faked value instead. Always false in production paths
-    /// because `SetOsColorSchemeForTest` is the only setter.
-    bool mOsColorSchemeLocked = false;
-
-    /// Cached OS-reported colour scheme. Seeded at startup,
-    /// refreshed by `colorSchemeChanged` (outside Force mode) and
-    /// after `unsetColorScheme()`. The Auto picker reads this --
-    /// never `qApp->palette()` -- so a Force-mode palette we
-    /// pushed can't mislead the next Auto resolution.
-    Qt::ColorScheme mOsColorScheme = Qt::ColorScheme::Unknown;
+    /// The Auto picker reads the scheme from here -- never from
+    /// `qApp->palette()` -- so a palette we pushed can't mislead the
+    /// next Auto resolution.
+    std::unique_ptr<SystemColorScheme> mSystemColorScheme;
 };

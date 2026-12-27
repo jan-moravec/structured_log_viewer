@@ -16,7 +16,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QGuiApplication>
 #include <QLatin1String>
 #include <QPalette>
 #include <QSaveFile>
@@ -25,7 +24,6 @@
 #include <QStringList>
 #include <QStyle>
 #include <QStyleFactory>
-#include <QStyleHints>
 #include <QTextStream>
 #include <QUrl>
 #include <QVariant>
@@ -382,8 +380,13 @@ std::optional<loglib::Theme> ParseFileToTheme(const QString &path)
 
 } // namespace
 
-ThemeControl::ThemeControl(const AppSettings &settings, QObject *parent)
-    : QObject(parent), mSettings(settings), mHighContrast(settings.HighContrastLevels())
+ThemeControl::ThemeControl(
+    const AppSettings &settings, std::unique_ptr<SystemColorScheme> systemColorScheme, QObject *parent
+)
+    : QObject(parent),
+      mSettings(settings),
+      mHighContrast(settings.HighContrastLevels()),
+      mSystemColorScheme(std::move(systemColorScheme))
 {
     LoadConfiguration();
     connect(&mSettings, &AppSettings::themeChanged, this, &ThemeControl::SetActiveSelection);
@@ -409,22 +412,6 @@ void ThemeControl::Reevaluate()
 bool ThemeControl::IsApplyingTheme() const noexcept
 {
     return mApplyingTheme;
-}
-
-void ThemeControl::OnPlatformColorSchemeChanged(Qt::ColorScheme scheme)
-{
-    // Skip self-induced changes from `set/unsetColorScheme`.
-    if (mApplyingTheme)
-    {
-        return;
-    }
-    // While a Force override is held, Qt reports our forced value
-    // here, not the OS's -- caching it would defeat the cache.
-    if (mColorSchemeForced)
-    {
-        return;
-    }
-    mOsColorScheme = scheme;
 }
 
 void ThemeControl::ReloadAll()
@@ -772,25 +759,11 @@ void ThemeControl::SaveUserTheme(const QString &name, loglib::Theme theme)
     }
 }
 
-bool ThemeControl::IsColorSchemeForcedForTest() const noexcept
-{
-    return mColorSchemeForced;
-}
-
-void ThemeControl::SetOsColorSchemeForTest(Qt::ColorScheme scheme) noexcept
-{
-    mOsColorScheme = scheme;
-    // `Unknown` releases the pin and re-enables refreshes from
-    // `QStyleHints::colorScheme()`.
-    mOsColorSchemeLocked = (scheme != Qt::ColorScheme::Unknown);
-}
-
 void ThemeControl::LoadConfiguration()
 {
-    // Capture style/font/OS-scheme defaults before any apply
+    // Capture the style and font defaults before any apply
     // mutates them, so themes that omit those fields can revert
-    // cleanly. Must run before the first `ApplyColorSchemeHint`
-    // so `mOsColorScheme` records the unforced OS value.
+    // cleanly.
     if (!mStartupCaptured)
     {
         if (qApp->style() != nullptr)
@@ -798,17 +771,6 @@ void ThemeControl::LoadConfiguration()
             mStartupStyleName = StyleName(qApp->style());
         }
         mStartupFont = qApp->font();
-        if (const QStyleHints *hints = QGuiApplication::styleHints(); hints != nullptr)
-        {
-            mOsColorScheme = hints->colorScheme();
-            connect(
-                hints,
-                &QStyleHints::colorSchemeChanged,
-                this,
-                &ThemeControl::OnPlatformColorSchemeChanged,
-                Qt::UniqueConnection
-            );
-        }
         mStartupCaptured = true;
     }
 
@@ -928,26 +890,13 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     }
     if (!found)
     {
-        // Auto: pick by cached OS scheme. If we still hold a
-        // Force-mode override, release it and refresh the cache
-        // first -- Qt suppresses OS scheme updates while an
-        // override is active, so the cache can be stale.
-        if (mColorSchemeForced)
-        {
-            if (QStyleHints *hints = QGuiApplication::styleHints(); hints != nullptr)
-            {
-                const bool wasApplying = mApplyingTheme;
-                mApplyingTheme = true;
-                hints->unsetColorScheme();
-                mColorSchemeForced = false;
-                if (!mOsColorSchemeLocked)
-                {
-                    mOsColorScheme = hints->colorScheme();
-                }
-                mApplyingTheme = wasApplying;
-            }
-        }
-        const bool osDark = (mOsColorScheme == Qt::ColorScheme::Dark);
+        // Auto: pick by the scheme of the desktop. Release a pin of
+        // the previous theme first, because it hides that scheme.
+        const bool wasApplying = mApplyingTheme;
+        mApplyingTheme = true;
+        mSystemColorScheme->Release();
+        mApplyingTheme = wasApplying;
+        const bool osDark = (mSystemColorScheme->Current() == Qt::ColorScheme::Dark);
         const QString desiredName =
             osDark ? QString::fromLatin1(BUILTIN_DARK_NAME) : QString::fromLatin1(BUILTIN_LIGHT_NAME);
         if (const auto it = mIndex.find(desiredName); it != mIndex.end())
@@ -975,7 +924,7 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     const bool unchanged = (newName == mActiveName);
 
     // A Force<->Auto flip with the same resolved name still needs
-    // `ApplyColorSchemeHint` to pin/unpin `QStyleHints::colorScheme`.
+    // `ApplyColorSchemeHint` to pin or release the scheme of the desktop.
     const bool selectionModeChanged = mActiveSelection.isEmpty() != mAppliedSelection.isEmpty();
 
     // Skip the re-apply when the resolved name is unchanged --
@@ -1091,51 +1040,16 @@ void ThemeControl::ApplyTheme(const loglib::Theme &theme)
     mApplyingTheme = false;
 }
 
-void ThemeControl::ApplyColorSchemeHint([[maybe_unused]] const loglib::Theme &theme)
+void ThemeControl::ApplyColorSchemeHint(const loglib::Theme &theme)
 {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    QStyleHints *hints = QGuiApplication::styleHints();
-    if (hints == nullptr)
-    {
-        return;
-    }
-
-    // Auto mode: drop the override so Qt tracks the OS again.
-    // Leaving the scheme unset is what lets later OS flips fire
-    // `colorSchemeChanged`.
+    // Auto mode leaves the scheme unset, so that Qt tracks the
+    // desktop and reports when it changes.
     if (mActiveSelection.isEmpty())
     {
-        if (mColorSchemeForced)
-        {
-            hints->unsetColorScheme();
-            mColorSchemeForced = false;
-            if (!mOsColorSchemeLocked)
-            {
-                mOsColorScheme = hints->colorScheme();
-            }
-        }
+        mSystemColorScheme->Release();
         return;
     }
-
-    // Force mode: snapshot the OS scheme *before* installing the
-    // override -- afterwards Qt reports our forced value, so the
-    // next Auto resolution would lose the real OS state.
-    if (!mColorSchemeForced)
-    {
-        if (!mOsColorSchemeLocked)
-        {
-            mOsColorScheme = hints->colorScheme();
-        }
-    }
-
-    const Qt::ColorScheme target =
-        (theme.kind == loglib::ThemeKind::Dark) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light;
-    if (!mColorSchemeForced || hints->colorScheme() != target)
-    {
-        hints->setColorScheme(target);
-        mColorSchemeForced = true;
-    }
-#endif
+    mSystemColorScheme->Pin(theme.kind == loglib::ThemeKind::Dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
 }
 
 void ThemeControl::ApplyPalette(const loglib::Theme &theme)

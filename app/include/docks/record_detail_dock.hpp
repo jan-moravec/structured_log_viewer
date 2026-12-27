@@ -97,18 +97,6 @@ protected:
      */
     void closeEvent(QCloseEvent *event) override;
 
-#ifdef LOGAPP_BUILD_TESTING
-public:
-    /**
-     * @brief Returns the number of model refreshes for tests.
-     * @return Refresh invocation count.
-     */
-    [[nodiscard]] int RefreshCountForTest() const noexcept
-    {
-        return mRefreshCount;
-    }
-#endif
-
 private:
     void RefreshFromModel();
     void OnOpenInNewWindowRequested();
@@ -143,7 +131,4 @@ private:
 
     // Session whose record-detail state is currently mirrored.
     QPointer<LogSession> mBoundSession;
-#ifdef LOGAPP_BUILD_TESTING
-    int mRefreshCount = 0;
-#endif
 };

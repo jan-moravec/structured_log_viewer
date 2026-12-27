@@ -174,6 +174,8 @@ set(PROJECT_SOURCES
     include/theme/dark_outline_style.hpp
     src/theme/icon_loader.cpp
     include/theme/icon_loader.hpp
+    src/theme/system_color_scheme.cpp
+    include/theme/system_color_scheme.hpp
     src/theme/theme_control.cpp
     include/theme/theme_control.hpp
     src/settings/app_settings.cpp

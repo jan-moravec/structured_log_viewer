@@ -9,6 +9,7 @@
 #include "support/qstring_path.hpp"
 #include "support/time_zones.hpp"
 #include "support/uuid_utils.hpp"
+#include "views/record_detail_widget.hpp"
 #include "window/session_tabs.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -274,7 +275,7 @@ int AppTestBase::StreamFixtureForColumnTests()
     return ColumnByHeader(*model, QStringLiteral("category"));
 }
 
-int AppTestBase::StreamFixtureWithTimeColumnForRowMenuTests()
+int AppTestBase::StreamFixtureWithTimeColumnForRowMenuTests(const std::array<int, 3> &seconds)
 {
     auto *model = mWindow->activeSession()->Model();
     Q_ASSERT(model != nullptr);
@@ -282,10 +283,11 @@ int AppTestBase::StreamFixtureWithTimeColumnForRowMenuTests()
     // Use explicit `+00:00` offsets: streaming time-promotion picks
     // them up reliably with only three rows. The `Z` suffix would
     // type the column as Time but leave the value as a raw string.
+    const QString line = QStringLiteral(R"({"timestamp":"2024-04-28T10:00:0%1+00:00","msg":"%2"})");
     const QStringList lines{
-        QStringLiteral(R"({"timestamp":"2024-04-28T10:00:01+00:00","msg":"first"})"),
-        QStringLiteral(R"({"timestamp":"2024-04-28T10:00:02+00:00","msg":"second"})"),
-        QStringLiteral(R"({"timestamp":"2024-04-28T10:00:03+00:00","msg":"third"})"),
+        line.arg(seconds[0]).arg(QStringLiteral("first")),
+        line.arg(seconds[1]).arg(QStringLiteral("second")),
+        line.arg(seconds[2]).arg(QStringLiteral("third")),
     };
     const TempJsonFile fixture(lines);
 
@@ -412,6 +414,18 @@ void AppTestBase::cleanup()
     mWindow = nullptr;
     // The theme controller must outlive the window during teardown.
     mTheme.reset();
+}
+
+void MarkRecordDetails(const RecordDetailDock &dock)
+{
+    RecordDetailContent mark;
+    mark.placeholderText = QStringLiteral("not refreshed");
+    dock.Widget()->SetContent(mark);
+}
+
+bool AreRecordDetailsMarked(const RecordDetailDock &dock)
+{
+    return dock.Widget()->Content().placeholderText == QStringLiteral("not refreshed");
 }
 
 void SaveLayoutForTest(const LogModel &model, const std::string &path)

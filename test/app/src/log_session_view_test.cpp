@@ -196,14 +196,15 @@ private slots:
 
     static void TestClearGotoStickyInputsResetsLatchedValue()
     {
-        // Seed through the test seam to avoid requiring a populated
-        // model with a timestamp column.
-        auto session = std::make_unique<LogSession>(TestSettings());
-        auto view = std::make_unique<LogSessionView>(session.get());
-        view->SetLastGotoTimestampInputForTest(QStringLiteral("2024-04-28T10:00:02+00:00"));
-        QCOMPARE(view->LastGotoTimestampInput(), QStringLiteral("2024-04-28T10:00:02+00:00"));
-        view->ClearGotoStickyInputs();
-        QCOMPARE(view->LastGotoTimestampInput(), QString());
+        TestTab tab;
+        QVERIFY(
+            tab.Open("{\"timestamp\":\"2024-04-28T10:00:01+00:00\"}\n{\"timestamp\":\"2024-04-28T10:00:02+00:00\"}\n")
+        );
+        const QString input = QStringLiteral("2024-04-28T10:00:02+00:00");
+        tab.view.ExecuteGotoTimestamp(input, std::chrono::system_clock::now());
+        QCOMPARE(tab.view.LastGotoTimestampInput(), input);
+        tab.view.ClearGotoStickyInputs();
+        QCOMPARE(tab.view.LastGotoTimestampInput(), QString());
     }
 
     // Empty-session jump behavior.

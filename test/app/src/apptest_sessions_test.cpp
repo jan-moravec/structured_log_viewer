@@ -1211,8 +1211,7 @@ private slots:
         const QString socketName =
             QStringLiteral("slv-fwd-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
 
-        SingleInstanceGuard primary;
-        primary.SetSocketNameForTest(socketName);
+        SingleInstanceGuard primary(socketName);
         QVERIFY(primary.TryAcquire({}, /*allowNewInstance=*/false));
 
         QSignalSpy spy(&primary, &SingleInstanceGuard::openWindowRequested);
@@ -1265,8 +1264,7 @@ private slots:
         const QString socketName =
             QStringLiteral("slv-new-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
 
-        SingleInstanceGuard primary;
-        primary.SetSocketNameForTest(socketName);
+        SingleInstanceGuard primary(socketName);
         QVERIFY(primary.TryAcquire({}, /*allowNewInstance=*/false));
 
         const QSignalSpy spy(&primary, &SingleInstanceGuard::openWindowRequested);
@@ -1274,8 +1272,7 @@ private slots:
 
         // allowNewInstance skips forwarding; the primary's spy
         // must stay empty.
-        SingleInstanceGuard secondary;
-        secondary.SetSocketNameForTest(socketName);
+        SingleInstanceGuard secondary(socketName);
         const bool acquired = secondary.TryAcquire({QStringLiteral("dummy.json")}, /*allowNewInstance=*/true);
         QVERIFY2(acquired, "new-instance launch must take primary role even when forwarding is suppressed");
 
@@ -1297,8 +1294,7 @@ private slots:
         const QString socketName =
             QStringLiteral("slv-mag-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
 
-        SingleInstanceGuard primary;
-        primary.SetSocketNameForTest(socketName);
+        SingleInstanceGuard primary(socketName);
         QVERIFY(primary.TryAcquire({}, /*allowNewInstance=*/false));
 
         const QSignalSpy spy(&primary, &SingleInstanceGuard::openWindowRequested);
@@ -1338,8 +1334,7 @@ private slots:
         const QString socketName =
             QStringLiteral("slv-ver-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
 
-        SingleInstanceGuard primary;
-        primary.SetSocketNameForTest(socketName);
+        SingleInstanceGuard primary(socketName);
         QVERIFY(primary.TryAcquire({}, /*allowNewInstance=*/false));
 
         const QSignalSpy spy(&primary, &SingleInstanceGuard::openWindowRequested);
@@ -1379,8 +1374,7 @@ private slots:
         const QString socketName =
             QStringLiteral("slv-big-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
 
-        SingleInstanceGuard primary;
-        primary.SetSocketNameForTest(socketName);
+        SingleInstanceGuard primary(socketName);
         QVERIFY(primary.TryAcquire({}, /*allowNewInstance=*/false));
 
         const QSignalSpy spy(&primary, &SingleInstanceGuard::openWindowRequested);
@@ -1413,8 +1407,7 @@ private slots:
         const QString socketName =
             QStringLiteral("slv-cap-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
 
-        SingleInstanceGuard primary;
-        primary.SetSocketNameForTest(socketName);
+        SingleInstanceGuard primary(socketName);
         QVERIFY(primary.TryAcquire({}, /*allowNewInstance=*/false));
 
         QSignalSpy spy(&primary, &SingleInstanceGuard::openWindowRequested);
@@ -1491,8 +1484,7 @@ private slots:
         const QString socketName =
             QStringLiteral("slv-flag-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
 
-        SingleInstanceGuard primary;
-        primary.SetSocketNameForTest(socketName);
+        SingleInstanceGuard primary(socketName);
         QVERIFY(primary.TryAcquire({}, /*allowNewInstance=*/false));
 
         QSignalSpy spy(&primary, &SingleInstanceGuard::openWindowRequested);
@@ -1547,8 +1539,7 @@ private slots:
         const QString socketName =
             QStringLiteral("slv-legacy-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
 
-        SingleInstanceGuard primary;
-        primary.SetSocketNameForTest(socketName);
+        SingleInstanceGuard primary(socketName);
         QVERIFY(primary.TryAcquire({}, /*allowNewInstance=*/false));
 
         QSignalSpy spy(&primary, &SingleInstanceGuard::openWindowRequested);
@@ -1644,8 +1635,7 @@ private slots:
         const QString socketName =
             QStringLiteral("slv-idle-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
 
-        SingleInstanceGuard primary;
-        primary.SetSocketNameForTest(socketName);
+        SingleInstanceGuard primary(socketName);
         QVERIFY(primary.TryAcquire({}, /*allowNewInstance=*/false));
 
         QSignalSpy spy(&primary, &SingleInstanceGuard::openWindowRequested);
@@ -3062,33 +3052,6 @@ private slots:
 
         TestSettings().SetRestoreLastSession(true);
         QVERIFY(TestSettings().RestoreLastSession());
-    }
-
-    // `SetSocketNameForTest` after `TryAcquire` must early-return
-    // (debug: `Q_ASSERT`; release: qWarning + ignore) so the
-    // original binding stays intact.
-    void TestSingleInstanceSetSocketNameForTestIgnoredAfterAcquire()
-    {
-        const QString originalName =
-            QStringLiteral("slv-orig-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
-
-        SingleInstanceGuard primary;
-        primary.SetSocketNameForTest(originalName);
-        QVERIFY(primary.TryAcquire({}, /*allowNewInstance=*/false));
-
-        // Release-only: debug `Q_ASSERT` fires before the early
-        // return, so skip the rebind attempt in debug builds.
-#ifdef QT_NO_DEBUG
-        const QString divertName =
-            QStringLiteral("slv-div-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
-        primary.SetSocketNameForTest(divertName);
-
-        // The divert-name secondary becomes its own primary
-        // because the original primary is still bound elsewhere.
-        SingleInstanceGuard divertSecondary;
-        divertSecondary.SetSocketNameForTest(divertName);
-        QVERIFY(divertSecondary.TryAcquire({}, /*allowNewInstance=*/false));
-#endif
     }
 };
 
