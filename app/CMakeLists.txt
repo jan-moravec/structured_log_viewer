@@ -11,7 +11,14 @@ set(CMAKE_AUTORCC ON)
 find_package(Qt6 6.1 REQUIRED COMPONENTS Widgets Network Svg)
 
 set(PROJECT_SOURCES
+    src/application/application.cpp
+    include/application/application.hpp
+    src/application/cli_parser.cpp
     include/application/cli_parser.hpp
+    src/application/diagnostics_log.cpp
+    include/application/diagnostics_log.hpp
+    src/application/file_open_events.cpp
+    include/application/file_open_events.hpp
     src/application/single_instance_guard.cpp
     include/application/single_instance_guard.hpp
     src/application/window_registry.cpp
@@ -167,6 +174,8 @@ set(PROJECT_SOURCES
     include/theme/dark_outline_style.hpp
     src/theme/icon_loader.cpp
     include/theme/icon_loader.hpp
+    src/theme/system_color_scheme.cpp
+    include/theme/system_color_scheme.hpp
     src/theme/theme_control.cpp
     include/theme/theme_control.hpp
     src/settings/app_settings.cpp

@@ -29,7 +29,6 @@ void WindowRegistry::Add(MainWindow *window)
 {
     window->setAttribute(Qt::WA_DeleteOnClose);
     mEntries.push_back({.window = window, .isClosed = false, .snapshot = {}});
-    connect(window, &MainWindow::windowOpened, this, &WindowRegistry::Add);
     connect(
         window, &MainWindow::windowClosed, this, [this, window](const logapp::persistence::WorkspaceWindow &snapshot) {
             OnWindowClosed(window, snapshot);

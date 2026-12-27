@@ -283,14 +283,6 @@ public:
      */
     [[nodiscard]] bool TimestampsAreMonotonic() const noexcept;
 
-#ifdef LOGAPP_BUILD_TESTING
-    /** @brief Makes the timestamps count as out of order, so a test needs no log that really is. */
-    void ForceNonMonotonicTimestampsForTest() noexcept
-    {
-        mTimestampsMonotonic = false;
-    }
-#endif
-
     /** @brief Returns UTF-8 text the way a cell shows it, on one line and without repeated spaces. */
     static QString ConvertToSingleLineCompactQString(std::string_view bytes);
 

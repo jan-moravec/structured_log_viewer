@@ -13,6 +13,7 @@
 #include "session/log_session.hpp"
 #include "support/time_zones.hpp"
 #include "test_window.hpp"
+#include "theme/theme_control.hpp"
 #include "views/histogram_widget.hpp"
 #include "window/main_window.hpp"
 #include "window/session_opener.hpp"
@@ -209,7 +210,7 @@ void ExpectAnchorBucketsChanged(QSignalSpy &spy)
     QVERIFY2(spy.wait(60000), "anchorBucketsChanged must arrive after an anchor mutation");
 }
 
-// Drive `MainWindow::OpenFilesForTest` and wait for
+// Open the file in the window and wait for
 // `LogModel::streamingFinished` (mirrors the `apptest` idiom).
 void OpenFixtureInMainWindow(MainWindow &window, const HistogramFixture &fixture)
 {
@@ -356,8 +357,7 @@ private slots:
     }
 
     /// Idle: data loaded, no hover -> details strip shows the plot
-    /// summary. Guards against a stale `mLastHoverBucket` leaving
-    /// hover text visible without a pointer on the widget.
+    /// summary, not hover text without a pointer on the widget.
     static void TestIdleDetailsShowsPlotSummary()
     {
         LogModel model;
@@ -370,15 +370,13 @@ private slots:
 
         // No hover dispatched -> idle mode. Plot summary starts with
         // `bucket:` and lists the row count.
-        QCOMPARE(widget.LastHoverBucketForTest(), -1);
-        const QString details = widget.DetailsTextForTest();
+        const QString details = widget.DetailsText();
         QVERIFY2(details.startsWith(QStringLiteral("bucket:")), qPrintable(details));
         QVERIFY2(details.contains(QStringLiteral("rows:")), qPrintable(details));
     }
 
     /// Hover: pointing at a populated bar switches the details strip
-    /// to the hovered-bucket format. `mLastHoverBucket` is the
-    /// observable latch.
+    /// to the hovered-bucket format.
     static void TestHoverUpdatesDetailsLine()
     {
         LogModel model;
@@ -396,9 +394,8 @@ private slots:
         const QPoint centre(widget.width() / 2, widget.height() / 2);
         QMouseEvent hover(QEvent::MouseMove, centre, widget.mapToGlobal(centre), Qt::NoButton, Qt::NoButton, {});
         QApplication::sendEvent(&widget, &hover);
-        QVERIFY2(widget.LastHoverBucketForTest() >= 0, "hover over a populated bar must latch a visual-column index");
 
-        const QString details = widget.DetailsTextForTest();
+        const QString details = widget.DetailsText();
         // Hover format: "total:" plus at least one canonical
         // "<Level>: <count>" fragment. `CanonicalLevelName`
         // capitalises the level (e.g. "Info: 5").
@@ -412,14 +409,11 @@ private slots:
             !details.startsWith(QStringLiteral("bucket:")), "hover format must not fall back to the plot-summary prefix"
         );
 
-        // Dedup: a follow-up move inside the same bar mustn't
-        // flip the cached column index. A regression here would
-        // spuriously flip through -1 on every mouse motion.
-        const int firstColumn = widget.LastHoverBucketForTest();
+        // A follow-up move inside the same bar keeps its text.
         const QPoint nudge(centre.x() + 1, centre.y());
         QMouseEvent tinyMove(QEvent::MouseMove, nudge, widget.mapToGlobal(nudge), Qt::NoButton, Qt::NoButton, {});
         QApplication::sendEvent(&widget, &tinyMove);
-        QCOMPARE(widget.LastHoverBucketForTest(), firstColumn);
+        QCOMPARE(widget.DetailsText(), details);
     }
 
     /// `leaveEvent` resets the hover cache so the details strip
@@ -441,17 +435,11 @@ private slots:
         const QPoint centre(widget.width() / 2, widget.height() / 2);
         QMouseEvent hover(QEvent::MouseMove, centre, widget.mapToGlobal(centre), Qt::NoButton, Qt::NoButton, {});
         QApplication::sendEvent(&widget, &hover);
-        QVERIFY(widget.LastHoverBucketForTest() >= 0);
-        QVERIFY(!widget.DetailsTextForTest().startsWith(QStringLiteral("bucket:")));
+        QVERIFY(!widget.DetailsText().startsWith(QStringLiteral("bucket:")));
 
         QEvent leave(QEvent::Leave);
         QApplication::sendEvent(&widget, &leave);
-        // Cache reset is the signal that `leaveEvent` ran; the
-        // details text then falls through to the plot summary.
-        QCOMPARE(widget.LastHoverBucketForTest(), -1);
-        QVERIFY2(
-            widget.DetailsTextForTest().startsWith(QStringLiteral("bucket:")), qPrintable(widget.DetailsTextForTest())
-        );
+        QVERIFY2(widget.DetailsText().startsWith(QStringLiteral("bucket:")), qPrintable(widget.DetailsText()));
     }
 
     /// A click on the widget with populated data emits
@@ -892,7 +880,8 @@ private slots:
         AnchorManager anchors;
         LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
         HistogramModel hm(&model, /*anchors=*/&anchors);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        ThemeControl theme(TestSettings());
+        HistogramWidget widget(&hm, &theme);
 
         // 120 buckets against a ~40 px plot width forces stride >= 3.
         constexpr int ROWS = 120;
@@ -902,9 +891,9 @@ private slots:
         hm.SetBucketSize(loglib::HistogramBucketSize::OneSecond);
         QCOMPARE(hm.Index().Buckets().size(), static_cast<std::size_t>(ROWS));
 
-        // Anchor mid-way so the fold has to absorb it into an
-        // interior visual column.
-        constexpr int TARGET_ROW = 60;
+        // Anchor mid-way, in a bucket that is not the first of its
+        // visual column, so the fold has to absorb it.
+        constexpr int TARGET_ROW = 61;
         constexpr std::uint8_t TARGET_SLOT = 2;
         const auto key = model.Anchors().KeyOf(TARGET_ROW);
         QVERIFY(key.has_value());
@@ -916,24 +905,28 @@ private slots:
         // Small widget -> narrow plot -> stride > 1.
         widget.resize(60, 100);
         QCoreApplication::processEvents();
-        // Force one paint so any lazy layout state is primed and the
-        // mask helper is exercised (stride is computed live from
-        // `width()`, so the resize alone would suffice).
-        widget.repaint();
+        const QRect strip = widget.AnchorTickRect();
+        QVERIFY(!strip.isEmpty());
 
-        // Find the visual column carrying the anchor bit. Paint uses
-        // the same fold, so this proves paint sees the anchor.
-        bool foundAnchoredColumn = false;
-        for (std::size_t col = 0; std::cmp_less(col, widget.width()); ++col)
+        const QImage withAnchor = widget.grab(strip).toImage();
+
+        // Clicks along the strip find the anchor in one column.
+        const QSignalSpy clickSpy(&widget, &HistogramWidget::anchorClicked);
+        for (int x = strip.left(); x <= strip.right(); ++x)
         {
-            const auto mask = widget.VisualColumnAnchorMaskForTest(col);
-            if (mask.test(TARGET_SLOT))
-            {
-                foundAnchoredColumn = true;
-                break;
-            }
+            QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, QPoint(x, strip.center().y()));
         }
-        QVERIFY2(foundAnchoredColumn, "stride>1 fold must preserve the anchor bit in some visual column");
+        QVERIFY2(!clickSpy.isEmpty(), "a column that merges several buckets must keep their anchor");
+        QVERIFY(clickSpy.size() < strip.width());
+        for (const QList<QVariant> &click : clickSpy)
+        {
+            QCOMPARE(click.value(0).toInt(), TARGET_ROW);
+        }
+
+        QSignalSpy removeSpy(&hm, &HistogramModel::anchorBucketsChanged);
+        anchors.RemoveAnchor(*key);
+        ExpectAnchorBucketsChanged(removeSpy);
+        QVERIFY2(widget.grab(strip).toImage() != withAnchor, "the merged column must paint the tick of the anchor");
     }
 
     /// Clicking on the anchor tick strip routes to `anchorClicked`
@@ -966,12 +959,12 @@ private slots:
         widget.resize(600, 100);
         QCoreApplication::processEvents();
 
-        const QRect tickRect = widget.AnchorTickRectForTest();
+        const QRect tickRect = widget.AnchorTickRect();
         QVERIFY2(tickRect.height() > 0, "AnchorTickRect must be non-empty when an anchor exists");
 
         // Click on the tick strip inside the anchored column.
         // At stride 1, column N is raw bucket N.
-        const QRect plotRect = widget.PlotRectForTest();
+        const QRect plotRect = widget.PlotRect();
         const double columnWidth = static_cast<double>(plotRect.width()) / static_cast<double>(ROWS);
         const int columnX = plotRect.left() + static_cast<int>((TARGET_ROW + 0.5) * columnWidth);
         const int tickY = tickRect.top() + (tickRect.height() / 2);
@@ -1024,7 +1017,7 @@ private slots:
 
         // Mid-plot click sits well below the ~10 px tick strip, so
         // the bar-click path should win.
-        const QRect plotRect = widget.PlotRectForTest();
+        const QRect plotRect = widget.PlotRect();
         const QPoint bar(plotRect.center());
 
         const QSignalSpy anchorSpy(&widget, &HistogramWidget::anchorClicked);
@@ -1056,7 +1049,7 @@ private slots:
         WaitForBucketsChanged(hm);
 
         widget.resize(400, 120);
-        const QRect plotBefore = widget.PlotRectForTest();
+        const QRect plotBefore = widget.PlotRect();
         QVERIFY(plotBefore.height() > 0);
 
         const auto key = model.Anchors().KeyOf(3);
@@ -1066,12 +1059,12 @@ private slots:
         ExpectAnchorBucketsChanged(anchorSpy);
         QVERIFY(hm.HasAnchorTicks());
 
-        const QRect plotAfter = widget.PlotRectForTest();
+        const QRect plotAfter = widget.PlotRect();
         QCOMPARE(plotAfter, plotBefore);
     }
 
     /// Without an anchor, the tick strip reserves no pixels. Compares
-    /// `AnchorTickStripHeightForTest()` against three baselines: no
+    /// the height of `AnchorTickRect()` for three cases: no
     /// anchor manager, empty manager, streamed rows but no anchors.
     static void TestAnchorTickHiddenWithoutAnchors()
     {
@@ -1080,7 +1073,7 @@ private slots:
         HistogramModel hmBaseline(&modelBaseline, /*anchors=*/nullptr);
         HistogramWidget widgetBaseline(&hmBaseline, /*theme=*/nullptr);
         widgetBaseline.resize(400, 120);
-        const int baselineHeight = widgetBaseline.AnchorTickStripHeightForTest();
+        const int baselineHeight = widgetBaseline.AnchorTickRect().height();
         QCOMPARE(baselineHeight, 0);
 
         // Empty anchor manager wired: same layout as the baseline.
@@ -1089,7 +1082,7 @@ private slots:
         HistogramModel hmEmpty(&modelWithEmptyAnchors, /*anchors=*/&emptyAnchors);
         HistogramWidget widgetEmpty(&hmEmpty, /*theme=*/nullptr);
         widgetEmpty.resize(400, 120);
-        QCOMPARE(widgetEmpty.AnchorTickStripHeightForTest(), 0);
+        QCOMPARE(widgetEmpty.AnchorTickRect().height(), 0);
 
         // Rows streamed in but no anchors -> strip stays collapsed.
         AnchorManager streamedAnchors;
@@ -1100,7 +1093,7 @@ private slots:
         const HistogramFixture fixture(10, /*stepSeconds=*/1);
         StreamJsonInto(modelStreamed, fixture);
         WaitForBucketsChanged(hmStreamed);
-        QCOMPARE(widgetStreamed.AnchorTickStripHeightForTest(), 0);
+        QCOMPARE(widgetStreamed.AnchorTickRect().height(), 0);
     }
 };
 

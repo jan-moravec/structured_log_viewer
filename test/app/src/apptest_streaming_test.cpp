@@ -20,6 +20,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "row_rules.hpp"
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "settings/app_settings.hpp"
@@ -1358,11 +1359,10 @@ private slots:
     {
         const auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY2(pill != nullptr, "log table view must construct the jump-to-tail pill");
         QVERIFY2(pill->isHidden(), "pill must be hidden on a fresh idle window");
         QCOMPARE(pill->Count(), 0);
-        QCOMPARE(tableView->PendingNewRowsForTest(), 0);
     }
 
     // While the user is at the tail edge, inserted rows must not
@@ -1373,7 +1373,7 @@ private slots:
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -1390,7 +1390,6 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 10);
 
-        QCOMPARE(tableView->PendingNewRowsForTest(), 0);
         QCOMPARE(pill->Count(), 0);
         QVERIFY2(pill->isHidden(), "pill must stay hidden while the user sits at the tail edge");
 
@@ -1408,7 +1407,7 @@ private slots:
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -1436,7 +1435,6 @@ private slots:
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 31, 7, /*declareNewKey=*/false));
         QCoreApplication::processEvents();
 
-        QCOMPARE(tableView->PendingNewRowsForTest(), 7);
         QCOMPARE(pill->Count(), 7);
         QVERIFY2(!pill->isHidden(), "pill must be un-hidden after a scroll-away + batch");
 
@@ -1451,7 +1449,7 @@ private slots:
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -1472,12 +1470,10 @@ private slots:
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 21, 3, /*declareNewKey=*/false));
         QCoreApplication::processEvents();
-        QCOMPARE(tableView->PendingNewRowsForTest(), 3);
         QCOMPARE(pill->Count(), 3);
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 24, 5, /*declareNewKey=*/false));
         QCoreApplication::processEvents();
-        QCOMPARE(tableView->PendingNewRowsForTest(), 8);
         QCOMPARE(pill->Count(), 8);
 
         model->EndStreaming(false);
@@ -1491,7 +1487,7 @@ private slots:
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -1520,7 +1516,6 @@ private slots:
         vbar->triggerAction(QAbstractSlider::SliderToMaximum);
         QCoreApplication::processEvents();
 
-        QCOMPARE(tableView->PendingNewRowsForTest(), 0);
         QCOMPARE(pill->Count(), 0);
 
         model->EndStreaming(false);
@@ -1538,7 +1533,7 @@ private slots:
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
-        JumpToTailPill *pill = tableView->TailPillForTest();
+        JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         // The host slot gates the Follow re-engage on
@@ -1589,7 +1584,6 @@ private slots:
         QCOMPARE(jumpSpy.count(), 1);
         // `JumpToNewestRow` scrolls back to the bottom; the
         // at-tail transition fires `ResetPendingNewRows`.
-        QCOMPARE(tableView->PendingNewRowsForTest(), 0);
         QCOMPARE(pill->Count(), 0);
         // Follow newest must be re-engaged: the pill click is
         // "catch me up", not "show the tail once and then fall
@@ -1645,7 +1639,7 @@ private slots:
     {
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         QCOMPARE(tableView->GetTailEdge(), LogTableView::TailEdge::Bottom);
@@ -1669,7 +1663,7 @@ private slots:
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -1693,7 +1687,6 @@ private slots:
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 31, 5, /*declareNewKey=*/false));
         QCoreApplication::processEvents();
-        QCOMPARE(tableView->PendingNewRowsForTest(), 5);
         QCOMPARE(pill->Count(), 5);
 
         // Park the scrollbar in the middle so neither tail edge
@@ -1703,20 +1696,11 @@ private slots:
         // clamped the range to Qt's computed layout.
         vbar->setRange(0, 1000);
         vbar->setValue(500);
-        QVERIFY2(
-            !tableView->AtTailEdgeForTest(),
-            "precondition: mid-scroll viewport must not be at the Bottom tail edge before the flip"
-        );
 
         tableView->SetTailEdge(LogTableView::TailEdge::Top);
 
         QCOMPARE(pill->Direction(), JumpToTailPill::ArrowDirection::Up);
-        QVERIFY2(
-            !tableView->AtTailEdgeForTest(),
-            "sanity: mid-scroll viewport must not be at the Top tail edge either, so the at-tail "
-            "branch of the reset gate cannot mask a missing edge-flip branch"
-        );
-        QCOMPARE(tableView->PendingNewRowsForTest(), 0);
+        QCOMPARE(vbar->value(), 500);
         QCOMPARE(pill->Count(), 0);
 
         model->EndStreaming(false);
@@ -1764,7 +1748,7 @@ private slots:
                 std::optional<double>{},
                 std::optional<double>{25.5}
             );
-            filterModel->SetFilterRules(std::move(rules));
+            SetFilterRules(*filterModel, std::move(rules));
         }
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 30);
@@ -1805,10 +1789,11 @@ private slots:
     // listener refreshes the flag without emitting user-scroll
     // signals (a layout change must not toggle Follow newest).
     //
-    // Drives `setRange` directly and observes via
-    // `AtTailEdgeForTest()`: a row insert under the offscreen QPA
-    // can re-call `setRange(0, 0)` during geometry and mask the
-    // bug; the seam pins the moment the listener fires.
+    // Drives `setRange` directly, because a row insert under the
+    // offscreen QPA can call `setRange(0, 0)` during geometry and
+    // mask the bug. A later user scroll shows what the view believed:
+    // it only announces the arrival at the tail if it was away before,
+    // and the other way round.
     void TestRangeChangeFreshensAtTailFlag()
     {
         auto *tableView = mWindow->findChild<LogTableView *>();
@@ -1816,33 +1801,28 @@ private slots:
 
         QScrollBar *vbar = tableView->verticalScrollBar();
         vbar->setRange(0, 0);
-        vbar->setValue(0);
         tableView->SetTailEdge(LogTableView::TailEdge::Bottom);
-        QVERIFY2(tableView->AtTailEdgeForTest(), "empty range + value 0 must be at-tail after re-seed");
 
         const QSignalSpy awaySpy(tableView, &LogTableView::userScrolledAwayFromTail);
         const QSignalSpy toSpy(tableView, &LogTableView::userScrolledToTail);
         QVERIFY(awaySpy.isValid());
         QVERIFY(toSpy.isValid());
 
-        // Grow the range without moving `value` -- the bug
-        // condition. The listener must flip the flag to false.
+        // The range grows, so the unchanged value is off the tail.
         vbar->setRange(0, 500);
-        QVERIFY2(
-            !tableView->AtTailEdgeForTest(),
-            "rangeChanged growing max must flip mAtTailEdge to false when value < newMax"
-        );
-
-        // Shrinking the range back so `value >= max` must restore
-        // the flag (the rare "rows removed past value" branch).
-        vbar->setRange(0, 0);
-        QVERIFY2(tableView->AtTailEdgeForTest(), "rangeChanged shrinking max back below value must restore at-tail");
-
-        // Neither transition is a user scroll, so no
-        // `userScrolled*` signal must fire (a stray emission
-        // would auto-toggle Follow newest).
         QCOMPARE(awaySpy.count(), 0);
-        QCOMPARE(toSpy.count(), 0);
+        vbar->triggerAction(QAbstractSlider::SliderToMaximum);
+        QCOMPARE(toSpy.count(), 1);
+
+        // The range shrinks to the value, so it is at the tail again
+        // (the rare "rows removed past value" branch).
+        vbar->setValue(50);
+        vbar->setRange(0, 50);
+        QCOMPARE(vbar->value(), 50);
+        QCOMPARE(toSpy.count(), 1);
+        QCOMPARE(awaySpy.count(), 0);
+        vbar->triggerAction(QAbstractSlider::SliderToMinimum);
+        QCOMPARE(awaySpy.count(), 1);
     }
 
     // Regression: under live-tail with Follow newest engaged,
@@ -1863,7 +1843,7 @@ private slots:
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
@@ -1882,7 +1862,7 @@ private slots:
         followAction->setEnabled(true);
         followAction->setChecked(true);
         QVERIFY2(
-            tableView->PendingNewRowsSuppressedForTest(),
+            tableView->PendingNewRowsSuppressed(),
             "Follow newest engaging must mirror into the view's pending-new-rows suppression flag"
         );
 
@@ -1890,7 +1870,6 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 25);
 
-        QCOMPARE(tableView->PendingNewRowsForTest(), 0);
         QCOMPARE(pill->Count(), 0);
         QVERIFY2(pill->isHidden(), "pill must stay hidden across a batch in the live-tail Follow-newest steady state");
 
@@ -1898,7 +1877,6 @@ private slots:
         // suppression flag is sticky, not one-shot.
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 26, 13, /*declareNewKey=*/false));
         QCoreApplication::processEvents();
-        QCOMPARE(tableView->PendingNewRowsForTest(), 0);
         QCOMPARE(pill->Count(), 0);
 
         model->EndStreaming(false);
@@ -1915,7 +1893,7 @@ private slots:
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
@@ -1945,7 +1923,6 @@ private slots:
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 31, 4, /*declareNewKey=*/false));
         QCoreApplication::processEvents();
-        QCOMPARE(tableView->PendingNewRowsForTest(), 4);
         QCOMPARE(pill->Count(), 4);
 
         // Toggle Follow back on. Engaging suppression must drain
@@ -1954,10 +1931,9 @@ private slots:
         followAction->setChecked(true);
 
         QVERIFY2(
-            tableView->PendingNewRowsSuppressedForTest(),
+            tableView->PendingNewRowsSuppressed(),
             "engaging Follow newest must mirror into the view's pending-new-rows suppression flag"
         );
-        QCOMPARE(tableView->PendingNewRowsForTest(), 0);
         QCOMPARE(pill->Count(), 0);
 
         model->EndStreaming(false);
@@ -1978,7 +1954,7 @@ private slots:
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
-        JumpToTailPill *pill = tableView->TailPillForTest();
+        JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         // Static session keeps Follow newest out of the picture:
@@ -2019,9 +1995,9 @@ private slots:
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 31, 8, /*declareNewKey=*/false));
         QCoreApplication::processEvents();
         QVERIFY2(
-            tableView->PendingNewRowsForTest() > 0,
+            pill->Count() > 0,
             qPrintable(QStringLiteral("precondition: pill must have non-zero tally before the click; got %1")
-                           .arg(tableView->PendingNewRowsForTest()))
+                           .arg(pill->Count()))
         );
 
         // Click the pill. The host handler calls
@@ -2030,7 +2006,6 @@ private slots:
         pill->click();
         QCoreApplication::processEvents();
 
-        QCOMPARE(tableView->PendingNewRowsForTest(), 0);
         QCOMPARE(pill->Count(), 0);
 
         model->EndStreaming(false);
@@ -2047,7 +2022,7 @@ private slots:
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         QCOMPARE(pill->focusPolicy(), Qt::TabFocus);
@@ -2103,7 +2078,7 @@ private slots:
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
         QVERIFY(filterModel != nullptr);
-        const JumpToTailPill *pill = tableView->TailPillForTest();
+        const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -2140,7 +2115,7 @@ private slots:
                 std::optional<double>{1000.0},
                 std::optional<double>{0.0}
             );
-            filterModel->SetFilterRules(std::move(rules));
+            SetFilterRules(*filterModel, std::move(rules));
         }
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 0);
@@ -2148,7 +2123,6 @@ private slots:
         mWindow->activeSessionView()->JumpToNewestRow();
         QCoreApplication::processEvents();
 
-        QCOMPARE(tableView->PendingNewRowsForTest(), 0);
         QCOMPARE(pill->Count(), 0);
 
         model->EndStreaming(false);

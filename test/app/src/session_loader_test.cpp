@@ -327,6 +327,62 @@ private slots:
         QVERIFY(session.Loader()->FilesBeforeRotation().isEmpty());
     }
 
+    void TestUndoOfRotatedFilesKeepsTheOtherLogs()
+    {
+        LogSession session(TestSettings());
+        const Reports reports(session);
+        session.Loader()->OpenFiles({Write(QStringLiteral("first.jsonl"), Lines(10, 1))});
+        QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
+
+        const QString log = Write(QStringLiteral("app.log"), Lines(2, 1));
+        QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(1, 1)).isEmpty());
+        session.Loader()->OpenFiles({log});
+        QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 2, TIMEOUT_MS);
+        session.Loader()->OpenFiles({Write(QStringLiteral("last.jsonl"), Lines(20, 1))});
+        QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 3, TIMEOUT_MS);
+        QCOMPARE(Numbers(session), QList<int>({10, 1, 2, 20}));
+
+        session.Loader()->UndoRotatedFiles();
+        QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 4, TIMEOUT_MS);
+        QCOMPARE(Numbers(session), QList<int>({10, 2, 20}));
+        QVERIFY(session.Loader()->FilesBeforeRotation().isEmpty());
+    }
+
+    void TestUndoOfRotatedFilesKeepsLogsThatStillLoad()
+    {
+        LogSession session(TestSettings());
+        const Reports reports(session);
+        const QString log = Write(QStringLiteral("app.log"), Lines(2, 1));
+        QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(1, 1)).isEmpty());
+        const QString first = WriteGzip(QStringLiteral("first.jsonl.gz"), Lines(10, 1));
+        const QString second = Write(QStringLiteral("second.jsonl"), Lines(11, 1));
+        session.Loader()->OpenFiles({first, second});
+        session.Loader()->OpenFiles({log});
+        QCOMPARE(session.Loader()->FilesBeforeRotation().size(), 3);
+
+        session.Loader()->UndoRotatedFiles();
+        QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
+        QCOMPARE(Numbers(session), QList<int>({10, 11, 2}));
+    }
+
+    /** A live tail follows only one file, so the undo opens all of them as files instead of dropping one. */
+    void TestUndoKeepsAFileThatWasAddedBeforeALiveTailStarted()
+    {
+        LogSession session(TestSettings());
+        const Reports reports(session);
+        const QString log = Write(QStringLiteral("app.log"), Lines(2, 1));
+        QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(1, 1)).isEmpty());
+        session.Loader()->OpenLiveTail(log);
+        QVERIFY(session.Loader()->WasLiveTailBeforeRotation());
+        session.Loader()->OpenFiles({Write(QStringLiteral("other.jsonl"), Lines(10, 1))});
+        QVERIFY(!session.Loader()->WasLiveTailBeforeRotation());
+        QTRY_VERIFY_WITH_TIMEOUT(session.IsLiveTailSession(), TIMEOUT_MS);
+
+        session.Loader()->UndoRotatedFiles();
+        QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
+        QCOMPARE(Numbers(session), QList<int>({2, 10}));
+    }
+
     void TestALiveTailStartsAfterItsRotatedFiles()
     {
         LogSession session(TestSettings());

@@ -12,6 +12,7 @@ class QRadioButton;
 class QSpinBox;
 class QGroupBox;
 class RegexTemplateRegistry;
+class UserPrompts;
 namespace loglib
 {
 struct RegexTemplate;
@@ -44,7 +45,9 @@ public:
     /// registry changes don't update an open dialog. Pass nullptr
     /// (tests and minimal-fixture entry points) to fall back to
     /// the library's built-in catalog only.
-    explicit NetworkStreamDialog(RegexTemplateRegistry *registry = nullptr, QWidget *parent = nullptr);
+    explicit NetworkStreamDialog(
+        UserPrompts &prompts, RegexTemplateRegistry *registry = nullptr, QWidget *parent = nullptr
+    );
 
     /// Snapshot of the user's choices. Only meaningful after `exec()`
     /// returned `Accepted`.
@@ -63,9 +66,17 @@ private slots:
 private:
     void ShowLastInputs();
     void RememberInputs() const;
+
+    /** @brief Tells what is wrong with an input and puts the cursor there. */
+    void Refuse(QWidget *input, const QString &reason);
+
+    /** @brief Lets the user choose a file for one of the TLS inputs. */
+    void ChooseFile(QLineEdit *input, const QString &title, const QString &filter);
+
     /// Shows a template's pattern, continuation mode and header anchor.
     void ShowTemplate(const loglib::RegexTemplate &tmpl);
 
+    UserPrompts &mPrompts;
     QRadioButton *mTcpRadio = nullptr;
     QRadioButton *mUdpRadio = nullptr;
     QComboBox *mFormat = nullptr;

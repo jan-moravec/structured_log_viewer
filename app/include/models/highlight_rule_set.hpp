@@ -93,9 +93,6 @@ public:
     /** @brief Whether at least one rule can match, even if no row was checked yet. */
     [[nodiscard]] bool HasActiveRules() const noexcept;
 
-    /** @brief The column of each rule, or -1 if the log does not have it. For tests. */
-    [[nodiscard]] const std::vector<int> &ResolvedColumnsForTest() const noexcept;
-
 signals:
     /** @brief The rules were compiled. The count is that of the rules without effect. */
     void rulesChanged(std::size_t inactiveCount);
@@ -134,9 +131,6 @@ private:
 
     /** @brief One entry for each rule, null for a rule without effect. */
     std::vector<std::unique_ptr<CompiledRule>> mCompiled;
-
-    /** @brief The column of each rule, or -1 if it has none. */
-    std::vector<int> mResolvedColumn;
 
     /**
      * @brief The rule of each row, or -1 for none.

@@ -17,10 +17,14 @@
 #include <QStringList>
 #include <QtGlobal>
 
+#include <atomic>
+#include <chrono>
 #include <memory>
 #include <optional>
 
 class AppSettings;
+class QLockFile;
+class QSettings;
 
 /**
  * @brief One entry of the Recent Sessions menu.
@@ -52,12 +56,15 @@ public:
     virtual void Write(const QList<RecentSessionEntry> &entries) = 0;
     virtual std::optional<QString> ReadLastUuid() const = 0;
     virtual void WriteLastUuid(const std::optional<QString> &uuid) = 0;
+    /** @brief The ids of the sessions that are marked as open. */
+    virtual QStringList ReadOpenSessions() const = 0;
+    virtual void WriteOpenSessions(const QStringList &uuids) = 0;
 };
 
 /**
  * @brief Stores sessions, lists the recent ones and remembers which were open.
  *
- * The main function owns the only instance and hands it to every window. Each session is a file in the sessions folder
+ * Application owns the only instance and hands it to every window. Each session is a file in the sessions folder
  * and has the same format as a configuration that the user saves with everything in it.
  *
  * Several running programs share the folder and the settings, so every change takes a lock file. If the lock is not
@@ -105,7 +112,7 @@ public:
      * @brief Saves a session and moves it to the top of the list.
      *
      * @param reuseUuid The id of a session that was saved before and is saved again. Empty for a new one.
-     * @param publishOpenWindow Whether to mark the session as open, as AddOpenWindowUuid does. Doing both at once takes
+     * @param publishOpenWindow Whether to mark the session as open, as AddOpenSession does. Doing both at once takes
      * the lock only once.
      * @param publishedOut Receives whether the session is marked as open now.
      * @return The id of the session, or an empty string if it was not saved.
@@ -162,10 +169,9 @@ public:
     /**
      * @brief The ids of the sessions that are marked as open.
      *
-     * Unlocked means that it does not wait for the lock file, so the list may be slightly out of date.
+     * Like List, it does not wait for the lock file.
      */
-    static QStringList OpenWindowsAtQuitUnlocked();
-    static void SetOpenWindowsAtQuit(const QStringList &uuids);
+    [[nodiscard]] QStringList OpenSessions() const;
 
     /**
      * @brief Hands out the ids of the sessions marked as open and removes the marks.
@@ -173,29 +179,28 @@ public:
      * Doing both under one lock keeps two programs from restoring the same sessions, and a crash during the restore
      * from repeating at every start. Gives nothing if the lock was not free.
      */
-    static QStringList TakeOpenWindowsAtQuit();
+    [[nodiscard]] QStringList TakeOpenSessions();
 
     /**
      * @brief Marks a session as open, so that the next start restores it.
      *
      * @return Whether it is marked now. False if the lock was not free or publishing is off.
      */
-    [[nodiscard]] static bool AddOpenWindowUuid(const QString &uuid);
+    [[nodiscard]] bool AddOpenSession(const QString &uuid);
 
     /** @brief Marks several sessions as open while taking the lock only once, which keeps quitting fast. */
-    static void AddOpenWindowUuids(const QStringList &uuids);
+    void AddOpenSessions(const QStringList &uuids);
 
     /** @brief Removes the mark, because the user closed the session. */
-    static void RemoveOpenWindowUuid(const QString &uuid);
+    void RemoveOpenSession(const QString &uuid);
 
     /**
-     * @brief Turns the marks for open sessions and the saved workspace on or off for this program.
+     * @brief Turns the marks for open sessions on or off. Call it before the first window opens.
      *
      * A second instance that was started on purpose turns them off, so that it does not change what the first one
-     * restores. TakeOpenWindowsAtQuit works anyway.
+     * restores. TakeOpenSessions works anyway.
      */
-    static void SetPublishingEnabled(bool enabled) noexcept;
-    [[nodiscard]] static bool IsPublishingEnabled() noexcept;
+    void SetPublishingEnabled(bool enabled) noexcept;
 
     /** @brief What CleanupOrphanFiles did. It is capped if there were too many files for one start. */
     struct CleanupReport
@@ -230,10 +235,21 @@ private:
      */
     [[nodiscard]] QStringList EvictLocked(QList<RecentSessionEntry> &entries);
 
+    /**
+     * @brief Takes the lock file. The result is null if it was not free in time, and frees it when it is destroyed.
+     *
+     * Change nothing without it. Writing the list replaces all of its entries, so two programs that write at once
+     * would mix them up.
+     */
+    [[nodiscard]] std::unique_ptr<QLockFile> TakeLockFile(std::chrono::milliseconds timeout);
+
     const AppSettings &mSettings;
     QDir mSessionsDir;
     std::unique_ptr<IRecentsIndexStorage> mIndexStorage;
     mutable QMutex mMutex;
+    bool mPublishingEnabled = true;
+    /** @brief Set after the first warning about the lock file, so that a lasting problem does not fill the log. */
+    std::atomic<bool> mHasWarnedAboutLock{false};
 };
 
 /** @brief Keeps the list in the settings of the program. */
@@ -246,4 +262,12 @@ public:
     void Write(const QList<RecentSessionEntry> &entries) override;
     std::optional<QString> ReadLastUuid() const override;
     void WriteLastUuid(const std::optional<QString> &uuid) override;
+    QStringList ReadOpenSessions() const override;
+    void WriteOpenSessions(const QStringList &uuids) override;
+
+private:
+    /** @brief Writes the settings to the disk, and warns once if that fails, for example because the disk is full. */
+    void Sync(QSettings &settings, const char *context);
+
+    bool mHasWarned = false;
 };

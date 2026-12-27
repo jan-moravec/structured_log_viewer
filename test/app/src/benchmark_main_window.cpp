@@ -17,6 +17,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "row_rules.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/enum_dictionary.hpp>
@@ -259,7 +260,7 @@ private slots:
         const auto predicateElapsed = std::chrono::steady_clock::now() - predicateStart;
 
         const auto t0 = std::chrono::steady_clock::now();
-        chain.filterProxy->SetFilterRules(std::move(rules));
+        apptest_support::SetFilterRules(*chain.filterProxy, std::move(rules));
         // Force the proxy to materialise its row map (the invalidation
         // is lazy; `rowCount()` triggers the walk).
         const int filteredRows = chain.filterProxy->rowCount();

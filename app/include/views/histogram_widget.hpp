@@ -36,39 +36,19 @@ class HistogramWidget : public QWidget
 public:
     HistogramWidget(HistogramModel *model, ThemeControl *theme, QWidget *parent = nullptr);
 
-    /// Current details-strip text (hover format when a column is
-    /// hovered, plot summary otherwise). Test-only so tests don't
-    /// have to scrape pixels.
-    [[nodiscard]] QString DetailsTextForTest() const;
+    /// Text of the details strip: the hovered column with its time
+    /// range and level counts, or a summary of the plot when nothing
+    /// is hovered.
+    [[nodiscard]] QString DetailsText() const;
 
-    /// Cached visual-column index of the last hovered bar, or `-1`
-    /// when invalidated. Test-only.
-    [[nodiscard]] int LastHoverBucketForTest() const noexcept
-    {
-        return mLastHoverBucket;
-    }
+    /// Widget-coord rect where bars are painted. Excludes the outer
+    /// padding and the details strip along the bottom. The anchor
+    /// tick strip is an overlay *inside* this rect, not reserved above.
+    [[nodiscard]] QRect PlotRect() const;
 
-    /// Merged anchor slot mask for visual column @p col (folded
-    /// through the same stride the paint routine uses). Empty bitset
-    /// when the model isn't wired or @p col is out of range. Test-only.
-    [[nodiscard]] HistogramModel::AnchorSlotMask VisualColumnAnchorMaskForTest(std::size_t col) const;
-
-    /// Height of the anchor tick strip (0 when no anchor exists).
-    /// Test-only.
-    [[nodiscard]] int AnchorTickStripHeightForTest() const;
-
-    /// Read-only accessors mirroring the private geometry helpers.
-    /// Test-only so tests can derive click points without duplicating
-    /// the layout math.
-    [[nodiscard]] QRect PlotRectForTest() const
-    {
-        return PlotRect();
-    }
-
-    [[nodiscard]] QRect AnchorTickRectForTest() const
-    {
-        return AnchorTickRect();
-    }
+    /// Widget-coord rect for the anchor tick strip. Overlays the top
+    /// of `PlotRect`; empty when no bucket carries an anchor.
+    [[nodiscard]] QRect AnchorTickRect() const;
 
 signals:
     /// Bar clicked (no drag). `bucketIndex` is valid in
@@ -117,16 +97,6 @@ private:
     /// column @p columnIndex. Empty range when out of bounds.
     [[nodiscard]] std::pair<std::size_t, std::size_t> BucketRangeForVisualColumn(std::size_t columnIndex) const;
 
-    /// Widget-coord rect where bars are painted. Excludes the outer
-    /// padding and the details strip along the bottom. The anchor
-    /// tick strip is an overlay *inside* this rect, not reserved above.
-    [[nodiscard]] QRect PlotRect() const;
-
-    /// Widget-coord rect for the anchor tick strip. Overlays the top
-    /// of `PlotRect`; empty when no bucket carries an anchor (so an
-    /// anchor-free session paints pixel-identical to before).
-    [[nodiscard]] QRect AnchorTickRect() const;
-
     /// Paint the anchor tick strip. Uses the same stride as the bar
     /// pass so ticks line up with the columns underneath. No-op when
     /// the model isn't wired, no anchor exists, or the theme is unset.
@@ -135,11 +105,6 @@ private:
     /// Widget-coord rect for the always-visible details strip below
     /// the bars. Empty when the widget is too short to fit it.
     [[nodiscard]] QRect DetailsRect() const;
-
-    /// Text painted into `DetailsRect`: hover format when a valid
-    /// column is hovered (`<range> . total: N . <level>: <count>...`),
-    /// otherwise the plot summary (`bucket: <size> . rows: N <range>`).
-    [[nodiscard]] QString FormatDetailsLine() const;
 
     /// Refresh hover state from pointer position @p pos. Updates
     /// `mLastHoverBucket` and requests a partial repaint of

@@ -59,15 +59,6 @@ public:
     [[nodiscard]] LogSession *BoundSession() const noexcept;
 
     /**
-     * @brief Returns the current anchor manager for tests.
-     * @return The borrowed anchor manager, or `nullptr` when unbound.
-     */
-    [[nodiscard]] AnchorManager *anchorsForTest() const noexcept
-    {
-        return mAnchors.data();
-    }
-
-    /**
      * @brief Reports whether signal-driven refresh work should run.
      * @return True when the dock is explicitly and perceptually visible.
      */
@@ -100,31 +91,6 @@ protected:
      * @param event Close event.
      */
     void closeEvent(QCloseEvent *event) override;
-
-#ifdef LOGAPP_BUILD_TESTING
-public:
-    [[nodiscard]] QTreeWidget *TreeForTest() const noexcept
-    {
-        return mTree;
-    }
-
-    [[nodiscard]] QPushButton *ClearAllButtonForTest() const noexcept
-    {
-        return mClearAllButton;
-    }
-
-    /** @brief Refreshes unconditionally for tests. */
-    void RefreshForTest()
-    {
-        RefreshAlways();
-    }
-
-    /** @brief Opens the current note editor for tests. */
-    void BeginEditNoteForTest()
-    {
-        BeginEditingCurrentNote();
-    }
-#endif
 
 private:
     /**

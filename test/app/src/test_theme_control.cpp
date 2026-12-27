@@ -4,6 +4,7 @@
 
 #include "test_window.hpp"
 #include "theme/dark_outline_style.hpp"
+#include "theme/system_color_scheme.hpp"
 #include "theme/theme_control.hpp"
 
 #include <loglib/support/theme.hpp>
@@ -24,7 +25,6 @@
 #include <QStringList>
 #include <QStyle>
 #include <QStyleFactory>
-#include <QStyleHints>
 #include <QStyleOption>
 #include <QTextStream>
 #include <QtTest/QtTest>
@@ -32,6 +32,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <optional>
 
 using namespace apptest_support;
 
@@ -54,6 +56,40 @@ void RemoveAllUserThemes(const QDir &dir)
         QFile::remove(dir.filePath(name));
     }
 }
+
+/** What the desktop reports and what the theme pinned. It outlives the theme that uses it. */
+struct DesktopState
+{
+    Qt::ColorScheme scheme = Qt::ColorScheme::Light;
+    std::optional<Qt::ColorScheme> pinned;
+};
+
+class FakeColorScheme : public SystemColorScheme
+{
+public:
+    explicit FakeColorScheme(DesktopState &state)
+        : mState(state)
+    {
+    }
+
+    [[nodiscard]] Qt::ColorScheme Current() const override
+    {
+        return mState.pinned.value_or(mState.scheme);
+    }
+
+    void Pin(Qt::ColorScheme scheme) override
+    {
+        mState.pinned = scheme;
+    }
+
+    void Release() override
+    {
+        mState.pinned.reset();
+    }
+
+private:
+    DesktopState &mState;
+};
 
 } // namespace
 
@@ -88,11 +124,8 @@ private slots:
         // Construct a fresh ThemeControl per test. The ctor runs
         // discovery + apply, mirroring what `main()` does after
         // `QApplication`.
-        mTheme.reset(new ThemeControl(TestSettings()));
-
-        // Override the cached OS scheme AFTER construction (which
-        // captured the pristine value first).
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
+        mDesktop = DesktopState{};
+        CreateTheme();
     }
 
     void cleanup()
@@ -112,10 +145,6 @@ private slots:
                 qApp->setStyle(style);
             }
         }
-        // Don't `unsetColorScheme()` here -- it would desync
-        // `QStyleHints` from the next test's Force/Auto state.
-        // The next test's Auto path releases any leftover override
-        // cleanly when it constructs its own ThemeControl.
     }
 
     void cleanupTestCase()
@@ -134,7 +163,7 @@ private slots:
     /// Auto + light OS scheme -> built-in Light.
     void TestAutoLightPalettePicksLight()
     {
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
+        mDesktop.scheme = Qt::ColorScheme::Light;
         TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         mTheme->Reevaluate();
 
@@ -145,7 +174,7 @@ private slots:
     /// Auto + dark OS scheme -> built-in Dark.
     void TestAutoDarkPalettePicksDark()
     {
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Dark);
+        mDesktop.scheme = Qt::ColorScheme::Dark;
         TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         mTheme->Reevaluate();
 
@@ -156,7 +185,7 @@ private slots:
     /// Explicit selection wins over the OS scheme.
     void TestExplicitSelectionOverridesPalette()
     {
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
+        mDesktop.scheme = Qt::ColorScheme::Light;
         TestSettings().SetTheme(QStringLiteral("Dark"));
 
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Dark"));
@@ -225,7 +254,7 @@ private slots:
 
         // Auto still picks the built-in Light, not the new user
         // theme.
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
+        mDesktop.scheme = Qt::ColorScheme::Light;
         TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         mTheme->Reevaluate();
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
@@ -270,21 +299,21 @@ private slots:
     }
 
     /// Regression: Force "Light" -> Auto on a light OS must drop
-    /// the `QStyleHints::colorScheme` override, even though the
+    /// the pinned color scheme, even though the
     /// resolved theme name doesn't change.
     void TestForceToAutoSameResolvedName()
     {
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
+        mDesktop.scheme = Qt::ColorScheme::Light;
         TestSettings().SetTheme(QStringLiteral("Light"));
-        QVERIFY2(mTheme->IsColorSchemeForcedForTest(), "Force-mode must pin the colour scheme");
+        QVERIFY2(mDesktop.pinned.has_value(), "Force-mode must pin the colour scheme");
 
         TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         // Resolved theme stays Light, but the override must drop
         // so OS flips can drive `colorSchemeChanged`.
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
         QVERIFY2(
-            !mTheme->IsColorSchemeForcedForTest(),
-            "Auto mode must release the QStyleHints::colorScheme override even when the "
+            !mDesktop.pinned.has_value(),
+            "Auto mode must release the pinned color scheme even when the "
             "resolved theme name didn't change"
         );
     }
@@ -294,28 +323,28 @@ private slots:
     /// `TestForceToAutoSameResolvedName`.
     void TestForceDarkToAutoLightOsPicksLight()
     {
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
+        mDesktop.scheme = Qt::ColorScheme::Light;
         TestSettings().SetTheme(QStringLiteral("Dark"));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Dark"));
-        QVERIFY(mTheme->IsColorSchemeForcedForTest());
+        QVERIFY(mDesktop.pinned.has_value());
 
         TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
-        QVERIFY2(!mTheme->IsColorSchemeForcedForTest(), "Auto mode must release the Force-mode colour-scheme override");
+        QVERIFY2(!mDesktop.pinned.has_value(), "Auto mode must release the Force-mode colour-scheme override");
     }
 
     /// Symmetric regression: Force "Light" -> Auto on a dark OS
     /// must resolve to Dark.
     void TestForceLightToAutoDarkOsPicksDark()
     {
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Dark);
+        mDesktop.scheme = Qt::ColorScheme::Dark;
         TestSettings().SetTheme(QStringLiteral("Light"));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
-        QVERIFY(mTheme->IsColorSchemeForcedForTest());
+        QVERIFY(mDesktop.pinned.has_value());
 
         TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Dark"));
-        QVERIFY(!mTheme->IsColorSchemeForcedForTest());
+        QVERIFY(!mDesktop.pinned.has_value());
     }
 
     /// Regression: Force-Light on light OS -> OS flips to dark
@@ -323,26 +352,24 @@ private slots:
     /// to Dark, not stick on Light.
     void TestForceModeOsFlipResolvesAutoCorrectly()
     {
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
+        mDesktop.scheme = Qt::ColorScheme::Light;
         TestSettings().SetTheme(QStringLiteral("Light"));
-        QVERIFY(mTheme->IsColorSchemeForcedForTest());
+        QVERIFY(mDesktop.pinned.has_value());
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
 
-        // OS flips to dark while Force is held. In production our
-        // slot would skip recording it; the fake setter encodes
-        // the new OS state for the Auto-path re-sample.
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Dark);
+        // OS flips to dark while Force is held, which hides it.
+        mDesktop.scheme = Qt::ColorScheme::Dark;
 
         TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Dark"));
-        QVERIFY(!mTheme->IsColorSchemeForcedForTest());
+        QVERIFY(!mDesktop.pinned.has_value());
     }
 
     /// Auto with `Qt::ColorScheme::Unknown` (minimal Linux CI with
     /// no platform theme) defaults to Light, not Dark.
     void TestAutoUnknownOsPicksLight()
     {
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Unknown);
+        mDesktop.scheme = Qt::ColorScheme::Unknown;
         TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         mTheme->Reevaluate();
 
@@ -502,9 +529,7 @@ private slots:
     void TestStaleSelectionFallsThroughToAuto()
     {
         TestSettings().SetTheme(QStringLiteral("NotARealTheme"));
-        mTheme.reset(new ThemeControl(TestSettings()));
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
-        mTheme->Reevaluate();
+        CreateTheme();
 
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
         QCOMPARE(mTheme->ActiveSelection(), QString());
@@ -517,7 +542,7 @@ private slots:
     /// must not re-resolve.
     void TestSaveUserThemeRefreshesActive()
     {
-        mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
+        mDesktop.scheme = Qt::ColorScheme::Light;
         TestSettings().SetTheme(QStringLiteral("Light"));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
 
@@ -930,6 +955,12 @@ private slots:
     }
 
 private:
+    void CreateTheme()
+    {
+        mTheme.reset(new ThemeControl(TestSettings(), std::make_unique<FakeColorScheme>(mDesktop)));
+    }
+
+    DesktopState mDesktop;
     /// Style name captured at `init()` so `cleanup()` can restore
     /// it after tests that pin `app.qtStyle`.
     QString mInitStyleName;

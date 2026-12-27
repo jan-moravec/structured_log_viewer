@@ -11,6 +11,7 @@ class QLineEdit;
 class QPushButton;
 class QSpinBox;
 class QWidget;
+class UserPrompts;
 
 /// Modal dialog for **File -> Export Session Bundle...**.
 ///
@@ -36,7 +37,12 @@ public:
     /// @p defaultDir  starting directory for the browse dialog.
     /// @p isLiveTail  show the live-tail snapshot caveat when true.
     SessionBundleDialog(
-        std::size_t rowCount, const QString &defaultStem, QString defaultDir, bool isLiveTail, QWidget *parent = nullptr
+        UserPrompts &prompts,
+        std::size_t rowCount,
+        const QString &defaultStem,
+        QString defaultDir,
+        bool isLiveTail,
+        QWidget *parent = nullptr
     );
 
     /// Only meaningful after `exec()` returned `Accepted`.
@@ -47,6 +53,7 @@ private slots:
     void OnAccept();
 
 private:
+    UserPrompts &mPrompts;
     QString mDefaultDir;
 
     QLineEdit *mDestinationEdit = nullptr;

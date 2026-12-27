@@ -2,8 +2,8 @@
  * @brief The program's two diagnostics loggers.
  *
  * Both write to the same log. The program logs its own events through app and passes loglib to the loglib calls, so
- * the logger field tells the two apart. main creates the pair once. A window or a session only binds its identity to
- * each. Both are null loggers when the log is off.
+ * the logger field tells the two apart. The program creates the pair once. A window or a session only binds its
+ * identity to each. Both are null loggers when the log is off.
  */
 #pragma once
 

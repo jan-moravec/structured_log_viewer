@@ -14,8 +14,8 @@
 #include <utility>
 #include <vector>
 
-HighlightRulesDialog::HighlightRulesDialog(ThemeControl *theme, QWidget *window)
-    : QObject(window), mTheme(theme), mWindow(window)
+HighlightRulesDialog::HighlightRulesDialog(UserPrompts &prompts, ThemeControl *theme, QWidget *window)
+    : QObject(window), mPrompts(prompts), mTheme(theme), mWindow(window)
 {
 }
 
@@ -79,7 +79,7 @@ void HighlightRulesDialog::Open()
 void HighlightRulesDialog::CreateEditor()
 {
     mEditor = new HighlightRulesEditor(
-        mSession->View().highlightRules, mSession->Model()->Layout().Columns(), mTheme, mWindow
+        mSession->View().highlightRules, mSession->Model()->Layout().Columns(), mPrompts, mTheme, mWindow
     );
     mEditor->setWindowFlag(Qt::Window, true);
     connect(mEditor.data(), &HighlightRulesEditor::rulesSaved, this, [this](std::vector<loglib::HighlightRule> rules) {

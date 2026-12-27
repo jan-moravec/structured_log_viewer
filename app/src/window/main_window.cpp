@@ -138,7 +138,7 @@ void MainWindow::CreateParts()
     auto *const layout = new QVBoxLayout(mUi->centralWidget);
     layout->addWidget(mTabs, 1);
 
-    mHighlightRules = new HighlightRulesDialog(mServices.theme, this);
+    mHighlightRules = new HighlightRulesDialog(mServices.prompts, mServices.theme, this);
     mArchive = new SessionArchive(mTabs, mHighlightRules, mServices, this);
     mOpener = new SessionOpener(mTabs, mArchive, mServices, this);
     mProgress = new ProgressPresenter(this);
@@ -157,7 +157,7 @@ void MainWindow::CreateParts()
     );
     mExportActions = new ExportActions(mServices.prompts, this);
     mStatusPanel = new StatusPanel(statusBar());
-    mPreferencesEditor = new PreferencesEditor(mServices.settings, mServices.theme, this);
+    mPreferencesEditor = new PreferencesEditor(mServices.settings, mServices.prompts, mServices.theme, this);
 }
 
 void MainWindow::ConnectParts()
@@ -195,7 +195,7 @@ void MainWindow::ConnectParts()
 
 void MainWindow::ConnectFileMenu()
 {
-    connect(mUi->actionNewWindow, &QAction::triggered, this, &MainWindow::NewWindow);
+    connect(mUi->actionNewWindow, &QAction::triggered, this, &MainWindow::newWindowRequested);
     // Without a history, windows would not be restored together.
     mUi->actionNewWindow->setEnabled(mServices.history != nullptr);
     connect(mUi->actionNewSession, &QAction::triggered, this, &MainWindow::NewSession);
@@ -353,14 +353,6 @@ LogSessionView *MainWindow::activeSessionView() const
     return mTabs->ActiveView();
 }
 
-void MainWindow::NewWindow()
-{
-    auto *const window = new MainWindow(mServices);
-    window->setAttribute(Qt::WA_DeleteOnClose);
-    emit windowOpened(window);
-    ShowDialog(*window);
-}
-
 void MainWindow::NewSession()
 {
     if (mArchive->PrepareClose(activeSession()))
@@ -483,7 +475,7 @@ void MainWindow::ShowRegexTemplates()
 {
     if (mRegexTemplatesEditor == nullptr)
     {
-        mRegexTemplatesEditor = new RegexTemplatesEditor(mServices.templates, this);
+        mRegexTemplatesEditor = new RegexTemplatesEditor(mServices.templates, mServices.prompts, this);
     }
     else
     {
@@ -542,13 +534,13 @@ logapp::persistence::WorkspaceWindow MainWindow::CaptureWorkspaceWindow() const
     };
 }
 
-void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, std::uint64_t generation)
+void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, const QString &snapshotFolder)
 {
     if (!window.windowUuid.isEmpty())
     {
         mWorkspaceUuid = window.windowUuid;
     }
-    const QStringList problems = mArchive->RestoreTabs(window.tabs, generation);
+    const QStringList problems = mArchive->RestoreTabs(window.tabs, snapshotFolder);
     mTabs->setCurrentIndex(std::clamp(window.activeTabIndex, 0, mTabs->count() - 1));
     if (!window.geometry.isEmpty() || !window.dockState.isEmpty())
     {

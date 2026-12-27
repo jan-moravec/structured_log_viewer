@@ -313,7 +313,7 @@ QRect HistogramWidget::DetailsRect() const
     return {PLOT_HORIZONTAL_PADDING, y, w, h};
 }
 
-QString HistogramWidget::FormatDetailsLine() const
+QString HistogramWidget::DetailsText() const
 {
     if (mModel == nullptr)
     {
@@ -374,50 +374,6 @@ QString HistogramWidget::FormatDetailsLine() const
         .arg(bucketLabel)
         .arg(locale.toString(static_cast<qulonglong>(idx.TotalRowCount())))
         .arg(rangePart);
-}
-
-QString HistogramWidget::DetailsTextForTest() const
-{
-    return FormatDetailsLine();
-}
-
-HistogramModel::AnchorSlotMask HistogramWidget::VisualColumnAnchorMaskForTest(std::size_t col) const
-{
-    HistogramModel::AnchorSlotMask empty;
-    if (mModel == nullptr)
-    {
-        return empty;
-    }
-    const auto anchorSlots = mModel->AnchorSlotsPerBucket();
-    const std::size_t nBuckets = mModel->Index().Buckets().size();
-    if (anchorSlots.empty() || nBuckets == 0)
-    {
-        return empty;
-    }
-    const QRect tickRect = AnchorTickRect();
-    // Mirror the paint routine's layout so tests see the mask as it
-    // would be painted. Empty tick rect (no anchor) -> empty mask.
-    if (tickRect.width() <= 0)
-    {
-        return empty;
-    }
-    const VisualLayout layout = ComputeVisualLayout(nBuckets, tickRect.width());
-    if (col >= layout.columnCount)
-    {
-        return empty;
-    }
-    const auto [begin, end] = BucketRangeForColumn(col, layout, nBuckets);
-    HistogramModel::AnchorSlotMask merged;
-    for (std::size_t i = begin; i < end && i < anchorSlots.size(); ++i)
-    {
-        merged |= anchorSlots[i];
-    }
-    return merged;
-}
-
-int HistogramWidget::AnchorTickStripHeightForTest() const
-{
-    return AnchorTickRect().height();
 }
 
 void HistogramWidget::PaintAnchorTickStrip(QPainter &painter)
@@ -516,7 +472,7 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
     {
         painter.save();
         painter.setPen(palette().color(QPalette::WindowText));
-        const QString detailsText = FormatDetailsLine();
+        const QString detailsText = DetailsText();
         const QString elidedDetails = fontMetrics().elidedText(detailsText, Qt::ElideRight, detailsRect.width());
         painter.drawText(detailsRect, Qt::AlignVCenter | Qt::AlignLeft, elidedDetails);
         painter.restore();

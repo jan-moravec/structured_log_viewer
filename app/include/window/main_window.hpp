@@ -6,7 +6,7 @@
  * classes of this folder each look after one menu, toolbar or group of docks. When another tab is selected, the window
  * passes its session to each part with a function called Bind.
  *
- * WindowRegistry keeps the open windows, and WindowServices has what they share.
+ * Application creates the windows, and WindowServices has what they share.
  */
 #pragma once
 
@@ -100,15 +100,16 @@ public:
     /**
      * @brief Brings a window of an earlier run back. Shows a message if some of its tabs could not be opened.
      *
-     * @param generation The saved workspace that the window comes from.
+     * @param snapshotFolder The copies of its sessions, see SessionArchive::RestoreTabs.
      */
-    void ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, std::uint64_t generation = 0);
+    void ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, const QString &snapshotFolder = {});
 
 signals:
     /** @brief Announces that the user closed the window. The snapshot was taken before the sessions ended. */
     void windowClosed(const logapp::persistence::WorkspaceWindow &snapshot);
 
-    void windowOpened(MainWindow *window);
+    /** @brief The user asks for another window, which the program creates. */
+    void newWindowRequested();
 
 protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -131,8 +132,6 @@ private:
 
     /** @brief Shows what a session reports, also while its tab is not selected. */
     void ConnectSession(LogSession *session, LogSessionView *view);
-
-    void NewWindow();
 
     /** @brief Closes the session of the selected tab and leaves the tab empty. */
     void NewSession();

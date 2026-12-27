@@ -21,7 +21,7 @@
 #include <QVariant>
 
 #include <algorithm>
-#include <atomic>
+#include <chrono>
 #include <exception>
 #include <memory>
 #include <utility>
@@ -31,7 +31,7 @@ namespace
 constexpr char SETTINGS_SIZE_KEY[] = "recentSessions/size";
 constexpr char SETTINGS_ENTRIES_GROUP[] = "recentSessions/entries";
 constexpr char SETTINGS_LAST_UUID_KEY[] = "recentSessions/lastSessionUuid";
-constexpr char SETTINGS_OPEN_WINDOWS_KEY[] = "recentSessions/openWindowsAtQuit";
+constexpr char SETTINGS_OPEN_SESSIONS_KEY[] = "recentSessions/openWindowsAtQuit";
 constexpr char SETTINGS_VERSION_KEY[] = "recentSessions/version";
 
 /** Increase it when the stored list changes in a way that old entries have to be converted. */
@@ -46,117 +46,18 @@ constexpr int CORRUPT_PROFILE_SIZE_CAP_MULTIPLIER = 4;
 /** Keeps the start fast if the folder is full of leftover files. The next start deletes the rest. */
 constexpr int CLEANUP_DELETIONS_PER_LAUNCH = 5000;
 
-/** Set after the first warning about the lock, so that a lasting problem does not fill the log. */
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables,readability-identifier-naming)
-std::atomic<bool> g_recents_lock_warned{false};
-
-/** See SetPublishingEnabled. */
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables,readability-identifier-naming)
-std::atomic<bool> g_publishing_enabled{true};
-
-/** Set after the first warning about settings that cannot be written, for example on a full disk. */
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables,readability-identifier-naming)
-std::atomic<bool> g_settings_status_warned{false};
-void SyncWarnIfNeeded(QSettings &settings, const char *context)
-{
-    const auto status = settings.status();
-    if (status == QSettings::NoError)
-    {
-        return;
-    }
-    if (g_settings_status_warned.exchange(true))
-    {
-        return;
-    }
-    logapp::LogWarning() << "QSettings::sync() returned" << static_cast<int>(status) << "after" << context
-                         << "; subsequent failures will be silent this process.";
-}
-
 /**
  * How long to wait for the lock file.
  *
  * The short time is for changes while the user works, because the window does not react during the wait. The long one
  * is for removing sessions, for the start and for quitting, where losing the change would be worse than waiting.
  */
-constexpr int WRITE_LOCK_TIMEOUT_RUNTIME_MS = 1500;
-constexpr int WRITE_LOCK_TIMEOUT_SHUTDOWN_MS = 5000;
+constexpr std::chrono::milliseconds WRITE_LOCK_TIMEOUT_RUNTIME{1500};
+constexpr std::chrono::milliseconds WRITE_LOCK_TIMEOUT_SHUTDOWN{5000};
 
 QString EntryKey(int index, const QString &field)
 {
     return QStringLiteral("%1/%2/%3").arg(QLatin1String(SETTINGS_ENTRIES_GROUP)).arg(index).arg(field);
-}
-
-/**
- * The lock file, if it was free in time.
- *
- * Check locked and change nothing if it is false. Writing the list replaces all of its entries, so two programs that
- * write at once would mix them up.
- */
-struct LockFileGuard
-{
-    // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
-    std::unique_ptr<QLockFile> lock;
-    bool locked = false;
-    // NOLINTEND(misc-non-private-member-variables-in-classes)
-
-    LockFileGuard() = default;
-    LockFileGuard(const LockFileGuard &) = delete;
-    LockFileGuard &operator=(const LockFileGuard &) = delete;
-    LockFileGuard(LockFileGuard &&other) noexcept
-        : lock(std::move(other.lock)), locked(other.locked)
-    {
-        other.locked = false;
-    }
-    LockFileGuard &operator=(LockFileGuard &&other) noexcept
-    {
-        if (this != &other)
-        {
-            // Free the current lock before it is replaced.
-            if (locked)
-            {
-                lock->unlock();
-            }
-            lock = std::move(other.lock);
-            locked = other.locked;
-            other.locked = false;
-        }
-        return *this;
-    }
-    ~LockFileGuard()
-    {
-        if (locked)
-        {
-            lock->unlock();
-        }
-    }
-};
-
-QStringList ReadOpenWindowsAtQuit()
-{
-    const QSettings settings;
-    return settings.value(QLatin1String(SETTINGS_OPEN_WINDOWS_KEY)).toStringList();
-}
-
-void WriteOpenWindowsAtQuit(const QStringList &uuids)
-{
-    QSettings settings;
-    if (uuids.isEmpty())
-    {
-        settings.remove(QLatin1String(SETTINGS_OPEN_WINDOWS_KEY));
-    }
-    else
-    {
-        settings.setValue(QLatin1String(SETTINGS_OPEN_WINDOWS_KEY), uuids);
-    }
-    settings.sync();
-    SyncWarnIfNeeded(settings, "WriteOpenWindowsAtQuit");
-}
-
-/** Protects the list of open sessions within this process. The lock file does so between processes. */
-QMutex &OpenWindowsMutex()
-{
-    static QMutex mutex;
-    return mutex;
 }
 
 /**
@@ -166,11 +67,11 @@ QMutex &OpenWindowsMutex()
  * missing permission and does not wait, so try again until the time is up. On other platforms a missing permission is
  * permanent.
  */
-bool TryLockWithinTimeout(QLockFile &lock, int timeoutMs)
+bool TryLockWithinTimeout(QLockFile &lock, std::chrono::milliseconds timeout)
 {
 #ifdef Q_OS_WIN
     constexpr int PERMISSION_RETRY_INTERVAL_MS = 10;
-    const QDeadlineTimer deadline(timeoutMs);
+    const QDeadlineTimer deadline(timeout);
     while (!lock.tryLock(static_cast<int>(deadline.remainingTime())))
     {
         if (lock.error() != QLockFile::PermissionError || deadline.hasExpired())
@@ -181,31 +82,10 @@ bool TryLockWithinTimeout(QLockFile &lock, int timeoutMs)
     }
     return true;
 #else
-    return lock.tryLock(timeoutMs);
+    return lock.tryLock(static_cast<int>(timeout.count()));
 #endif
 }
 
-LockFileGuard AcquireRecentsLock(const QDir &sessionsDir, int timeoutMs)
-{
-    LockFileGuard guard;
-    if (!sessionsDir.exists() && !QDir(sessionsDir).mkpath(QStringLiteral(".")))
-    {
-        return guard;
-    }
-    guard.lock = std::make_unique<QLockFile>(sessionsDir.filePath(QStringLiteral("recents.lock")));
-    // After this time the lock of a program that crashed may be taken over.
-    constexpr int STALE_LOCK_TIMEOUT_MS = 30 * 1000;
-    guard.lock->setStaleLockTime(STALE_LOCK_TIMEOUT_MS);
-    guard.locked = TryLockWithinTimeout(*guard.lock, timeoutMs);
-    if (!guard.locked && !g_recents_lock_warned.exchange(true))
-    {
-        // The code tells whether the lock was busy or could not be created.
-        logapp::LogWarning() << "SessionHistoryManager: failed to acquire recents lock after" << timeoutMs
-                             << "ms (error code:" << static_cast<int>(guard.lock->error())
-                             << "); subsequent timeouts will be silent this process.";
-    }
-    return guard;
-}
 } // namespace
 
 QDir SessionHistoryManager::DefaultSessionsDir()
@@ -232,6 +112,30 @@ SessionHistoryManager::SessionHistoryManager(
 
 SessionHistoryManager::~SessionHistoryManager() = default;
 
+std::unique_ptr<QLockFile> SessionHistoryManager::TakeLockFile(std::chrono::milliseconds timeout)
+{
+    if (!mSessionsDir.exists() && !mSessionsDir.mkpath(QStringLiteral(".")))
+    {
+        return nullptr;
+    }
+    auto lock = std::make_unique<QLockFile>(mSessionsDir.filePath(QStringLiteral("recents.lock")));
+    // After this time the lock of a program that crashed may be taken over.
+    constexpr int STALE_LOCK_TIMEOUT_MS = 30 * 1000;
+    lock->setStaleLockTime(STALE_LOCK_TIMEOUT_MS);
+    if (TryLockWithinTimeout(*lock, timeout))
+    {
+        return lock;
+    }
+    if (!mHasWarnedAboutLock.exchange(true))
+    {
+        // The code tells whether the lock was busy or could not be created.
+        logapp::LogWarning() << "SessionHistoryManager: the lock file was not free after" << timeout.count()
+                             << "ms (error code:" << static_cast<int>(lock->error())
+                             << "); later failures are not reported.";
+    }
+    return nullptr;
+}
+
 QList<RecentSessionEntry> SessionHistoryManager::List() const
 {
     const QMutexLocker lock(&mMutex);
@@ -247,9 +151,9 @@ QString SessionHistoryManager::WriteUnlistedSnapshot(const loglib::LogConfigurat
 {
     QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
     // Another program that starts now must not clean up the folder while the file is written.
-    const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_RUNTIME_MS);
+    const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_RUNTIME);
     const QString jsonPath = PathForUuid(uuid);
-    if (!crossProc.locked || jsonPath.isEmpty())
+    if (lockFile == nullptr || jsonPath.isEmpty())
     {
         return {};
     }
@@ -289,8 +193,8 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
     bool changedFired = false;
     {
         // Wait for the lock file before taking the mutex. Otherwise, reading the list would have to wait as well.
-        const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_RUNTIME_MS);
-        if (!crossProc.locked)
+        const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_RUNTIME);
+        if (lockFile == nullptr)
         {
             return {};
         }
@@ -349,14 +253,13 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
             }
 
             // The lock is taken already, so mark the session as open now.
-            if (publishOpenWindow && IsPublishingEnabled())
+            if (publishOpenWindow && mPublishingEnabled)
             {
-                const QMutexLocker openWindowsLock(&OpenWindowsMutex());
-                QStringList openUuids = ReadOpenWindowsAtQuit();
-                if (!openUuids.contains(uuid))
+                QStringList open = mIndexStorage->ReadOpenSessions();
+                if (!open.contains(uuid))
                 {
-                    openUuids.append(uuid);
-                    WriteOpenWindowsAtQuit(openUuids);
+                    open.append(uuid);
+                    mIndexStorage->WriteOpenSessions(open);
                 }
                 if (publishedOut != nullptr)
                 {
@@ -399,8 +302,8 @@ bool SessionHistoryManager::Touch(const QString &uuid)
         }
     }
 
-    const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_RUNTIME_MS);
-    if (!crossProc.locked)
+    const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_RUNTIME);
+    if (lockFile == nullptr)
     {
         return false;
     }
@@ -462,8 +365,8 @@ void SessionHistoryManager::Remove(const QString &uuid)
 
     bool changedFired = false;
     {
-        const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_SHUTDOWN_MS);
-        if (!crossProc.locked)
+        const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_SHUTDOWN);
+        if (lockFile == nullptr)
         {
             return;
         }
@@ -515,8 +418,8 @@ void SessionHistoryManager::Clear()
 {
     bool changedFired = false;
     {
-        const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_SHUTDOWN_MS);
-        if (!crossProc.locked)
+        const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_SHUTDOWN);
+        if (lockFile == nullptr)
         {
             return;
         }
@@ -647,133 +550,92 @@ QStringList SessionHistoryManager::EvictLocked(QList<RecentSessionEntry> &entrie
     return evictedUuids;
 }
 
-QStringList SessionHistoryManager::OpenWindowsAtQuitUnlocked()
+QStringList SessionHistoryManager::OpenSessions() const
 {
-    const QMutexLocker lock(&OpenWindowsMutex());
-    return ReadOpenWindowsAtQuit();
+    const QMutexLocker lock(&mMutex);
+    return mIndexStorage->ReadOpenSessions();
 }
 
-void SessionHistoryManager::SetOpenWindowsAtQuit(const QStringList &uuids)
+QStringList SessionHistoryManager::TakeOpenSessions()
 {
-    if (!IsPublishingEnabled())
-    {
-        return;
-    }
-    const LockFileGuard crossProc = AcquireRecentsLock(DefaultSessionsDir(), WRITE_LOCK_TIMEOUT_SHUTDOWN_MS);
-    if (!crossProc.locked)
-    {
-        return;
-    }
-    const QMutexLocker lock(&OpenWindowsMutex());
-    WriteOpenWindowsAtQuit(uuids);
-}
-
-QStringList SessionHistoryManager::TakeOpenWindowsAtQuit()
-{
-    const LockFileGuard crossProc = AcquireRecentsLock(DefaultSessionsDir(), WRITE_LOCK_TIMEOUT_SHUTDOWN_MS);
-    if (!crossProc.locked)
+    const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_SHUTDOWN);
+    if (lockFile == nullptr)
     {
         // Another program may be restoring these sessions right now.
         return {};
     }
-    const QMutexLocker lock(&OpenWindowsMutex());
-    const QStringList uuids = ReadOpenWindowsAtQuit();
-    WriteOpenWindowsAtQuit({});
+    const QMutexLocker lock(&mMutex);
+    const QStringList uuids = mIndexStorage->ReadOpenSessions();
+    mIndexStorage->WriteOpenSessions({});
     return uuids;
 }
 
-bool SessionHistoryManager::AddOpenWindowUuid(const QString &uuid)
+bool SessionHistoryManager::AddOpenSession(const QString &uuid)
 {
-    if (uuid.isEmpty())
+    if (uuid.isEmpty() || !mPublishingEnabled)
     {
         return false;
     }
-    if (!IsPublishingEnabled())
+    const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_RUNTIME);
+    if (lockFile == nullptr)
     {
         return false;
     }
-    const LockFileGuard crossProc = AcquireRecentsLock(DefaultSessionsDir(), WRITE_LOCK_TIMEOUT_RUNTIME_MS);
-    if (!crossProc.locked)
+    const QMutexLocker lock(&mMutex);
+    QStringList uuids = mIndexStorage->ReadOpenSessions();
+    if (!uuids.contains(uuid))
     {
-        return false;
+        uuids.append(uuid);
+        mIndexStorage->WriteOpenSessions(uuids);
     }
-    const QMutexLocker lock(&OpenWindowsMutex());
-    QStringList uuids = ReadOpenWindowsAtQuit();
-    if (uuids.contains(uuid))
-    {
-        return true;
-    }
-    uuids.append(uuid);
-    WriteOpenWindowsAtQuit(uuids);
     return true;
 }
 
-void SessionHistoryManager::AddOpenWindowUuids(const QStringList &uuids)
+void SessionHistoryManager::AddOpenSessions(const QStringList &uuids)
 {
-    if (uuids.isEmpty())
+    if (uuids.isEmpty() || !mPublishingEnabled)
     {
         return;
     }
-    if (!IsPublishingEnabled())
+    const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_SHUTDOWN);
+    if (lockFile == nullptr)
     {
         return;
     }
-    const LockFileGuard crossProc = AcquireRecentsLock(DefaultSessionsDir(), WRITE_LOCK_TIMEOUT_SHUTDOWN_MS);
-    if (!crossProc.locked)
+    const QMutexLocker lock(&mMutex);
+    const QStringList before = mIndexStorage->ReadOpenSessions();
+    QStringList merged = before + uuids;
+    merged.removeAll(QString());
+    merged.removeDuplicates();
+    if (merged != before)
     {
-        return;
-    }
-    const QMutexLocker lock(&OpenWindowsMutex());
-    QStringList merged = ReadOpenWindowsAtQuit();
-    bool changed = false;
-    for (const QString &uuid : uuids)
-    {
-        if (uuid.isEmpty() || merged.contains(uuid))
-        {
-            continue;
-        }
-        merged.append(uuid);
-        changed = true;
-    }
-    if (changed)
-    {
-        WriteOpenWindowsAtQuit(merged);
+        mIndexStorage->WriteOpenSessions(merged);
     }
 }
 
-void SessionHistoryManager::RemoveOpenWindowUuid(const QString &uuid)
+void SessionHistoryManager::RemoveOpenSession(const QString &uuid)
 {
-    if (uuid.isEmpty())
+    if (uuid.isEmpty() || !mPublishingEnabled)
     {
         return;
     }
-    if (!IsPublishingEnabled())
-    {
-        return;
-    }
-    const LockFileGuard crossProc = AcquireRecentsLock(DefaultSessionsDir(), WRITE_LOCK_TIMEOUT_RUNTIME_MS);
-    if (!crossProc.locked)
+    const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_RUNTIME);
+    if (lockFile == nullptr)
     {
         // The session is restored although it was closed, which does no harm.
         return;
     }
-    const QMutexLocker lock(&OpenWindowsMutex());
-    QStringList uuids = ReadOpenWindowsAtQuit();
-    if (!uuids.removeOne(uuid))
+    const QMutexLocker lock(&mMutex);
+    QStringList uuids = mIndexStorage->ReadOpenSessions();
+    if (uuids.removeOne(uuid))
     {
-        return;
+        mIndexStorage->WriteOpenSessions(uuids);
     }
-    WriteOpenWindowsAtQuit(uuids);
 }
 
 void SessionHistoryManager::SetPublishingEnabled(bool enabled) noexcept
 {
-    g_publishing_enabled.store(enabled, std::memory_order_release);
-}
-
-bool SessionHistoryManager::IsPublishingEnabled() noexcept
-{
-    return g_publishing_enabled.load(std::memory_order_acquire);
+    mPublishingEnabled = enabled;
 }
 
 SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
@@ -785,8 +647,8 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
     }
 
     // Without the lock, a file that another program has just written would look like a leftover.
-    const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_RUNTIME_MS);
-    if (!crossProc.locked)
+    const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_RUNTIME);
+    if (lockFile == nullptr)
     {
         return report;
     }
@@ -917,13 +779,11 @@ void QSettingsRecentsIndexStorage::Write(const QList<RecentSessionEntry> &entrie
         settings.setValue(EntryKey(i, QStringLiteral("fileCount")), e.fileCount);
         settings.setValue(EntryKey(i, QStringLiteral("ts")), e.timestampMsEpoch);
     }
-    settings.sync();
-    SyncWarnIfNeeded(settings, "Write entries");
+    Sync(settings, "Write entries");
 
     settings.setValue(QLatin1String(SETTINGS_SIZE_KEY), entries.size());
     settings.setValue(QLatin1String(SETTINGS_VERSION_KEY), CURRENT_RECENTS_VERSION);
-    settings.sync();
-    SyncWarnIfNeeded(settings, "Write size");
+    Sync(settings, "Write size");
 }
 
 std::optional<QString> QSettingsRecentsIndexStorage::ReadLastUuid() const
@@ -953,6 +813,35 @@ void QSettingsRecentsIndexStorage::WriteLastUuid(const std::optional<QString> &u
     {
         settings.remove(QLatin1String(SETTINGS_LAST_UUID_KEY));
     }
+    Sync(settings, "WriteLastUuid");
+}
+
+QStringList QSettingsRecentsIndexStorage::ReadOpenSessions() const
+{
+    const QSettings settings;
+    return settings.value(QLatin1String(SETTINGS_OPEN_SESSIONS_KEY)).toStringList();
+}
+
+void QSettingsRecentsIndexStorage::WriteOpenSessions(const QStringList &uuids)
+{
+    QSettings settings;
+    if (uuids.isEmpty())
+    {
+        settings.remove(QLatin1String(SETTINGS_OPEN_SESSIONS_KEY));
+    }
+    else
+    {
+        settings.setValue(QLatin1String(SETTINGS_OPEN_SESSIONS_KEY), uuids);
+    }
+    Sync(settings, "WriteOpenSessions");
+}
+
+void QSettingsRecentsIndexStorage::Sync(QSettings &settings, const char *context)
+{
     settings.sync();
-    SyncWarnIfNeeded(settings, "WriteLastUuid");
+    if (settings.status() != QSettings::NoError && !std::exchange(mHasWarned, true))
+    {
+        logapp::LogWarning() << "QSettings::sync() returned" << static_cast<int>(settings.status()) << "after"
+                             << context << "; later failures are not reported.";
+    }
 }

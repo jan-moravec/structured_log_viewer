@@ -21,6 +21,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "row_rules.hpp"
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
@@ -99,7 +100,6 @@
 #include <QLockFile>
 #include <QMenu>
 #include <QMenuBar>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
@@ -550,7 +550,7 @@ private slots:
         }
         QVERIFY2(withContinuation != nullptr, "a built-in template with continuation lines must exist");
 
-        NetworkStreamDialog dialog;
+        NetworkStreamDialog dialog(TestPrompts());
         auto *templates = dialog.findChild<QComboBox *>(QStringLiteral("networkRegexTemplate"));
         auto *pattern = dialog.findChild<QLineEdit *>(QStringLiteral("networkRegexPattern"));
         auto *continuation = dialog.findChild<QComboBox *>(QStringLiteral("networkRegexContinuation"));
@@ -593,7 +593,7 @@ private slots:
         const QString keyPath = writeFile(QStringLiteral("key.pem"));
         QVERIFY(!certPath.isEmpty() && !keyPath.isEmpty());
 
-        NetworkStreamDialog dialog;
+        NetworkStreamDialog dialog(TestPrompts());
         auto *tcp = dialog.findChild<QRadioButton *>(QStringLiteral("networkTcpRadio"));
         auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
         auto *bind = dialog.findChild<QLineEdit *>(QStringLiteral("networkBindAddress"));
@@ -615,18 +615,10 @@ private slots:
         ca->clear();
         requireClient->setChecked(true);
 
-        // The warning blocks until it is closed, so the closing is queued before the click.
-        QString warning;
-        QTimer::singleShot(0, &dialog, [&warning] {
-            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
-            {
-                warning = box->text();
-                box->close();
-            }
-        });
         buttons->button(QDialogButtonBox::Ok)->click();
 
-        QVERIFY2(warning.contains(QStringLiteral("CA bundle")), qPrintable(warning));
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QVERIFY(TestPrompts().Messages().first().text.contains(QStringLiteral("CA bundle")));
         QVERIFY(dialog.result() != QDialog::Accepted);
 #endif
     }
@@ -635,7 +627,7 @@ private slots:
     void TestNetworkDialogRemembersTheLastStream()
     {
         {
-            NetworkStreamDialog dialog;
+            NetworkStreamDialog dialog(TestPrompts());
             auto *udp = dialog.findChild<QRadioButton *>(QStringLiteral("networkUdpRadio"));
             auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
             auto *bind = dialog.findChild<QLineEdit *>(QStringLiteral("networkBindAddress"));
@@ -647,7 +639,7 @@ private slots:
             buttons->button(QDialogButtonBox::Ok)->click();
             QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
         }
-        const NetworkStreamDialog::Config next = NetworkStreamDialog().Configuration();
+        const NetworkStreamDialog::Config next = NetworkStreamDialog(TestPrompts()).Configuration();
         QCOMPARE(next.protocol, NetworkStreamDialog::Protocol::Udp);
         QCOMPARE(next.format, NetworkStreamDialog::Format::Logfmt);
         QCOMPARE(next.bindAddress, QStringLiteral("127.0.0.1"));
@@ -834,7 +826,7 @@ private slots:
         });
         std::vector<loglib::RowPredicate> rules;
         rules.emplace_back(std::move(keepThird));
-        proxy->SetFilterRules(std::move(rules));
+        SetFilterRules(*proxy, std::move(rules));
         QCoreApplication::processEvents();
         QCOMPARE(proxy->rowCount(), 1);
 
@@ -867,7 +859,7 @@ private slots:
 
         // Restore the pristine "no filter" state so downstream tests
         // see the fixture unchanged.
-        proxy->SetFilterRules({});
+        SetFilterRules(*proxy, {});
         QCoreApplication::processEvents();
     }
 
@@ -1088,7 +1080,7 @@ private slots:
 
         std::vector<loglib::RowPredicate> rules;
         rules.emplace_back(std::move(keepThird));
-        proxy->SetFilterRules(std::move(rules));
+        SetFilterRules(*proxy, std::move(rules));
         QCoreApplication::processEvents();
         QCOMPARE(proxy->rowCount(), 1);
         QCOMPARE(proxy->SortColumn(), -1);
@@ -1110,7 +1102,7 @@ private slots:
 
         // Restore the pristine "no filter" state so downstream
         // tests in this suite see the fixture unchanged.
-        proxy->SetFilterRules({});
+        SetFilterRules(*proxy, {});
         QCoreApplication::processEvents();
     }
 
@@ -1269,39 +1261,26 @@ private slots:
         QCOMPARE(view->currentIndex().row(), 1);
     }
 
-    // Non-monotonic branch: with monotonicity forced false, the
-    // fast path is unsafe. Fall back to a proxy walk that picks
-    // the visible row with the smallest ts >= target. The fixture
-    // is monotonic, so the ANSWER is unchanged; the point is that
-    // the alternate code path runs and still returns correctly.
+    // Timestamps out of order: a binary search would be wrong here.
+    // The jump picks the earliest timestamp at or after the target,
+    // wherever its row is.
     void TestFindFirstRowAtOrAfterUsesProxyIterationWhenNonMonotonic()
     {
-        const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
+        const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests({2, 1, 3});
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
-        QVERIFY(model != nullptr);
+        const LogSession &session = *mWindow->activeSession();
+        QVERIFY(!session.Model()->TimestampsAreMonotonic());
 
-        // Baseline: fast path returns the middle row exactly.
-        const auto *table = &model->Table();
-        const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
-        QVERIFY(midMicros.has_value());
-        QVERIFY(model->TimestampsAreMonotonic());
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros), 1);
-
-        mWindow->activeSession()->Model()->ForceNonMonotonicTimestampsForTest();
-        QVERIFY(!model->TimestampsAreMonotonic());
-
-        // Same query, different branch, same answer.
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros), 1);
-
-        // A tick before the middle row still picks the middle row
-        // (proxy iteration returns the min ts satisfying >=).
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros - 1), 1);
-
+        const auto timestampOf = [&session, timeCol](std::size_t row) {
+            const loglib::LogTable &table = session.Model()->Table();
+            return loglib::AsEpochMicroseconds(table.ValueAt(row, static_cast<std::size_t>(timeCol))).value_or(0);
+        };
+        QVERIFY(timestampOf(0) > timestampOf(1));
+        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(0)), 0);
+        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(0) - 1), 0);
+        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(1)), 1);
         // Past the last row -> -1.
-        const auto lastMicros = loglib::AsEpochMicroseconds(table->ValueAt(2, static_cast<std::size_t>(timeCol)));
-        QVERIFY(lastMicros.has_value());
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *lastMicros + 1), -1);
+        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(2) + 1), -1);
     }
 
     // Streaming path: the monotonicity flag flips false when a
@@ -1374,7 +1353,7 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
-        mWindow->activeSession()->Model()->ForceNonMonotonicTimestampsForTest();
+        QVERIFY(StreamFixtureWithTimeColumnForRowMenuTests({2, 1, 3}) >= 0);
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY` aborts on null.
         QVERIFY(!model->TimestampsAreMonotonic());
 
@@ -2957,18 +2936,17 @@ private slots:
                 std::span<const std::string_view>(selectedViews),
                 dictA
             );
-            proxy.SetFilterRules(std::move(rules));
+            SetFilterRules(proxy, std::move(rules));
         }
         QCOMPARE(proxy.rowCount(), 2);
-        // Warm the cache so we can assert it's cleared on swap.
+        // Sort as well, so that there is an order to forget.
         proxy.sort(levelColA, Qt::AscendingOrder);
-        QCOMPARE(proxy.HasOrderingForTest(), true);
 
         // Swap to `modelB` without re-issuing `SetLogModel`. Filter
         // state must be wiped; the empty rule list defaults to
         // accepting every `B` row (safe "not yet rewired" default).
         proxy.setSourceModel(&modelB);
-        QCOMPARE(proxy.HasOrderingForTest(), false);
+        QCOMPARE(proxy.SortColumn(), -1);
         QCOMPARE(proxy.rowCount(), modelB.rowCount());
 
         // Re-wire for `B`. Survivors come from `B`'s rows (2 "info").
@@ -2995,7 +2973,7 @@ private slots:
             std::span<const std::string_view>(selectedViews),
             dictB
         );
-        proxy.SetFilterRules(std::move(rulesB));
+        SetFilterRules(proxy, std::move(rulesB));
         QCOMPARE(proxy.rowCount(), 2);
 
         modelA.EndStreaming(false);
@@ -3051,7 +3029,7 @@ private slots:
             std::span<const std::string_view>(selectedViews),
             /*dictionary=*/nullptr
         );
-        proxy.SetFilterRules(std::move(rules));
+        SetFilterRules(proxy, std::move(rules));
 
         QCOMPARE(proxy.rowCount(), 0);
 

@@ -1,6 +1,7 @@
 #include "dialogs/highlight_rules_editor.hpp"
 
 #include "support/close_on_escape.hpp"
+#include "support/user_prompts.hpp"
 #include "theme/theme_control.hpp"
 
 #include <loglib/config/highlight_rule.hpp>
@@ -20,7 +21,6 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
@@ -135,10 +135,15 @@ constexpr std::array<const char *, 4> STRING_MATCH_LABELS = {"Exactly", "Contain
 } // namespace
 
 HighlightRulesEditor::HighlightRulesEditor(
-    std::vector<loglib::HighlightRule> rules, std::vector<loglib::Column> columns, ThemeControl *theme, QWidget *parent
+    std::vector<loglib::HighlightRule> rules,
+    std::vector<loglib::Column> columns,
+    UserPrompts &prompts,
+    ThemeControl *theme,
+    QWidget *parent
 )
     : QWidget(parent, Qt::Window),
       mColumns(std::move(columns)),
+      mPrompts(prompts),
       mTheme(theme),
       mLocalRules(std::move(rules)),
       mBaseline(mLocalRules)
@@ -1157,14 +1162,16 @@ bool HighlightRulesEditor::ConfirmDiscardEdits()
     {
         return true;
     }
-    const QMessageBox::StandardButton result = QMessageBox::warning(
+    const UserPrompts::Answer answer = mPrompts.Ask(
         this,
-        tr("Discard unsaved changes?"),
-        tr("The rule list has unsaved edits. Discard them?"),
-        QMessageBox::Discard | QMessageBox::Cancel,
-        QMessageBox::Cancel
+        {
+            .severity = UserPrompts::Severity::Warning,
+            .title = tr("Discard unsaved changes?"),
+            .text = tr("The rule list has unsaved edits. Discard them?"),
+            .accept = tr("Discard"),
+        }
     );
-    return result == QMessageBox::Discard;
+    return answer == UserPrompts::Answer::Accept;
 }
 
 void HighlightRulesEditor::closeEvent(QCloseEvent *event)

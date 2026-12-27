@@ -168,18 +168,6 @@ QColor ColorForAnchorSlot(const ThemeControl *theme, std::uint8_t colorIndex, co
     return std::clamp(num / den, 0.0, 1.0);
 }
 
-/// Horizontal slot every paint pass draws into (bins, match
-/// overlay, anchor overlay share it). Zero Y span; each bucket
-/// fills its own slice.
-[[nodiscard]] QRect ComputeContentRect(int underlayLeft, int underlayWidth) noexcept
-{
-    if (underlayWidth <= 0)
-    {
-        return {underlayLeft, 0, 0, 0};
-    }
-    return {underlayLeft, 0, underlayWidth, 0};
-}
-
 [[nodiscard]] double WidthScaleForMode(OverviewRailWidthMode mode) noexcept
 {
     switch (mode)
@@ -245,7 +233,6 @@ void OverviewRailWidget::SetWidthMode(OverviewRailWidthMode mode)
         return;
     }
     mWidthMode = mode;
-    mCachedRailWidth = 0;
     // Nudges the layout system so `LogTableView` re-reads
     // `sizeHint()` and refreshes the reserved right margin.
     updateGeometry();
@@ -263,7 +250,6 @@ QSize OverviewRailWidget::sizeHint() const
     const int base = std::max({2 * scrollbarExtent, 2 * fontExtent, RAIL_MIN_WIDTH_PX}) + RAIL_WIDTH_PADDING;
     const double scaled = static_cast<double>(base) * WidthScaleForMode(mWidthMode);
     const int extent = std::clamp(static_cast<int>(std::lround(scaled)), RAIL_MIN_WIDTH_PX, RAIL_MAX_WIDTH_PX);
-    mCachedRailWidth = extent;
     return {extent, 0};
 }
 
@@ -272,59 +258,20 @@ QSize OverviewRailWidget::minimumSizeHint() const
     return {RAIL_MIN_WIDTH_PX, 0};
 }
 
-int OverviewRailWidget::RailWidthForTest() const
+int OverviewRailWidget::BucketTop(std::size_t bucket) const
 {
-    // Warm the cache for tests that ask before the first paint.
-    if (mCachedRailWidth == 0)
-    {
-        (void)sizeHint();
-    }
-    return mCachedRailWidth;
-}
-
-QRect OverviewRailWidget::ViewportIndicatorRectForTest() const
-{
-    return ComputeViewportIndicatorRect();
-}
-
-int OverviewRailWidget::BucketAtYForTest(int y) const
-{
-    if (mModel == nullptr || mModel->BucketCount() == 0)
-    {
-        return -1;
-    }
     const QRect rail = InteractiveRailRect();
-    if (rail.isEmpty())
-    {
-        return -1;
-    }
-    const int clampedY = std::clamp(y - rail.top(), 0, rail.height() - 1);
-    const std::size_t bucket =
-        (static_cast<std::size_t>(clampedY) * mModel->BucketCount()) / static_cast<std::size_t>(rail.height());
-    return static_cast<int>(std::min(bucket, mModel->BucketCount() - 1));
-}
-
-int OverviewRailWidget::YForBucketForTest(std::size_t bucket) const
-{
-    if (mModel == nullptr || mModel->BucketCount() == 0)
-    {
-        return -1;
-    }
-    const QRect rail = InteractiveRailRect();
-    if (rail.isEmpty())
+    if (mModel == nullptr || mModel->BucketCount() == 0 || rail.isEmpty())
     {
         return -1;
     }
     const std::size_t nBuckets = mModel->BucketCount();
-    const std::size_t clampedBucket = std::min(bucket, nBuckets - 1);
-    const int y = rail.top() + static_cast<int>((clampedBucket * static_cast<std::size_t>(rail.height())) / nBuckets);
-    return y;
+    const std::size_t clamped = std::min(bucket, nBuckets);
+    return rail.top() + static_cast<int>((clamped * static_cast<std::size_t>(rail.height())) / nBuckets);
 }
 
-int OverviewRailWidget::WidthForCountForTest(std::uint32_t count, std::uint32_t maxCount, int columnWidth)
+int OverviewRailWidget::BarWidth(std::uint32_t count, std::uint32_t maxCount, int columnWidth)
 {
-    // Mirrors the paint pass. Empty bucket returns 0 so tests
-    // can distinguish "no bar" from "min-width bar".
     if (columnWidth <= 0 || count == 0 || maxCount == 0)
     {
         return 0;
@@ -332,11 +279,6 @@ int OverviewRailWidget::WidthForCountForTest(std::uint32_t count, std::uint32_t 
     const double intensity = IntensityForCount(count, maxCount);
     const int barWidth = static_cast<int>(std::round(intensity * static_cast<double>(columnWidth)));
     return std::clamp(barWidth, MIN_BAR_WIDTH_PX, columnWidth);
-}
-
-QRect OverviewRailWidget::ContentRectForTest(int underlayLeft, int underlayWidth)
-{
-    return ComputeContentRect(underlayLeft, underlayWidth);
 }
 
 void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
@@ -382,16 +324,13 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
         return;
     }
 
-    const int underlayLeft = rail.left() + RAIL_UNDERLAY_INSET;
-    const int underlayWidth = std::max(1, rail.width() - (2 * RAIL_UNDERLAY_INSET));
     const QColor highlightColor = pal.color(QPalette::Highlight);
 
     // Single content slot shared by bins + overlays. Paint order
     // anchors > matches > bins so a bucket with all three still
     // surfaces the user-set anchor.
-    const QRect content = ComputeContentRect(underlayLeft, underlayWidth);
-    const int contentLeft = content.left();
-    const int contentWidth = content.width();
+    const int contentLeft = rail.left() + RAIL_UNDERLAY_INSET;
+    const int contentWidth = std::max(1, rail.width() - (2 * RAIL_UNDERLAY_INSET));
 
     // Precompute every bucket-edge Y once. Each paint pass reads
     // top from `yEdges[i]` and bottom from `yEdges[i+1]`, keeping
@@ -403,9 +342,8 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
         mCachedYEdges.assign(nBuckets + 1, 0);
         for (std::size_t i = 0; i <= nBuckets; ++i)
         {
-            mCachedYEdges[i] = railTop + static_cast<int>((i * static_cast<std::size_t>(railHeight)) / nBuckets);
+            mCachedYEdges[i] = BucketTop(i);
         }
-        mCachedYEdges.back() = railTop + railHeight;
         mCachedYEdgesBuckets = nBuckets;
         mCachedYEdgesRailTop = railTop;
         mCachedYEdgesRailHeight = railHeight;
@@ -514,9 +452,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
             const int y = yEdges[i];
             const int height = std::max(1, yEdges[i + 1] - y);
 
-            const double intensity = IntensityForCount(count, maxCount);
-            int barWidth = static_cast<int>(std::round(intensity * static_cast<double>(contentWidth)));
-            barWidth = std::clamp(barWidth, MIN_BAR_WIDTH_PX, contentWidth);
+            const int barWidth = BarWidth(count, maxCount, contentWidth);
 
             // Two-pass segment sizing:
             //   1. Assign every non-zero level a
@@ -649,7 +585,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
     // Pass 4: viewport indicator. Rounded translucent fill with a
     // solid outline so the visible range reads as interactive
     // chrome over the level / tick painting.
-    const QRect indicator = ComputeViewportIndicatorRect();
+    const QRect indicator = ViewportIndicatorRect();
     if (!indicator.isEmpty())
     {
         painter.save();
@@ -869,7 +805,7 @@ QRect OverviewRailWidget::InteractiveRailRect() const
     return r;
 }
 
-QRect OverviewRailWidget::ComputeViewportIndicatorRect() const
+QRect OverviewRailWidget::ViewportIndicatorRect() const
 {
     if (mTableView == nullptr || mModel == nullptr)
     {
@@ -957,20 +893,6 @@ void OverviewRailWidget::SyncBucketCountToHeight()
     // matching count.
     mModel->SetBucketCount(static_cast<std::size_t>(height));
 }
-
-#ifdef LOGAPP_BUILD_TESTING
-void OverviewRailWidget::FlushPendingBucketSyncForTest()
-{
-    if (mBucketSyncTimer == nullptr || !mBucketSyncTimer->isActive())
-    {
-        return;
-    }
-    // Stop first so the timer's `timeout` can't race the manual
-    // sync and double-fire.
-    mBucketSyncTimer->stop();
-    SyncBucketCountToHeight();
-}
-#endif
 
 void OverviewRailWidget::EmitProxyRowForY(int y, bool replaceSelection)
 {

@@ -141,19 +141,23 @@ public:
         return mFileToFollow;
     }
 
-    /** @brief The files that the user asked for before their rotated files were added. Empty if none were added. */
+    /** @brief The files that would be open without the rotated ones that were added. Empty if none were added. */
     [[nodiscard]] const QStringList &FilesBeforeRotation() const noexcept
     {
         return mFilesBeforeRotation;
     }
 
-    /** @brief Whether undoing the rotated files leads back to a live tail instead of files. */
+    /**
+     * @brief Whether undoing the rotated files leads back to a live tail instead of files.
+     *
+     * False once other files were added to the live tail, because it can follow only one file.
+     */
     [[nodiscard]] bool WasLiveTailBeforeRotation() const noexcept
     {
         return mWasLiveTailBeforeRotation;
     }
 
-    /** @brief Opens only the files that the user asked for, without the rotated ones. */
+    /** @brief Opens the files of this session again, without the rotated ones that were added to them. */
     void UndoRotatedFiles();
 
     /** @brief Whether a worker opens a file, which for a compressed file includes unpacking it. */
@@ -243,7 +247,10 @@ private:
      */
     bool FollowFile(const QString &file, bool addRotated, bool rememberRotated);
 
-    /** @brief Tells that rotated files were added, and remembers how to undo it. */
+    /** @brief The files that are open or waiting, each of them once. */
+    [[nodiscard]] QStringList OpenAndWaitingFiles() const;
+
+    /** @brief Remembers how to undo the rotated files that were added. */
     void RememberRotatedFiles(QStringList original, bool wasLiveTail);
 
     /** @brief Saves the session and resets it, because a stream named next replaces it. */

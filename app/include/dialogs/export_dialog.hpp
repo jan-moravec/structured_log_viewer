@@ -12,6 +12,7 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class UserPrompts;
 
 /// Modal-per-window dialog for **File -> Export Filtered Rows...**.
 ///
@@ -50,6 +51,7 @@ public:
     /// @p defaultDir        starting directory for the browse dialog.
     /// @p isLiveTail        show the live-tail snapshot caveat when true.
     ExportDialog(
+        UserPrompts &prompts,
         std::size_t rowCountFiltered,
         std::size_t rowCountSelected,
         QString defaultStem,
@@ -84,6 +86,7 @@ private:
     /// Enable / disable format-specific toggles.
     void UpdateOptionVisibility();
 
+    UserPrompts &mPrompts;
     std::size_t mRowCountFiltered = 0;
     std::size_t mRowCountSelected = 0;
     QString mDefaultDir;

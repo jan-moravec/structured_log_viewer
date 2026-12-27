@@ -12,10 +12,12 @@
 
 #include "apptest_wait.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
+#include "docks/record_detail_dock.hpp"
 #include "docks/session_bind_context.hpp"
 #include "models/log_model.hpp"
 #include "session/session_history_manager.hpp"
 #include "support/qstring_path.hpp"
+#include "test_recent_sessions.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "window/main_window.hpp"
@@ -96,6 +98,13 @@ void LoadLayoutForTest(LogModel &model, const std::string &path);
     return out;
 }
 
+/// Replaces what the dock shows, so that a test can tell whether the
+/// dock fills in its record again.
+void MarkRecordDetails(const RecordDetailDock &dock);
+
+/// Whether the dock still shows what `MarkRecordDetails` put there.
+[[nodiscard]] bool AreRecordDetailsMarked(const RecordDetailDock &dock);
+
 /// Collect every `FilterCondition` in the tree, at any depth. Needed where
 /// `WireLeavesOf`'s top-level-only view is too shallow -- e.g. a leaf
 /// the simple editor can't represent, which
@@ -158,36 +167,6 @@ void LoadLayoutForTest(LogModel &model, const std::string &path);
 // Tiny RAII helper that writes a JSONL fixture into a QTemporaryDir.
 // Kept in-TU to avoid pulling library-test fixtures (and their Catch2
 // dependency) into `apptest`.
-// In-memory storage backend for `SessionHistoryManager` tests so each
-// case stays isolated from `QSettings` and the user's profile.
-class InMemoryRecentsIndexStorage final : public IRecentsIndexStorage
-{
-public:
-    QList<RecentSessionEntry> Read() const override
-    {
-        return mEntries;
-    }
-
-    void Write(const QList<RecentSessionEntry> &entries) override
-    {
-        mEntries = entries;
-    }
-
-    std::optional<QString> ReadLastUuid() const override
-    {
-        return mLastUuid;
-    }
-
-    void WriteLastUuid(const std::optional<QString> &uuid) override
-    {
-        mLastUuid = uuid;
-    }
-
-private:
-    QList<RecentSessionEntry> mEntries;
-    std::optional<QString> mLastUuid;
-};
-
 class TempJsonFile
 {
 public:
@@ -490,9 +469,10 @@ protected:
     int StreamFixtureForColumnTests();
 
     // Stream a three-row fixture with a `timestamp` column (promoted to
-    // `Type::Time`) and a `msg` column. Returns the time-column index
-    // post-bubble, or -1 on streaming failure.
-    int StreamFixtureWithTimeColumnForRowMenuTests();
+    // `Type::Time`) and a `msg` column. The rows are at these seconds
+    // of 2024-04-28 10:00. Returns the time-column index post-bubble,
+    // or -1 on streaming failure.
+    int StreamFixtureWithTimeColumnForRowMenuTests(const std::array<int, 3> &seconds = {1, 2, 3});
 
     // Click a clipboard-producing button and read the clipboard,
     // retrying until the text contains `marker`. The Windows OLE

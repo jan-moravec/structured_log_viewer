@@ -1873,7 +1873,7 @@ private slots:
         QVERIFY(model != nullptr);
 
         // Inflate fixture A so the first parse is still in flight
-        // when the second `OpenFilesForTest` lands. Short fixtures
+        // when the second file is opened. Short fixtures
         // would race the GUI thread on fast machines.
         QStringList fixtureLinesA;
         fixtureLinesA.reserve(500);
@@ -2292,8 +2292,8 @@ private slots:
     //   - no rows in the model;
     //   - a subsequent open still works.
     //
-    // Uses `RequestDecompressionCancelForTest` because the dialog
-    // with the Cancel button appears only after a delay.
+    // Cancels through the loader, because the dialog with the Cancel
+    // button appears only after a delay.
     void TestCancelDecompressionUnwindsCleanly()
     {
         auto *model = mWindow->activeSession()->Model();

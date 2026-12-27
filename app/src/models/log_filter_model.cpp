@@ -142,35 +142,6 @@ void LogFilterModel::SetFilterExpression(loglib::CompiledFilterExpression expres
     RebuildAcceptedRows();
 }
 
-void LogFilterModel::SetFilterRules(std::vector<loglib::RowPredicate> rules)
-{
-    // Join the rules with And. No rules means that every row passes.
-    if (rules.empty())
-    {
-        loglib::CompiledFilterExpression matchAll;
-        matchAll.node = loglib::CompiledFilterExpression::And{};
-        SetFilterExpression(std::move(matchAll));
-        return;
-    }
-
-    loglib::CompiledFilterExpression compiled;
-    loglib::CompiledFilterExpression::And andNode;
-    andNode.children.reserve(rules.size());
-    for (auto &predicate : rules)
-    {
-        compiled.referencedColumns.push_back(loglib::RowPredicateColumn(predicate));
-        loglib::CompiledFilterExpression child;
-        child.node = loglib::CompiledFilterExpression::Leaf{std::move(predicate)};
-        andNode.children.push_back(std::move(child));
-    }
-    // Dedupe referenced columns so the live-tail path stays cheap.
-    std::ranges::sort(compiled.referencedColumns);
-    const auto dupTail = std::ranges::unique(compiled.referencedColumns);
-    compiled.referencedColumns.erase(dupTail.begin(), dupTail.end());
-    compiled.node = std::move(andNode);
-    SetFilterExpression(std::move(compiled));
-}
-
 void LogFilterModel::InvalidateOrdering()
 {
     mOrdering.reset();

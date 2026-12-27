@@ -364,9 +364,6 @@ void RecordDetailDock::RefreshFromModel()
         return;
     }
     mWidget->SetContent(BuildRecordDetailContent(*mModel, mCurrentSourceIndex.row()));
-#ifdef LOGAPP_BUILD_TESTING
-    ++mRefreshCount;
-#endif
 }
 
 bool RecordDetailDock::IsVisibleForRefresh() const noexcept

@@ -8,7 +8,9 @@
 #include "window/export_actions.hpp"
 
 #include <QApplication>
+#include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFile>
 #include <QLineEdit>
 #include <QPushButton>
@@ -37,15 +39,31 @@ template <class Dialog> void CancelDialog(int &shown)
     });
 }
 
+void SetDestination(const QDialog &dialog, const QString &path)
+{
+    dialog.findChild<QLineEdit *>(QString(), Qt::FindDirectChildrenOnly)->setText(path);
+}
+
+/** Clicks the button that accepts. The dialog stays open if it refuses its inputs. */
+void Accept(const QDialog &dialog)
+{
+    dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+}
+
 /** Accepts the export dialog with a destination as soon as it opens. */
 void AcceptExport(const QString &destination)
 {
     QTimer::singleShot(0, qApp, [destination] {
         auto *const dialog = qobject_cast<ExportDialog *>(QApplication::activeModalWidget());
         QVERIFY(dialog != nullptr);
-        dialog->findChild<QLineEdit *>(QString(), Qt::FindDirectChildrenOnly)->setText(destination);
-        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        SetDestination(*dialog, destination);
+        Accept(*dialog);
     });
+}
+
+[[nodiscard]] bool CreateFile(const QString &path)
+{
+    return QFile(path).open(QIODevice::WriteOnly);
 }
 
 } // namespace
@@ -140,6 +158,82 @@ private slots:
         QCOMPARE(shown, 1);
         QVERIFY(!mTab->Model()->IsStreamingActive());
         QCOMPARE(mTab->Model()->rowCount(), 2);
+    }
+
+    static void TestTheExportDialogChecksTheDestination()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        ExportDialog dialog(TestPrompts(), 2, 0, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false);
+        const auto tryPath = [&dialog](const QString &path) {
+            SetDestination(dialog, path);
+            Accept(dialog);
+            return dialog.result() == QDialog::Accepted;
+        };
+        QVERIFY(!tryPath(QString()));
+        QVERIFY(!tryPath(folder.path() + QStringLiteral("/missing/out.csv")));
+        QVERIFY(QDir(folder.path()).mkdir(QStringLiteral("folder.csv")));
+        QVERIFY(!tryPath(folder.filePath(QStringLiteral("folder.csv"))));
+        QCOMPARE(TestPrompts().Messages().size(), 3);
+        QVERIFY(TestPrompts().Messages().at(1).text.contains(QStringLiteral("does not exist")));
+
+        const QString existing = folder.filePath(QStringLiteral("old.csv"));
+        QVERIFY(CreateFile(existing));
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        QVERIFY(!tryPath(existing));
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        QVERIFY(tryPath(existing));
+        QCOMPARE(TestPrompts().Questions().size(), 2);
+        QVERIFY(TestPrompts().Questions().first().text.contains(QStringLiteral("old.csv")));
+    }
+
+    static void TestTheBundleDialogChecksTheDestination()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        SessionBundleDialog dialog(TestPrompts(), 2, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false);
+        SetDestination(dialog, QString());
+        Accept(dialog);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QVERIFY(dialog.result() != QDialog::Accepted);
+
+        // The question names the file with the extension that the dialog adds.
+        QVERIFY(CreateFile(folder.filePath(QStringLiteral("old.slvbundle"))));
+        SetDestination(dialog, folder.filePath(QStringLiteral("old")));
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        Accept(dialog);
+        QVERIFY(dialog.result() != QDialog::Accepted);
+        QVERIFY(TestPrompts().Questions().first().text.contains(QStringLiteral("old.slvbundle")));
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        Accept(dialog);
+        QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+    }
+
+    /** The dialogs ask about an existing file when they are accepted, so the file choice must not ask as well. */
+    static void TestBrowsingFillsInTheDestinationAndAsksNothing()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const QString chosen = folder.filePath(QStringLiteral("chosen"));
+        const auto browse = [&chosen](QDialog &dialog) {
+            TestPrompts().ChooseNext({chosen});
+            for (auto *button : dialog.findChildren<QPushButton *>())
+            {
+                if (button->text().contains(QStringLiteral("Browse")))
+                {
+                    button->click();
+                }
+            }
+            return dialog.findChild<QLineEdit *>(QString(), Qt::FindDirectChildrenOnly)->text();
+        };
+        ExportDialog rows(TestPrompts(), 2, 0, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false);
+        QCOMPARE(browse(rows), QDir::toNativeSeparators(chosen));
+        SessionBundleDialog bundle(TestPrompts(), 2, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false);
+        QCOMPARE(browse(bundle), chosen + QStringLiteral(".slvbundle"));
+        QCOMPARE(TestPrompts().FileChoices().size(), 2);
+        QVERIFY(!TestPrompts().FileChoices().first().confirmOverwrite);
+        QVERIFY(!TestPrompts().FileChoices().last().confirmOverwrite);
+        QVERIFY(TestPrompts().Questions().isEmpty());
     }
 };
 

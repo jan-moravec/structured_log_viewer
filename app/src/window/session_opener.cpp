@@ -456,7 +456,7 @@ std::optional<loglib::LogConfiguration> SessionOpener::Read(const QString &path)
 
 void SessionOpener::ChooseNetworkStream()
 {
-    NetworkStreamDialog dialog(mServices.templates, mWindow);
+    NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
     if (dialog.exec() == QDialog::Accepted)
     {
         OpenNetworkStream(dialog.Configuration());

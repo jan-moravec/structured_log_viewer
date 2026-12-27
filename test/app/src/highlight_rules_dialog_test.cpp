@@ -9,7 +9,6 @@
 #include <loglib/config/highlight_rule.hpp>
 
 #include <QApplication>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTest>
@@ -89,7 +88,7 @@ private slots:
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
         mWindow.emplace();
-        mDialog = new HighlightRulesDialog(nullptr, &*mWindow);
+        mDialog = new HighlightRulesDialog(TestPrompts(), nullptr, &*mWindow);
         mDialog->Bind(&mTab->session);
     }
 
@@ -127,11 +126,10 @@ private slots:
         mDialog->StoreEdits(&mTab->session);
         QVERIFY(mTab->session.HasDirtyHighlightEditorDraft());
 
-        QTimer::singleShot(0, qApp, [] {
-            const auto *const question = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-            QVERIFY(question != nullptr);
-            question->button(QMessageBox::Discard)->click();
-        });
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        QVERIFY(!Editor()->close());
+        QVERIFY(Editor()->IsDirty());
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
         QVERIFY(Editor()->close());
         QVERIFY(!mTab->session.HasDirtyHighlightEditorDraft());
         mDialog->Open();

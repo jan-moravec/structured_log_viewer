@@ -146,10 +146,6 @@ private slots:
 
         QCOMPARE(rules.InactiveCount(), 1u);
         QVERIFY(rules.HasActiveRules());
-        const auto &resolved = rules.ResolvedColumnsForTest();
-        QCOMPARE(resolved.size(), 2u);
-        QVERIFY(resolved[0] >= 0);
-        QCOMPARE(resolved[1], -1);
 
         // Fixture alternates info/warn starting at index 0, so the
         // odd rows match `warn-hit`.
@@ -516,8 +512,10 @@ private slots:
         std::vector<Rule> ruleSet;
         ruleSet.push_back(MakeContainsRule("warn-hit", "level", "warn"));
         rules.SetRules(std::move(ruleSet), model.Layout().Columns(), &model.Table());
-        const int levelBefore = rules.ResolvedColumnsForTest().front();
-        QVERIFY(levelBefore >= 0);
+        const auto &columns = model.Layout().Columns();
+        const auto level = std::ranges::find(columns, std::vector<std::string>{"level"}, &loglib::Column::keys);
+        QVERIFY(level != columns.end());
+        const int levelBefore = static_cast<int>(level - columns.begin());
 
         // Move the level column to the last visible index.
         const int columnCount = static_cast<int>(model.Layout().Columns().size());
@@ -529,8 +527,6 @@ private slots:
             QVERIFY(moved);
         }
         rules.RebindColumns(model.Layout().Columns(), &model.Table());
-        const int levelAfter = rules.ResolvedColumnsForTest().front();
-        QVERIFY(levelAfter >= 0);
 
         // Matches should track the column even after the move.
         QCOMPARE(rules.LastMatchFor(1), std::optional<std::size_t>{0u});

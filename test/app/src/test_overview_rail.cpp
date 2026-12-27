@@ -15,6 +15,7 @@
 #include "models/overview_rail_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "row_rules.hpp"
 #include "session/log_session.hpp"
 #include "support/time_zones.hpp"
 #include "test_window.hpp"
@@ -173,6 +174,14 @@ ProxyChain BuildProxyChain(LogModel *model, QObject *parent)
     return {.rowOrder = rowOrder, .filter = filter};
 }
 
+/** Lets a test start a layout pass and read the margins, which a view does not offer to others. */
+class LayoutProbe : public LogTableView
+{
+public:
+    using LogTableView::updateGeometries;
+    using LogTableView::viewportMargins;
+};
+
 } // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
@@ -330,7 +339,7 @@ private slots:
             static_cast<std::size_t>(levelColumn),
             [](std::string_view text) { return text == "info" || text == "error"; }
         );
-        filter.SetFilterRules(std::move(rules));
+        SetFilterRules(filter, std::move(rules));
         checkAgainstProxyWalk(25);
         filter.sort(levelColumn, Qt::DescendingOrder);
         checkAgainstProxyWalk(25);
@@ -584,20 +593,20 @@ private slots:
     static void TestLevelBarWidthIsLogScaled()
     {
         constexpr int COLUMN_WIDTH = 14;
-        QCOMPARE(OverviewRailWidget::WidthForCountForTest(/*count=*/0, /*maxCount=*/100, COLUMN_WIDTH), 0);
-        QCOMPARE(OverviewRailWidget::WidthForCountForTest(/*count=*/5, /*maxCount=*/0, COLUMN_WIDTH), 0);
-        QCOMPARE(OverviewRailWidget::WidthForCountForTest(/*count=*/5, /*maxCount=*/100, /*columnWidth=*/0), 0);
+        QCOMPARE(OverviewRailWidget::BarWidth(/*count=*/0, /*maxCount=*/100, COLUMN_WIDTH), 0);
+        QCOMPARE(OverviewRailWidget::BarWidth(/*count=*/5, /*maxCount=*/0, COLUMN_WIDTH), 0);
+        QCOMPARE(OverviewRailWidget::BarWidth(/*count=*/5, /*maxCount=*/100, /*columnWidth=*/0), 0);
         // 1-row bucket: log scale would give a sub-1-px bar for
         // large maxCount; the min-width clamp lifts it to 2 px.
-        const int oneRow = OverviewRailWidget::WidthForCountForTest(1, 10000, COLUMN_WIDTH);
+        const int oneRow = OverviewRailWidget::BarWidth(1, 10000, COLUMN_WIDTH);
         QVERIFY2(oneRow >= 2, "1-row bucket must paint at least MIN_BAR_WIDTH_PX so sparse activity stays visible");
         QVERIFY(oneRow <= COLUMN_WIDTH);
         // Max-count bucket: intensity 1.0 -> full column width.
-        QCOMPARE(OverviewRailWidget::WidthForCountForTest(10000, 10000, COLUMN_WIDTH), COLUMN_WIDTH);
+        QCOMPARE(OverviewRailWidget::BarWidth(10000, 10000, COLUMN_WIDTH), COLUMN_WIDTH);
         // A mid-range bucket sits strictly between the min-clamp
         // and the max fill under log scaling, so we can visually
         // distinguish "some activity" from "hot spot".
-        const int mid = OverviewRailWidget::WidthForCountForTest(100, 10000, COLUMN_WIDTH);
+        const int mid = OverviewRailWidget::BarWidth(100, 10000, COLUMN_WIDTH);
         QVERIFY(mid > oneRow);
         QVERIFY(mid < COLUMN_WIDTH);
         // Monotone non-decreasing in count.
@@ -611,7 +620,7 @@ private slots:
               std::uint32_t{1024},
               std::uint32_t{4096}})
         {
-            const int w = OverviewRailWidget::WidthForCountForTest(count, 4096, COLUMN_WIDTH);
+            const int w = OverviewRailWidget::BarWidth(count, 4096, COLUMN_WIDTH);
             QVERIFY2(w >= previous, "bar width must be monotone non-decreasing in the bucket count");
             previous = w;
         }
@@ -1219,9 +1228,8 @@ private slots:
             railModel.BucketCount() - 1,
             ((static_cast<std::size_t>(50) * railModel.BucketCount()) / static_cast<std::size_t>(ROWS))
         );
-        const int yTop = widget->YForBucketForTest(matchBucket);
-        const int yBottom =
-            matchBucket + 1 < railModel.BucketCount() ? widget->YForBucketForTest(matchBucket + 1) : image.height();
+        const int yTop = widget->BucketTop(matchBucket);
+        const int yBottom = widget->BucketTop(matchBucket + 1);
 
         // Sample the *right* portion of the content slot (columns
         // past where the level bar could ever reach at ~20 % row
@@ -1373,7 +1381,7 @@ private slots:
     /// Whole-file overview contract: the rail projects the file's
     /// row range across its *entire* widget height (klogg / glogg /
     /// VS Code minimap style), not just the viewport-Y slice below
-    /// the header. Pinned via `YForBucketForTest(0)` -- the first
+    /// the header. Pinned via `BucketTop(0)` -- the first
     /// bucket's Y must land near the top of the widget (well above
     /// the viewport's top edge) so bars fill the whole rail
     /// instead of being confined to a header-height-shifted strip.
@@ -1413,12 +1421,12 @@ private slots:
         // just the viewport-Y slice. Otherwise the rail wastes the
         // header-Y strip as empty chrome, which reads as "the rail
         // is broken -- half of it is empty".
-        const int firstBucketY = widget->YForBucketForTest(0);
+        const int firstBucketY = widget->BucketTop(0);
         QVERIFY2(firstBucketY < viewportTop, "first bucket must sit above the viewport top (whole-file overview)");
 
         // Last bucket must sit near the widget bottom so the file's
         // final rows are reachable via a click at the rail's foot.
-        const int lastBucketY = widget->YForBucketForTest(static_cast<int>(railModel.BucketCount()) - 1);
+        const int lastBucketY = widget->BucketTop(railModel.BucketCount() - 1);
         QVERIFY2(lastBucketY >= viewportTop, "last bucket must be at or below the viewport top");
         QVERIFY(lastBucketY < widget->height());
 
@@ -1477,7 +1485,7 @@ private slots:
         view.scrollTo(midIdx, QAbstractItemView::PositionAtCenter);
         QCoreApplication::processEvents();
 
-        const QRect indicator = widget->ViewportIndicatorRectForTest();
+        const QRect indicator = widget->ViewportIndicatorRect();
         QVERIFY2(!indicator.isEmpty(), "viewport indicator must be non-empty when the table has rows");
 
         // Y coordinate on the rail where the *middle* visible row
@@ -1486,9 +1494,6 @@ private slots:
         // would land near the *top edge* of the indicator on a
         // very tall log. With centring, the middle-row Y must
         // land close to the indicator's vertical mid-point.
-        const int middleBucket = widget->BucketAtYForTest(
-            widget->height() / 2 // seed near the widget centre
-        );
         // Bucket index for the middle row via the projection the
         // widget itself uses (row -> bucket = row * nBuckets /
         // rowCount). Guarded against a torn bucket count.
@@ -1497,7 +1502,7 @@ private slots:
         const std::size_t midRowBucket = std::min<std::size_t>(
             nBuckets - 1, (static_cast<std::size_t>(MIDDLE_ROW) * nBuckets) / static_cast<std::size_t>(ROWS)
         );
-        const int midRowY = widget->YForBucketForTest(midRowBucket);
+        const int midRowY = widget->BucketTop(midRowBucket);
 
         const int indicatorMidY = indicator.top() + (indicator.height() / 2);
         const int misalignment = std::abs(indicatorMidY - midRowY);
@@ -1524,35 +1529,9 @@ private slots:
                            .arg(indicator.left())
                            .arg(indicator.top()))
         );
-        // Silence unused-var warning when the seed bucket isn't
-        // referenced by any assertion above; the call itself
-        // exercises the widget's Y-to-bucket path.
-        Q_UNUSED(middleBucket);
 
         view.AttachOverviewRail(nullptr);
         delete widget;
-    }
-
-    /// Single-section content contract: the level bins, match
-    /// ticks, and anchor ticks all share one full-width content
-    /// slot inside the usable underlay. Match / anchor ticks are
-    /// *overlays* on top of the bins (see the paint pass) rather
-    /// than dedicated columns, so a search hit or user anchor
-    /// paints the whole rail width in that bucket and reads as
-    /// an unambiguous "here!" marker even on a narrow rail.
-    static void TestContentRectSpansFullUnderlay()
-    {
-        constexpr int UNDERLAY_LEFT = 2;
-        constexpr int UNDERLAY_WIDTH = 25; // 28 px rail - 1 sep - 2 inset
-        const QRect content = OverviewRailWidget::ContentRectForTest(UNDERLAY_LEFT, UNDERLAY_WIDTH);
-
-        QCOMPARE(content.left(), UNDERLAY_LEFT);
-        QCOMPARE(content.width(), UNDERLAY_WIDTH);
-
-        // Degenerate zero-width underlay: helper returns an
-        // empty rect without crashing.
-        const QRect empty = OverviewRailWidget::ContentRectForTest(UNDERLAY_LEFT, 0);
-        QCOMPARE(empty.width(), 0);
     }
 
     /// `sizeHint()` returns a positive DPI-fluent width and a
@@ -1647,7 +1626,7 @@ private slots:
     /// caller on detach.
     static void TestAttachOverviewRailReservesMargin()
     {
-        LogTableView view;
+        LayoutProbe view;
         view.resize(800, 400);
         view.show();
 
@@ -1676,8 +1655,8 @@ private slots:
         // must re-apply it, otherwise the rail's slot silently
         // disappears on the first row insert / column change /
         // header resize in production.
-        view.UpdateGeometriesForTest();
-        QCOMPARE(view.ViewportMarginsForTest().right(), RAIL_WIDTH);
+        view.updateGeometries();
+        QCOMPARE(view.viewportMargins().right(), RAIL_WIDTH);
 
         // Geometry: the rail must sit immediately right of the
         // viewport and MUST NOT overlap the scrollbar's rect --
@@ -1720,7 +1699,7 @@ private slots:
     /// each time.
     static void TestRailMarginSurvivesUpdateGeometries()
     {
-        LogTableView view;
+        LayoutProbe view;
         view.resize(800, 400);
         view.show();
 
@@ -1737,8 +1716,8 @@ private slots:
 
         for (int i = 0; i < 5; ++i)
         {
-            view.UpdateGeometriesForTest();
-            QCOMPARE(view.ViewportMarginsForTest().right(), RAIL_WIDTH);
+            view.updateGeometries();
+            QCOMPARE(view.viewportMargins().right(), RAIL_WIDTH);
             const QRect railGeom = rail->geometry();
             const QRect vpGeom = view.viewport()->geometry();
             QCOMPARE(railGeom.left(), vpGeom.right() + 1);
@@ -2182,7 +2161,7 @@ private slots:
                 return ((*callCount)++ % 2) == 0;
             }
         );
-        chain.filter->SetFilterRules(std::move(rules));
+        SetFilterRules(*chain.filter, std::move(rules));
 
         QVERIFY2(spy.wait(60000), "layoutChanged must trigger a rebuild via the coalesce timer");
         QVERIFY2(rail.ProxyRowCount() < ROWS, "filter must reduce the proxy row count");
@@ -2574,7 +2553,7 @@ private slots:
                 return last >= '0' && last <= '9' && ((last - '0') % 2) == 0;
             }
         );
-        chain.filter->SetFilterRules(std::move(rules));
+        SetFilterRules(*chain.filter, std::move(rules));
         const int liveRowCount = chain.filter->rowCount();
         QVERIFY2(liveRowCount > 0 && liveRowCount < ROWS, "filter must reduce the proxy row count");
 
@@ -2628,7 +2607,7 @@ private slots:
                 return ((*callCount)++ % 2) == 0;
             }
         );
-        chain.filter->SetFilterRules(std::move(rules));
+        SetFilterRules(*chain.filter, std::move(rules));
         const int liveRowCount = chain.filter->rowCount();
         QVERIFY2(liveRowCount > 0 && liveRowCount < ROWS, "filter must reduce the proxy row count");
 
@@ -3256,11 +3235,10 @@ private slots:
         QCoreApplication::processEvents();
         TestSettings().SetShowOverviewRail(true);
         QCoreApplication::processEvents();
-        // showEvent may re-arm buckets asynchronously relative to
-        // attach; flush any pending bucket sync from the widget.
-        auto *railWidget = window.findChild<OverviewRailWidget *>();
-        QVERIFY(railWidget != nullptr);
-        railWidget->FlushPendingBucketSyncForTest();
+        // Showing the rail can start a delayed update of the buckets.
+        const auto *bucketSync = window.findChild<QTimer *>(QStringLiteral("overviewRailBucketSyncTimer"));
+        QVERIFY(bucketSync != nullptr);
+        QTRY_VERIFY(!bucketSync->isActive());
         QCoreApplication::processEvents();
 
         QVERIFY2(

@@ -15,6 +15,7 @@ class HighlightRulesEditor;
 class LogSession;
 class QWidget;
 class ThemeControl;
+class UserPrompts;
 
 /** @brief The highlight rules editor of a window. */
 class HighlightRulesDialog : public QObject
@@ -22,7 +23,7 @@ class HighlightRulesDialog : public QObject
     Q_OBJECT
 
 public:
-    HighlightRulesDialog(ThemeControl *theme, QWidget *window);
+    HighlightRulesDialog(UserPrompts &prompts, ThemeControl *theme, QWidget *window);
 
     /** @brief Edits the rules of a session until the next call. */
     void Bind(LogSession *session);
@@ -39,6 +40,7 @@ private:
     /** @brief Shows the unsaved changes of the session, or its rules if there are none. */
     void ShowRules();
 
+    UserPrompts &mPrompts;
     ThemeControl *mTheme;
     QWidget *mWindow;
     QPointer<HighlightRulesEditor> mEditor;

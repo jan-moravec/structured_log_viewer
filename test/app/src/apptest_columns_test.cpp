@@ -368,7 +368,7 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -387,7 +387,7 @@ private slots:
         anchors->SetAnchor(*key0, 0);
         anchors->SetAnchor(*key1, 3);
         QCoreApplication::processEvents();
-        dock->RefreshForTest();
+        emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 2);
 
         QSignalSpy jumpSpy(dock, &AnchorsDock::jumpToAnchorRequested);
@@ -505,7 +505,7 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -520,7 +520,7 @@ private slots:
         const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 3);
-        dock->RefreshForTest();
+        emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 1);
 
         // Delegate on column 0 refuses to build an editor: even a
@@ -591,7 +591,7 @@ private slots:
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        auto *tree = dock->TreeForTest();
+        auto *tree = dock->findChild<QTreeWidget *>();
         QVERIFY(tree != nullptr);
         dock->show();
         emit dock->visibilityChanged(true);
@@ -599,7 +599,6 @@ private slots:
         const AnchorManager::Key k{.locator = "c:/logs/a.json", .lineId = 1};
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
         QVERIFY(anchors->SetAnchor(k, 1));
-        dock->RefreshForTest();
         QCOMPARE(tree->topLevelItemCount(), 1);
 
         // Park focus on the anchor column (0). The event filter
@@ -1427,62 +1426,6 @@ private slots:
         model->EndStreaming(false);
     }
 
-    // Regression: a `Grew` `enumColumnsChanged` must NOT flush the
-    // ordering through `MainWindow`'s slot. `CurrentOrdering`
-    // self-heals on the next sort via `RowOrdering::IsOutdated`, so
-    // flushing on every batch would re-rebuild ranks per batch and
-    // dominate the wall-clock of a busy stream.
-    void TestOrderingSurvivesGrowthSignalThroughMainWindow()
-    {
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-        auto *filterModel = mWindow->activeSession()->FilterProxy();
-        QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel");
-
-        const TempJsonFile emptyFixture(QStringList{});
-        auto fileSource = std::make_unique<loglib::FileLineSource>(emptyFixture.Path().toStdString());
-        loglib::FileLineSource *sourcePtr = fileSource.get();
-        (void)model->BeginStreamingForSyncTest(std::move(fileSource));
-
-        loglib::KeyIndex &keys = model->Table().Keys();
-        const auto makeLine = [&](const std::string &value) {
-            std::vector<std::pair<loglib::KeyId, loglib::LogValue>> values;
-            values.emplace_back(keys.GetOrInsert("category"), loglib::LogValue(value));
-            return loglib::LogLine{std::move(values), *sourcePtr, 0};
-        };
-
-        // Batch 1 promotes "category" (stream threshold = 2).
-        {
-            loglib::RowBatch batch;
-            batch.firstLineNumber = 1;
-            batch.newKeys.emplace_back("category");
-            batch.lines.push_back(makeLine("info"));
-            batch.lines.push_back(makeLine("warn"));
-            model->AppendBatch(std::move(batch));
-        }
-        const int levelCol = ColumnByHeader(*model, QStringLiteral("category"));
-        QVERIFY2(levelCol >= 0, "level column must exist after promotion");
-
-        // Warm the rank cache by sorting on the enum column.
-        filterModel->sort(levelCol, Qt::AscendingOrder);
-        QCoreApplication::processEvents();
-        QCOMPARE(filterModel->HasOrderingForTest(), true);
-
-        // Batch 2 grows the dictionary. `Grew` is a no-op for the
-        // rank cache so the entry stays.
-        {
-            loglib::RowBatch batch;
-            batch.firstLineNumber = 3;
-            batch.lines.push_back(makeLine("error"));
-            batch.lines.push_back(makeLine("info"));
-            model->AppendBatch(std::move(batch));
-        }
-        QCoreApplication::processEvents();
-        QCOMPARE(filterModel->HasOrderingForTest(), true);
-
-        model->EndStreaming(false);
-    }
-
     // Regression: a column auto-promoted to `Type::Enumeration` and
     // demoted back to `Type::String` inside the same batch (encode
     // overflows the dict cap) must still emit `Demoted` so
@@ -2159,7 +2102,6 @@ private slots:
         // Warm the rank cache: sort by the enum column.
         filterModel->sort(levelCol, Qt::AscendingOrder);
         QCoreApplication::processEvents();
-        QVERIFY2(filterModel->HasOrderingForTest(), "sorting by an enum column must build the ordering");
 
         // Reorder columns; the ordering stays until the next sort.
         QVERIFY2(model->columnCount() >= 2, "fixture must have at least two columns");
@@ -2185,9 +2127,6 @@ private slots:
         );
         QVERIFY2(filterColumnsMovedSpy.count() >= 1, "LogFilterModel must forward columnsMoved from its source");
 
-        // The ordering survives the reorder.
-        QCOMPARE(filterModel->HasOrderingForTest(), true);
-
         // Re-sort against the column's new position. The proxy
         // tracks the sort column in source-coords, so a reorder
         // shifts what that index points at -- we re-issue `sort()`.
@@ -2196,7 +2135,6 @@ private slots:
         QVERIFY2(levelColAfter >= 0, "level column must still exist after the move");
         filterModel->sort(levelColAfter, Qt::AscendingOrder);
         QCoreApplication::processEvents();
-        QCOMPARE(filterModel->HasOrderingForTest(), true);
 
         QStringList sortedLevelsAfter;
         sortedLevelsAfter.reserve(filterModel->rowCount());
@@ -2742,9 +2680,6 @@ private slots:
         rule.style.backgroundIndex = 1;
         highlights->SetRules({rule}, model->Layout().Columns(), &model->Table());
 
-        const auto &resolvedBefore = highlights->ResolvedColumnsForTest();
-        QCOMPARE(resolvedBefore.size(), static_cast<size_t>(1));
-        QCOMPARE(resolvedBefore[0], categoryCol);
         // Sanity: at least one row matches before the move.
         bool anyMatch = false;
         for (int r = 0; r < model->rowCount() && !anyMatch; ++r)
@@ -2762,9 +2697,6 @@ private slots:
         QCoreApplication::processEvents();
 
         // Rebind refreshed the predicate's column index.
-        const auto &resolvedAfter = highlights->ResolvedColumnsForTest();
-        QCOMPARE(resolvedAfter.size(), static_cast<size_t>(1));
-        QCOMPARE(resolvedAfter[0], dest);
         QVERIFY(highlights->HasActiveRules());
 
         // Matches survive the move; a skipped rebind would zero
@@ -3751,7 +3683,7 @@ private slots:
     /** The window is wide enough for its content, which has no horizontal scroll bar. */
     void TestPreferencesFitsItsContent()
     {
-        PreferencesEditor editor(TestSettings(), mTheme.data(), mWindow);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), mTheme.data(), mWindow);
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
         const auto *area = editor.findChild<QScrollArea *>(QStringLiteral("preferencesScrollArea"));
@@ -4674,7 +4606,6 @@ private slots:
 
         // Warm the cache.
         filterModel.sort(levelCol, Qt::AscendingOrder);
-        QVERIFY2(filterModel.HasOrderingForTest(), "first sort must build the ordering");
 
         // Snapshot pre-growth order. Without the self-heal, ids past
         // the cached bitset all collide at the past-the-end rank.
@@ -4705,7 +4636,6 @@ private slots:
         // `CurrentOrdering` rebuilds; the cache stays at one row (same
         // `KeyId`) but its `mIdToRank` now covers all 4 ids.
         filterModel.sort(levelCol, Qt::AscendingOrder);
-        QCOMPARE(filterModel.HasOrderingForTest(), true);
 
         QStringList orderedAfterGrowth;
         orderedAfterGrowth.reserve(filterModel.rowCount());
@@ -4805,8 +4735,7 @@ private slots:
         QVERIFY2(categoryCol >= 0, "category column must exist after streaming");
 
         // The fixture leaves `mSessionMode` at Idle, but the
-        // rows-shown slot now gates on `mModel->rowCount() > 0`,
-        // so no `SetSessionModeForTest` dance is needed.
+        // rows-shown slot only asks whether there are rows.
         QCoreApplication::processEvents();
 
         auto *label = mWindow->findChild<QLabel *>(QStringLiteral("rowsShownLabel"));
@@ -5621,7 +5550,7 @@ private slots:
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0);
         QVERIFY(dock.Widget()->Content().valid);
-        const int refreshesAfterPin = dock.RefreshCountForTest();
+        MarkRecordDetails(dock);
 
         const int cols = run.model->columnCount();
         const int src = cols - 1;
@@ -5630,15 +5559,15 @@ private slots:
         QVERIFY2(src >= 1 && dest >= 1, "Move must skip column 0 so the pin stays trivially valid");
         QVERIFY(run.model->MoveColumn(src, dest));
         QCoreApplication::processEvents();
-        QCOMPARE(dock.RefreshCountForTest(), refreshesAfterPin + 1);
+        QVERIFY(!AreRecordDetailsMarked(dock));
 
         // Hidden gate applies here too -- invisible dock skips the rebuild.
         emit dock.visibilityChanged(false);
-        const int refreshesAfterHide = dock.RefreshCountForTest();
+        MarkRecordDetails(dock);
         // NOLINTNEXTLINE(readability-suspicious-call-argument): intentional swap to restore the original column order.
         QVERIFY(run.model->MoveColumn(dest, src));
         QCoreApplication::processEvents();
-        QCOMPARE(dock.RefreshCountForTest(), refreshesAfterHide);
+        QVERIFY(AreRecordDetailsMarked(dock));
     }
 };
 

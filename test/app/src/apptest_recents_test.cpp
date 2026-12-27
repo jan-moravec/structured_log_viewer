@@ -1357,10 +1357,6 @@ private slots:
     // `openWindowsAtQuit` publish under one cross-process lock.
     void TestWriteSnapshotAndPublishUpdatesOpenWindowsAtomically()
     {
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&] { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
-
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
@@ -1382,7 +1378,7 @@ private slots:
         QCOMPARE(entries.size(), 1);
         QCOMPARE(entries.front().uuid, uuid);
 
-        const QStringList open = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
+        const QStringList open = manager.OpenSessions();
         QVERIFY2(
             open.contains(uuid),
             qPrintable(QStringLiteral("openWindowsAtQuit must contain %1, got: %2").arg(uuid, open.join(", ")))
@@ -1393,10 +1389,6 @@ private slots:
     // JSON written, open-windows list untouched.
     void TestWriteSnapshotAndPublishSkipsPublishWhenFlagFalse()
     {
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&] { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
-
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
@@ -1414,7 +1406,7 @@ private slots:
         QVERIFY(!uuid.isEmpty());
 
         QCOMPARE(manager.List().size(), 1);
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), QStringList{});
+        QCOMPARE(manager.OpenSessions(), QStringList{});
     }
 
     // Reuse-uuid fast path: re-saving with identical metadata

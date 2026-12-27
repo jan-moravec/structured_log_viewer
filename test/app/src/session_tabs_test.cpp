@@ -1,6 +1,5 @@
 // Multi-source tab lifecycle and shell-routing tests.
 
-#include "application/window_registry.hpp"
 #include "dialogs/column_editor.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/configuration_diagnostics_dialog.hpp"
@@ -29,6 +28,7 @@
 #include "settings/remembered_state.hpp"
 #include "settings/shortcut_catalog.hpp"
 #include "support/qstring_path.hpp"
+#include "test_recent_sessions.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
@@ -78,7 +78,6 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
-#include <QMessageBox>
 #include <QMimeData>
 #include <QObject>
 #include <QPalette>
@@ -252,52 +251,12 @@ QString WriteBundleFixture(const QString &path, int rowCount, const QString &fil
     }
 }
 
-class InMemoryRecentsIndexStorage final : public IRecentsIndexStorage
+/** The sessions and the windows that a program saves, in a folder of their own. */
+struct SavedState
 {
-public:
-    QList<RecentSessionEntry> Read() const override
-    {
-        return mEntries;
-    }
-
-    void Write(const QList<RecentSessionEntry> &entries) override
-    {
-        mEntries = entries;
-    }
-
-    std::optional<QString> ReadLastUuid() const override
-    {
-        return mLastUuid;
-    }
-
-    void WriteLastUuid(const std::optional<QString> &uuid) override
-    {
-        mLastUuid = uuid;
-    }
-
-private:
-    QList<RecentSessionEntry> mEntries;
-    std::optional<QString> mLastUuid;
-};
-
-class ScopedWorkspaceTestPaths
-{
-public:
-    ScopedWorkspaceTestPaths()
-    {
-        QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).mkpath(QStringLiteral("sessions"));
-        logapp::persistence::WorkspacePersistence::Clear();
-        (void)logapp::persistence::WorkspacePersistence::TakeDeferredWindows();
-    }
-    ScopedWorkspaceTestPaths(const ScopedWorkspaceTestPaths &) = delete;
-    ScopedWorkspaceTestPaths &operator=(const ScopedWorkspaceTestPaths &) = delete;
-    ScopedWorkspaceTestPaths(ScopedWorkspaceTestPaths &&) = delete;
-    ScopedWorkspaceTestPaths &operator=(ScopedWorkspaceTestPaths &&) = delete;
-    ~ScopedWorkspaceTestPaths()
-    {
-        logapp::persistence::WorkspacePersistence::Clear();
-        (void)logapp::persistence::WorkspacePersistence::TakeDeferredWindows();
-    }
+    const QTemporaryDir folder;
+    SessionHistoryManager history{TestSettings(), QDir(folder.path()), std::make_unique<InMemoryRecentsIndexStorage>()};
+    const logapp::persistence::WorkspacePersistence workspace{QDir(folder.path())};
 };
 
 QStringList FilterMenuTitles(const MainWindow &window)
@@ -711,7 +670,7 @@ private slots:
         snapshot.tabs[0].sourceMode = SessionSourceMode::Network;
 
         TestWindow window;
-        window.ApplyWorkspaceWindow(snapshot, /*generation=*/0);
+        window.ApplyWorkspaceWindow(snapshot);
         window.show();
         const QTabBar *bar = window.Tabs()->tabBar();
         QVERIFY(bar->isVisible());
@@ -2181,7 +2140,7 @@ private slots:
         snapshot.tabs[0].sourceMode = SessionSourceMode::File;
 
         TestWindow restored;
-        restored.ApplyWorkspaceWindow(snapshot, /*generation=*/0);
+        restored.ApplyWorkspaceWindow(snapshot);
         QCOMPARE(restored.Tabs()->count(), 1);
         QCOMPARE(restored.Tabs()->tabText(0), QStringLiteral("Incident 42"));
         QVERIFY(restored.activeSession() != nullptr);
@@ -2312,7 +2271,7 @@ private slots:
         saved.tabs.push_back({.sessionUuid = QStringLiteral("gone"), .sourceMode = SessionSourceMode::File});
 
         TestWindow window(nullptr, &history);
-        window.ApplyWorkspaceWindow(saved, /*generation=*/0);
+        window.ApplyWorkspaceWindow(saved);
         QCOMPARE(window.Tabs()->count(), 3);
         QCOMPARE(TestPrompts().Messages().size(), 1);
         const RecordingPrompts::Message &message = TestPrompts().Messages().first();
@@ -3100,7 +3059,7 @@ private slots:
         }
         if (!diagnosticsDialog.isNull())
         {
-            diagnosticsDialog->RequestEditColumnForTest(0);
+            emit diagnosticsDialog->editColumnRequested(0);
         }
 
         QCOMPARE(ColumnVisibility(*sessionB), visibilityB);
@@ -3241,12 +3200,8 @@ private slots:
 
     static void TestWorkspaceRestoreRoundTrip()
     {
-        const ScopedWorkspaceTestPaths paths;
-        SessionHistoryManager manager(
-            TestSettings(),
-            logapp::persistence::WorkspacePersistence::DefaultWorkspaceDir(),
-            std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        SavedState state;
+        SessionHistoryManager &manager = state.history;
         QTemporaryDir logs;
         QVERIFY(logs.isValid());
         const QString filePath = WriteJsonlFixture(logs.filePath(QStringLiteral("static.jsonl")), 5);
@@ -3306,15 +3261,16 @@ private slots:
         workspace.schemaVersion = logapp::persistence::WorkspacePersistence::SCHEMA_VERSION;
         workspace.windows.push_back(captured);
         workspace.windows.push_back(capturedPeer);
-        QVERIFY(logapp::persistence::WorkspacePersistence::Publish(workspace));
+        QVERIFY(state.workspace.Publish(workspace));
 
-        const logapp::persistence::Workspace published = logapp::persistence::WorkspacePersistence::Read();
+        const logapp::persistence::Workspace published = state.workspace.Read();
+        const QString snapshots = state.workspace.GenerationDirPath(published.generation);
         QCOMPARE(published.windows.size(), std::size_t{2});
         const QString corruptUuid = published.windows[0].tabs.back().sessionUuid;
         if (!corruptUuid.isEmpty())
         {
             const QString corruptPath =
-                logapp::persistence::WorkspacePersistence::SessionSnapshotPath(published.generation, corruptUuid);
+                logapp::persistence::WorkspacePersistence::SessionSnapshotPath(snapshots, corruptUuid);
             QFile corruptFile(corruptPath);
             QVERIFY(corruptFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
             corruptFile.write("not-json");
@@ -3322,7 +3278,7 @@ private slots:
         }
 
         TestWindow restored(nullptr, &manager);
-        restored.ApplyWorkspaceWindow(published.windows[0], published.generation);
+        restored.ApplyWorkspaceWindow(published.windows[0], snapshots);
         QCOMPARE(restored.Tabs()->count(), 6);
         QCOMPARE(restored.Tabs()->currentIndex(), 0);
 
@@ -3357,7 +3313,7 @@ private slots:
         QVERIFY(restoredFile->Model()->rowCount() > 0);
 
         TestWindow restoredPeer(nullptr, &manager);
-        restoredPeer.ApplyWorkspaceWindow(published.windows[1], published.generation);
+        restoredPeer.ApplyWorkspaceWindow(published.windows[1], snapshots);
         QCOMPARE(restoredPeer.Tabs()->count(), 1);
         LogSession *peerSession = restoredPeer.Tabs()->SessionAt(0);
         QVERIFY(peerSession != nullptr);
@@ -3367,12 +3323,8 @@ private slots:
 
     static void TestClosedWindowReportsItsTabs()
     {
-        const ScopedWorkspaceTestPaths paths;
-        SessionHistoryManager manager(
-            TestSettings(),
-            logapp::persistence::WorkspacePersistence::DefaultWorkspaceDir(),
-            std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        SavedState state;
+        SessionHistoryManager &manager = state.history;
         QTemporaryDir logs;
         QVERIFY(logs.isValid());
         const QString firstPath = WriteJsonlFixture(logs.filePath(QStringLiteral("first.jsonl")), 4);
@@ -3416,12 +3368,8 @@ private slots:
 
     static void TestALiveTailContinuesAfterAQuit()
     {
-        const ScopedWorkspaceTestPaths paths;
-        SessionHistoryManager manager(
-            TestSettings(),
-            logapp::persistence::WorkspacePersistence::DefaultWorkspaceDir(),
-            std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        SavedState state;
+        SessionHistoryManager &manager = state.history;
         const QTemporaryDir logs;
         QVERIFY(logs.isValid());
         const QString path = WriteJsonlFixture(logs.filePath(QStringLiteral("tail.jsonl")), 4);
@@ -3451,7 +3399,7 @@ private slots:
         }
         QCOMPARE(workspace.windows.size(), std::size_t{1});
         QCOMPARE(workspace.windows[0].tabs[0].sourceMode, SessionSourceMode::LiveTailFile);
-        QVERIFY(logapp::persistence::WorkspacePersistence::Publish(workspace));
+        QVERIFY(state.workspace.Publish(workspace));
         QVERIFY2(manager.List().isEmpty(), "a live tail must not appear in Recent Sessions");
         // The next start deletes the file that the history does not list.
         const QString unlisted = manager.PathForUuid(workspace.windows[0].tabs[0].sessionUuid);
@@ -3459,9 +3407,10 @@ private slots:
         QVERIFY(manager.CleanupOrphanFiles().deletedCount >= 1);
         QVERIFY(!QFileInfo::exists(unlisted));
 
-        const logapp::persistence::Workspace published = logapp::persistence::WorkspacePersistence::Read();
+        const logapp::persistence::Workspace published = state.workspace.Read();
+        const QString snapshots = state.workspace.GenerationDirPath(published.generation);
         TestWindow restored(nullptr, &manager);
-        restored.ApplyWorkspaceWindow(published.windows[0], published.generation);
+        restored.ApplyWorkspaceWindow(published.windows[0], snapshots);
         const LogSession *session = restored.activeSession();
         QVERIFY(session->IsLiveTailSession());
         QCOMPARE(session->View().expression, view.expression);
@@ -3472,84 +3421,10 @@ private slots:
         QVERIFY(manager.List().isEmpty());
     }
 
-    static void TestQuitRestoresTheWindowsItClosed()
-    {
-        WindowRegistry windows;
-        auto *first = new TestWindow();
-        windows.Add(first);
-        first->show();
-        auto *second = new TestWindow();
-        windows.Add(second);
-        second->show();
-        const QStringList ids{first->CaptureWorkspaceWindow().windowUuid, second->CaptureWorkspaceWindow().windowUuid};
-        QCOMPARE(windows.OpenWindows().size(), std::size_t{2});
-
-        // File > Exit closes the windows in one go, and Qt destroys them afterwards.
-        QVERIFY(first->close());
-        QVERIFY(second->close());
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        const std::vector<logapp::persistence::WorkspaceWindow> restored = windows.WindowsToRestore();
-        QCOMPARE(restored.size(), std::size_t{2});
-        QCOMPARE((QStringList{restored[0].windowUuid, restored[1].windowUuid}), ids);
-        QVERIFY(windows.WindowForFiles() == nullptr);
-    }
-
-    static void TestRegistryServesAndDestroysOpenWindows()
-    {
-        QPointer<MainWindow> first;
-        QPointer<MainWindow> second;
-        {
-            WindowRegistry windows;
-            first = new TestWindow();
-            windows.Add(first);
-            first->show();
-            second = new TestWindow();
-            windows.Add(second);
-            second->show();
-            second->activateWindow();
-            QVERIFY(QTest::qWaitForWindowActive(second));
-            QCOMPARE(windows.WindowForFiles(), second.data());
-
-            // A quit from the operating system saves the windows while they are open.
-            const std::vector<logapp::persistence::WorkspaceWindow> restored = windows.WindowsToRestore();
-            QCOMPARE(restored.size(), std::size_t{2});
-            QCOMPARE(restored[0].windowUuid, first->CaptureWorkspaceWindow().windowUuid);
-            QCOMPARE(restored[1].windowUuid, second->CaptureWorkspaceWindow().windowUuid);
-        }
-        QVERIFY2(first.isNull() && second.isNull(), "no window may outlive the services that it uses");
-    }
-
-    static void TestQuitForgetsAWindowThatWasClosedBefore()
-    {
-        WindowRegistry windows;
-        const QPointer<MainWindow> first = new TestWindow();
-        windows.Add(first);
-        first->show();
-        auto *second = new TestWindow();
-        windows.Add(second);
-        second->show();
-        const QString secondId = second->CaptureWorkspaceWindow().windowUuid;
-
-        QVERIFY(first->close());
-        QVERIFY2(windows.WindowForFiles() == second, "a closed window must not receive files");
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        QVERIFY(first.isNull());
-
-        QVERIFY(second->close());
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        const std::vector<logapp::persistence::WorkspaceWindow> restored = windows.WindowsToRestore();
-        QCOMPARE(restored.size(), std::size_t{1});
-        QCOMPARE(restored.front().windowUuid, secondId);
-    }
-
     static void TestWorkspaceRestoreRotationFamilyAndSiblingTab()
     {
-        const ScopedWorkspaceTestPaths paths;
-        SessionHistoryManager manager(
-            TestSettings(),
-            logapp::persistence::WorkspacePersistence::DefaultWorkspaceDir(),
-            std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        SavedState state;
+        SessionHistoryManager &manager = state.history;
         QTemporaryDir logs;
         QVERIFY(logs.isValid());
         const QString primary = WriteJsonlFixture(logs.filePath(QStringLiteral("app.jsonl")), 3);
@@ -3585,11 +3460,12 @@ private slots:
         logapp::persistence::Workspace workspace;
         workspace.schemaVersion = logapp::persistence::WorkspacePersistence::SCHEMA_VERSION;
         workspace.windows.push_back(captured);
-        QVERIFY(logapp::persistence::WorkspacePersistence::Publish(workspace));
-        const logapp::persistence::Workspace published = logapp::persistence::WorkspacePersistence::Read();
+        QVERIFY(state.workspace.Publish(workspace));
+        const logapp::persistence::Workspace published = state.workspace.Read();
+        const QString snapshots = state.workspace.GenerationDirPath(published.generation);
 
         TestWindow restored(nullptr, &manager);
-        restored.ApplyWorkspaceWindow(published.windows[0], published.generation);
+        restored.ApplyWorkspaceWindow(published.windows[0], snapshots);
         QCOMPARE(restored.Tabs()->count(), 2);
 
         LogSession *restoredRotated = restored.Tabs()->SessionAt(0);
@@ -3612,7 +3488,6 @@ private slots:
 
     static void TestWorkspaceRestoreEmptyTabsWithSavedChromeDoesNotCrash()
     {
-        const ScopedWorkspaceTestPaths paths;
         logapp::persistence::WorkspaceWindow window;
         window.windowUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
         window.activeTabIndex = 2;
@@ -3632,7 +3507,7 @@ private slots:
         QVERIFY(!window.dockState.isEmpty());
 
         TestWindow restored(nullptr, nullptr, nullptr, MainWindow::ChromeRestore::Deferred);
-        restored.ApplyWorkspaceWindow(window, /*generation=*/0);
+        restored.ApplyWorkspaceWindow(window);
         restored.show();
         QCoreApplication::processEvents();
         QCOMPARE(restored.Tabs()->count(), 3);
@@ -3644,7 +3519,7 @@ private slots:
         TestWindow restoredVisible;
         restoredVisible.show();
         QCoreApplication::processEvents();
-        restoredVisible.ApplyWorkspaceWindow(window, /*generation=*/0);
+        restoredVisible.ApplyWorkspaceWindow(window);
         QCoreApplication::processEvents();
         QCOMPARE(restoredVisible.Tabs()->count(), 3);
         QCOMPARE(restoredVisible.Tabs()->currentIndex(), 2);
@@ -4073,12 +3948,12 @@ private slots:
         QVERIFY(!window.Tabs()->SessionAt(0)->Model()->Sink()->IsPaused());
         QVERIFY2(!pause->isChecked(), "Pause must show the state of the tab that is shown");
         QVERIFY2(follow->isChecked(), "scrolling away in one tab must not stop following in another");
-        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->PendingNewRowsSuppressedForTest());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->PendingNewRowsSuppressed());
 
         window.Tabs()->setCurrentIndex(1);
         QVERIFY(pause->isChecked());
         QVERIFY(!follow->isChecked());
-        QVERIFY(!window.Tabs()->ViewAt(1)->TableView()->PendingNewRowsSuppressedForTest());
+        QVERIFY(!window.Tabs()->ViewAt(1)->TableView()->PendingNewRowsSuppressed());
 
         // One press must be enough to resume, whichever tab was shown before.
         pause->trigger();
@@ -4895,9 +4770,10 @@ private slots:
             const std::optional<AnchorManager::Key> key = window.activeSession()->Model()->Anchors().KeyOf(2);
             QVERIFY(key.has_value());
             window.activeSession()->Anchors()->SetAnchor(*key, 0);
-            dock->RefreshForTest();
-            QCOMPARE(dock->TreeForTest()->topLevelItemCount(), 1);
-            const QTreeWidgetItem *item = dock->TreeForTest()->topLevelItem(0);
+            emit dock->visibilityChanged(true);
+            const auto *tree = dock->findChild<QTreeWidget *>();
+            QCOMPARE(tree->topLevelItemCount(), 1);
+            const QTreeWidgetItem *item = tree->topLevelItem(0);
             QCOMPARE(item->text(0), QStringLiteral("line 3 - log.jsonl"));
             QVERIFY(item->toolTip(0).contains(QStringLiteral("line 3<")));
         };

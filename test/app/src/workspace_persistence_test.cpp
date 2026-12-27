@@ -1,11 +1,6 @@
-// Grouped workspace persistence tests for the value-type schema
-// and on-disk facade. Filesystem tests use
-// a per-test `QTemporaryDir` redirected through
-// `QStandardPaths::setTestModeEnabled(true)` so the production
-// user-scope `AppDataLocation` is not touched.
+/** Tests for the file with the saved windows and the copies of the sessions that belong to it. */
 
 #include "session/log_session_presentation.hpp"
-#include "session/session_history_manager.hpp"
 #include "session/workspace_persistence.hpp"
 
 #include <QByteArray>
@@ -15,10 +10,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QObject>
-#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
+
+#include <cstdint>
+#include <optional>
 
 using logapp::persistence::RestorePolicy;
 using logapp::persistence::Workspace;
@@ -28,34 +25,6 @@ using logapp::persistence::WorkspaceWindow;
 
 namespace
 {
-
-/// Redirect `QStandardPaths::AppDataLocation` (and every other
-/// standard-path scope) into an isolated per-test directory so
-/// workspace writes cannot escape into the user's real profile.
-class ScopedTestPaths
-{
-public:
-    ScopedTestPaths()
-    {
-        QStandardPaths::setTestModeEnabled(true);
-        // Ensure `AppDataLocation` under test-mode exists so
-        // `WorkspacePersistence::Write` can create the sessions
-        // directory beneath it.
-        QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).mkpath(QStringLiteral("sessions"));
-        WorkspacePersistence::Clear();
-        (void)WorkspacePersistence::TakeDeferredWindows();
-    }
-    ScopedTestPaths(const ScopedTestPaths &) = delete;
-    ScopedTestPaths &operator=(const ScopedTestPaths &) = delete;
-    ScopedTestPaths(ScopedTestPaths &&) = delete;
-    ScopedTestPaths &operator=(ScopedTestPaths &&) = delete;
-    ~ScopedTestPaths()
-    {
-        WorkspacePersistence::Clear();
-        (void)WorkspacePersistence::TakeDeferredWindows();
-        QStandardPaths::setTestModeEnabled(false);
-    }
-};
 
 WorkspaceWindow MakeWindow(const QString &uuid, std::size_t tabCount, int activeIdx)
 {
@@ -76,18 +45,6 @@ WorkspaceWindow MakeWindow(const QString &uuid, std::size_t tabCount, int active
     return window;
 }
 
-QString WriteRecentsSnapshot(const QString &uuid)
-{
-    QString path = WorkspacePersistence::DefaultWorkspaceDir().filePath(uuid + QStringLiteral(".json"));
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-    {
-        return {};
-    }
-    file.write(R"({"columns":[],"filters":[]})");
-    return path;
-}
-
 } // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
@@ -95,7 +52,31 @@ class WorkspacePersistenceTest : public QObject
 {
     Q_OBJECT
 
+private:
+    /** Saves a session as the history does, in the same folder. */
+    [[nodiscard]] bool SaveSession(const QString &uuid) const
+    {
+        QFile file(mFolder->filePath(uuid + QStringLiteral(".json")));
+        return file.open(QIODevice::WriteOnly) && file.write(R"({"columns":[],"filters":[]})") > 0;
+    }
+
+    std::optional<QTemporaryDir> mFolder;
+    std::optional<WorkspacePersistence> mWorkspace;
+
 private slots:
+    void init()
+    {
+        mFolder.emplace();
+        QVERIFY(mFolder->isValid());
+        mWorkspace.emplace(QDir(mFolder->path()));
+    }
+
+    void cleanup()
+    {
+        mWorkspace.reset();
+        mFolder.reset();
+    }
+
     static void TestWorkspaceSchemaSourceModeEnumIsStable()
     {
         // Numeric values persist to disk; renumbering requires a
@@ -111,17 +92,15 @@ private slots:
         QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::ConfigOnly), static_cast<std::uint8_t>(8));
     }
 
-    static void TestReadReturnsEmptyWhenFileMissing()
+    void TestReadReturnsEmptyWhenFileMissing()
     {
-        const ScopedTestPaths paths;
-        const Workspace workspace = WorkspacePersistence::Read();
+        const Workspace workspace = mWorkspace->Read();
         QVERIFY(workspace.windows.empty());
         QVERIFY(workspace.mruOrder.isEmpty());
     }
 
-    static void TestAnUnknownSourceModeIsReadAsAnEmptyTab()
+    void TestAnUnknownSourceModeIsReadAsAnEmptyTab()
     {
-        const ScopedTestPaths paths;
         Workspace workspace;
         workspace.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
         workspace.windows.push_back(MakeWindow(QStringLiteral("win-1"), /*tabCount=*/1, /*activeIdx=*/0));
@@ -130,8 +109,8 @@ private slots:
         for (const int mode : {-1, 200})
         {
             workspace.windows[0].tabs[0].sourceMode = SessionSourceMode::File;
-            QVERIFY(WorkspacePersistence::Write(workspace));
-            QFile file(WorkspacePersistence::WorkspaceFilePath());
+            QVERIFY(mWorkspace->Write(workspace));
+            QFile file(mWorkspace->WorkspaceFilePath());
             QVERIFY(file.open(QIODevice::ReadOnly));
             QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
             file.close();
@@ -149,7 +128,7 @@ private slots:
             file.write(QJsonDocument(root).toJson());
             file.close();
 
-            const Workspace loaded = WorkspacePersistence::Read();
+            const Workspace loaded = mWorkspace->Read();
             QCOMPARE(loaded.windows.size(), std::size_t{1});
             QCOMPARE(loaded.windows[0].tabs.size(), std::size_t{1});
             QCOMPARE(loaded.windows[0].tabs[0].sourceMode, SessionSourceMode::Empty);
@@ -157,17 +136,16 @@ private slots:
         }
     }
 
-    static void TestWriteReadRoundTripSingleWindow()
+    void TestWriteReadRoundTripSingleWindow()
     {
-        const ScopedTestPaths paths;
         Workspace src;
         src.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
         src.windows.push_back(MakeWindow(QStringLiteral("win-1"), /*tabCount=*/3, /*activeIdx=*/1));
         src.mruOrder = QStringList{QStringLiteral("win-1")};
 
-        QVERIFY(WorkspacePersistence::Write(src));
+        QVERIFY(mWorkspace->Write(src));
 
-        const Workspace loaded = WorkspacePersistence::Read();
+        const Workspace loaded = mWorkspace->Read();
         QCOMPARE(loaded.schemaVersion, WorkspacePersistence::SCHEMA_VERSION);
         QCOMPARE(loaded.windows.size(), std::size_t{1});
         QCOMPARE(loaded.windows[0].windowUuid, QStringLiteral("win-1"));
@@ -183,18 +161,17 @@ private slots:
         QCOMPARE(loaded.mruOrder, QStringList{QStringLiteral("win-1")});
     }
 
-    static void TestWriteReadRoundTripMultiWindow()
+    void TestWriteReadRoundTripMultiWindow()
     {
-        const ScopedTestPaths paths;
         Workspace src;
         src.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
         src.windows.push_back(MakeWindow(QStringLiteral("win-a"), 2, 0));
         src.windows.push_back(MakeWindow(QStringLiteral("win-b"), 4, 3));
         src.mruOrder = QStringList{QStringLiteral("win-a"), QStringLiteral("win-b")};
 
-        QVERIFY(WorkspacePersistence::Write(src));
+        QVERIFY(mWorkspace->Write(src));
 
-        const Workspace loaded = WorkspacePersistence::Read();
+        const Workspace loaded = mWorkspace->Read();
         QCOMPARE(loaded.windows.size(), std::size_t{2});
         QCOMPARE(loaded.windows[0].windowUuid, QStringLiteral("win-a"));
         QCOMPARE(loaded.windows[1].windowUuid, QStringLiteral("win-b"));
@@ -203,51 +180,31 @@ private slots:
         QCOMPARE(loaded.mruOrder.size(), 2);
     }
 
-    static void TestSchemaMismatchYieldsEmptyRead()
+    void TestSchemaMismatchYieldsEmptyRead()
     {
-        const ScopedTestPaths paths;
         // Hand-write a doc with a bogus schema version.
-        const QString path = WorkspacePersistence::WorkspaceFilePath();
+        const QString path = mWorkspace->WorkspaceFilePath();
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
         const QByteArray raw = R"({"schemaVersion": 999, "windows": []})";
         QVERIFY(file.write(raw) == raw.size());
         file.close();
 
-        const Workspace loaded = WorkspacePersistence::Read();
+        const Workspace loaded = mWorkspace->Read();
         QVERIFY(loaded.windows.empty());
     }
 
-    static void TestInvalidJsonYieldsEmptyRead()
+    void TestInvalidJsonYieldsEmptyRead()
     {
-        const ScopedTestPaths paths;
-        const QString path = WorkspacePersistence::WorkspaceFilePath();
+        const QString path = mWorkspace->WorkspaceFilePath();
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
         const QByteArray raw = "{not valid json";
         QVERIFY(file.write(raw) == raw.size());
         file.close();
 
-        const Workspace loaded = WorkspacePersistence::Read();
+        const Workspace loaded = mWorkspace->Read();
         QVERIFY(loaded.windows.empty());
-    }
-
-    static void TestTakeWipesOnRead()
-    {
-        const ScopedTestPaths paths;
-        Workspace src;
-        src.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
-        src.windows.push_back(MakeWindow(QStringLiteral("win-1"), 1, 0));
-        QVERIFY(WorkspacePersistence::Write(src));
-        QVERIFY(WorkspacePersistence::HasPersistedWorkspace());
-
-        const Workspace taken = WorkspacePersistence::Take();
-        QCOMPARE(taken.windows.size(), std::size_t{1});
-
-        // Second take returns empty; the file was wiped in place.
-        const Workspace again = WorkspacePersistence::Read();
-        QVERIFY(again.windows.empty());
-        QVERIFY(!WorkspacePersistence::HasPersistedWorkspace());
     }
 
     static void TestSanitizeClampsOversizeInput()
@@ -289,55 +246,30 @@ private slots:
         QVERIFY(static_cast<std::size_t>(ws.windows[0].activeTabIndex) < ws.windows[0].tabs.size());
     }
 
-    static void TestPeerCannotClobberWorkspace()
+    void TestSkipPolicyRoundTrips()
     {
-        const ScopedTestPaths paths;
-        Workspace src;
-        src.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
-        src.windows.push_back(MakeWindow(QStringLiteral("win-1"), 1, 0));
-        QVERIFY(WorkspacePersistence::Write(src));
-
-        SessionHistoryManager::SetPublishingEnabled(false);
-        // Should return false and leave the file untouched.
-        Workspace peer;
-        peer.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
-        peer.windows.push_back(MakeWindow(QStringLiteral("peer-win"), 1, 0));
-        QVERIFY(!WorkspacePersistence::Write(std::move(peer)));
-        // Restore publish gate so subsequent tests are not
-        // starved.
-        SessionHistoryManager::SetPublishingEnabled(true);
-
-        const Workspace loaded = WorkspacePersistence::Read();
-        QCOMPARE(loaded.windows.size(), std::size_t{1});
-        QCOMPARE(loaded.windows[0].windowUuid, QStringLiteral("win-1"));
-    }
-
-    static void TestSkipPolicyRoundTrips()
-    {
-        const ScopedTestPaths paths;
         Workspace src;
         src.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
         WorkspaceWindow window = MakeWindow(QStringLiteral("win"), 2, 0);
         window.tabs[1].restorePolicy = RestorePolicy::Skip;
         src.windows.push_back(std::move(window));
-        QVERIFY(WorkspacePersistence::Write(src));
+        QVERIFY(mWorkspace->Write(src));
 
-        const Workspace loaded = WorkspacePersistence::Read();
+        const Workspace loaded = mWorkspace->Read();
         QCOMPARE(loaded.windows[0].tabs[0].restorePolicy, RestorePolicy::Restore);
         QCOMPARE(loaded.windows[0].tabs[1].restorePolicy, RestorePolicy::Skip);
     }
 
-    static void TestCustomLabelRoundTrips()
+    void TestCustomLabelRoundTrips()
     {
-        const ScopedTestPaths paths;
         Workspace src;
         src.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
         WorkspaceWindow window = MakeWindow(QStringLiteral("win"), 1, 0);
         window.tabs[0].customLabel = QStringLiteral("Incident 42");
         src.windows.push_back(std::move(window));
-        QVERIFY(WorkspacePersistence::Write(src));
+        QVERIFY(mWorkspace->Write(src));
 
-        const Workspace loaded = WorkspacePersistence::Read();
+        const Workspace loaded = mWorkspace->Read();
         QCOMPARE(loaded.windows[0].tabs[0].customLabel, QStringLiteral("Incident 42"));
         QCOMPARE(loaded.windows[0].tabs[0].label, QStringLiteral("tab-0.log"));
     }
@@ -361,25 +293,12 @@ private slots:
         );
     }
 
-    static void TestClearRemovesFile()
-    {
-        const ScopedTestPaths paths;
-        Workspace src;
-        src.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
-        src.windows.push_back(MakeWindow(QStringLiteral("win"), 1, 0));
-        QVERIFY(WorkspacePersistence::Write(src));
-        QVERIFY(QFile::exists(WorkspacePersistence::WorkspaceFilePath()));
-        WorkspacePersistence::Clear();
-        QVERIFY(!QFile::exists(WorkspacePersistence::WorkspaceFilePath()));
-    }
-
     // Inputs above the documented read-side limits are treated as
     // corrupt, so reads fail closed instead of truncating data.
 
-    static void TestOverCapWindowsCountFailsClosedOnRead()
+    void TestOverCapWindowsCountFailsClosedOnRead()
     {
-        const ScopedTestPaths paths;
-        const QString path = WorkspacePersistence::WorkspaceFilePath();
+        const QString path = mWorkspace->WorkspaceFilePath();
         QString json = QStringLiteral("{\"schemaVersion\":%1,\"windows\":[").arg(WorkspacePersistence::SCHEMA_VERSION);
         for (std::size_t i = 0; i <= WorkspacePersistence::MAX_WINDOWS; ++i)
         {
@@ -395,7 +314,7 @@ private slots:
         QVERIFY(file.write(json.toUtf8()) == json.toUtf8().size());
         file.close();
 
-        const Workspace loaded = WorkspacePersistence::Read();
+        const Workspace loaded = mWorkspace->Read();
         QVERIFY2(
             loaded.windows.empty(),
             "Over-cap window count must fail-closed (return empty workspace) "
@@ -404,10 +323,9 @@ private slots:
         );
     }
 
-    static void TestOverCapTabsPerWindowFailsClosedOnRead()
+    void TestOverCapTabsPerWindowFailsClosedOnRead()
     {
-        const ScopedTestPaths paths;
-        const QString path = WorkspacePersistence::WorkspaceFilePath();
+        const QString path = mWorkspace->WorkspaceFilePath();
         QString tabs;
         for (std::size_t i = 0; i <= WorkspacePersistence::MAX_TABS_PER_WINDOW; ++i)
         {
@@ -425,21 +343,16 @@ private slots:
         QVERIFY(file.write(json.toUtf8()) == json.toUtf8().size());
         file.close();
 
-        const Workspace loaded = WorkspacePersistence::Read();
-        QVERIFY2(
-            loaded.windows.empty(),
-            "Over-cap tab count in any single window must fail-closed. Previously "
-            "the reader silently trimmed to `MAX_TABS_PER_WINDOW` and Take()'s "
-            "atomic wipe made the surplus unrecoverable."
-        );
+        const Workspace loaded = mWorkspace->Read();
+        // Dropping only the surplus would lose it with the next save.
+        QVERIFY(loaded.windows.empty());
     }
 
     // A restore cap smaller than the persisted window count leaves the
     // original file intact and remembers the remainder for a later quit merge.
 
-    static void TestLoadForLaunchDefersSurplusWithoutRewritingFile()
+    void TestPlanRestoreDefersWindowsBeyondTheLimit()
     {
-        const ScopedTestPaths paths;
         constexpr std::size_t RESTORE_CAP = 5;
         constexpr std::size_t SURPLUS_COUNT = 3;
         constexpr std::size_t TOTAL = RESTORE_CAP + SURPLUS_COUNT;
@@ -451,9 +364,9 @@ private slots:
             src.windows.push_back(MakeWindow(QStringLiteral("win-%1").arg(i), 1, 0));
             src.mruOrder.append(QStringLiteral("win-%1").arg(i));
         }
-        QVERIFY(WorkspacePersistence::Write(src));
+        QVERIFY(mWorkspace->Write(src));
 
-        const auto plan = WorkspacePersistence::LoadForLaunch(RESTORE_CAP);
+        const auto plan = WorkspacePersistence::PlanRestore(mWorkspace->Read(), RESTORE_CAP);
         QCOMPARE(plan.toRestore.windows.size(), RESTORE_CAP);
         QCOMPARE(plan.deferred.windows.size(), SURPLUS_COUNT);
         for (std::size_t i = 0; i < RESTORE_CAP; ++i)
@@ -465,7 +378,7 @@ private slots:
             QCOMPARE(plan.deferred.windows[i].windowUuid, QStringLiteral("win-%1").arg(RESTORE_CAP + i));
         }
 
-        const Workspace onDisk = WorkspacePersistence::Read();
+        const Workspace onDisk = mWorkspace->Read();
         QCOMPARE(onDisk.windows.size(), TOTAL);
         for (std::size_t i = 0; i < TOTAL; ++i)
         {
@@ -473,19 +386,18 @@ private slots:
         }
     }
 
-    static void TestLoadForLaunchLeavesFileWhenNothingIsDeferred()
+    void TestPlanRestoreDefersNothingWithinTheLimit()
     {
-        const ScopedTestPaths paths;
         Workspace src;
         src.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
         src.windows.push_back(MakeWindow(QStringLiteral("win-0"), 1, 0));
         src.windows.push_back(MakeWindow(QStringLiteral("win-1"), 1, 0));
-        QVERIFY(WorkspacePersistence::Write(src));
+        QVERIFY(mWorkspace->Write(src));
 
-        const auto plan = WorkspacePersistence::LoadForLaunch(5);
+        const auto plan = WorkspacePersistence::PlanRestore(mWorkspace->Read(), 5);
         QCOMPARE(plan.toRestore.windows.size(), std::size_t{2});
         QVERIFY(plan.deferred.windows.empty());
-        QCOMPARE(WorkspacePersistence::Read().windows.size(), std::size_t{2});
+        QCOMPARE(mWorkspace->Read().windows.size(), std::size_t{2});
     }
 
     static void TestMergeCapturedWithDeferredSkipsDuplicateWindowUuids()
@@ -516,9 +428,8 @@ private slots:
     // windows plus still-deferred remainder, and a second launch still sees
     // those deferred windows.
 
-    static void TestRestoreCapSurvivesQuitAndSecondLaunch()
+    void TestRestoreCapSurvivesQuitAndSecondLaunch()
     {
-        const ScopedTestPaths paths;
         constexpr std::size_t RESTORE_CAP = 5;
         constexpr std::size_t SURPLUS_COUNT = 3;
         constexpr std::size_t TOTAL = RESTORE_CAP + SURPLUS_COUNT;
@@ -530,9 +441,9 @@ private slots:
             src.windows.push_back(MakeWindow(QStringLiteral("win-%1").arg(i), 1, 0));
             src.mruOrder.append(QStringLiteral("win-%1").arg(i));
         }
-        QVERIFY(WorkspacePersistence::Write(src));
+        QVERIFY(mWorkspace->Write(src));
 
-        const auto firstLaunch = WorkspacePersistence::LoadForLaunch(RESTORE_CAP);
+        const auto firstLaunch = WorkspacePersistence::PlanRestore(mWorkspace->Read(), RESTORE_CAP);
         QCOMPARE(firstLaunch.toRestore.windows.size(), RESTORE_CAP);
         QCOMPARE(firstLaunch.deferred.windows.size(), SURPLUS_COUNT);
 
@@ -544,12 +455,10 @@ private slots:
         captured.mruOrder.append(QStringLiteral("win-0"));
         captured.mruOrder.append(QStringLiteral("win-1"));
 
-        const Workspace deferred = WorkspacePersistence::TakeDeferredWindows();
-        QCOMPARE(deferred.windows.size(), SURPLUS_COUNT);
-        Workspace merged = WorkspacePersistence::MergeCapturedWithDeferred(std::move(captured), deferred);
-        QVERIFY(WorkspacePersistence::Write(std::move(merged)));
+        Workspace merged = WorkspacePersistence::MergeCapturedWithDeferred(std::move(captured), firstLaunch.deferred);
+        QVERIFY(mWorkspace->Write(std::move(merged)));
 
-        const Workspace afterQuit = WorkspacePersistence::Read();
+        const Workspace afterQuit = mWorkspace->Read();
         QCOMPARE(afterQuit.windows.size(), (RESTORE_CAP - 1) + SURPLUS_COUNT);
         QCOMPARE(afterQuit.windows.front().windowUuid, QStringLiteral("win-0"));
         QCOMPARE(afterQuit.windows.front().geometry, QByteArray("geom-after-quit"));
@@ -559,18 +468,17 @@ private slots:
             QVERIFY(window.windowUuid != QStringLiteral("win-4"));
         }
 
-        const auto secondLaunch = WorkspacePersistence::LoadForLaunch(RESTORE_CAP);
+        const auto secondLaunch = WorkspacePersistence::PlanRestore(mWorkspace->Read(), RESTORE_CAP);
         QCOMPARE(secondLaunch.toRestore.windows.size(), RESTORE_CAP);
         QCOMPARE(secondLaunch.toRestore.windows.front().geometry, QByteArray("geom-after-quit"));
         QCOMPARE(secondLaunch.deferred.windows.size(), SURPLUS_COUNT - 1);
         QCOMPARE(secondLaunch.deferred.windows.front().windowUuid, QStringLiteral("win-6"));
-        QCOMPARE(WorkspacePersistence::Read().windows.size(), afterQuit.windows.size());
+        QCOMPARE(mWorkspace->Read().windows.size(), afterQuit.windows.size());
     }
 
-    static void TestSchemaVersionMismatchReturnsEmptyWithoutDeletingFile()
+    void TestSchemaVersionMismatchReturnsEmptyWithoutDeletingFile()
     {
-        const ScopedTestPaths paths;
-        QFile file(WorkspacePersistence::WorkspaceFilePath());
+        QFile file(mWorkspace->WorkspaceFilePath());
         QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
         // Unpublished schema 2 is ignored; the file stays in place.
         file.write(
@@ -578,30 +486,28 @@ private slots:
         );
         file.close();
 
-        const Workspace loaded = WorkspacePersistence::Read();
+        const Workspace loaded = mWorkspace->Read();
         QVERIFY(loaded.windows.empty());
-        QVERIFY(QFile::exists(WorkspacePersistence::WorkspaceFilePath()));
+        QVERIFY(QFile::exists(mWorkspace->WorkspaceFilePath()));
     }
 
-    static void TestReadRejectsOversizedWorkspaceFile()
+    void TestReadRejectsOversizedWorkspaceFile()
     {
-        const ScopedTestPaths paths;
-        QFile file(WorkspacePersistence::WorkspaceFilePath());
+        QFile file(mWorkspace->WorkspaceFilePath());
         QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
         QVERIFY(file.resize(static_cast<qint64>(WorkspacePersistence::MAX_WORKSPACE_FILE_BYTES) + 1));
         file.close();
 
-        const Workspace loaded = WorkspacePersistence::Read();
+        const Workspace loaded = mWorkspace->Read();
         QVERIFY(loaded.windows.empty());
         QVERIFY(loaded.mruOrder.isEmpty());
-        QVERIFY(QFile::exists(WorkspacePersistence::WorkspaceFilePath()));
+        QVERIFY(QFile::exists(mWorkspace->WorkspaceFilePath()));
     }
 
-    static void TestPublishCopiesSnapshotsAndAssignsGeneration()
+    void TestPublishCopiesSnapshotsAndAssignsGeneration()
     {
-        const ScopedTestPaths paths;
         const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        QVERIFY(!WriteRecentsSnapshot(uuid).isEmpty());
+        QVERIFY(SaveSession(uuid));
 
         Workspace src;
         src.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
@@ -613,17 +519,16 @@ private slots:
         window.tabs.push_back(tab);
         src.windows.push_back(window);
 
-        QVERIFY(WorkspacePersistence::Publish(src));
-        const Workspace loaded = WorkspacePersistence::Read();
+        QVERIFY(mWorkspace->Publish(src));
+        const Workspace loaded = mWorkspace->Read();
         QCOMPARE(loaded.generation, std::uint64_t{1});
         QCOMPARE(loaded.windows.size(), std::size_t{1});
         QCOMPARE(loaded.windows[0].tabs[0].sessionUuid, uuid);
-        QVERIFY(QFile::exists(WorkspacePersistence::SessionSnapshotPath(1, uuid)));
+        QVERIFY(QFile::exists(WorkspacePersistence::SessionSnapshotPath(mWorkspace->GenerationDirPath(1), uuid)));
     }
 
-    static void TestPublishClearsUuidWhenSnapshotCopyFails()
+    void TestPublishClearsUuidWhenSnapshotCopyFails()
     {
-        const ScopedTestPaths paths;
         const QString missing = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
         Workspace src;
@@ -636,19 +541,18 @@ private slots:
         window.tabs.push_back(tab);
         src.windows.push_back(window);
 
-        QVERIFY(WorkspacePersistence::Publish(src));
-        const Workspace loaded = WorkspacePersistence::Read();
+        QVERIFY(mWorkspace->Publish(src));
+        const Workspace loaded = mWorkspace->Read();
         QCOMPARE(loaded.generation, std::uint64_t{1});
         QVERIFY(loaded.windows[0].tabs[0].sessionUuid.isEmpty());
     }
 
-    static void TestCrashBeforeManifestKeepsPreviousGeneration()
+    void TestCrashBeforeManifestKeepsPreviousGeneration()
     {
-        const ScopedTestPaths paths;
         const QString uuid1 = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString uuid2 = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        QVERIFY(!WriteRecentsSnapshot(uuid1).isEmpty());
-        QVERIFY(!WriteRecentsSnapshot(uuid2).isEmpty());
+        QVERIFY(SaveSession(uuid1));
+        QVERIFY(SaveSession(uuid2));
 
         Workspace first;
         first.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
@@ -659,28 +563,27 @@ private slots:
         tab.sourceMode = SessionSourceMode::File;
         window.tabs.push_back(tab);
         first.windows.push_back(window);
-        QVERIFY(WorkspacePersistence::Publish(first));
-        QCOMPARE(WorkspacePersistence::Read().generation, std::uint64_t{1});
+        QVERIFY(mWorkspace->Publish(first));
+        QCOMPARE(mWorkspace->Read().generation, std::uint64_t{1});
 
         Workspace second = first;
         second.windows[0].tabs[0].sessionUuid = uuid2;
-        QVERIFY(WorkspacePersistence::WriteGenerationSnapshots(2, second));
-        QVERIFY(QFile::exists(WorkspacePersistence::SessionSnapshotPath(2, uuid2)));
+        QVERIFY(mWorkspace->WriteGenerationSnapshots(2, second));
+        QVERIFY(QFile::exists(WorkspacePersistence::SessionSnapshotPath(mWorkspace->GenerationDirPath(2), uuid2)));
 
-        const Workspace onDisk = WorkspacePersistence::Read();
+        const Workspace onDisk = mWorkspace->Read();
         QCOMPARE(onDisk.generation, std::uint64_t{1});
         QCOMPARE(onDisk.windows[0].tabs[0].sessionUuid, uuid1);
-        QVERIFY(QDir(WorkspacePersistence::GenerationDirPath(1)).exists());
-        QVERIFY(QDir(WorkspacePersistence::GenerationDirPath(2)).exists());
+        QVERIFY(QDir(mWorkspace->GenerationDirPath(1)).exists());
+        QVERIFY(QDir(mWorkspace->GenerationDirPath(2)).exists());
     }
 
-    static void TestCrashAfterManifestBeforeCollectionKeepsNewGeneration()
+    void TestCrashAfterManifestBeforeCollectionKeepsNewGeneration()
     {
-        const ScopedTestPaths paths;
         const QString uuid1 = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString uuid2 = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        QVERIFY(!WriteRecentsSnapshot(uuid1).isEmpty());
-        QVERIFY(!WriteRecentsSnapshot(uuid2).isEmpty());
+        QVERIFY(SaveSession(uuid1));
+        QVERIFY(SaveSession(uuid2));
 
         Workspace first;
         first.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
@@ -691,24 +594,45 @@ private slots:
         tab.sourceMode = SessionSourceMode::File;
         window.tabs.push_back(tab);
         first.windows.push_back(window);
-        QVERIFY(WorkspacePersistence::Publish(first));
+        QVERIFY(mWorkspace->Publish(first));
 
         Workspace second = first;
         second.windows[0].tabs[0].sessionUuid = uuid2;
-        QVERIFY(WorkspacePersistence::WriteGenerationSnapshots(2, second));
+        QVERIFY(mWorkspace->WriteGenerationSnapshots(2, second));
         second.generation = 2;
         second.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
-        QVERIFY(WorkspacePersistence::Write(second));
+        QVERIFY(mWorkspace->Write(second));
 
-        const Workspace onDisk = WorkspacePersistence::Read();
+        const Workspace onDisk = mWorkspace->Read();
         QCOMPARE(onDisk.generation, std::uint64_t{2});
         QCOMPARE(onDisk.windows[0].tabs[0].sessionUuid, uuid2);
-        QVERIFY(QDir(WorkspacePersistence::GenerationDirPath(1)).exists());
-        QVERIFY(QDir(WorkspacePersistence::GenerationDirPath(2)).exists());
+        QVERIFY(QDir(mWorkspace->GenerationDirPath(1)).exists());
+        QVERIFY(QDir(mWorkspace->GenerationDirPath(2)).exists());
 
-        WorkspacePersistence::CollectSupersededGenerations(2);
-        QVERIFY(!QDir(WorkspacePersistence::GenerationDirPath(1)).exists());
-        QVERIFY(QDir(WorkspacePersistence::GenerationDirPath(2)).exists());
+        mWorkspace->CollectSupersededGenerations(2);
+        QVERIFY(!QDir(mWorkspace->GenerationDirPath(1)).exists());
+        QVERIFY(QDir(mWorkspace->GenerationDirPath(2)).exists());
+    }
+
+    /** The history keeps only the latest sessions, and a window that was not restored may wait longer than that. */
+    void TestASessionThatTheHistoryDroppedStaysSaved()
+    {
+        const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QVERIFY(SaveSession(uuid));
+        Workspace workspace;
+        workspace.windows.push_back({.windowUuid = QStringLiteral("window"), .tabs = {{.sessionUuid = uuid}}});
+        QVERIFY(mWorkspace->Publish(workspace));
+        QVERIFY(QFile::remove(mFolder->filePath(uuid + QStringLiteral(".json"))));
+
+        QVERIFY(mWorkspace->Publish(workspace));
+        const Workspace saved = mWorkspace->Read();
+        QCOMPARE(saved.generation, std::uint64_t{2});
+        QCOMPARE(saved.windows.front().tabs.front().sessionUuid, uuid);
+        QVERIFY(
+            QFile::exists(
+                WorkspacePersistence::SessionSnapshotPath(mWorkspace->GenerationDirPath(saved.generation), uuid)
+            )
+        );
     }
 };
 

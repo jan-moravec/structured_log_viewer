@@ -129,11 +129,22 @@ Close Window, quit, New Session, and an open that replaces the log:
 
 ## Windows and quit
 
-`WindowRegistry` owns every main window. A closed window reports its tabs and is
-then destroyed. The registry keeps the reported tabs only while no other window
-is open, so a quit that closes all windows restores all of them, and a window
-that was closed on its own does not come back. Files from another launch or from
-the operating system go to the active window, or else to any open one.
+`Application` creates every main window and owns what the windows share. It has
+one function for each way that a program begins or ends:
+
+- `Start` opens what the command line names, or brings the saved windows back. If
+  no windows were ever saved, for example because the first run crashed, the
+  sessions that were open come back, each in a window of its own. After a later
+  crash, the windows from the last normal quit come back.
+- `OpenFiles` opens files from another launch or from the operating system. They
+  go to the active window, or else to any open one, in an empty tab.
+- `SaveAndCloseWindows` saves all windows for the next start. An instance that
+  runs beside the first one leaves the saved windows alone.
+
+`WindowRegistry` keeps the open windows for it. A closed window reports its tabs
+and is then destroyed. The registry keeps the reported tabs only while no other
+window is open, so a quit that closes all windows restores all of them, and a
+window that was closed on its own does not come back.
 
 `LogSession::SaveForRestart` saves a session for the next start. A session that
 follows a file is saved without an entry in Recent Sessions, and the workspace

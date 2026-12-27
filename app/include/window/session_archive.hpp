@@ -13,7 +13,6 @@
 #include <QString>
 #include <QStringList>
 
-#include <cstdint>
 #include <vector>
 
 class HighlightRulesDialog;
@@ -63,11 +62,12 @@ public:
     /**
      * @brief Brings the tabs of an earlier run back. The first one goes into the empty tab of the window.
      *
-     * @param generation The saved workspace that the tabs come from. Its own copies of the sessions are used first.
+     * @param snapshotFolder The copies of the sessions that belong to the saved workspace. A session without a copy
+     * comes from the history.
      * @return One text for each tab that could not be opened.
      */
     [[nodiscard]] QStringList RestoreTabs(
-        const std::vector<logapp::persistence::WorkspaceTab> &tabs, std::uint64_t generation
+        const std::vector<logapp::persistence::WorkspaceTab> &tabs, const QString &snapshotFolder = {}
     );
 
 private:
@@ -75,7 +75,7 @@ private:
 
     /** @brief Opens the saved session of a tab. Returns why that failed, or an empty text. */
     [[nodiscard]] QString RestoreTab(
-        const LogSession &session, const logapp::persistence::WorkspaceTab &tab, std::uint64_t generation
+        const LogSession &session, const logapp::persistence::WorkspaceTab &tab, const QString &snapshotFolder
     ) const;
 
     SessionTabs *mTabs;

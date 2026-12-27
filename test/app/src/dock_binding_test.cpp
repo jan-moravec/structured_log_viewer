@@ -521,26 +521,8 @@ private slots:
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
         QCOMPARE(dock.BoundSession(), sessionB.get());
 
-        // Prove the subscription bag was dropped: emit
-        // `anchorsReset` on session A. The dock's ctor-installed
-        // `Refresh()` connect would have fired against A; after
-        // the rebind the connection MUST be gone (ScopedConnections
-        // dropped it), so a Refresh triggered via A is impossible.
-        // We observe indirectly through session B's tree state:
-        // the dock's `Refresh` reads from `mAnchors` (session B's
-        // manager); a spurious refresh from A's signal would still
-        // walk B's manager and produce the same result, so the
-        // negative observation is that our SPY on A's signal
-        // observes the emit but the dock does not repopulate from
-        // A's data. A stronger check: the dock's `mAnchors` alias
-        // is session B's (not A's).
-        QCOMPARE(dock.anchorsForTest(), sessionB->Anchors());
-        // Emitting on A must not touch B's model / tree; the
-        // strongest observable proxy is that the dock still points
-        // at B's anchors after the emit (a stale slot mistakenly
-        // re-installed against A would race the swap).
+        // A change in the session left behind must not bring it back.
         sessionA->Anchors()->ClearAll();
-        QCOMPARE(dock.anchorsForTest(), sessionB->Anchors());
         QCOMPARE(dock.BoundSession(), sessionB.get());
     }
 
@@ -552,12 +534,9 @@ private slots:
         AnchorsDock dock(/*theme=*/nullptr);
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         QCOMPARE(dock.BoundSession(), session.get());
-        QCOMPARE(dock.anchorsForTest(), session->Anchors());
 
         dock.Unbind();
-        // Session pointer + guarded alias both null.
         QCOMPARE(dock.BoundSession(), nullptr);
-        QCOMPARE(dock.anchorsForTest(), nullptr);
         // Post-unbind: signals from the (still-alive) session's
         // anchor manager MUST NOT re-populate the tree or bring
         // the dock back to a bound-looking state. Emitting
@@ -565,7 +544,6 @@ private slots:
         // strongest observable proxy.
         session->Anchors()->ClearAll();
         QCOMPARE(dock.BoundSession(), nullptr);
-        QCOMPARE(dock.anchorsForTest(), nullptr);
     }
 
     static void TestAnchorsDockBindMakeUnboundIsSafe()

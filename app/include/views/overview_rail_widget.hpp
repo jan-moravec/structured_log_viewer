@@ -79,33 +79,20 @@ public:
         return mWidthMode;
     }
 
-    /// Cached DPI-fluent width from the last `sizeHint()`. Test-only.
-    [[nodiscard]] int RailWidthForTest() const;
-
     /// Rail rect for the viewport indicator overlay. Empty
-    /// when there is no attached table view or the model
-    /// reports zero rows. Test-only.
-    [[nodiscard]] QRect ViewportIndicatorRectForTest() const;
+    /// when there is no attached table view or it has no rows.
+    [[nodiscard]] QRect ViewportIndicatorRect() const;
 
-    /// Bucket at pixel Y, or nullopt when the widget is empty
-    /// / height 0. Test-only.
-    [[nodiscard]] int BucketAtYForTest(int y) const;
+    /// Y coordinate of the top of bucket @p bucket. The bucket count
+    /// itself gives the bottom of the last one. -1 when the rail has
+    /// no buckets or no height.
+    [[nodiscard]] int BucketTop(std::size_t bucket) const;
 
-    /// Y coordinate of the top of bucket @p bucket. Test-only.
-    [[nodiscard]] int YForBucketForTest(std::size_t bucket) const;
-
-    /// Bar width (in device-independent px) the level pass would
-    /// paint for a bucket with @p count rows against a rail-wide
-    /// @p maxCount, laid out in a level column of @p columnWidth
-    /// pixels. Exposes the log-scale + `MIN_BAR_WIDTH_PX` clamp
-    /// so the paint math can be verified without pixel-scraping
-    /// the widget. Test-only.
-    [[nodiscard]] static int WidthForCountForTest(std::uint32_t count, std::uint32_t maxCount, int columnWidth);
-
-    /// Content rect (`.left / .width` set, `.top / .height` zero).
-    /// Bin bar, match overlay, and anchor overlay all share this
-    /// horizontal slot; paint order handles overlap. Test-only.
-    [[nodiscard]] static QRect ContentRectForTest(int underlayLeft, int underlayWidth);
+    /// Width of the level bar for a bucket with @p count rows, where
+    /// the fullest bucket has @p maxCount and gets the full
+    /// @p columnWidth. The scale is logarithmic, and a bucket with
+    /// any row stays visible. An empty one has no bar.
+    [[nodiscard]] static int BarWidth(std::uint32_t count, std::uint32_t maxCount, int columnWidth);
 
 signals:
     /// Emitted after resolving a click / drag Y to a proxy row.
@@ -135,23 +122,11 @@ protected:
     /// re-populate the buckets and undo the toggle optimisation.
     void hideEvent(QHideEvent *event) override;
 
-#ifdef LOGAPP_BUILD_TESTING
-public:
-    /// Flush any pending debounced `SyncBucketCountToHeight()`
-    /// now. Lets tests skip the debounce wait after resizing.
-    /// No-op when no sync is pending.
-    void FlushPendingBucketSyncForTest();
-#endif
-
 private:
     /// Rail Y range that maps 1-to-1 to proxy rows. Excludes a
     /// 2 px inset at the top and bottom so tick outlines don't
     /// clip against the widget edges.
     [[nodiscard]] QRect InteractiveRailRect() const;
-
-    /// Compute the currently-visible proxy-row Y range on the
-    /// rail, or an empty rect when the row count is 0.
-    [[nodiscard]] QRect ComputeViewportIndicatorRect() const;
 
     /// Push the current widget height into the model. Idempotent
     /// when the height matches. Called synchronously on `showEvent`
@@ -178,10 +153,6 @@ private:
 
     /** @brief The width that the preference asks for. */
     OverviewRailWidthMode mWidthMode = OverviewRailWidthMode::Medium;
-
-    /// Last DPI-fluent width computed by `sizeHint()`. `mutable`
-    /// so the `const` `sizeHint()` can refresh it.
-    mutable int mCachedRailWidth = 0;
 
     /// Bucket-edge Y cache (`nBuckets + 1` entries). Recomputed
     /// only when `(nBuckets, railTop, railHeight)` changes so

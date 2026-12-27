@@ -1,3 +1,12 @@
+/**
+ * @brief Makes later launches of the program use the one that already runs.
+ *
+ * The first instance listens on a local socket. A later launch sends its files there and ends, so the user has all
+ * windows in one program. Each instance that runs beside the first one, for example because of the option
+ * --new-instance, leaves the socket alone.
+ *
+ * The main function asks it before it creates Application, and passes the files from later launches on.
+ */
 #pragma once
 
 #include <QHash>
@@ -12,93 +21,77 @@
 class QLocalSocket;
 class QTimer;
 
-/// Cross-process coordinator that funnels every launch to the first
-/// running instance. The first process to `listen()` becomes the
-/// primary; subsequent launches forward their CLI files to it and
-/// then exit, so the user sees a single application.
-///
-/// Bypass: pass `--new-instance` (or set `LOGAPP_NEW_INSTANCE=1`) to
-/// run uncoordinated alongside the canonical primary.
+/** @brief Decides whether this program goes on or leaves its files to another one. */
 class SingleInstanceGuard : public QObject
 {
     Q_OBJECT
     Q_DISABLE_COPY_MOVE(SingleInstanceGuard)
 public:
-    /// Per-launch flags forwarded by a secondary process.
-    /// Wire values map directly to the v3+ `quint32` field. Never
-    /// reuse a bit; incompatible changes require a version bump.
+    /**
+     * @brief The options of a launch that go to the first instance.
+     *
+     * The values are part of the message, so never use a bit for something else.
+     */
     enum class LaunchFlags : quint32
     {
         None = 0,
-        /// Disable rotation-sibling detection in the new window.
+        /** @brief Opens only the files named, without the rotated ones beside them. */
         DisableRotationHistory = 1u << 0,
     };
     Q_ENUM(LaunchFlags)
     Q_DECLARE_FLAGS(LaunchFlagsBitmask, LaunchFlags)
     Q_FLAG(LaunchFlagsBitmask)
 
-    explicit SingleInstanceGuard(QObject *parent = nullptr);
+    /**
+     * @brief Prepares the guard. It does nothing before TryAcquire.
+     *
+     * @param socketName Where the instances find each other. Those with another name do not know of this one.
+     */
+    explicit SingleInstanceGuard(QString socketName = DefaultSocketName(), QObject *parent = nullptr);
     ~SingleInstanceGuard() override;
 
-    /// Try to take the primary role.
-    ///
-    /// - No existing primary -> start a `QLocalServer` and return
-    ///   `true`. Future secondary connections fire
-    ///   `openWindowRequested`.
-    /// - Primary already listening -> forward @p forwardFiles (an
-    ///   empty list still asks the primary to raise a new window)
-    ///   and return `false`. The caller should exit immediately.
-    /// - @p allowNewInstance is `true` -> skip both paths and run
-    ///   uncoordinated. We deliberately do NOT `removeServer` +
-    ///   `listen` here, which on Linux would unlink the canonical
-    ///   socket file and silently zombie the existing primary.
-    ///
-    /// @p launchFlags is sent only when forwarding to a primary.
+    /**
+     * @brief Becomes the first instance, or passes the files on to it. Returns whether this program should go on.
+     *
+     * It also goes on if another instance does not answer, so that the user always gets a window.
+     *
+     * @param forwardFiles Files for the first instance. If there are none, it opens a new window.
+     * @param allowNewInstance Goes on without looking for another instance, and without becoming the first one.
+     */
     [[nodiscard]] bool TryAcquire(
         const QStringList &forwardFiles, bool allowNewInstance, LaunchFlagsBitmask launchFlags = LaunchFlags::None
     );
 
-    /// Socket name used by `QLocalServer`. Exposed for tests.
     [[nodiscard]] QString SocketName() const noexcept
     {
         return mSocketName;
     }
 
-    /// Override the socket name. Must be called before `TryAcquire`.
-    /// Tests use this to isolate cases from each other and from the
-    /// user's real running instance.
-    void SetSocketNameForTest(const QString &name);
-
 signals:
-    /// Fired on the primary when a secondary launch arrives. The
-    /// primary should spawn a new `MainWindow` and open @p files
-    /// (an empty list still means "open a new empty window").
-    /// @p truncatedCount is the number of additional files the
-    /// secondary held but did not send because it hit
-    /// `MAX_FORWARDED_FILES`; the primary uses this to surface a
-    /// status-bar warning so the user knows part of their input
-    /// was dropped on the wire.
-    /// @p launchFlags is `None` for wire versions before 3.
+    /**
+     * @brief Another launch wants a window.
+     *
+     * @param files The files to open. If there are none, open an empty window.
+     * @param truncatedCount How many further files were left out, because there were too many.
+     */
     void openWindowRequested(const QStringList &files, int truncatedCount, LaunchFlagsBitmask launchFlags);
 
 private:
-    /// Default per-user socket name. Includes the platform username
-    /// so two users on the same host get independent primaries.
+    /** @brief The name contains the user, so that several users of a computer do not disturb each other. */
     [[nodiscard]] static QString DefaultSocketName();
 
     void HandleNewConnection();
 
-    /// Per-connection state held on the primary side.
+    /** @brief What is known about a launch that is sending its files. */
     struct ConnState
     {
         QByteArray buffer;
         QTimer *idleTimer = nullptr;
-        /// Prevents re-decoding while asynchronous disconnect is pending.
+        /** @brief The message was handled, but the socket is still closing. */
         bool frameConsumed = false;
     };
 
-    /// Forget a disconnected socket. Called from the `disconnected`
-    /// slot and from the destructor before tearing the server down.
+    /** @brief Forgets a socket and stops its timer. */
     void DropConnection(QLocalSocket *socket);
 
     QString mSocketName;
@@ -108,6 +101,5 @@ private:
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(SingleInstanceGuard::LaunchFlagsBitmask)
 
-// `Q_FLAG` registers meta-object data; this also enables
-// `QVariant::value<LaunchFlagsBitmask>()`.
+// Makes the type usable in a QVariant, for example in tests that watch the signal.
 Q_DECLARE_METATYPE(SingleInstanceGuard::LaunchFlagsBitmask)

@@ -55,6 +55,19 @@ namespace
     return nullptr;
 }
 
+/** Appends the files that the list does not have yet. */
+void AppendNewFiles(QStringList &list, const QStringList &files)
+{
+    for (const QString &file : files)
+    {
+        const std::string key = logapp::PathKeyOf(file);
+        if (std::ranges::none_of(list, [&key](const QString &known) { return logapp::PathKeyOf(known) == key; }))
+        {
+            list.append(file);
+        }
+    }
+}
+
 } // namespace
 
 SessionLoader::SessionLoader(LogSession &session)
@@ -160,6 +173,13 @@ void SessionLoader::Enqueue(const QStringList &files, RotatedHistory history)
         expanded = AddRotatedFiles(files, openKeys);
     }
 
+    if (expanded.addedCount > 0 || !mFilesBeforeRotation.isEmpty())
+    {
+        QStringList wanted = mFilesBeforeRotation.isEmpty() ? OpenAndWaitingFiles() : mFilesBeforeRotation;
+        AppendNewFiles(wanted, files);
+        RememberRotatedFiles(std::move(wanted), /*wasLiveTail=*/false);
+    }
+
     mWaitingFiles.append(expanded.files);
     if (!isBusy && !mWaitingFiles.isEmpty())
     {
@@ -173,7 +193,6 @@ void SessionLoader::Enqueue(const QStringList &files, RotatedHistory history)
 
     if (expanded.addedCount > 0)
     {
-        RememberRotatedFiles(files, /*wasLiveTail=*/false);
         mSession.ShowStatus(
             tr("Loaded %n rotated companion(s) alongside %1. Undo via Settings \u25b8 Undo rotated history expansion.",
                nullptr,
@@ -347,12 +366,30 @@ void SessionLoader::LeaveCurrentSource(const QString &next)
                 .arg(next)
         );
     }
+    // Ask before the file to follow is forgotten. The history does not list live tails.
+    const bool isListed = !mSession.IsFileTail();
     // Files that were never opened do not belong to the session that is saved now.
     CancelOpening();
     mWaitingFiles.clear();
     mFileToFollow.clear();
-    (void)mSession.SaveSnapshot(/*publishOpenWindow=*/false);
+    if (isListed)
+    {
+        (void)mSession.SaveSnapshot(/*publishOpenWindow=*/false);
+    }
     ResetForNewSource();
+}
+
+QStringList SessionLoader::OpenAndWaitingFiles() const
+{
+    QStringList files;
+    // A source without rows only comes from a configuration, and none of its files is open.
+    const bool isOpen = IsOpeningFile() || mModel.IsStreamingActive() || mModel.rowCount() > 0;
+    if (const loglib::SourceDescriptor *source = FileSourceOf(mSession.CurrentSource()); isOpen && source != nullptr)
+    {
+        AppendNewFiles(files, FilesOf(*source));
+    }
+    AppendNewFiles(files, WaitingFiles());
+    return files;
 }
 
 void SessionLoader::RememberRotatedFiles(QStringList original, bool wasLiveTail)

@@ -2,6 +2,7 @@
 
 #include "settings/regex_template_registry.hpp"
 #include "support/close_on_escape.hpp"
+#include "support/user_prompts.hpp"
 #include "theme/theme_control.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
@@ -19,7 +20,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
-#include <QMessageBox>
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -83,8 +83,8 @@ constexpr int FLAGS_ROW_SPACING_PX = 16;
 }
 } // namespace
 
-RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, QWidget *parent)
-    : QWidget(parent), mRegistry(registry)
+RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, UserPrompts &prompts, QWidget *parent)
+    : QWidget(parent), mPrompts(prompts), mRegistry(registry)
 {
     Q_ASSERT(registry != nullptr);
     setWindowFlags(Qt::Window);
@@ -686,14 +686,15 @@ void RegexTemplatesEditor::OnSaveClicked()
     // intentionally shadows it.
     if ((mIsNewDraft || name != mCurrentName) && mRegistry->WouldReplaceUserTemplate(name))
     {
-        const auto reply = QMessageBox::question(
+        const UserPrompts::Answer answer = mPrompts.Ask(
             this,
-            tr("Save regex template"),
-            tr("A user template named \"%1\" already exists. Overwrite?").arg(name),
-            QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::No
+            {
+                .title = tr("Save regex template"),
+                .text = tr("A user template named \"%1\" already exists. Overwrite?").arg(name),
+                .accept = tr("Overwrite"),
+            }
         );
-        if (reply != QMessageBox::Yes)
+        if (answer != UserPrompts::Answer::Accept)
         {
             return;
         }
@@ -756,16 +757,17 @@ void RegexTemplatesEditor::OnDeleteClicked()
     {
         return;
     }
-    const auto reply = QMessageBox::question(
+    const UserPrompts::Answer answer = mPrompts.Ask(
         this,
-        tr("Delete user template"),
-        tr("Delete the user template \"%1\"?\n\nThe file under <AppData>/regex_templates/ will be removed. "
-           "If a built-in template shares the same name, it will reappear in the picker (unshadowed).")
-            .arg(mCurrentName),
-        QMessageBox::Yes | QMessageBox::No,
-        QMessageBox::No
+        {
+            .title = tr("Delete user template"),
+            .text = tr("Delete the user template \"%1\"?\n\nThe file under <AppData>/regex_templates/ will be removed. "
+                       "If a built-in template shares the same name, it will reappear in the picker (unshadowed).")
+                        .arg(mCurrentName),
+            .accept = tr("Delete"),
+        }
     );
-    if (reply != QMessageBox::Yes)
+    if (answer != UserPrompts::Answer::Accept)
     {
         return;
     }
@@ -1119,14 +1121,16 @@ bool RegexTemplatesEditor::ConfirmDiscardEdits()
     {
         return true;
     }
-    const auto reply = QMessageBox::question(
+    const UserPrompts::Answer answer = mPrompts.Ask(
         this,
-        tr("Discard changes?"),
-        tr("You have unsaved edits to \"%1\". Discard them?").arg(mIsNewDraft ? tr("(new draft)") : mCurrentName),
-        QMessageBox::Discard | QMessageBox::Cancel,
-        QMessageBox::Cancel
+        {
+            .title = tr("Discard changes?"),
+            .text = tr("You have unsaved edits to \"%1\". Discard them?")
+                        .arg(mIsNewDraft ? tr("(new draft)") : mCurrentName),
+            .accept = tr("Discard"),
+        }
     );
-    if (reply != QMessageBox::Discard)
+    if (answer != UserPrompts::Answer::Accept)
     {
         return false;
     }

@@ -28,13 +28,6 @@ target_link_libraries(
 # The helper classes live in apptest_support. The tests only read the embedded fixtures, so every executable gets the
 # resource file. WORKING_DIRECTORY is pinned to the binary directory so `MainWindow::InitializeTimezoneDatabase`
 # (called from the QtTest `initTestCase` slot) resolves the staged `tzdata/` against the binary's directory.
-#
-# Expose the test-only accessors on `logapp` classes (cache-size probes, column-move helpers, session-mode shims)
-# while we're building tests. The macro is set as a PUBLIC compile definition on `logapp` so both the library TU and
-# every test TU see the same decls. Gated by `BUILD_TESTING` at the top level via the `add_subdirectory(test/...)`
-# block, so `-DBUILD_TESTING=OFF` strips the helpers from shipped binaries.
-target_compile_definitions(logapp PUBLIC LOGAPP_BUILD_TESTING)
-
 foreach(
     AREA
     streaming
@@ -65,7 +58,7 @@ qt_add_executable(apptest_bench src/benchmark_main_window.cpp)
 
 target_link_libraries(apptest_bench PRIVATE Qt6::Test logapp test_common)
 
-target_include_directories(apptest_bench PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+target_include_directories(apptest_bench PRIVATE include ${CMAKE_SOURCE_DIR}/lib/include)
 
 add_test(NAME apptest_bench COMMAND apptest_bench WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_bench>)
 set_tests_properties(apptest_bench PROPERTIES LABELS "benchmark")
@@ -303,6 +296,11 @@ endforeach()
 
 # The icons and the built-in themes, for the tests that look at them.
 qt_add_resources(ICON_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
+
+qt_add_executable(apptest_application src/application_test.cpp ${ICON_RESOURCES})
+target_link_libraries(apptest_application PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_application PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(NAME apptest_application COMMAND apptest_application WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_application>)
 
 qt_add_executable(apptest_log_appearance src/log_appearance_test.cpp ${ICON_RESOURCES})
 target_link_libraries(apptest_log_appearance PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)

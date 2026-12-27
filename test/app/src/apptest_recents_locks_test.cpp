@@ -230,40 +230,24 @@ private slots:
         QVERIFY(manager.Touch(uuid));
     }
 
-    // `TakeOpenWindowsAtQuit` returns empty on contention so two
-    // simultaneously-launching siblings can't both fan-restore the
-    // same uuids. A sibling republishes its uuid on construction
-    // so a
-    // missed take here is recoverable.
-    void TestRecentsTakeOpenWindowsAtQuitReturnsEmptyOnContention()
+    // Two programs that start at the same time must not both restore the same sessions.
+    static void TestTakeOpenSessionsGivesNothingWhileTheLockIsTaken()
     {
-        const QStringList previousOpen = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
-        auto restoreGuard = qScopeGuard([&] { SessionHistoryManager::SetOpenWindowsAtQuit(previousOpen); });
-        SessionHistoryManager::SetOpenWindowsAtQuit({});
-
-        // Seed the persisted set with a uuid so the read half would
-        // otherwise return non-empty.
+        const QTemporaryDir sessionsDir;
+        QVERIFY(sessionsDir.isValid());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
         const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        SessionHistoryManager::SetOpenWindowsAtQuit({uuid});
+        QVERIFY(manager.AddOpenSession(uuid));
 
-        // Hold the cross-process lock so the take fails.
-        QLockFile holderLock(SessionHistoryManager::DefaultSessionsDir().filePath(QStringLiteral("recents.lock")));
-        if (!holderLock.tryLock(0))
-        {
-            QSKIP("Could not seize the cross-process lock; skipping (env-dependent)");
-        }
-
-        const QStringList taken = SessionHistoryManager::TakeOpenWindowsAtQuit();
-        QCOMPARE(taken, QStringList{});
-        // A refused take leaves the persisted set alone.
-        QCOMPARE(SessionHistoryManager::OpenWindowsAtQuitUnlocked(), QStringList{uuid});
-
-        holderLock.unlock();
-
-        // After releasing the lock the take succeeds and surfaces
-        // the persisted uuid.
-        const QStringList retake = SessionHistoryManager::TakeOpenWindowsAtQuit();
-        QCOMPARE(retake, QStringList{uuid});
+        QLockFile other(QDir(sessionsDir.path()).filePath(QStringLiteral("recents.lock")));
+        QVERIFY(other.tryLock(0));
+        QCOMPARE(manager.TakeOpenSessions(), QStringList{});
+        // The marks stay for the next attempt.
+        QCOMPARE(manager.OpenSessions(), QStringList{uuid});
+        other.unlock();
+        QCOMPARE(manager.TakeOpenSessions(), QStringList{uuid});
     }
 };
 

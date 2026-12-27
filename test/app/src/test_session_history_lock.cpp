@@ -1,6 +1,7 @@
 // Tests for how `SessionHistoryManager` acquires its recents lock file.
 
 #include "session/session_history_manager.hpp"
+#include "test_recent_sessions.hpp"
 #include "test_window.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -26,35 +27,6 @@ using namespace apptest_support;
 
 namespace
 {
-/// Index storage that keeps each case away from `QSettings`.
-class InMemoryRecentsIndexStorage final : public IRecentsIndexStorage
-{
-public:
-    QList<RecentSessionEntry> Read() const override
-    {
-        return mEntries;
-    }
-
-    void Write(const QList<RecentSessionEntry> &entries) override
-    {
-        mEntries = entries;
-    }
-
-    std::optional<QString> ReadLastUuid() const override
-    {
-        return mLastUuid;
-    }
-
-    void WriteLastUuid(const std::optional<QString> &uuid) override
-    {
-        mLastUuid = uuid;
-    }
-
-private:
-    QList<RecentSessionEntry> mEntries;
-    std::optional<QString> mLastUuid;
-};
-
 [[nodiscard]] loglib::LogConfiguration MakeConfiguration()
 {
     loglib::LogConfiguration configuration;
