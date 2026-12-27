@@ -32,6 +32,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 
 #include <optional>
@@ -198,6 +199,18 @@ private slots:
         QCOMPARE(Table()->height(), tableHeight);
     }
 
+    void TestEscapeClosesTheFindBarFromItsCloseButton()
+    {
+        Press(Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(SearchField()->hasFocus());
+        auto *const close = mWindow->findChild<QToolButton *>(QStringLiteral("findClose"));
+        close->setFocus();
+        QVERIFY(close->hasFocus());
+        Press(Qt::Key_Escape);
+        QVERIFY(!SearchField()->isVisible());
+        QVERIFY(Table()->hasFocus());
+    }
+
     void TestFindNextWorksWithTheBarClosed()
     {
         // Nothing was searched for yet, so the key asks for it.
@@ -221,6 +234,18 @@ private slots:
         QCOMPARE(CurrentRow(), 1);
         QVERIFY(!SearchField()->isVisible());
         QVERIFY(Table()->hasFocus());
+    }
+
+    void TestFindNextStaysOnTheOnlyMatch()
+    {
+        mWindow->findChild<FindRecordWidget *>()->RestoreQuery({.text = QStringLiteral("three")});
+        for (const Qt::KeyboardModifiers modifiers : {Qt::NoModifier, Qt::NoModifier, Qt::ShiftModifier})
+        {
+            Press(Qt::Key_F3, modifiers);
+            QCOMPARE(CurrentRow(), 2);
+            QVERIFY(!mWindow->statusBar()->currentMessage().contains(QStringLiteral("No matches")));
+        }
+        QVERIFY(!SearchField()->isVisible());
     }
 
     void TestFindNextExplainsWhyNothingIsFound()

@@ -1082,8 +1082,10 @@ void LogFilterModel::ForEachMatchingRow(
         return false;
     };
 
-    for (int distance = skipFirstN; distance < rowCount; ++distance)
+    for (int step = 0; step < rowCount; ++step)
     {
+        // The skipped rows are the last ones on the way around.
+        const int distance = (skipFirstN + step) % rowCount;
         int row = forward ? startRow + distance : startRow - distance;
         if (row >= rowCount)
         {

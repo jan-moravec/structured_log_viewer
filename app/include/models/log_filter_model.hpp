@@ -53,7 +53,8 @@ public:
      * @brief Finds rows with a visible cell that matches a search.
      *
      * It starts at a row and goes on at the other end when it reaches the last or the first one. Give the most rows to
-     * return in hits, which is at least one or UNLIMITED_HITS.
+     * return in hits, which is at least one or UNLIMITED_HITS. The rows to skip come last instead of first, so the row
+     * where the search starts is found again if it is the only match.
      */
     QList<QModelIndex> MatchRow(
         const QModelIndex &start, const FindMatcher &matcher, int hits = 1, bool forward = true, int skipFirstN = 0

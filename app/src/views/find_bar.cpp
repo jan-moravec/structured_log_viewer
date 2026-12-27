@@ -6,7 +6,9 @@
 
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QKeySequence>
 #include <QPalette>
+#include <QShortcut>
 #include <QSize>
 #include <QToolButton>
 
@@ -43,6 +45,10 @@ FindBar::FindBar(QWidget *parent)
 
     connect(mCloseButton, &QToolButton::clicked, this, &FindBar::closeRequested);
     connect(mWidget, &FindRecordWidget::dismissed, this, &FindBar::closeRequested);
+    // The button is not a part of the widget, which handles Escape for everything else in the bar.
+    auto *const escape = new QShortcut(QKeySequence(Qt::Key_Escape), mCloseButton);
+    escape->setContext(Qt::WidgetShortcut);
+    connect(escape, &QShortcut::activated, this, &FindBar::closeRequested);
 }
 
 void FindBar::RevealAndFocus()

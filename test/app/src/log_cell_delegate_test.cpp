@@ -161,6 +161,13 @@ private slots:
         QVERIFY(marks->columns <= (2 * WidthOf(QStringLiteral("ab"))) + (2 * TOLERANCE));
     }
 
+    void TestAMatchAfterAnEmojiIsMarked()
+    {
+        // The expression matches nothing at the start, and the search goes on after the emoji, which is two characters.
+        Search(QStringLiteral("x*"), FindMode::Regex);
+        QVERIFY(MarksOf(Paint(QStringLiteral("\U0001F600 xxx"))).has_value());
+    }
+
     void TestTextThatIsCutOffIsNotMarked()
     {
         const QString start = QStringLiteral("a long text with a ");

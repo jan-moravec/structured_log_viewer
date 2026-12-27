@@ -9,6 +9,7 @@
 
 #include "models/anchor_manager.hpp"
 
+#include <loglib/config/anchor_entry.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <QString>
@@ -46,6 +47,14 @@ public:
 
     /** @brief Returns all rows with a key. A file that was opened twice has two. */
     [[nodiscard]] std::vector<int> RowsOf(const AnchorManager::Key &key) const;
+
+    /**
+     * @brief Leaves out the anchors of a stream whose rows were dropped.
+     *
+     * Only a stream loses rows, so anchors of files are always kept. It looks at all rows once, however many anchors
+     * there are.
+     */
+    [[nodiscard]] std::vector<loglib::AnchorEntry> WithoutDroppedRows(std::vector<loglib::AnchorEntry> anchors) const;
 
     /** @brief The keys of the first rows that are anchored. They are needed before these rows are removed. */
     [[nodiscard]] std::vector<AnchorManager::Key> AnchoredKeysBefore(int row) const;

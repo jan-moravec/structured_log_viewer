@@ -645,7 +645,7 @@ Open the Find bar with **Edit → Find** (`Ctrl+F`). It appears as one line abov
 - A text field for the search term
 - **Match Case** (`Aa`) — tells upper and lower case apart; without it, `error` also finds `ERROR`
 - **Use Regular Expression** (`.*`) — interprets the term as a Qt `QRegularExpression`
-- **Use Wildcards** (`*?`) — interprets `*` and `?` in the term, which then has to describe the whole cell
+- **Use Wildcards** (`*?`) — interprets `*` as any text and `?` as one character, both also for `/` and `\`; the term then has to describe the whole cell
 - The number of matches
 - **Previous** / **Next** arrows — walk backward or forward from the current selection, as `Shift+Enter` and `Enter` do in the text field
 - **X** — closes the bar and returns to the table, as `Esc` does
@@ -821,7 +821,7 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 
 ### Tab labels and indicators
 
-- While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. After a launch restore, stdin placeholders keep the name they had when the workspace was saved. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` while the tab strip is focused to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles persist with the workspace. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
+- While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. After a launch restore, stdin placeholders keep the name they had when the workspace was saved. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles persist with the workspace. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
 - Each tab includes a localized operation word so status is not colour-only: Idle, Ingesting, Decompressing, Exporting, Parsing, Waiting, Paused, Listening, Disconnected, or Failed. A glyph may prefix the label (`▶`, `↻`, `⇧`, `…`, `⧖`, `⏸`, `○`, `∅`, `⚠`) but is never the only representation.
 - The label ends with `●` for unsaved session changes, including an unsaved Highlight Rules draft, and `!` when parse errors are present.
 

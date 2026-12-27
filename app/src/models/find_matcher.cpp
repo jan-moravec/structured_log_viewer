@@ -14,8 +14,11 @@ FindMatcher::FindMatcher(const FindQuery &query)
         mText = QStringMatcher(query.text, query.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive);
         return;
     }
+    // The text of a cell is not a path, so a star also stands for slashes, as it does in the filters.
     const QString pattern =
-        query.mode == FindMode::Wildcard ? QRegularExpression::wildcardToRegularExpression(query.text) : query.text;
+        query.mode == FindMode::Wildcard
+            ? QRegularExpression::wildcardToRegularExpression(query.text, QRegularExpression::NonPathWildcardConversion)
+            : query.text;
     mPattern.emplace(
         pattern, query.caseSensitive ? QRegularExpression::NoPatternOption : QRegularExpression::CaseInsensitiveOption
     );
@@ -47,6 +50,11 @@ std::optional<FindMatcher::Span> FindMatcher::FirstMatch(const QString &text, qs
     {
         const qsizetype start = mText.indexIn(text, from);
         return start >= 0 ? std::optional(Span{.start = start, .length = mText.pattern().size()}) : std::nullopt;
+    }
+    // An expression cannot start between the two halves of a character such as an emoji.
+    if (from > 0 && from < text.size() && text[from].isLowSurrogate() && text[from - 1].isHighSurrogate())
+    {
+        ++from;
     }
     const QRegularExpressionMatch match = mPattern->match(text, from);
     return match.hasMatch() ? std::optional(Span{.start = match.capturedStart(), .length = match.capturedLength()})

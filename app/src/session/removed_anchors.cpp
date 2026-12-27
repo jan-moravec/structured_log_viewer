@@ -64,15 +64,10 @@ void RemovedAnchors::Undo()
     {
         return;
     }
-    std::vector<loglib::AnchorEntry> restored = std::move(mSteps.back());
+    std::vector<loglib::AnchorEntry> restored = mModel->Anchors().WithoutDroppedRows(std::move(mSteps.back()));
     mSteps.pop_back();
     mOffer.stop();
 
-    // Only a stream loses rows, and only for its rows it is worth looking at the whole table.
-    std::erase_if(restored, [this](const loglib::AnchorEntry &entry) {
-        const RowAnchors &rows = mModel->Anchors();
-        return (entry.pathKey.empty() || rows.IsStream(entry.pathKey)) && rows.RowOf(KeyOf(entry)) < 0;
-    });
     std::ranges::move(mAnchors->EntriesIncludingRuntimeOnly(), std::back_inserter(restored));
     {
         const QScopedValueRollback changing(mChanging, true);

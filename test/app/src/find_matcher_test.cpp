@@ -65,6 +65,11 @@ private slots:
         row("wildcards", wildcard, "app.log") << true << FindMatcher::Span{.start = 0, .length = 7};
         row("wildcards in another case", wildcard, "APP.LOG") << true << FindMatcher::Span{.start = 0, .length = 7};
         row("wildcards describe the whole text", wildcard, "app.log.1") << false << none;
+        row("a star stands for slashes too", wildcard, "/var/app.log")
+            << true << FindMatcher::Span{.start = 0, .length = 12};
+        const FindQuery oneCharacter{.text = QStringLiteral("a?b"), .mode = FindMode::Wildcard};
+        row("a question mark stands for a slash too", oneCharacter, "a/b")
+            << true << FindMatcher::Span{.start = 0, .length = 3};
     }
 
     static void TestFindsTheFirstMatch()
