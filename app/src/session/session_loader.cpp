@@ -347,11 +347,16 @@ void SessionLoader::LeaveCurrentSource(const QString &next)
                 .arg(next)
         );
     }
+    // Ask before the file to follow is forgotten. The history does not list live tails.
+    const bool isListed = !mSession.IsFileTail();
     // Files that were never opened do not belong to the session that is saved now.
     CancelOpening();
     mWaitingFiles.clear();
     mFileToFollow.clear();
-    (void)mSession.SaveSnapshot(/*publishOpenWindow=*/false);
+    if (isListed)
+    {
+        (void)mSession.SaveSnapshot(/*publishOpenWindow=*/false);
+    }
     ResetForNewSource();
 }
 

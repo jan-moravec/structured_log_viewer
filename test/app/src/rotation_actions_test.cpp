@@ -74,6 +74,25 @@ private slots:
         QVERIFY(TestSessionTabs::WaitForRows(session, 3));
         QVERIFY(!mUndo->isEnabled());
     }
+
+    void TestUndoKeepsALiveTailOutOfTheRecentSessions()
+    {
+        LogSession *const session = mTest->tabs->ActiveSession();
+        const QString log = mTest->WriteLog(QStringLiteral("app.log"), 3);
+        QVERIFY(!mTest->WriteLog(QStringLiteral("app.log.1"), 5).isEmpty());
+        session->Loader()->OpenLiveTail(log);
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 8, TestSessionTabs::TIMEOUT_MS);
+        mUndo->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 3, TestSessionTabs::TIMEOUT_MS);
+        QVERIFY(session->IsLiveTailSession());
+        QVERIFY(mTest->history.List().isEmpty());
+
+        // The same holds when the tab leaves the tail while its rotated files still load.
+        session->Loader()->OpenLiveTail(log);
+        session->Loader()->OpenLiveTail(mTest->WriteLog(QStringLiteral("other.log"), 2));
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 2, TestSessionTabs::TIMEOUT_MS);
+        QVERIFY(mTest->history.List().isEmpty());
+    }
 };
 
 QTEST_MAIN(RotationActionsTest)
