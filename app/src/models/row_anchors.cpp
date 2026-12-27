@@ -93,6 +93,51 @@ std::vector<int> RowAnchors::RowsOf(const AnchorManager::Key &key) const
     return rows;
 }
 
+std::vector<loglib::AnchorEntry> RowAnchors::WithoutDroppedRows(std::vector<loglib::AnchorEntry> anchors) const
+{
+    // The anchors of streams for which no row was found yet. Lines of other sources can have the same id.
+    std::unordered_multimap<std::uint64_t, std::size_t> missing;
+    for (std::size_t index = 0; index < anchors.size(); ++index)
+    {
+        const loglib::AnchorEntry &anchor = anchors[index];
+        if (anchor.pathKey.empty() || IsStream(anchor.pathKey))
+        {
+            missing.emplace(anchor.lineId, index);
+        }
+    }
+    for (const loglib::LogLine &line : mTable.Data().Lines())
+    {
+        if (missing.empty())
+        {
+            return anchors;
+        }
+        const auto [first, last] = missing.equal_range(static_cast<std::uint64_t>(line.LineId()));
+        const auto found = std::find_if(first, last, [&](const auto &entry) {
+            return anchors[entry.second].pathKey == LocatorOf(line.Source());
+        });
+        if (found != last)
+        {
+            missing.erase(found);
+        }
+    }
+
+    std::vector<bool> dropped(anchors.size());
+    for (const auto &[lineId, index] : missing)
+    {
+        dropped[index] = true;
+    }
+    std::vector<loglib::AnchorEntry> kept;
+    kept.reserve(anchors.size() - missing.size());
+    for (std::size_t index = 0; index < anchors.size(); ++index)
+    {
+        if (!dropped[index])
+        {
+            kept.push_back(std::move(anchors[index]));
+        }
+    }
+    return kept;
+}
+
 std::vector<AnchorManager::Key> RowAnchors::AnchoredKeysBefore(int row) const
 {
     std::vector<AnchorManager::Key> keys;

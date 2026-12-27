@@ -8,8 +8,9 @@
 // `apptest_theme`) so the concern is runnable in isolation via
 // `apptest_overview_rail`.
 
-#include "docks/find_dock.hpp"
 #include "models/anchor_manager.hpp"
+#include "models/find_matcher.hpp"
+#include "models/find_query.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "models/overview_rail_model.hpp"
@@ -20,6 +21,7 @@
 #include "support/time_zones.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
@@ -1891,12 +1893,12 @@ private slots:
         );
     }
 
-    /// Closing and reopening the find dock must restore unbiased
+    /// Closing and reopening the find bar must restore unbiased
     /// rail ticks from cached per-bucket counts — not the capped
     /// `sortedRows` list. Pins the regression where a cache-hit
     /// debounce after `revealed` left the rail painting only the
     /// first 10 000 hits of a common needle.
-    static void TestFindDockRevealRestoresUnbiasedMatchTicks()
+    static void TestFindBarRevealRestoresUnbiasedMatchTicks()
     {
         {
             QSettings settings;
@@ -1918,15 +1920,17 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
         QVERIFY(railModel->BucketCount() > 0);
 
-        auto *findDock = window.findChild<FindDock *>();
-        QVERIFY(findDock != nullptr);
-        findDock->show();
+        auto *findBar = window.findChild<FindBar *>();
+        QVERIFY(findBar != nullptr);
+        findBar->show();
         QCoreApplication::processEvents();
-        QVERIFY(findDock->isVisible());
+        QVERIFY(findBar->isVisible());
 
         // "msg" matches every fixture row — spreads ticks across
         // the whole rail when bucketed correctly.
-        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(
+            FindQuery{.text = QStringLiteral("msg"), .caseSensitive = true}
+        );
         QVERIFY(railModel->HasMatchTicks());
 
         std::vector<uint32_t> baseline;
@@ -1946,12 +1950,12 @@ private slots:
         QVERIFY2(bucketsWithTicks > 1, "matches must span more than one bucket before close");
 
         // Close clears live rail ticks; cache survives.
-        emit findDock->closed();
+        emit findBar->closed();
         QVERIFY2(!railModel->HasMatchTicks(), "closing find must clear rail match ticks");
 
         // Reveal must restore the same unbiased distribution —
         // not a top-biased strip from capped sortedRows.
-        emit findDock->revealed();
+        emit findBar->revealed();
         QVERIFY2(railModel->HasMatchTicks(), "revealed find must restore rail match ticks");
         QCOMPARE(railModel->BucketCount(), baseline.size());
         for (std::size_t i = 0; i < baseline.size(); ++i)
@@ -1993,14 +1997,16 @@ private slots:
         const std::size_t initialBuckets = railModel->BucketCount();
         QVERIFY(initialBuckets > 0);
 
-        auto *findDock = window.findChild<FindDock *>();
-        QVERIFY(findDock != nullptr);
-        findDock->show();
+        auto *findBar = window.findChild<FindBar *>();
+        QVERIFY(findBar != nullptr);
+        findBar->show();
         QCoreApplication::processEvents();
 
         // Broad needle: every row is a hit, so every bucket must
         // light up when ticks are correctly installed.
-        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(
+            FindQuery{.text = QStringLiteral("msg"), .caseSensitive = true}
+        );
         QVERIFY2(railModel->HasMatchTicks(), "broad find must light up rail ticks before resize");
 
         // Simulate a rail-widget height change by pushing a new
@@ -2653,9 +2659,7 @@ private slots:
         seenRows.reserve(ROWS);
         chain.filter->ForEachMatchingRow(
             start,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("msg")),
-            Qt::MatchContains | Qt::MatchWrap,
+            FindMatcher({.text = QStringLiteral("msg")}),
             /*forward=*/true,
             /*skipFirstN=*/0,
             [&](const QModelIndex &proxyIndex) -> bool {
@@ -2673,9 +2677,7 @@ private slots:
         int visitedCount = 0;
         chain.filter->ForEachMatchingRow(
             start,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("msg")),
-            Qt::MatchContains | Qt::MatchWrap,
+            FindMatcher({.text = QStringLiteral("msg")}),
             /*forward=*/true,
             /*skipFirstN=*/0,
             [&](const QModelIndex &) -> bool {
@@ -2722,9 +2724,7 @@ private slots:
         uint32_t totalMatches = 0;
         chain.filter->ForEachMatchingRow(
             start,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("msg")),
-            Qt::MatchContains | Qt::MatchWrap,
+            FindMatcher({.text = QStringLiteral("msg")}),
             /*forward=*/true,
             /*skipFirstN=*/0,
             [&](const QModelIndex &proxyIndex) -> bool {
@@ -2796,9 +2796,7 @@ private slots:
         int callbackInvocations = 0;
         chain.filter->ForEachMatchingRow(
             start,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("msg")),
-            Qt::MatchContains | Qt::MatchWrap,
+            FindMatcher({.text = QStringLiteral("msg")}),
             /*forward=*/true,
             /*skipFirstN=*/0,
             [&](const QModelIndex &proxyIndex) -> bool {
@@ -2841,9 +2839,7 @@ private slots:
         bool sparseExhausted = true;
         chain.filter->ForEachMatchingRow(
             start,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("msg 0")),
-            Qt::MatchContains | Qt::MatchWrap,
+            FindMatcher({.text = QStringLiteral("msg 0")}),
             /*forward=*/true,
             /*skipFirstN=*/0,
             [&](const QModelIndex &) -> bool {
@@ -3215,18 +3211,20 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
         QVERIFY(railModel->BucketCount() > 0);
 
-        auto *findDock = window.findChild<FindDock *>();
-        QVERIFY(findDock != nullptr);
-        findDock->show();
+        auto *findBar = window.findChild<FindBar *>();
+        QVERIFY(findBar != nullptr);
+        findBar->show();
         QCoreApplication::processEvents();
-        QVERIFY(findDock->isVisible());
+        QVERIFY(findBar->isVisible());
 
-        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(
+            FindQuery{.text = QStringLiteral("msg"), .caseSensitive = true}
+        );
         QVERIFY(railModel->HasMatchTicks());
 
         // Genuine dismissal: ticks clear, cache survives.
-        emit findDock->closed();
-        findDock->hide();
+        emit findBar->closed();
+        findBar->hide();
         QCoreApplication::processEvents();
         QVERIFY2(!railModel->HasMatchTicks(), "closing find must clear rail match ticks");
 
@@ -3246,60 +3244,6 @@ private slots:
             "toggling overview rail on after find was closed must not resurrect cached match ticks"
         );
         QVERIFY2(railModel->BucketCount() > 0, "rail toggle-on must re-arm a non-zero bucket vector");
-    }
-
-    /// Tabbing the find dock away (visibilityChanged(false)
-    /// without `closed`) must clear rail match ticks, matching
-    /// the "*i* of *N*" indicator which is only shown while the
-    /// bar is visible. `closed` alone is not enough: tabified
-    /// bottom docks fire visibilityChanged on tab switch but
-    /// leave the dock "open" from the menu-checkmark's point
-    /// of view.
-    static void TestFindTabHideClearsMatchTicks()
-    {
-        {
-            QSettings settings;
-            settings.remove(QStringLiteral("ui/showOverviewRail"));
-        }
-        TestWindow window;
-        window.show();
-        QCoreApplication::processEvents();
-
-        constexpr int ROWS = 40;
-        const RailFixture fixture(ROWS);
-        auto *model = window.activeSession()->Model();
-        QVERIFY(model != nullptr);
-        StreamJsonPathInto(*model, fixture.Path());
-
-        auto *railModel = window.findChild<OverviewRailModel *>();
-        QVERIFY(railModel != nullptr);
-
-        auto *findDock = window.findChild<FindDock *>();
-        QVERIFY(findDock != nullptr);
-        findDock->show();
-        QCoreApplication::processEvents();
-        QVERIFY(findDock->isVisible());
-
-        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
-        QVERIFY(railModel->HasMatchTicks());
-
-        // Tab-hide path: `hide()` fires visibilityChanged(false)
-        // but does NOT emit FindDock::closed (that is reserved
-        // for genuine dismissal). Match ticks must still clear.
-        findDock->hide();
-        QCoreApplication::processEvents();
-        QVERIFY2(
-            !railModel->HasMatchTicks(),
-            "tab-hiding the find dock must clear rail match ticks even without FindDock::closed"
-        );
-
-        // Production `FindDock::showEvent` emits `revealed` only
-        // after the dock is visible again; push is gated on
-        // `IsFindBarVisible()`, so restore requires a real show.
-        findDock->show();
-        QCoreApplication::processEvents();
-        emit findDock->revealed();
-        QVERIFY2(railModel->HasMatchTicks(), "revealed find must restore rail match ticks after a tab hide");
     }
 
     /// Wheel over the rail must attribute the scrollbar change

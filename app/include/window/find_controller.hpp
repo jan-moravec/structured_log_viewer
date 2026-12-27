@@ -7,15 +7,17 @@
  */
 #pragma once
 
+#include "models/find_query.hpp"
 #include "session/log_session.hpp"
 #include "support/scoped_connections.hpp"
 
 #include <QObject>
 #include <QPointer>
-#include <QString>
 
-class FindDock;
+class FindBar;
 class LogSessionView;
+class QAction;
+class QWidget;
 
 /** @brief The search of one window. */
 class FindController : public QObject
@@ -23,10 +25,16 @@ class FindController : public QObject
     Q_OBJECT
 
 public:
-    /** @brief Creates the search for a find bar. Both have the same parent and live as long as the window. */
-    FindController(FindDock *dock, QObject *parent);
+    /** @brief Creates the search for the find bar of a window, and the action that shows and hides the bar. */
+    FindController(FindBar *bar, QWidget *window);
 
-    /** @brief Searches a session and its view until the next call. */
+    /** @brief The action that shows and hides the bar. It is checked while the bar is open. */
+    [[nodiscard]] QAction *ToggleAction() const noexcept
+    {
+        return mToggleAction;
+    }
+
+    /** @brief Searches a session and its view until the next call. The bar shows the last search of the session. */
     void Bind(LogSession *session, LogSessionView *view);
 
     /**
@@ -36,29 +44,31 @@ public:
      */
     void Toggle();
 
-    /** @brief Whether the user is typing in the find bar, so that nothing should be put in front of it. */
+    /**
+     * @brief Goes to the next or to the previous match of the last search in the selected tab.
+     *
+     * This works without the find bar. If nothing was searched for yet, it shows the bar instead.
+     */
+    void Repeat(bool forward);
+
+    /** @brief Closes the bar. If the cursor was in it, the table gets the focus. */
+    void Close();
+
+    /** @brief Whether the find bar has the focus. */
     [[nodiscard]] bool HoldsFocus() const;
 
 private:
-    /** @brief What the user searches for. */
-    struct Query
-    {
-        QString text;
-        bool wildcards = false;
-        bool regularExpressions = false;
-    };
-
-    /** @brief Selects the next or the previous match, starting from the current row. */
-    void SelectMatch(const Query &query, bool forward);
+    /** @brief Selects the next or the previous match, starting from the current row. Returns whether there is one. */
+    bool SelectMatch(const FindQuery &query, bool forward);
 
     /** @brief Shows the number of matches and the position of the current row, and searches if that is not known. */
-    void ShowMatchCount(const Query &query);
+    void ShowMatchCount(const FindQuery &query);
 
     /** @brief Returns the matches that the session keeps, or null if a search is needed. */
     [[nodiscard]] const LogSession::FindMatchCache *Matches() const;
 
     /** @brief Goes through the shown rows, keeps the matches in the session and returns them. */
-    const LogSession::FindMatchCache &CountMatches(const Query &query);
+    const LogSession::FindMatchCache &CountMatches(const FindQuery &query);
 
     /** @brief Returns the position of the current row among the matches, starting with 1, or 0 if it is none. */
     [[nodiscard]] int PositionOfCurrentRow(const LogSession::FindMatchCache &matches) const;
@@ -67,9 +77,15 @@ private:
     void MarkMatches();
 
     void ClearMatches();
+
+    /** @brief Removes the marks from the rail. Those in the cells stay, because the search is still the same. */
+    void ClearRailMarks();
+
+    /** @brief Removes all marks, because the bar is closed or shows another tab. */
     void ClearMarks();
 
-    FindDock *mDock = nullptr;
+    FindBar *mBar;
+    QAction *mToggleAction;
     QPointer<LogSession> mSession;
     QPointer<LogSessionView> mView;
     ScopedConnections mConnections;

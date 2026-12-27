@@ -67,12 +67,7 @@ public:
     /** @brief Opens the current anchor's inline note editor, if any. */
     void BeginEditingCurrentNote();
 
-    /**
-     * @brief Gives plain F2 to the focused note cell.
-     * @param watched Object receiving the event.
-     * @param event Event being filtered.
-     * @return True when the shortcut override is consumed.
-     */
+    /** @brief Lets F2 edit the note of the current anchor, and Delete remove the selected anchors. */
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 signals:
@@ -107,6 +102,9 @@ private:
     void OnItemChanged(QTreeWidgetItem *item, int column);
     void OnContextMenuRequested(const QPoint &pos);
     void OnClearAllClicked();
+
+    /** @brief Removes the selected anchors and selects the next one. */
+    void RemoveSelected();
 
     /**
      * @brief Updates one anchor entry without replacing its note editor.

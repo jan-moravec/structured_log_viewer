@@ -1,7 +1,6 @@
 /** Tests for the docks of a window and the actions that show and hide them. */
 
 #include "dialogs/record_detail_window.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
@@ -15,6 +14,8 @@
 #include <loglib/core/row_batch.hpp>
 
 #include <QAction>
+#include <QByteArray>
+#include <QDockWidget>
 #include <QMainWindow>
 #include <QMenu>
 #include <QSignalSpy>
@@ -98,26 +99,53 @@ private slots:
         Show();
         QMenu menu;
         mDocks->AppendToggles(&menu);
-        QCOMPARE(menu.actions().size(), 6);
-        mDocks->ArrangeByDefault();
+        QCOMPARE(menu.actions().size(), 5);
 
         auto *const errors = Find<ParseErrorsDock>();
-        auto *const find = Find<FindDock>();
+        auto *const histogram = Find<HistogramDock>();
+        mWindow->tabifyDockWidget(errors, histogram);
         QAction *const toggleErrors = Toggle(QStringLiteral("actionToggleParseErrors"));
-        QAction *const toggleFind = mDocks->ToggleFind();
+        QAction *const toggleHistogram = mDocks->ToggleHistogram();
         QVERIFY(!errors->isVisible());
         toggleErrors->trigger();
         QTRY_VERIFY(errors->isVisible());
-        // The find bar covers the errors now, but both are open.
-        toggleFind->trigger();
-        QTRY_VERIFY(find->isVisible());
+        // The histogram covers the errors now, but both are open.
+        toggleHistogram->trigger();
+        QTRY_VERIFY(histogram->isVisible());
         QVERIFY(toggleErrors->isChecked());
-        QVERIFY(toggleFind->isChecked());
+        QVERIFY(toggleHistogram->isChecked());
 
         errors->close();
         QVERIFY(!toggleErrors->isChecked());
-        toggleFind->trigger();
-        QVERIFY(find->isHidden());
+        toggleHistogram->trigger();
+        QVERIFY(histogram->isHidden());
+    }
+
+    void TestALayoutWithTheFormerFindDockIsRestored()
+    {
+        // A saved layout can name a dock with the find bar, tabbed with the parse errors.
+        auto *const former = new QDockWidget(&*mWindow);
+        former->setObjectName(QStringLiteral("findDock"));
+        mWindow->addDockWidget(Qt::BottomDockWidgetArea, former);
+        mWindow->tabifyDockWidget(former, Find<ParseErrorsDock>());
+        Show();
+        former->show();
+        Find<ParseErrorsDock>()->show();
+        Find<HistogramDock>()->show();
+        mWindow->addDockWidget(Qt::TopDockWidgetArea, Find<HistogramDock>());
+        const QByteArray layout = mWindow->saveState();
+        QVERIFY(!layout.isEmpty());
+
+        cleanup();
+        init();
+        Show();
+        QVERIFY(mWindow->restoreState(layout));
+        QTRY_VERIFY(Find<ParseErrorsDock>()->isVisible());
+        QVERIFY(Find<HistogramDock>()->isVisible());
+        QCOMPARE(mWindow->dockWidgetArea(Find<HistogramDock>()), Qt::TopDockWidgetArea);
+        QCOMPARE(mWindow->dockWidgetArea(Find<ParseErrorsDock>()), Qt::BottomDockWidgetArea);
+        QVERIFY(Find<RecordDetailDock>()->isHidden());
+        QVERIFY(Toggle(QStringLiteral("actionToggleParseErrors"))->isChecked());
     }
 
     void TestErrorsOfAnotherTabWaitForIt()

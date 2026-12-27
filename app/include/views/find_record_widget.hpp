@@ -1,11 +1,21 @@
+/**
+ * @brief The search field with its options, its arrows and the number of matches.
+ *
+ * FindRecordWidget only collects what the user searches for and shows the result. FindController does the search, and
+ * FindBar puts the widget into a window. The two talk through signals, because the matches belong to the session of
+ * the selected tab.
+ */
 #pragma once
+
+#include "models/find_query.hpp"
 
 #include <QString>
 #include <QWidget>
 
+#include <cstdint>
+
 class QAction;
 class QEvent;
-class QIcon;
 class QKeyEvent;
 class QLabel;
 class QLineEdit;
@@ -14,11 +24,10 @@ class QTimer;
 class QToolButton;
 
 /**
- * @brief Incremental find bar with regex and wildcard modes.
+ * @brief The contents of the find bar.
  *
- * Return and Shift+Return navigate matches, while Escape dismisses
- * the host dock. Match-count requests are debounced and answered
- * through `SetMatchInfo()`.
+ * Return goes to the next match, Shift+Return to the previous one, and Escape closes the bar. The matches are counted a
+ * moment after the last change, so typing a word needs one count.
  */
 class FindRecordWidget : public QWidget
 {
@@ -27,123 +36,111 @@ public:
     explicit FindRecordWidget(QWidget *parent = nullptr);
 
 public slots:
-    /** @brief Focuses the search field and selects its contents. */
+    /** @brief Puts the cursor into the search field and selects its text, so that typing replaces it. */
     void SetEditFocus();
 
     /**
-     * @brief Updates the match-count indicator.
-     * @param current One-based current match, or a non-positive value when unknown.
-     * @param total Total matches, or a non-positive value to clear the label.
-     * @param overflowed Whether `total` is a lower bound.
+     * @brief Shows how many matches there are, or that there are none.
+     * @param current Position of the current row among the matches, starting with 1, or 0 if it is none of them.
+     * @param total Number of matches.
+     * @param overflowed Whether there can be more matches than the total.
      */
     void SetMatchInfo(int current, int total, bool overflowed = false);
 
-    /** @brief Closes the nearest host dock, if present. */
-    void DismissBar();
+    /** @brief Shows that the pattern cannot be used, with the reason in the tooltip. */
+    void ShowInvalidPattern(const QString &reason);
 
-    /** @brief Arms match recounting for a non-empty query. */
+    /** @brief Shows no result, for a bar without a search. */
+    void ClearResult();
+
+    /** @brief Counts the matches again in a moment, if there is a search. */
     void BumpMatchCountDebounce();
 
-    /**
-     * @brief Returns the current query text.
-     * @return Search text, or an empty string when unavailable.
-     */
-    [[nodiscard]] QString queryText() const;
-    /**
-     * @brief Reports whether wildcard matching is enabled.
-     * @return True when wildcard mode is active.
-     */
-    [[nodiscard]] bool queryWildcards() const;
-    /**
-     * @brief Reports whether regular-expression matching is enabled.
-     * @return True when regular-expression mode is active.
-     */
-    [[nodiscard]] bool queryRegex() const;
+    /** @brief What the user searches for now. */
+    [[nodiscard]] FindQuery Query() const;
 
     /**
-     * @brief Restores query text and matching modes.
-     * @param text Query text to restore.
-     * @param wildcards Whether wildcard matching was enabled.
-     * @param regex Whether regular-expression matching was enabled.
+     * @brief Shows another query, without searching for it.
      *
-     * Regular-expression mode wins if both mode arguments are true.
-     * Navigation is not emitted, and non-empty text arms a recount.
+     * The result of the last query goes away, and the matches of this one are counted a moment later.
      */
-    void RestoreQueryState(const QString &text, bool wildcards, bool regex);
+    void RestoreQuery(const FindQuery &query);
 
-    /** @brief Stops both pending match-count timers. */
+    /** @brief Forgets that the matches should be counted. */
     void CancelPendingMatchCountRequest();
 
 signals:
-    /**
-     * @brief Requests navigation to a matching record.
-     * @param text Search text.
-     * @param next Whether to search forward.
-     * @param wildcards Whether wildcard matching is enabled.
-     * @param regularExpressions Whether regular-expression matching is enabled.
-     */
-    void FindRecords(const QString &text, bool next, bool wildcards, bool regularExpressions);
+    /** @brief The user pressed Escape. */
+    void dismissed();
 
-    /**
-     * @brief Requests a match recount after query state changes.
-     * @param text Search text; empty means no active query.
-     * @param wildcards Whether wildcard matching is enabled.
-     * @param regularExpressions Whether regular-expression matching is enabled.
-     */
-    void MatchCountRequested(const QString &text, bool wildcards, bool regularExpressions);
+    /** @brief The user wants to go to the next or to the previous match. */
+    void FindRecords(const FindQuery &query, bool next);
+
+    /** @brief The query or the rows changed, so the matches have to be counted. The text is empty without a search. */
+    void MatchCountRequested(const FindQuery &query);
 
 public:
-    /**
-     * @brief Handles Return navigation in the search field.
-     * @param watched Object receiving the event.
-     * @param event Event being filtered.
-     * @return True when a navigation key is consumed.
-     */
+    /** @brief Handles Return in the search field before the field does. */
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 protected:
+    /** @brief Handles Return on the buttons. */
     void keyPressEvent(QKeyEvent *event) override;
 
-    /**
-     * @brief Repaints arrow icons after palette or style changes.
-     * @param event Change event.
-     */
+    /** @brief Follows a change of the theme or of the font. */
     void changeEvent(QEvent *event) override;
 
-    /**
-     * @brief Refreshes arrow icons after device-pixel-ratio changes.
-     * @param event Event to dispatch.
-     * @return The result of `QWidget::event()`.
-     */
+    /** @brief Paints the arrows again for a screen with another scale. */
     bool event(QEvent *event) override;
 
 private slots:
     void FindNext();
     void FindPrevious();
 
-    /** @brief Schedules a match-count request after query changes. */
+    /** @brief Counts the matches a moment after the query changed. */
     void RequestMatchCountSoon();
 
-    /** @brief Emits one match-count request and stops both timers. */
     void EmitMatchCountRequest();
 
 private:
+    /** @brief What the bar says about the last search. */
+    enum class Result : std::uint8_t
+    {
+        None,
+        Matches,
+        NoMatch,
+        InvalidPattern,
+    };
+
+    /** @brief Shows a result. The arrows can be used only if there are matches. */
+    void ShowResult(Result result, const QString &text, const QString &explanation = {});
+
+    /** @brief Paints a result that needs attention in the error color of the theme. */
+    void RefreshResultColor();
+
+    /** @brief Reserves room for the longest usual result, so that the arrows stay where they are. */
+    void RefreshResultWidth();
+
+    void RefreshArrowIcons();
+
+    /** @brief Adds a button for an option of the search, and counts the matches again when the user changes it. */
+    QToolButton *AddOption(const QString &name, const QString &symbol, const QString &toolTip);
+
     QLineEdit *mEdit = nullptr;
-    QAction *mWildcardsAction = nullptr;
+    QAction *mCaseAction = nullptr;
     QAction *mRegexAction = nullptr;
+    QAction *mWildcardsAction = nullptr;
     QToolButton *mButtonNext = nullptr;
     QToolButton *mButtonPrevious = nullptr;
     QLabel *mMatchCountLabel = nullptr;
+    Result mResult = Result::None;
 
-    // Trailing-edge debounce coalesces rapid changes into one scan.
+    /** @brief Runs out a moment after the last change. */
     QTimer *mMatchCountTimer = nullptr;
 
-    // Max-age timer guarantees an update during continuous activity.
+    /** @brief Limits the wait while changes keep coming, such as from a live stream. */
     QTimer *mMatchCountMaxAgeTimer = nullptr;
 
-    // Prevents both timers from emitting the same request.
+    /** @brief Set during the signal, because both timers can run out at the same time. */
     bool mEmittingMatchCountRequest = false;
-
-    /** @brief Rebuilds navigation icons for the current palette and DPI. */
-    void RefreshArrowIcons();
 };

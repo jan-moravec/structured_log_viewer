@@ -18,6 +18,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QPoint>
+#include <QStackedWidget>
 #include <QStringList>
 #include <QTabBar>
 
@@ -156,7 +157,6 @@ SessionTabs::SessionTabs(WindowServices services, QWidget *parent)
     QTabBar *const strip = tabBar();
     strip->setFocusPolicy(Qt::ClickFocus);
     strip->setContextMenuPolicy(Qt::CustomContextMenu);
-    strip->installEventFilter(this);
     connect(strip, &QWidget::customContextMenuRequested, this, &SessionTabs::ShowTabMenu);
     // The editor is placed over its tab and would stay behind.
     connect(strip, &QTabBar::tabMoved, this, &SessionTabs::CancelRename);
@@ -298,6 +298,31 @@ void SessionTabs::UpdateStripVisibility()
     tabBar()->setVisible(!mRenameEditor.isNull() || !onlyBlank);
 }
 
+void SessionTabs::SetHeader(QWidget *header)
+{
+    mHeader = header;
+    mPages = findChild<QStackedWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    const bool wasHidden = header->isHidden();
+    header->setParent(this);
+    header->setHidden(wasHidden);
+    header->installEventFilter(this);
+    mPages->installEventFilter(this);
+    PlaceHeader();
+}
+
+void SessionTabs::PlaceHeader()
+{
+    if (mHeader.isNull() || mPages.isNull())
+    {
+        return;
+    }
+    const int height = mHeader->isHidden() ? 0 : mHeader->sizeHint().height();
+    // The pages fill what the margins of their container leave over.
+    mPages->setContentsMargins(0, height, 0, 0);
+    mHeader->setGeometry(mPages->x(), mPages->y(), mPages->width(), height);
+    mHeader->raise();
+}
+
 void SessionTabs::SelectNeighbor(int offset)
 {
     setCurrentIndex((currentIndex() + offset + count()) % count());
@@ -383,6 +408,22 @@ void SessionTabs::FinishRename(bool accept)
 
 bool SessionTabs::eventFilter(QObject *watched, QEvent *event)
 {
+    if (!mHeader.isNull() && (watched == mHeader || watched == mPages))
+    {
+        switch (event->type())
+        {
+        case QEvent::ShowToParent:
+        case QEvent::HideToParent:
+        case QEvent::LayoutRequest:
+        case QEvent::Resize:
+        case QEvent::Move:
+            PlaceHeader();
+            break;
+        default:
+            break;
+        }
+        return QTabWidget::eventFilter(watched, event);
+    }
     if (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride)
     {
         return QTabWidget::eventFilter(watched, event);
@@ -391,16 +432,6 @@ bool SessionTabs::eventFilter(QObject *watched, QEvent *event)
     const auto *const keyEvent = static_cast<const QKeyEvent *>(event);
     const bool pressed = event->type() == QEvent::KeyPress;
     const int key = keyEvent->key();
-    if (watched == tabBar() && key == Qt::Key_F2 && keyEvent->modifiers() == Qt::NoModifier)
-    {
-        // Accepting the override keeps the shortcut of the anchors away.
-        event->accept();
-        if (pressed)
-        {
-            StartRename(currentIndex());
-        }
-        return true;
-    }
     if (pressed && watched == mRenameEditor && (key == Qt::Key_Escape || key == Qt::Key_Return || key == Qt::Key_Enter))
     {
         FinishRename(key != Qt::Key_Escape);

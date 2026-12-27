@@ -13,6 +13,7 @@
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "window/action_hints.hpp"
@@ -22,6 +23,7 @@
 #include "window/find_controller.hpp"
 #include "window/highlight_rules_dialog.hpp"
 #include "window/main_toolbar.hpp"
+#include "window/pane_navigator.hpp"
 #include "window/progress_presenter.hpp"
 #include "window/recent_sessions_menu.hpp"
 #include "window/rotation_actions.hpp"
@@ -150,7 +152,9 @@ void MainWindow::CreateParts()
     mColumnMenus = new ColumnMenus(mUi->menuSort, mUi->actionClearSort, mFilterController, mServices.theme, this);
     mDocks =
         new WindowDocks(mUi->actionToggleRecordDetails, mFilterController, mServices.settings, mServices.theme, this);
-    mFindController = new FindController(mDocks->Find(), this);
+    mFindBar = new FindBar(mTabs);
+    mTabs->SetHeader(mFindBar);
+    mFindController = new FindController(mFindBar, this);
     mRowActions = new RowActions(mFilterController, mDocks->Anchors(), mServices.theme, this);
     mRotationActions = new RotationActions(
         mUi->actionAutoDetectRotationHistory, mUi->actionUndoRotationExpansion, mServices.settings, mArchive, this
@@ -181,6 +185,7 @@ void MainWindow::ConnectParts()
     connect(mStatusPanel, &StatusPanel::clearFiltersClicked, mUi->actionClearAllFilters, &QAction::trigger);
     connect(mStatusPanel, &StatusPanel::clearSortClicked, mUi->actionClearSort, &QAction::trigger);
     connect(mStatusPanel, &StatusPanel::mismatchedColumnsClicked, mColumnMenus, &ColumnMenus::ShowDiagnostics);
+    connect(mStatusPanel, &StatusPanel::undoRemovalClicked, mRowActions, &RowActions::UndoRemoval);
     connect(mStatusPanel, &StatusPanel::parseErrorsClicked, mDocks, &WindowDocks::RevealParseErrors);
     connect(mDocks->ParseErrors(), &ParseErrorsDock::countChanged, mStatusPanel, &StatusPanel::ShowParseErrorCount);
 
@@ -243,7 +248,10 @@ void MainWindow::ConnectOtherMenus()
         activeSessionView()->TableView()->CopySelectedRowsToClipboard();
     });
     mUi->actionFind->setToolTip(tr("Find in logs. Press again to close."));
+    mRowActions->FillEditMenu(mUi->menuEdit);
     connect(mUi->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
+    connect(mUi->actionFindNext, &QAction::triggered, mFindController, [this] { mFindController->Repeat(true); });
+    connect(mUi->actionFindPrevious, &QAction::triggered, mFindController, [this] { mFindController->Repeat(false); });
     connect(mUi->actionGotoLine, &QAction::triggered, this, [this] { activeSessionView()->PromptGotoLine(); });
     connect(mUi->actionGotoTimestamp, &QAction::triggered, this, [this] {
         activeSessionView()->PromptGotoTimestamp();
@@ -283,7 +291,7 @@ void MainWindow::CreateToolbar()
             .clearFilters = mUi->actionClearAllFilters,
             .sortBy = mUi->actionSortBy,
             .clearSort = mUi->actionClearSort,
-            .find = mDocks->ToggleFind(),
+            .find = mFindController->ToggleAction(),
             .recordDetails = mUi->actionToggleRecordDetails,
             .anchors = mDocks->ToggleAnchors(),
             .histogram = mDocks->ToggleHistogram(),
@@ -298,6 +306,10 @@ void MainWindow::CreateToolbar()
     connect(toolbar, &MainToolbar::addFilterMenuOpening, mFilterController, &FilterController::FillAddMenu);
     connect(toolbar, &MainToolbar::clearFiltersMenuOpening, mFilterController, &FilterController::FillRemoveMenu);
     connect(toolbar, &MainToolbar::sortMenuOpening, mColumnMenus, &ColumnMenus::FillSortMenu);
+
+    mPaneNavigator = new PaneNavigator(
+        mTabs, mFindBar, {.panels = mDocks->Panels(), .toolbars = {toolbar, mStreamControls->Toolbar()}}, this
+    );
 
     mIcons->Add(mUi->menuRecentSessions->menuAction(), this, QStringLiteral(":/icons/file-clock.svg"));
     mIcons->FollowDocks();
@@ -469,8 +481,11 @@ void MainWindow::FillViewMenu()
     QAction *const manageColumns =
         menu->addAction(tr("&Manage columns\u2026"), mColumnMenus, &ColumnMenus::ShowManager);
     manageColumns->setObjectName(QStringLiteral("actionManageColumns"));
+    menu->addAction(mFindController->ToggleAction());
     mDocks->AppendToggles(menu);
     menu->addAction(mToggleToolbar);
+    menu->addSeparator();
+    mPaneNavigator->AppendActions(menu);
     menu->addSeparator();
     mColumnMenus->AppendColumnToggles(menu);
 }

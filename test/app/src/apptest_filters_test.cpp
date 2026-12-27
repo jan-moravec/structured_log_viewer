@@ -11,11 +11,11 @@
 #include "dialogs/record_detail_window.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
+#include "models/find_matcher.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
@@ -29,6 +29,7 @@
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
@@ -3193,17 +3194,10 @@ private slots:
         }
         QVERIFY2(!expectedRows.isEmpty(), "fixture must contain at least one 'info' match");
 
-        // Drive `MatchRow` with `Qt::DisplayRole` (fast-path branch).
-        // Results must match the `data()`-walking baseline.
+        // MatchRow reads the cells without data(), and must find the same rows.
         const QModelIndex start = filterModel->index(0, 0);
         const QList<QModelIndex> hits = filterModel->MatchRow(
-            start,
-            Qt::DisplayRole,
-            QStringLiteral("info"),
-            LogFilterModel::UNLIMITED_HITS,
-            Qt::MatchContains | Qt::MatchWrap,
-            true,
-            0
+            start, FindMatcher({.text = QStringLiteral("info"), .caseSensitive = true}), LogFilterModel::UNLIMITED_HITS
         );
 
         QList<int> actualRows;
@@ -3291,7 +3285,9 @@ private slots:
         QVERIFY(model->rowCount() > filterModel->rowCount());
 
         // Drive `FindRecords` (next=true, no wildcard / regex).
-        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("info"), true, false, false);
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(
+            FindQuery{.text = QStringLiteral("info"), .caseSensitive = true}, true
+        );
         QCoreApplication::processEvents();
 
         // Selection moved to the next visible info row.
@@ -3371,7 +3367,9 @@ private slots:
         visited.reserve(FIXTURE_LINES);
         for (int step = 0; step < FIXTURE_LINES; ++step)
         {
-            emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("needle"), true, false, false);
+            emit mWindow->findChild<FindRecordWidget *>()->FindRecords(
+                FindQuery{.text = QStringLiteral("needle"), .caseSensitive = true}, true
+            );
             const QModelIndex selected = tableView->selectionModel()->currentIndex();
             QVERIFY2(selected.isValid(), "FindRecords must select a match");
             visited.append(selected.row());
@@ -3444,7 +3442,8 @@ private slots:
         QCOMPARE(findSpy.count(), 1);
         QCOMPARE(tableView->selectionModel()->currentIndex().row(), 0);
 
-        // Next button: same single-step contract.
+        // Next button: same single-step contract. The bar is hidden, so nothing counts the matches that enable it.
+        findRecord->SetMatchInfo(1, FIXTURE_LINES);
         findSpy.clear();
         QTest::mouseClick(nextButton, Qt::LeftButton);
         QCOMPARE(findSpy.count(), 1);
@@ -3501,12 +3500,10 @@ private slots:
             filterModel->index(0, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows
         );
 
-        // Regex `abc-\d+` matches rows 0 and 3 but rejects 1 and 2.
-        // The old contains-wins bug would have found nothing
-        // (substring `abc-\d+` is in none of them) and left the
-        // selection at row 0. The fix routes through regex, so we
-        // expect a hit at row 3.
-        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("abc-\\d+"), true, false, true);
+        // The expression matches rows 0 and 3 only, and no row has it as plain text.
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(
+            FindQuery{.text = QStringLiteral("abc-\\d+"), .mode = FindMode::Regex, .caseSensitive = true}, true
+        );
         QCoreApplication::processEvents();
 
         QModelIndex selected = tableView->selectionModel()->currentIndex();
@@ -3518,24 +3515,13 @@ private slots:
             qPrintable(QStringLiteral("regex find landed on unexpected row text: %1").arg(cell))
         );
 
-        // Wildcard branch: drive `MatchRow` directly with
-        // `MatchWildcard`, independent of `FindRecords` bookkeeping.
-        // `*xyz*` against a literal substring of `*xyz*` matches no
-        // row, so a hit here proves the wildcard branch took effect
-        // rather than the (substring) contains branch. `MatchFlag`
-        // values are not disjoint -- `MatchWildcard=5` has the
-        // `MatchContains=1` bit set, so the old testFlag ladder would
-        // demote to contains even when callers passed wildcard alone.
+        // No row has the text *xyz*, so a hit shows that it was used as a pattern.
         const QModelIndex wildcardStart = filterModel->index(0, 0);
         QVERIFY(wildcardStart.isValid());
         const QModelIndexList wildcardHits = filterModel->MatchRow(
             wildcardStart,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("*xyz*")),
-            LogFilterModel::UNLIMITED_HITS,
-            Qt::MatchWildcard | Qt::MatchWrap | Qt::MatchRecursive,
-            true,
-            0
+            FindMatcher({.text = QStringLiteral("*xyz*"), .mode = FindMode::Wildcard, .caseSensitive = true}),
+            LogFilterModel::UNLIMITED_HITS
         );
         QCOMPARE(wildcardHits.size(), 1);
         const QString wildcardCell = filterModel->index(wildcardHits[0].row(), 0).data(Qt::DisplayRole).toString();
@@ -3544,24 +3530,25 @@ private slots:
             qPrintable(QStringLiteral("wildcard hit landed on a non-xyz row: %1").arg(wildcardCell))
         );
 
-        // Once more via the public `FindRecords` slot to pin that
-        // `MainWindow`'s flag composition is also right.
+        // The same search from the find bar.
         tableView->selectionModel()->setCurrentIndex(
             filterModel->index(0, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows
         );
-        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("*xyz*"), true, true, false);
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(
+            FindQuery{.text = QStringLiteral("*xyz*"), .mode = FindMode::Wildcard, .caseSensitive = true}, true
+        );
         QCoreApplication::processEvents();
         selected = tableView->selectionModel()->currentIndex();
         QVERIFY2(selected.isValid(), "FindRecords with wildcards must advance to a match");
         QCOMPARE(filterModel->index(selected.row(), 0).data(Qt::DisplayRole).toString(), QStringLiteral("abc-xyz"));
 
-        // Contains needle `abc`: should reach every "abc-..." row.
-        // Pin it so a future flag-composition refactor can't silently
-        // demote contains too.
+        // Plain text finds every row that contains it.
         tableView->selectionModel()->setCurrentIndex(
             filterModel->index(2, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows
         );
-        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("abc"), true, false, false);
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(
+            FindQuery{.text = QStringLiteral("abc"), .caseSensitive = true}, true
+        );
         QCoreApplication::processEvents();
         selected = tableView->selectionModel()->currentIndex();
         QVERIFY2(selected.isValid(), "contains find must advance to a match");
@@ -3598,102 +3585,37 @@ private slots:
         QVERIFY2(!wildcards->isChecked(), "re-enabling regex must auto-un-check wildcards");
     }
 
-    // Regression: an earlier `setTabOrder(mEdit, mButtonPrevious)`
-    // severed the regex / wildcards toggles from the Tab chain.
-    // We can't reliably drive `focusNextChild` under offscreen-QPA,
-    // so verify the static graph: walk `nextInFocusChain()` from
-    // the search field and confirm the toggles appear before the
-    // arrow buttons.
-    void TestFindBarTabOrderIncludesRegexAndWildcardsToggles()
+    // Tab goes from the search field through the options to the arrows.
+    void TestFindBarTabOrderIncludesTheOptions()
     {
-        auto *findRecord = mWindow->findChild<FindRecordWidget *>();
-        QVERIFY2(findRecord != nullptr, "MainWindow must own a FindRecordWidget");
-        auto *edit = findRecord->findChild<QLineEdit *>(QStringLiteral("findEdit"));
-        auto *regexButton = findRecord->findChild<QToolButton *>(QStringLiteral("regexToggleButton"));
-        auto *wildcardsButton = findRecord->findChild<QToolButton *>(QStringLiteral("wildcardsToggleButton"));
-        auto *prevButton = findRecord->findChild<QToolButton *>(QStringLiteral("findPrevious"));
-        auto *nextButton = findRecord->findChild<QToolButton *>(QStringLiteral("findNext"));
-        QVERIFY2(edit != nullptr, "findEdit must exist");
-        QVERIFY2(regexButton != nullptr, "regexToggleButton must exist");
-        QVERIFY2(wildcardsButton != nullptr, "wildcardsToggleButton must exist");
-        QVERIFY2(prevButton != nullptr, "findPrevious must exist");
-        QVERIFY2(nextButton != nullptr, "findNext must exist");
-
-        // Walk forward, recording the first hop at which each target
-        // is seen. Generous budget so unrelated children can't
-        // starve us before we encounter the targets.
-        constexpr int MAX_HOPS = 64;
-        int regexIdx = -1;
-        int wildcardsIdx = -1;
-        int prevIdx = -1;
-        int nextIdx = -1;
-        const QWidget *cursor = edit;
-        for (int hop = 0; hop < MAX_HOPS && cursor != nullptr; ++hop)
+        const auto *const bar = mWindow->findChild<FindRecordWidget *>();
+        QVERIFY(bar != nullptr);
+        const QWidget *widget = bar->findChild<QLineEdit *>(QStringLiteral("findEdit"));
+        for (const auto *const name :
+             {"caseToggleButton", "regexToggleButton", "wildcardsToggleButton", "findPrevious", "findNext"})
         {
-            cursor = cursor->nextInFocusChain();
-            if (cursor == regexButton && regexIdx < 0)
+            const auto *const next = bar->findChild<QToolButton *>(QLatin1String(name));
+            QVERIFY2(next != nullptr, name);
+            QVERIFY2((next->focusPolicy() & Qt::TabFocus) != 0, name);
+            // The search field has a button of its own inside, which Tab skips.
+            widget = widget->nextInFocusChain();
+            while ((widget->focusPolicy() & Qt::TabFocus) == 0)
             {
-                regexIdx = hop;
+                widget = widget->nextInFocusChain();
             }
-            if (cursor == wildcardsButton && wildcardsIdx < 0)
-            {
-                wildcardsIdx = hop;
-            }
-            if (cursor == prevButton && prevIdx < 0)
-            {
-                prevIdx = hop;
-            }
-            if (cursor == nextButton && nextIdx < 0)
-            {
-                nextIdx = hop;
-            }
-            if (regexIdx >= 0 && wildcardsIdx >= 0 && prevIdx >= 0 && nextIdx >= 0)
-            {
-                break;
-            }
-            if (cursor == edit)
-            {
-                // Wrapped without finding a target -- bail.
-                break;
-            }
+            QCOMPARE(widget, next);
         }
-        QVERIFY2(
-            regexIdx >= 0 && wildcardsIdx >= 0,
-            qPrintable(QStringLiteral("regex/wildcards toggles must be on the tab chain (regex=%1 wildcards=%2)")
-                           .arg(regexIdx)
-                           .arg(wildcardsIdx))
-        );
-        QVERIFY2(
-            prevIdx >= 0 && nextIdx >= 0,
-            qPrintable(
-                QStringLiteral("arrow buttons must be on the tab chain (prev=%1 next=%2)").arg(prevIdx).arg(nextIdx)
-            )
-        );
-        // Expected order: edit -> regex -> wildcards -> prev -> next.
-        // Toggles before arrow buttons is the regression guard --
-        // the bug pinned them after (or out of the chain entirely).
-        QVERIFY2(
-            regexIdx < prevIdx && wildcardsIdx < prevIdx,
-            qPrintable(QStringLiteral(
-                           "regex/wildcards toggles must precede the arrow buttons in the tab chain "
-                           "(regex=%1 wildcards=%2 prev=%3)"
-            )
-                           .arg(regexIdx)
-                           .arg(wildcardsIdx)
-                           .arg(prevIdx))
-        );
-        QVERIFY2(prevIdx < nextIdx, "previous-arrow must come before next-arrow in the tab chain");
     }
 
     // Regression: re-opening the find bar after a model reset used
     // to show the stale match count from the previous dataset.
-    // `FindDock::revealed` is the trigger for a catch-up recount.
+    // `FindBar::revealed` is the trigger for a catch-up recount.
     void TestFindBarRevealedSignalTriggersCatchUpRecount()
     {
-        auto *dock = mWindow->findChild<FindDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a FindDock");
-        auto *bar = dock->Widget();
-        QVERIFY2(bar != nullptr, "FindDock must host a FindRecordWidget");
+        auto *findBar = mWindow->findChild<FindBar *>();
+        QVERIFY2(findBar != nullptr, "MainWindow must own a FindBar");
+        auto *bar = findBar->Widget();
+        QVERIFY2(bar != nullptr, "FindBar must host a FindRecordWidget");
         auto *edit = bar->findChild<QLineEdit *>(QStringLiteral("findEdit"));
         QVERIFY2(edit != nullptr, "FindRecordWidget must expose its line edit");
 
@@ -3707,22 +3629,22 @@ private slots:
         QVERIFY(spy.isValid());
         spy.clear();
 
-        emit dock->revealed();
+        emit findBar->revealed();
 
         // Wait for the 120 ms debounce to fire. `wait()` doesn't
         // depend on the test driver's clock ticking.
         QVERIFY2(
             spy.count() > 0 || spy.wait(60000),
-            "FindDock::revealed must trigger a debounced MatchCountRequested for a non-empty needle"
+            "FindBar::revealed must trigger a debounced MatchCountRequested for a non-empty needle"
         );
 
         // Empty needle: the bar suppresses the request.
         edit->clear();
         spy.clear();
-        emit dock->revealed();
+        emit findBar->revealed();
         // Absence: the debounce is 120 ms and nothing marks the end of a quiet period, so wait past it and check that
         // no request came.
-        QVERIFY2(!spy.wait(300), "FindDock::revealed must NOT trigger MatchCountRequested for an empty needle");
+        QVERIFY2(!spy.wait(300), "FindBar::revealed must NOT trigger MatchCountRequested for an empty needle");
     }
 
     // Regression: under continuous activity (live-tail, held key)
@@ -3784,33 +3706,35 @@ private slots:
     }
 
     // Regression: `UpdateFindMatchCount` used to run the full
-    // proxy scan even when the find dock was hidden (a debounce
+    // proxy scan even when the find bar was hidden (a debounce
     // armed while the bar was visible can still fire after the
     // user dismisses it). The slot now bails on hidden, matching
     // the gates on `OnFindMatchesOutdated` and `FindRecords`.
-    void TestUpdateFindMatchCountSkipsWorkWhenDockHidden()
+    void TestUpdateFindMatchCountSkipsWorkWhenBarHidden()
     {
         auto *findRecord = mWindow->findChild<FindRecordWidget *>();
         QVERIFY2(findRecord != nullptr, "MainWindow must own a FindRecordWidget");
-        auto *findDock = mWindow->findChild<FindDock *>();
-        QVERIFY2(findDock != nullptr, "MainWindow must own a FindDock");
+        auto *findBar = mWindow->findChild<FindBar *>();
+        QVERIFY2(findBar != nullptr, "MainWindow must own a FindBar");
         auto *label = findRecord->findChild<QLabel *>(QStringLiteral("findMatchCount"));
         QVERIFY2(label != nullptr, "FindRecordWidget must expose its match-count label");
 
-        findDock->hide();
-        QVERIFY(!findDock->isVisible());
+        findBar->hide();
+        QVERIFY(!findBar->isVisible());
 
         // Sentinel so any write (clear or "N matches") is detectable.
         label->setText(QStringLiteral("sentinel-do-not-touch"));
 
         // The visibility gate must short-circuit before any write.
-        emit mWindow->findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("info"), false, false);
+        emit mWindow->findChild<FindRecordWidget *>()->MatchCountRequested(
+            FindQuery{.text = QStringLiteral("info"), .caseSensitive = true}
+        );
         QCOMPARE(label->text(), QStringLiteral("sentinel-do-not-touch"));
 
         // Empty needle must also short-circuit -- pre-fix it would
         // have cleared the sentinel even though nothing was on
         // screen to clear.
-        emit mWindow->findChild<FindRecordWidget *>()->MatchCountRequested(QString(), false, false);
+        emit mWindow->findChild<FindRecordWidget *>()->MatchCountRequested(FindQuery{});
         QCOMPARE(label->text(), QStringLiteral("sentinel-do-not-touch"));
     }
 
@@ -4482,33 +4406,6 @@ private slots:
             // 1x display: just confirm the pixmap is realised.
             QVERIFY(pix.devicePixelRatio() >= 1.0 - 0.05);
         }
-    }
-
-    // `ComposeFindFlags` is the single source of truth for find-
-    // flag composition. Lock the priority (regex > wildcard >
-    // contains) and the always-on `MatchWrap | MatchRecursive`
-    // baseline so a future refactor can't desync call sites.
-    void TestComposeFindFlagsPriorityAndBaseline()
-    {
-        constexpr Qt::MatchFlags BASELINE = Qt::MatchWrap | Qt::MatchRecursive;
-        QCOMPARE(
-            LogFilterModel::ComposeFindFlags(/*wildcards=*/false, /*regularExpressions=*/false),
-            BASELINE | Qt::MatchContains
-        );
-        QCOMPARE(
-            LogFilterModel::ComposeFindFlags(/*wildcards=*/true, /*regularExpressions=*/false),
-            BASELINE | Qt::MatchWildcard
-        );
-        QCOMPARE(
-            LogFilterModel::ComposeFindFlags(/*wildcards=*/false, /*regularExpressions=*/true),
-            BASELINE | Qt::MatchRegularExpression
-        );
-        // Both toggles set: regex wins. The UI enforces mutual
-        // exclusion, but the helper must not depend on it.
-        QCOMPARE(
-            LogFilterModel::ComposeFindFlags(/*wildcards=*/true, /*regularExpressions=*/true),
-            BASELINE | Qt::MatchRegularExpression
-        );
     }
 
     // Regression: an enum filter installed while the column is still

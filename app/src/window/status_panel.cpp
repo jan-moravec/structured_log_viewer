@@ -5,6 +5,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
+#include "session/removed_anchors.hpp"
 #include "support/column_labels.hpp"
 
 #include <loglib/query/filter_compile.hpp>
@@ -17,6 +18,8 @@
 #include <QStatusBar>
 #include <QStyle>
 
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -113,10 +116,14 @@ StatusPanel::StatusPanel(QStatusBar *bar)
         bar->addPermanentWidget(label);
         return label;
     };
-    const auto addButton = [this, bar](const QString &objectName, QStyle::StandardPixmap icon, auto clicked) {
+    const auto addButton = [this,
+                            bar](const QString &objectName, std::optional<QStyle::StandardPixmap> icon, auto clicked) {
         auto *button = new QPushButton(bar);
         button->setObjectName(objectName);
-        button->setIcon(QApplication::style()->standardIcon(icon));
+        if (icon.has_value())
+        {
+            button->setIcon(QApplication::style()->standardIcon(*icon));
+        }
         button->setFlat(true);
         button->setCursor(Qt::PointingHandCursor);
         button->hide();
@@ -124,6 +131,13 @@ StatusPanel::StatusPanel(QStatusBar *bar)
         connect(button, &QPushButton::clicked, this, clicked);
         return button;
     };
+
+    mRemovedAnchorsLabel = addLabel(QStringLiteral("removedAnchorsLabel"));
+    mUndoRemovalButton =
+        addButton(QStringLiteral("undoRemoveAnchorsStatusButton"), std::nullopt, &StatusPanel::undoRemovalClicked);
+    mUndoRemovalButton->setText(tr("Undo"));
+    mUndoRemovalButton->setToolTip(tr("Bring the removed anchors back, with their notes."));
+    mUndoRemovalButton->setAccessibleName(tr("Undo removing anchors"));
 
     mSourceLabel = addLabel(QStringLiteral("streamingStatusLabel"));
     mRowsLabel = addLabel(QStringLiteral("rowsShownLabel"));
@@ -181,6 +195,8 @@ void StatusPanel::Bind(LogSession *session)
     mConnections += connect(shownRows, &QAbstractItemModel::modelReset, this, refreshRowsAndSort);
     mConnections += connect(shownRows, &QAbstractItemModel::layoutChanged, this, refreshRowsAndSort);
     mConnections += connect(session, &LogSession::filtersChanged, this, &StatusPanel::RefreshRows);
+    mConnections +=
+        connect(session->AnchorRemovals(), &RemovedAnchors::changed, this, &StatusPanel::RefreshRemovedAnchors);
 
     // The sort is named after its column.
     mConnections += connect(model, &QAbstractItemModel::headerDataChanged, this, &StatusPanel::RefreshSort);
@@ -190,6 +206,19 @@ void StatusPanel::Bind(LogSession *session)
     RefreshRows();
     RefreshSort();
     RefreshMismatchedColumns();
+    RefreshRemovedAnchors();
+}
+
+void StatusPanel::RefreshRemovedAnchors()
+{
+    const std::size_t count = mSession.isNull() ? 0 : mSession->AnchorRemovals()->OfferedCount();
+    if (count > 0)
+    {
+        mRemovedAnchorsLabel->setText((count == 1 ? tr("Removed %1 anchor") : tr("Removed %1 anchors"))
+                                          .arg(FormatCount(static_cast<qlonglong>(count))));
+    }
+    mRemovedAnchorsLabel->setVisible(count > 0);
+    mUndoRemovalButton->setVisible(count > 0);
 }
 
 void StatusPanel::RefreshSource()

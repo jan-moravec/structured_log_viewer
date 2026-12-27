@@ -1,16 +1,25 @@
 /**
- * @brief Item delegate of the log table that measures cells as if they were bold.
+ * @brief Item delegate of the log table. It marks the text that a search found, and measures cells as if they were
+ * bold.
+ *
+ * The find bar selects the row of a match, and the marks show where in the row the match is. FindController gives the
+ * search to LogTableView, which passes it on to this delegate. Only the cells that are painted are searched.
  *
  * Columns are fitted when a log is loaded, from the first rows only. A theme or a highlight rule can make any row bold
- * later, and bold text can be wider. Without spare room such a row would lose the end of its timestamp. Painting is the
- * plain Qt one.
+ * later, and bold text can be wider. Without spare room such a row would lose the end of its timestamp.
  *
  * LogTableView installs it for every column, and LevelCellDelegate builds on it for the level column.
  */
 #pragma once
 
+#include "models/find_matcher.hpp"
+
+#include <QRect>
 #include <QStyledItemDelegate>
 
+#include <vector>
+
+/** @brief Paints and measures the cells of the log table. */
 class LogCellDelegate : public QStyledItemDelegate
 {
     Q_OBJECT
@@ -18,8 +27,17 @@ class LogCellDelegate : public QStyledItemDelegate
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
-    /**
-     * @brief Returns the size the cell needs in bold, whether it is bold now or not.
-     */
+    /** @brief Marks what a search finds from the next painting on. A matcher without a search removes the marks. */
+    void SetFindMatcher(const FindMatcher &matcher);
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+
+    /** @brief Returns the size the cell needs in bold, whether it is bold now or not. */
     [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+
+private:
+    /** @brief Returns where the matches are in a cell. A match in the part of the text that is cut off is left out. */
+    [[nodiscard]] std::vector<QRect> FindMarks(const QStyleOptionViewItem &cell) const;
+
+    FindMatcher mMatcher;
 };

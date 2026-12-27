@@ -1,7 +1,6 @@
 #include "window/window_docks.hpp"
 
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
@@ -11,11 +10,13 @@
 #include "settings/app_settings.hpp"
 #include "views/log_session_view.hpp"
 #include "window/filter_controller.hpp"
+#include "window/pane_navigator.hpp"
 #include "window/record_details.hpp"
 
 #include <QAction>
 #include <QApplication>
 #include <QDockWidget>
+#include <QEvent>
 #include <QKeySequence>
 #include <QMainWindow>
 #include <QMenu>
@@ -46,7 +47,6 @@ WindowDocks::WindowDocks(
 {
     CreateAnchors();
     CreateHistogram(filters);
-    CreateFind();
     CreateParseErrors();
     CreateRecordDetails();
     CreateOverviewRailToggle(settings);
@@ -62,13 +62,15 @@ QAction *WindowDocks::CreateToggle(const QString &text, const QString &objectNam
     return action;
 }
 
-template <class Dock>
-void WindowDocks::Connect(Dock *dock, QAction *toggle, void (Dock::*closed)(), const std::function<void()> &show)
+template <class Dock> void WindowDocks::Connect(Dock *dock, QAction *toggle, void (Dock::*closed)())
 {
-    connect(toggle, &QAction::toggled, this, [dock, show](bool on) {
+    dock->installEventFilter(this);
+    connect(toggle, &QAction::toggled, this, [dock](bool on) {
         if (on)
         {
-            show();
+            Reveal(dock);
+            // The user asked for the panel, in contrast to one that opens on its own.
+            PaneNavigator::Focus(dock);
         }
         else
         {
@@ -91,22 +93,13 @@ void WindowDocks::Connect(Dock *dock, QAction *toggle, void (Dock::*closed)(), c
     dock->hide();
 }
 
-void WindowDocks::CreateFind()
-{
-    mFind = new FindDock(mWindow);
-    mWindow->addDockWidget(Qt::BottomDockWidgetArea, mFind);
-    mToggleFind = CreateToggle(tr("&Find Bar"), QStringLiteral("actionToggleFind"), {});
-    mToggleFind->setToolTip(tr("Show or hide the find bar. Ctrl+F focuses it; Ctrl+F again or Esc closes it."));
-    Connect(mFind, mToggleFind, &FindDock::closed, [this] { mFind->RevealAndFocus(); });
-}
-
 void WindowDocks::CreateParseErrors()
 {
     mParseErrors = new ParseErrorsDock(mWindow);
     mWindow->addDockWidget(Qt::BottomDockWidgetArea, mParseErrors);
     mToggleParseErrors = CreateToggle(tr("&Parse Errors"), QStringLiteral("actionToggleParseErrors"), {});
     mToggleParseErrors->setToolTip(tr("Show or hide the Parse Errors panel."));
-    Connect(mParseErrors, mToggleParseErrors, &ParseErrorsDock::closed, [this] { Reveal(mParseErrors); });
+    Connect(mParseErrors, mToggleParseErrors, &ParseErrorsDock::closed);
 
     connect(
         mParseErrors,
@@ -119,13 +112,7 @@ void WindowDocks::CreateParseErrors()
             }
         }
     );
-    connect(mParseErrors, &ParseErrorsDock::firstBatchArrived, this, [this] {
-        // Moving the focus would interrupt somebody who is typing. The status bar shows the errors too.
-        if (!mFind->isVisible() || !mFind->isAncestorOf(QApplication::focusWidget()))
-        {
-            RevealParseErrors();
-        }
-    });
+    connect(mParseErrors, &ParseErrorsDock::firstBatchArrived, this, &WindowDocks::RevealParseErrors);
 }
 
 void WindowDocks::CreateRecordDetails()
@@ -135,7 +122,7 @@ void WindowDocks::CreateRecordDetails()
     mDetails = new RecordDetails(mRecordDetails, mTheme, mWindow);
     // The shortcut works only after the action was added to a widget, and the View menu is empty until it is opened.
     mWindow->addAction(mToggleRecordDetails);
-    Connect(mRecordDetails, mToggleRecordDetails, &RecordDetailDock::closed, [this] { Reveal(mRecordDetails); });
+    Connect(mRecordDetails, mToggleRecordDetails, &RecordDetailDock::closed);
     // The dock is not updated while nobody can see it.
     connect(mRecordDetails, &QDockWidget::visibilityChanged, mDetails, [this](bool visible) {
         if (visible)
@@ -151,7 +138,7 @@ void WindowDocks::CreateAnchors()
     mWindow->addDockWidget(Qt::RightDockWidgetArea, mAnchors);
     mToggleAnchors =
         CreateToggle(tr("&Anchors"), QStringLiteral("actionToggleAnchors"), QKeySequence(Qt::CTRL | Qt::Key_K));
-    Connect(mAnchors, mToggleAnchors, &AnchorsDock::closed, [this] { Reveal(mAnchors); });
+    Connect(mAnchors, mToggleAnchors, &AnchorsDock::closed);
     connect(mAnchors, &AnchorsDock::jumpToAnchorRequested, this, &WindowDocks::SelectRow);
 }
 
@@ -161,7 +148,7 @@ void WindowDocks::CreateHistogram(FilterController *filters)
     mWindow->addDockWidget(Qt::BottomDockWidgetArea, mHistogram);
     mToggleHistogram =
         CreateToggle(tr("&Histogram"), QStringLiteral("actionToggleHistogram"), QKeySequence(Qt::CTRL | Qt::Key_H));
-    Connect(mHistogram, mToggleHistogram, &HistogramDock::closed, [this] { Reveal(mHistogram); });
+    Connect(mHistogram, mToggleHistogram, &HistogramDock::closed);
 
     connect(mHistogram, &HistogramDock::bucketClicked, this, [this](std::size_t bucket) {
         if (const int row = mHistogram->Model()->FirstRowInBucket(bucket); row >= 0)
@@ -201,23 +188,39 @@ void WindowDocks::Bind(LogSession *session, LogSessionView *view)
     mDetails->Bind(session, view);
     const SessionBindContext context = SessionBindContext::FromSessionAndView(session, view, mTheme);
     mParseErrors->Bind(context);
-    mFind->Bind(context);
     mHistogram->Bind(context);
     mRecordDetails->Bind(context);
     mAnchors->Bind(context);
 }
 
+QList<QDockWidget *> WindowDocks::Panels() const
+{
+    return {mRecordDetails, mAnchors, mParseErrors, mHistogram};
+}
+
+bool WindowDocks::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Close && !mView.isNull())
+    {
+        const auto *const dock = qobject_cast<QDockWidget *>(watched);
+        const QWidget *const focused = QApplication::focusWidget();
+        // Hiding the dock would move the focus to some other widget.
+        if (dock != nullptr && (dock == focused || dock->isAncestorOf(focused)))
+        {
+            PaneNavigator::Focus(mView);
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
 void WindowDocks::ArrangeByDefault()
 {
-    mWindow->tabifyDockWidget(mFind, mParseErrors);
     mWindow->tabifyDockWidget(mAnchors, mRecordDetails);
 }
 
 void WindowDocks::AppendToggles(QMenu *menu) const
 {
-    menu->addActions(
-        {mToggleRecordDetails, mToggleAnchors, mToggleFind, mToggleParseErrors, mToggleHistogram, mToggleOverviewRail}
-    );
+    menu->addActions({mToggleRecordDetails, mToggleAnchors, mToggleParseErrors, mToggleHistogram, mToggleOverviewRail});
 }
 
 void WindowDocks::ShowParseErrors(

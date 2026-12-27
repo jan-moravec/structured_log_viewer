@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "models/find_matcher.hpp"
 #include "models/log_model.hpp"
 
 #include <loglib/core/key_index.hpp>
@@ -16,8 +17,6 @@
 #include <QList>
 #include <QMetaObject>
 #include <QPersistentModelIndex>
-#include <QString>
-#include <QVariant>
 
 #include <cstddef>
 #include <functional>
@@ -51,26 +50,14 @@ public:
     static constexpr int UNLIMITED_HITS = -1;
 
     /**
-     * @brief Turns the options of the find bar into flags for MatchRow.
+     * @brief Finds rows with a visible cell that matches a search.
      *
-     * The kinds of match in Qt::MatchFlag are alternatives and not bits. Combining two of them would quietly give
-     * another kind, so build the flags only here.
-     */
-    [[nodiscard]] static Qt::MatchFlags ComposeFindFlags(bool wildcards, bool regularExpressions);
-
-    /**
-     * @brief Finds rows with a cell that matches a value.
-     *
-     * Give the most rows to return in hits, which is at least one or UNLIMITED_HITS.
+     * It starts at a row and goes on at the other end when it reaches the last or the first one. Give the most rows to
+     * return in hits, which is at least one or UNLIMITED_HITS. The rows to skip come last instead of first, so the row
+     * where the search starts is found again if it is the only match.
      */
     QList<QModelIndex> MatchRow(
-        const QModelIndex &start,
-        int role,
-        const QVariant &value,
-        int hits = 1,
-        Qt::MatchFlags flags = Qt::MatchStartsWith | Qt::MatchWrap,
-        bool forward = true,
-        int skipFirstN = 0
+        const QModelIndex &start, const FindMatcher &matcher, int hits = 1, bool forward = true, int skipFirstN = 0
     ) const;
 
     /**
@@ -87,9 +74,7 @@ public:
      */
     void ForEachMatchingRow(
         const QModelIndex &start,
-        int role,
-        const QVariant &value,
-        Qt::MatchFlags flags,
+        const FindMatcher &matcher,
         bool forward,
         int skipFirstN,
         const MatchRowCallback &onMatch
@@ -272,7 +257,4 @@ private:
     );
     void OnSourceColumnsMoved(const QModelIndex &parent, int from, int toLast, const QModelIndex &dest, int destColumn);
     void OnSourceHeaderDataChanged(Qt::Orientation orientation, int first, int last);
-
-    static bool Matches(const QVariant &data, const QVariant &value, Qt::MatchFlags flags);
-    static bool Matches(const QString &text, const QString &needle, Qt::MatchFlags flags);
 };

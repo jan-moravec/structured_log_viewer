@@ -37,6 +37,12 @@ public:
     /** @brief Acts on the rows of a tab until the next call. */
     void Bind(LogSession *session, LogSessionView *view);
 
+    /** @brief Adds the entries that concern all anchors to a menu. */
+    void FillEditMenu(QMenu *menu) const;
+
+    /** @brief Brings the anchors back that were removed last. */
+    void UndoRemoval();
+
     /** @brief Creates the menu of a row. The caller deletes it. Returns null if there is no such row in the model. */
     [[nodiscard]] QMenu *CreateRowMenu(int sourceRow);
 
@@ -53,6 +59,12 @@ private:
 
     void AppendAnchorEntries(QMenu *menu, int sourceRow);
 
+    /** @brief Removes the anchors of the selected rows. */
+    void RemoveFromSelection();
+
+    /** @brief Enables the entries for all anchors if there is something to remove or to bring back. */
+    void RefreshActions();
+
     /** @brief Edits the note of the selected row, or of the selected anchor if the dock has the focus. */
     void EditCurrentNote();
     void EditNote(const AnchorManager::Key &key);
@@ -61,6 +73,8 @@ private:
     AnchorsDock *mDock;
     ThemeControl *mTheme;
     QWidget *mWindow;
+    QAction *mClearAll;
+    QAction *mUndoRemoval;
 
     QPointer<LogSession> mSession;
     QPointer<LogSessionView> mView;

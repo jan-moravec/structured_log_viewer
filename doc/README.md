@@ -489,7 +489,7 @@ Both dialogs surface any failure ("no log loaded", "log has no timestamp column"
 
 ## Anchors
 
-Anchors let you mark notable rows with one of eight colours, attach a short freeform note to each, and jump between them with the keyboard. Useful when triaging a long log: pin the request that started the incident, the first error, and the final recovery, then cycle through them with `F2`.
+Anchors let you mark notable rows with one of eight colours, attach a short freeform note to each, and jump between them with the keyboard. Useful when triaging a long log: pin the request that started the incident, the first error, and the final recovery, then cycle through them with `F8`.
 
 ### Marking a row
 
@@ -500,12 +500,15 @@ Anchors let you mark notable rows with one of eight colours, attach a short free
 ### Clearing
 
 - Right-click a row → **Anchor** → **Remove anchor**, or `Ctrl+0` on the selection.
-- **View → Anchors** panel → **Clear all**, or `Ctrl+Shift+A` from anywhere.
+- In the [Anchors panel](#anchors-panel), select one or more entries and press `Delete`.
+- **Edit → Clear All Anchors**, or **Clear all** in the Anchors panel.
+
+Removing an anchor also removes its note, so every removal can be undone. For 30 seconds the status bar says how many anchors were removed and offers **Undo**. **Edit → Undo Remove Anchors** works for longer, and when it is used again it brings back the removal before that. It ends when you add an anchor, open another log in the tab, or close the tab.
 
 ### Navigating between anchors
 
-- `F2` jumps to the next anchored row in the current visible order (sort + filter + [newest-first](#newest-lines-first) orientation are honoured). When the tab strip has focus, `F2` renames the current tab instead.
-- `Shift+F2` jumps to the previous one. Both wrap at the visible bounds.
+- `F8` jumps to the next anchored row in the current visible order (sort + filter + [newest-first](#newest-lines-first) orientation are honoured).
+- `Shift+F8` jumps to the previous one. Both wrap at the visible bounds.
 - Anchors filtered out of the visible table are skipped; the status bar shows an explanation if every anchor is currently filtered.
 
 ### Anchor notes
@@ -513,7 +516,7 @@ Anchors let you mark notable rows with one of eight colours, attach a short free
 Each anchor carries an optional one-line note — a place to jot down *"first error of the incident"* or *"customer report starts here"* instead of relying on the swatch colour alone to carry meaning.
 
 - Right-click an anchored row → **Anchor** → **Edit note…** opens a one-line editor pre-populated with the current note. `F4` on the focused anchored row does the same. The `F4` shortcut is guarded against firing while a text editor (inline note editor, search bar, filter dialog) holds focus, so an in-flight edit is never dropped by an accidental key repeat.
-- In the [Anchors panel](#anchors-panel) each row has an inline-editable **Note** column: double-click or press `F2` on it to edit; **Enter** commits, **Escape** cancels.
+- In the [Anchors panel](#anchors-panel) each row has an inline-editable **Note** column: double-click it, or press `F2` anywhere in the entry, to edit; **Enter** commits, **Escape** cancels.
 - Notes are one-liners by contract: newlines and tabs are collapsed to spaces and edge whitespace is trimmed on commit, so a multi-line paste still lands as a single tidy line.
 - User text is rendered literally throughout — a note like `retry <failed>` or `A & B` shows exactly those characters, not HTML markup.
 - The [Record Details](#inspecting-a-record) pane surfaces the note as an italic subline directly under the summary; **Copy as key/value** prepends a synthetic `anchor.note: <note>` line to the payload so the annotation travels with the record.
@@ -522,9 +525,9 @@ Each anchor carries an optional one-line note — a place to jot down *"first er
 ### Anchors panel
 
 - **View → Anchors** (`Ctrl+K`) toggles a dock listing every anchored row with its colour swatch, line number (counted from 1), source filename, and inline-editable [note](#anchor-notes) column.
-- Double-click an entry's **Anchor** column (or press `Enter`) to jump to it. Double-click or press `F2` on the **Note** column to start inline editing; **Enter** commits, **Escape** cancels.
-- Right-click for **Jump to anchor** / **Edit note** / **Remove anchor**.
-- The header **Clear all** button drops every anchor at once. It is disabled while no anchors exist.
+- Double-click an entry's **Anchor** column (or press `Enter`) to jump to it. Double-click the **Note** column, or press `F2`, to start inline editing; **Enter** commits, **Escape** cancels.
+- Right-click for **Jump to anchor** / **Edit note** / **Remove anchor**. `Delete` removes the selected entries.
+- The header **Clear all** button drops every anchor at once, which can be [undone](#clearing). It is disabled while no anchors exist.
 - The panel is a regular Qt dock — drag the title bar to redock it to another edge, or drop it outside the window to float it.
 
 ### Anchor colours and themes
@@ -637,17 +640,25 @@ The rail de-duplicates consecutive same-row emissions before calling `LogSession
 
 ## Searching
 
-Open the Find bar with **Edit → Find** (`Ctrl+F`). It appears at the bottom of the window with:
+Open the Find bar with **Edit → Find** (`Ctrl+F`). It appears as one line above the table, for all tabs of the window, with:
 
 - A text field for the search term
-- **Wildcards** checkbox — interprets `*` and `?` in the term
-- **Regular Expressions** checkbox — interprets the term as a Qt `QRegularExpression`
-- **Next** / **Previous** buttons — walk forward or backward from the current selection
-- **X** to close the bar
+- **Match Case** (`Aa`) — tells upper and lower case apart; without it, `error` also finds `ERROR`
+- **Use Regular Expression** (`.*`) — interprets the term as a Qt `QRegularExpression`
+- **Use Wildcards** (`*?`) — interprets `*` as any text and `?` as one character, both also for `/` and `\`; the term then has to describe the whole cell
+- The number of matches
+- **Previous** / **Next** arrows — walk backward or forward from the current selection, as `Shift+Enter` and `Enter` do in the text field
+- **X** — closes the bar and returns to the table, as `Esc` does
+
+A term is either a regular expression or has wildcards, so turning one option on turns the other one off.
 
 Search matches any cell in any visible column. Results wrap at the end/beginning of the table. The found row is selected and scrolled into view.
 
-> Only one of *Wildcards* or *Regular Expressions* should be enabled at a time. Leaving both off performs a case-sensitive substring search.
+While the bar is open, the found text is marked in the cells, and the rows with a match are marked on the [overview rail](#match-overview-rail).
+
+The bar says what it found: `3 of 128` for the current match and the number of all matches, **No matches**, or **Invalid regex**. Hover over **Invalid regex** to see what is wrong with the expression. The arrows can be used only while there are matches.
+
+**Edit → Find Next** (`F3`) and **Edit → Find Previous** (`Shift+F3`) repeat the last search of the tab, also while the bar is closed. Every tab has its own search.
 
 ## Filtering
 
@@ -795,7 +806,7 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 ### Opening and closing tabs
 
 - **File → New Tab** (`Ctrl+T`) opens an empty tab.
-- **File → Rename Tab** (or right-click the tab; `F2` while the tab strip is focused) assigns a custom title. Clear the name to restore automatic naming. Custom titles persist with the workspace.
+- **File → Rename Tab** (`F2`, or right-click the tab) assigns a custom title. Clear the name to restore automatic naming. Custom titles persist with the workspace.
 - **File → Close Tab** (`Ctrl+W`) closes the current tab. Closing the last tab uses the same close decision as any other tab and then leaves a blank window. Use **File → Exit** or the close button of the window to close it.
 - **File → Open in New Tab…** loads selected files into a new foreground tab.
 - A **Recent Sessions** entry opens in a foreground tab, reusing the active tab when it is empty. Files forwarded from the OS or another app instance follow the same empty-tab behavior in the most-recently-focused window.
@@ -810,7 +821,7 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 
 ### Tab labels and indicators
 
-- While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. After a launch restore, stdin placeholders keep the name they had when the workspace was saved. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` while the tab strip is focused to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles persist with the workspace. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
+- While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. After a launch restore, stdin placeholders keep the name they had when the workspace was saved. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles persist with the workspace. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
 - Each tab includes a localized operation word so status is not colour-only: Idle, Ingesting, Decompressing, Exporting, Parsing, Waiting, Paused, Listening, Disconnected, or Failed. A glyph may prefix the label (`▶`, `↻`, `⇧`, `…`, `⧖`, `⏸`, `○`, `∅`, `⚠`) but is never the only representation.
 - The label ends with `●` for unsaved session changes, including an unsaved Highlight Rules draft, and `!` when parse errors are present.
 
@@ -891,7 +902,7 @@ Changes apply to every tab of every open window. Click **Ok** to keep them (stor
 | Action                         | Shortcut                       |
 | ------------------------------ | ------------------------------ |
 | New tab                        | `Ctrl+T`                       |
-| Rename tab                     | `F2` (tab strip focused)       |
+| Rename tab                     | `F2`                           |
 | Close tab                      | `Ctrl+W`                       |
 | Next tab                       | `Ctrl+Tab` / `Ctrl+PgDown`     |
 | Previous tab                   | `Ctrl+Shift+Tab` / `Ctrl+PgUp` |
@@ -905,6 +916,8 @@ Changes apply to every tab of every open window. Click **Ok** to keep them (stor
 | Export filtered rows           | `Ctrl+E`                       |
 | Export session bundle          | `Ctrl+Shift+E`                 |
 | Find                           | `Ctrl+F`                       |
+| Find next match                | `F3`                           |
+| Find previous match            | `Shift+F3`                     |
 | Go to Line                     | `Ctrl+G`                       |
 | Go to Timestamp                | `Ctrl+Shift+G`                 |
 | Copy selected rows             | `Ctrl+C`                       |
@@ -914,14 +927,20 @@ Changes apply to every tab of every open window. Click **Ok** to keep them (stor
 | Toggle Overview Rail           | `Ctrl+Shift+R`                 |
 | Anchor selection (colour 1..8) | `Ctrl+1` … `Ctrl+8`            |
 | Remove anchor from selection   | `Ctrl+0`                       |
-| Clear every anchor             | `Ctrl+Shift+A`                 |
-| Jump to next anchor            | `F2` (table focused)           |
-| Jump to previous anchor        | `Shift+F2`                     |
-| Edit anchor note               | `F4`                           |
+| Remove selected anchors        | `Delete` (Anchors panel)       |
+| Jump to next anchor            | `F8`                           |
+| Jump to previous anchor        | `Shift+F8`                     |
+| Edit anchor note               | `F4`, or `F2` in the panel     |
 | Pause / Resume stream          | `Ctrl+Shift+P`                 |
 | Toggle Follow newest           | `Ctrl+Shift+T`                 |
 | Stop stream                    | `Ctrl+Shift+X`                 |
+| Next part of the window        | `F6`                           |
+| Previous part of the window    | `Shift+F6`                     |
 | Show keyboard shortcuts        | `Ctrl+/`                       |
+
+`F6` goes from one part of the window to the next: the tabs, the find bar, the table, each open panel, and the toolbar. Parts that are hidden are skipped, and so is a panel behind another one. `Tab` leads from the table to the next control, and the arrow keys move inside the table.
+
+A panel that you open with its shortcut gets the focus, so you can use it right away. When you close it, the focus returns to the table.
 
 On Windows and Linux, the menus and their entries can also be opened with `Alt` and the underlined letters, for example `Alt+F`, `O` for **File → Open…**.
 

@@ -322,6 +322,9 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
     mFieldsTable->setHorizontalHeaderLabels({tr("Field"), tr("Value")});
     mFieldsTable->verticalHeader()->setVisible(false);
     mFieldsTable->setSelectionBehavior(QAbstractItemView::SelectItems);
+    // Tab leads to the buttons below.
+    mFieldsTable->setTabKeyNavigation(false);
+    setFocusProxy(mFieldsTable);
     // Spreadsheet-style: Ctrl-click toggles cells, Shift-click extends.
     mFieldsTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
     mFieldsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);

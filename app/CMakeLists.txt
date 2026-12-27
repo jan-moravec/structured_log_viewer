@@ -39,6 +39,8 @@ set(PROJECT_SOURCES
     include/window/main_toolbar.hpp
     src/window/main_window.cpp
     include/window/main_window.hpp
+    src/window/pane_navigator.cpp
+    include/window/pane_navigator.hpp
     src/window/progress_presenter.cpp
     include/window/progress_presenter.hpp
     src/window/recent_sessions_menu.cpp
@@ -96,8 +98,6 @@ set(PROJECT_SOURCES
     include/dialogs/shortcuts_dialog.hpp
     src/docks/anchors_dock.cpp
     include/docks/anchors_dock.hpp
-    src/docks/find_dock.cpp
-    include/docks/find_dock.hpp
     src/docks/histogram_dock.cpp
     include/docks/histogram_dock.hpp
     src/docks/parse_errors_dock.cpp
@@ -106,6 +106,8 @@ set(PROJECT_SOURCES
     include/docks/record_detail_dock.hpp
     src/docks/session_bind_context.cpp
     include/docks/session_bind_context.hpp
+    src/views/find_bar.cpp
+    include/views/find_bar.hpp
     src/views/find_record_widget.cpp
     include/views/find_record_widget.hpp
     src/views/histogram_widget.cpp
@@ -132,6 +134,8 @@ set(PROJECT_SOURCES
     include/session/input_files.hpp
     src/session/live_stream.cpp
     include/session/live_stream.hpp
+    src/session/removed_anchors.cpp
+    include/session/removed_anchors.hpp
     src/session/log_session.cpp
     include/session/log_session.hpp
     src/session/log_session_presentation.cpp
@@ -147,6 +151,9 @@ set(PROJECT_SOURCES
     src/models/anchor_manager.cpp
     include/models/anchor_manager.hpp
     include/models/bounded_batch_queue.hpp
+    src/models/find_matcher.cpp
+    include/models/find_matcher.hpp
+    include/models/find_query.hpp
     src/models/header_appearance.cpp
     include/models/header_appearance.hpp
     src/models/highlight_rule_set.cpp

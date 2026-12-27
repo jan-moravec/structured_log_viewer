@@ -10,11 +10,11 @@
 #include "dialogs/record_detail_window.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
+#include "models/find_matcher.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/histogram_model.hpp"
 #include "models/log_filter_model.hpp"
@@ -28,6 +28,7 @@
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
@@ -580,12 +581,8 @@ private slots:
         model->EndStreaming(false);
     }
 
-    // Regression for the "F2 swallowed on anchor column" issue:
-    // the event filter only intercepts plain F2 when the current
-    // column is the note column. On the anchor column there's no
-    // editor to open (the `NoEditDelegate` refuses), so the window-
-    // scope "Jump to next anchor" shortcut must be free to fire.
-    void TestAnchorsDockF2ShortcutOverridePassesThroughOnAnchorColumn()
+    // The key edits the note from both columns. Without an anchor it renames the tab.
+    void TestAnchorsDockKeepsF2OnEitherColumn()
     {
         auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
@@ -595,35 +592,21 @@ private slots:
         QVERIFY(tree != nullptr);
         dock->show();
         emit dock->visibilityChanged(true);
+        const auto keepsKey = [tree] {
+            QKeyEvent f2(QEvent::ShortcutOverride, Qt::Key_F2, Qt::NoModifier);
+            QApplication::sendEvent(tree, &f2);
+            return f2.isAccepted();
+        };
+        QVERIFY(!keepsKey());
 
         const AnchorManager::Key k{.locator = "c:/logs/a.json", .lineId = 1};
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
         QVERIFY(anchors->SetAnchor(k, 1));
         QCOMPARE(tree->topLevelItemCount(), 1);
-
-        // Park focus on the anchor column (0). The event filter
-        // should let plain F2 propagate to the window-scope shortcut
-        // rather than accepting it and shadowing the jump action.
         tree->setCurrentItem(tree->topLevelItem(0), /*column=*/0);
-        QKeyEvent f2AnchorCol(QEvent::ShortcutOverride, Qt::Key_F2, Qt::NoModifier);
-        QApplication::sendEvent(tree, &f2AnchorCol);
-        QVERIFY2(
-            !f2AnchorCol.isAccepted(),
-            "F2 must NOT be intercepted on the anchor column -- the NoEditDelegate refuses to build "
-            "an editor there, so shadowing the shortcut would silently swallow 'Jump to next anchor'"
-        );
-
-        // Flip to the note column and verify F2 IS intercepted so
-        // the inline editor still opens. Together these two checks
-        // prove the column-gated behaviour.
+        QVERIFY(keepsKey());
         tree->setCurrentItem(tree->topLevelItem(0), /*column=*/1);
-        QKeyEvent f2NoteCol(QEvent::ShortcutOverride, Qt::Key_F2, Qt::NoModifier);
-        QApplication::sendEvent(tree, &f2NoteCol);
-        QVERIFY2(
-            f2NoteCol.isAccepted(),
-            "F2 must be intercepted on the note column so the tree's edit trigger runs instead of "
-            "the window-scope jump shortcut"
-        );
+        QVERIFY(keepsKey());
 
         anchors->ClearAll();
         QCoreApplication::processEvents();
@@ -4470,18 +4453,17 @@ private slots:
         QVERIFY2(proxy->rowCount() > 0, "fixture must yield at least one row");
 
         const QModelIndex start = proxy->index(0, 0);
-        const QVariant needle = QVariant::fromValue(QStringLiteral("info"));
-        const Qt::MatchFlags flags = Qt::MatchContains | Qt::MatchWrap | Qt::MatchRecursive;
+        const FindMatcher matcher({.text = QStringLiteral("info"), .caseSensitive = true});
 
         // Sanity: with `level` visible, "info" matches at least one row.
-        const QModelIndexList beforeHide = proxy->MatchRow(start, Qt::DisplayRole, needle, 1, flags, true, 0);
+        const QModelIndexList beforeHide = proxy->MatchRow(start, matcher);
         QVERIFY2(!beforeHide.isEmpty(), "precondition: 'info' must match while level is visible");
         QCOMPARE(beforeHide.front().column(), levelCol);
 
         mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
-        const QModelIndexList afterHide = proxy->MatchRow(start, Qt::DisplayRole, needle, 1, flags, true, 0);
+        const QModelIndexList afterHide = proxy->MatchRow(start, matcher);
         QVERIFY2(
             afterHide.isEmpty(), "Find must skip hidden columns; hiding the only matching column must yield no result"
         );
@@ -4691,7 +4673,7 @@ private slots:
     // now-hidden columns. `SetColumnVisible` /
     // `ApplyColumnVisibility` call `LogSession::InvalidateFindMatches`.
     //
-    // The main window must be realised so the find dock is visible
+    // The main window must be realised so the find bar is visible
     // (the bump gate skips recounts when the bar is hidden).
     void TestHidingColumnInvalidatesFindCache()
     {
@@ -4700,17 +4682,17 @@ private slots:
 
         auto *findRecord = mWindow->findChild<FindRecordWidget *>();
         QVERIFY2(findRecord != nullptr, "MainWindow must own a FindRecordWidget");
-        auto *findDock = mWindow->findChild<FindDock *>();
-        QVERIFY2(findDock != nullptr, "MainWindow must own a FindDock");
+        auto *findBar = mWindow->findChild<FindBar *>();
+        QVERIFY2(findBar != nullptr, "MainWindow must own a FindBar");
         auto *edit = findRecord->findChild<QLineEdit *>(QStringLiteral("findEdit"));
         QVERIFY2(edit != nullptr, "FindRecordWidget must expose its line edit");
 
         // Realise the window so the bump gate lets through.
         mWindow->show();
         QVERIFY(QTest::qWaitForWindowExposed(mWindow, 60000));
-        findDock->show();
+        findBar->show();
         QCoreApplication::processEvents();
-        QVERIFY2(findDock->isVisible(), "find dock must be visible for the bump gate to pass");
+        QVERIFY2(findBar->isVisible(), "the find bar must be visible for the bump gate to pass");
 
         edit->setText(QStringLiteral("info"));
         QSignalSpy spy(findRecord, &FindRecordWidget::MatchCountRequested);

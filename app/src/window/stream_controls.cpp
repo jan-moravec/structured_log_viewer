@@ -27,6 +27,7 @@ StreamControls::StreamControls(const Actions &actions, ThemedIcons &icons, QMain
     mToolbar->addAction(actions.pause);
     mToolbar->addAction(actions.follow);
     mToolbar->addAction(actions.stop);
+    MainToolbar::LetTabReachButtons(mToolbar);
     mToolbar->hide();
 
     // The button shows what a click does, so a paused stream has the icon for playing.

@@ -61,6 +61,15 @@ MainToolbar::MainToolbar(const Actions &actions, ThemedIcons &icons, QWidget *pa
     toggleViewAction()->setText(tr("Main &Toolbar"));
 
     AddIcons(actions, icons);
+    LetTabReachButtons(this);
+}
+
+void MainToolbar::LetTabReachButtons(QToolBar *toolbar)
+{
+    for (QToolButton *const button : toolbar->findChildren<QToolButton *>())
+    {
+        button->setFocusPolicy(Qt::TabFocus);
+    }
 }
 
 QMenu *MainToolbar::AddMenuButton(

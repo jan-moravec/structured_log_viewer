@@ -149,14 +149,6 @@ struct HighlightRulesEditorDraft
     }
 };
 
-/** @brief What the find bar contains. */
-struct SessionFindQueryState
-{
-    QString query;
-    bool wildcards = false;
-    bool regex = false;
-};
-
 /** @brief Errors that the parse errors dock shows under one heading. */
 struct SessionParseErrorBatch
 {

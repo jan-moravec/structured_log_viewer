@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include "models/find_query.hpp"
 #include "session/filter_validation.hpp"
 #include "session/log_session_presentation.hpp"
 #include "support/diagnostics_loggers.hpp"
@@ -41,6 +42,7 @@ class AppSettings;
 class HighlightRuleSet;
 class LogFilterModel;
 class LogModel;
+class RemovedAnchors;
 class RowOrderProxyModel;
 class SessionExporter;
 class SessionHistoryManager;
@@ -148,6 +150,13 @@ public:
     void SetListenError(QString error);
 
     [[nodiscard]] AnchorManager *Anchors() const noexcept;
+
+    /** @brief Removes anchors for the user in a way that can be undone. */
+    [[nodiscard]] RemovedAnchors *AnchorRemovals() const noexcept
+    {
+        return mAnchorRemovals;
+    }
+
     [[nodiscard]] HighlightRuleSet *Highlights() const noexcept;
     [[nodiscard]] LogModel *Model() const noexcept;
     /** @brief The proxy between the model and the filter, which can show the newest rows first. */
@@ -616,13 +625,14 @@ public:
         return taken;
     }
 
-    [[nodiscard]] const SessionFindQueryState &FindQuery() const noexcept
+    /** @brief What the find bar contained when this tab was last selected. */
+    [[nodiscard]] const FindQuery &LastFindQuery() const noexcept
     {
         return mFindQuery;
     }
 
     /** @brief Stores the query of the find bar, so it returns with the tab. */
-    void SetFindQuery(SessionFindQueryState query) noexcept;
+    void SetLastFindQuery(FindQuery query) noexcept;
 
     [[nodiscard]] const SessionHistogramState &HistogramState() const noexcept
     {
@@ -734,9 +744,7 @@ public:
     /** @brief The result of one search, kept so that stepping through the matches does not search again. */
     struct FindMatchCache
     {
-        QString needle;
-        bool wildcards = false;
-        bool regularExpressions = false;
+        FindQuery query;
         /** @brief Whether sortedRows is incomplete or the search stopped before the last row. */
         bool overflowed = false;
         /** @brief Rows of the source model that match, in ascending order. */
@@ -886,6 +894,7 @@ private:
     LogModel *mModel = nullptr;
     RowOrderProxyModel *mRowOrderProxyModel = nullptr;
     LogFilterModel *mSortFilterProxyModel = nullptr;
+    RemovedAnchors *mAnchorRemovals = nullptr;
     SessionExporter *mExporter = nullptr;
     SessionLoader *mLoader = nullptr;
 
@@ -929,7 +938,7 @@ private:
 
     SessionParseErrorLog mParseErrorLog;
     SessionPendingPresentation mPendingPresentation;
-    SessionFindQueryState mFindQuery;
+    FindQuery mFindQuery;
     std::optional<HighlightRulesEditorDraft> mHighlightEditorDraft;
     SessionHistogramState mHistogramState;
     SessionRecordDetailPin mRecordDetailPin;

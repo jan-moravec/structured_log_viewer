@@ -10,7 +10,6 @@
 
 #include "apptest_support.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
@@ -20,6 +19,7 @@
 #include "session/log_session.hpp"
 #include "support/qstring_path.hpp"
 #include "support/time_zones.hpp"
+#include "views/find_bar.hpp"
 #include "window/main_window.hpp"
 #include "window/session_opener.hpp"
 #include "window/session_tabs.hpp"
@@ -183,16 +183,17 @@ private slots:
         window.show();
         window.resize(1600, 900);
         auto *histogram = ShowDock<HistogramDock>(window);
-        auto *findDock = ShowDock<FindDock>(window);
+        auto *findBar = window.findChild<FindBar *>();
         auto *anchors = ShowDock<AnchorsDock>(window);
         auto *parseErrors = ShowDock<ParseErrorsDock>(window);
         auto *recordDetail = ShowDock<RecordDetailDock>(window);
         QVERIFY(
-            histogram != nullptr && findDock != nullptr && anchors != nullptr && parseErrors != nullptr &&
+            histogram != nullptr && findBar != nullptr && anchors != nullptr && parseErrors != nullptr &&
             recordDetail != nullptr
         );
+        findBar->show();
         QTRY_VERIFY(histogram->isVisible());
-        QTRY_VERIFY(findDock->isVisible());
+        QTRY_VERIFY(findBar->isVisible());
         QTRY_VERIFY(anchors->isVisible());
         QTRY_VERIFY(parseErrors->isVisible());
         QTRY_VERIFY(recordDetail->isVisible());
@@ -214,7 +215,7 @@ private slots:
         )
                      .arg(
                          yesNo(histogram->isVisible()),
-                         yesNo(findDock->isVisible()),
+                         yesNo(findBar->isVisible()),
                          yesNo(anchors->isVisible()),
                          yesNo(parseErrors->isVisible()),
                          yesNo(recordDetail->isVisible())

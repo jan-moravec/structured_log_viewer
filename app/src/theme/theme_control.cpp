@@ -668,6 +668,13 @@ QString ThemeControl::ErrorTextColorHex(const QColor &surface)
     return IsDarkColor(surface) ? QStringLiteral("#FF8A80") : QStringLiteral("#C62828");
 }
 
+ThemeControl::MatchColors ThemeControl::MatchColorsFor(const QColor &surface)
+{
+    // A light surface needs a stronger color, because yellow is close to white.
+    const auto *const background = IsDarkColor(surface) ? "#FFD54F" : "#FFC107";
+    return {.background = QColor(QLatin1String(background)), .text = QColor(QStringLiteral("#1A1A1A"))};
+}
+
 QString ThemeControl::SanitiseThemeName(const QString &name)
 {
     if (name.isEmpty())

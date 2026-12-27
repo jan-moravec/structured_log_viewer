@@ -1,31 +1,33 @@
 /**
  * @brief The panels around the table of a window, and the actions that show and hide them.
  *
- * WindowDocks creates the find bar, the parse errors, the record details, the anchors and the histogram, and connects
- * them to the table of the selected tab. All tabs share the docks. A dock stores what belongs to a tab in the session
- * of that tab when another one is selected.
+ * WindowDocks creates the parse errors, the record details, the anchors and the histogram, and connects them to the
+ * table of the selected tab. All tabs share the docks. A dock stores what belongs to a tab in the session of that tab
+ * when another one is selected.
+ *
+ * A panel that the user opens gets the focus, and a panel that is closed gives it back to the table.
  */
 #pragma once
 
 #include <loglib/core/row_batch.hpp>
 
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 
-#include <functional>
 #include <vector>
 
 class AnchorsDock;
 class AppSettings;
 class FilterController;
-class FindDock;
 class HistogramDock;
 class LogSession;
 class LogSessionView;
 class ParseErrorsDock;
 class QAction;
 class QDockWidget;
+class QEvent;
 class QKeySequence;
 class QMainWindow;
 class QMenu;
@@ -68,10 +70,11 @@ public:
     /** @brief Shows the parse errors and brings them to the front. */
     void RevealParseErrors();
 
-    [[nodiscard]] FindDock *Find() const noexcept
-    {
-        return mFind;
-    }
+    /** @brief All docks, in the order of the View menu. */
+    [[nodiscard]] QList<QDockWidget *> Panels() const;
+
+    /** @brief Gives the focus to the table before a dock that has it closes. */
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     [[nodiscard]] ParseErrorsDock *ParseErrors() const noexcept
     {
@@ -81,11 +84,6 @@ public:
     [[nodiscard]] AnchorsDock *Anchors() const noexcept
     {
         return mAnchors;
-    }
-
-    [[nodiscard]] QAction *ToggleFind() const noexcept
-    {
-        return mToggleFind;
     }
 
     [[nodiscard]] QAction *ToggleAnchors() const noexcept
@@ -104,7 +102,6 @@ public:
     }
 
 private:
-    void CreateFind();
     void CreateParseErrors();
     void CreateRecordDetails();
     void CreateAnchors();
@@ -123,22 +120,18 @@ private:
      * A dock that is behind another one in a tab counts as shown.
      *
      * @param closed Signal of the dock for when it is closed, and not only covered.
-     * @param show Shows the dock.
      */
-    template <class Dock>
-    void Connect(Dock *dock, QAction *toggle, void (Dock::*closed)(), const std::function<void()> &show);
+    template <class Dock> void Connect(Dock *dock, QAction *toggle, void (Dock::*closed)());
 
     QMainWindow *mWindow;
     ThemeControl *mTheme;
 
-    FindDock *mFind = nullptr;
     ParseErrorsDock *mParseErrors = nullptr;
     RecordDetailDock *mRecordDetails = nullptr;
     AnchorsDock *mAnchors = nullptr;
     HistogramDock *mHistogram = nullptr;
     RecordDetails *mDetails = nullptr;
 
-    QAction *mToggleFind = nullptr;
     QAction *mToggleParseErrors = nullptr;
     QAction *mToggleRecordDetails;
     QAction *mToggleAnchors = nullptr;

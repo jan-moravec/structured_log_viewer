@@ -11,7 +11,6 @@
 #include "dialogs/regex_templates_editor.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
 #include "filter_conditions.hpp"
@@ -23,11 +22,13 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
+#include "session/removed_anchors.hpp"
 #include "session/session_history_manager.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
@@ -1366,7 +1367,13 @@ private slots:
         QVERIFY2(!anchors->ColorFor(*key3).has_value(), "unselected row 3 must not be anchored");
 
         // Clear, then verify both anchors are gone.
-        view->ClearAnchorOnSelection();
+        for (QAction *const action : mWindow->actions())
+        {
+            if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_0))
+            {
+                action->trigger();
+            }
+        }
         QCoreApplication::processEvents();
         QVERIFY(!anchors->ColorFor(*key0).has_value());
         QVERIFY(!anchors->ColorFor(*key2).has_value());
@@ -1594,6 +1601,7 @@ private slots:
         emit clearBtn->clicked();
         QCoreApplication::processEvents();
         QVERIFY2(anchors->Empty(), "Clear all button must wipe every anchor");
+        QVERIFY(mWindow->activeSession()->AnchorRemovals()->CanUndo());
         emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 0);
 
@@ -2322,14 +2330,7 @@ private slots:
         model->EndStreaming(false);
     }
 
-    // Regression: `MainWindow` registers `F2` / `Shift+F2` as window-
-    // scope `QAction` shortcuts for jump-to-(next|prev)-anchor.
-    // Without the dock's `ShortcutOverride` filter, those shortcuts
-    // fire before the tree's `EditKeyPressed` trigger sees the key,
-    // and the advertised inline-note-editor path via `F2` is
-    // unreachable. The filter must accept the `ShortcutOverride` so
-    // Qt suppresses shortcut matching and delivers the follow-up
-    // `KeyPress` to the tree.
+    // F2 renames the tab everywhere in the window except in this dock, where it edits the note.
     void TestAnchorsDockF2ShortcutOverrideOpensEditor()
     {
         auto *anchors = mWindow->activeSession()->Anchors();
@@ -2363,28 +2364,15 @@ private slots:
         // Park focus on the note column of the first item.
         tree->setCurrentItem(tree->topLevelItem(0), /*column=*/1);
 
-        // Send a `ShortcutOverride` for `F2`, no modifiers. The dock's
-        // event filter must accept it (returning `true` in Qt speak
-        // means "this key is NOT a shortcut, deliver as `KeyPress`").
+        // The filter has to accept the override, so that the key comes to the tree and does not rename the tab.
         QKeyEvent f2Override(QEvent::ShortcutOverride, Qt::Key_F2, Qt::NoModifier);
         QApplication::sendEvent(tree, &f2Override);
-        QVERIFY2(
-            f2Override.isAccepted(),
-            "AnchorsDock event filter must accept F2 ShortcutOverride so window-scope jump shortcuts don't steal it"
-        );
+        QVERIFY2(f2Override.isAccepted(), "The anchors dock must keep F2 for its note editor");
 
-        // Shift+F2 (prev-anchor jump) must NOT be intercepted. The
-        // tree's edit trigger only matches plain `F2` for
-        // `EditKeyPressed`, so shadowing `Shift+F2` here would
-        // silently swallow the window-scope "Jump to previous
-        // anchor" shortcut whenever focus lives in the dock.
-        QKeyEvent shiftF2Override(QEvent::ShortcutOverride, Qt::Key_F2, Qt::ShiftModifier);
-        QApplication::sendEvent(tree, &shiftF2Override);
-        QVERIFY2(
-            !shiftF2Override.isAccepted(),
-            "AnchorsDock event filter must let Shift+F2 pass through so the prev-anchor "
-            "shortcut still fires from within the dock"
-        );
+        // The jumps between the anchors work in the dock too.
+        QKeyEvent jumpOverride(QEvent::ShortcutOverride, Qt::Key_F8, Qt::NoModifier);
+        QApplication::sendEvent(tree, &jumpOverride);
+        QVERIFY2(!jumpOverride.isAccepted(), "The anchors dock must leave F8 to the window");
 
         // Every other shortcut still propagates: verify a non-F2
         // ShortcutOverride passes through so we haven't accidentally
@@ -2729,7 +2717,7 @@ private slots:
 
         // Add a runtime-only anchor (empty locator). The tree stays
         // empty by design -- but the button MUST enable because
-        // `!Empty()` is now true and `Ctrl+Shift+A` / clicking the
+        // `!Empty()` is now true and clicking the
         // button will clear the runtime anchor via `ClearAll`.
         const AnchorManager::Key runtimeKey{.locator = "", .lineId = 4242};
         QVERIFY(anchors->SetAnchor(runtimeKey, 1));
@@ -4049,7 +4037,7 @@ private slots:
     /** In a dark theme the dock buttons are light, also after floating, and a disabled action is dimmer. */
     void TestDockButtonsAndDisabledIconsFollowDarkPalette()
     {
-        auto *dock = mWindow->findChild<FindDock *>();
+        auto *dock = mWindow->findChild<AnchorsDock *>();
         const auto *openAction = mWindow->findChild<QAction *>(QStringLiteral("actionOpen"));
         QVERIFY(dock != nullptr);
         QVERIFY(openAction != nullptr);
@@ -5630,7 +5618,7 @@ private slots:
 
     // The base class of the window hides the docks, and by then the members of the window are gone. So no signal of a
     // dock may still reach the window.
-    void TestDocksDoNotCallAWindowThatIsBeingDestroyed()
+    void TestDocksAndFindBarDoNotCallAWindowThatIsBeingDestroyed()
     {
         auto window = std::make_unique<TestWindow>();
         window->show();
@@ -5640,22 +5628,22 @@ private slots:
         {
             dock->show();
         }
-        auto *findDock = window->findChild<FindDock *>();
-        QVERIFY(findDock != nullptr);
-        findDock->raise();
+        auto *findBar = window->findChild<FindBar *>();
+        QVERIFY(findBar != nullptr);
+        findBar->show();
         QCoreApplication::processEvents();
-        QVERIFY(findDock->isVisible());
+        QVERIFY(findBar->isVisible());
 
-        // The window clears the matches in the rail when the find dock is hidden.
+        // The window clears the matches in the rail when the find bar is hidden.
         const auto *rail = window->findChild<OverviewRailModel *>();
         QVERIFY(rail != nullptr);
         int clearCount = 0;
         QObject::connect(rail, &OverviewRailModel::matchesChanged, rail, [&clearCount] { ++clearCount; });
-        findDock->hide();
+        findBar->hide();
         QVERIFY(clearCount > 0);
-        findDock->show();
+        findBar->show();
         QCoreApplication::processEvents();
-        QVERIFY(findDock->isVisible());
+        QVERIFY(findBar->isVisible());
 
         clearCount = 0;
         window.reset();

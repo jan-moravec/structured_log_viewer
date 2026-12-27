@@ -46,7 +46,7 @@ repos:
     rev: v2.4.3
     hooks:
       - id: codespell
-        args: ["--ignore-words-list=merrors,unparseable,worstcase"]
+        args: ["--ignore-words-list=indexIn,merrors,unparseable,worstcase"]
         # Fuzz inputs are arbitrary bytes that the fuzzer chose, not prose.
         exclude: ^test/fuzz/(corpus|regressions)/
 

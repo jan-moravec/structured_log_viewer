@@ -277,9 +277,11 @@ set(WINDOW_PARTS
     export_actions
     filter_controller
     find_controller
+    find_matcher
     highlight_rules_dialog
     live_sessions
     recent_sessions_menu
+    removed_anchors
     rotation_actions
     row_actions
     session_archive
@@ -331,6 +333,23 @@ add_test(
     NAME apptest_session_tabs
     COMMAND apptest_session_tabs
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_session_tabs>
+)
+
+qt_add_executable(apptest_log_cell_delegate src/log_cell_delegate_test.cpp)
+target_link_libraries(apptest_log_cell_delegate PRIVATE Qt6::Test Qt6::Widgets logapp)
+add_test(
+    NAME apptest_log_cell_delegate
+    COMMAND apptest_log_cell_delegate
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_cell_delegate>
+)
+
+qt_add_executable(apptest_window_keyboard src/window_keyboard_test.cpp ${ICON_RESOURCES})
+target_link_libraries(apptest_window_keyboard PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_window_keyboard PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_window_keyboard
+    COMMAND apptest_window_keyboard
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_window_keyboard>
 )
 
 qt_add_executable(apptest_user_data_directory src/test_user_data_directory.cpp)

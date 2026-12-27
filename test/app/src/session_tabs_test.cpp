@@ -7,7 +7,6 @@
 #include "dialogs/highlight_rules_editor.hpp"
 #include "dialogs/network_stream_dialog.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "filter_conditions.hpp"
@@ -31,6 +30,7 @@
 #include "test_recent_sessions.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
@@ -1297,8 +1297,8 @@ private slots:
         QCOMPARE(shortcuts("actionCloseTab"), QStringLiteral("Ctrl+W"));
         QCOMPARE(shortcuts("actionNextTab"), QStringLiteral("Ctrl+Tab; Ctrl+PgDown"));
         QCOMPARE(shortcuts("actionPreviousTab"), QStringLiteral("Ctrl+Shift+Tab; Ctrl+PgUp"));
-        // F2 jumps to the next anchor and Ctrl+Shift+T follows the newest row.
-        QCOMPARE(shortcuts("actionRenameTab"), QString());
+        QCOMPARE(shortcuts("actionRenameTab"), QStringLiteral("F2"));
+        // Ctrl+Shift+T follows the newest row.
         QCOMPARE(shortcuts("actionOpenInNewTab"), QString());
         // A shortcut only works if its action belongs to the window or to one of its menus.
         QVERIFY(window.actions().contains(window.Action("actionNextTab")));
@@ -2170,19 +2170,14 @@ private slots:
         QVERIFY(window.Tabs()->tabText(0).startsWith(QStringLiteral("Untitled")));
     }
 
-    static void TestTabBarF2StartsInlineRename()
+    static void TestATabIsRenamedInItsPlace()
     {
         TestWindow window;
         QVERIFY(window.Tabs() != nullptr);
         QTabBar *bar = window.Tabs()->tabBar();
         QVERIFY(bar != nullptr);
-        bar->setFocus(Qt::OtherFocusReason);
 
-        QKeyEvent overrideEvent(QEvent::ShortcutOverride, Qt::Key_F2, Qt::NoModifier);
-        QApplication::sendEvent(bar, &overrideEvent);
-        QVERIFY2(overrideEvent.isAccepted(), "F2 on the tab strip must shadow jump-to-next-anchor");
-
-        window.Tabs()->StartRename(0);
+        window.Trigger("actionRenameTab");
         auto *editor = bar->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
         QVERIFY(editor != nullptr);
         QCOMPARE(editor->text(), QStringLiteral("Untitled"));
@@ -2203,7 +2198,7 @@ private slots:
             const QList<QLineEdit *> editors = bar->findChildren<QLineEdit *>(QStringLiteral("tabRenameEditor"));
             return editors.isEmpty() ? nullptr : editors.back();
         };
-        QTest::keyClick(bar, Qt::Key_F2);
+        window.Trigger("actionRenameTab");
         QLineEdit *const first = editor();
         QVERIFY(first != nullptr);
         first->setText(QStringLiteral("Unfinished"));
@@ -2309,10 +2304,10 @@ private slots:
         QCOMPARE(window.Tabs()->currentIndex(), 1);
 
         auto *histogram = window.findChild<HistogramDock *>();
-        auto *findDock = window.findChild<FindDock *>();
-        QVERIFY(histogram != nullptr && findDock != nullptr);
+        auto *findBar = window.findChild<FindBar *>();
+        QVERIFY(histogram != nullptr && findBar != nullptr);
         LogSession *const boundHistogram = histogram->BoundSession();
-        LogSession *const boundFind = findDock->BoundSession();
+        LogSession *const boundFind = findBar->BoundSession();
         LogSession *const active = window.activeSession();
 
         QSignalSpy tabChanged(window.Tabs(), &QTabWidget::currentChanged);
@@ -2322,7 +2317,7 @@ private slots:
         QCOMPARE(tabChanged.count(), 0);
         QCOMPARE(window.activeSession(), active);
         QCOMPARE(histogram->BoundSession(), boundHistogram);
-        QCOMPARE(findDock->BoundSession(), boundFind);
+        QCOMPARE(findBar->BoundSession(), boundFind);
     }
 
     static void TestTabSwitchPreservesSessionRowsFiltersAndSources()
@@ -2723,7 +2718,7 @@ private slots:
         auto *streamToolbar = window.findChild<QToolBar *>(QStringLiteral("streamToolbar"));
         auto *parseErrorsDock = window.findChild<QDockWidget *>(QStringLiteral("parseErrorsDock"));
         auto *histogramDock = window.findChild<QDockWidget *>(QStringLiteral("histogramDock"));
-        auto *findDock = window.findChild<QDockWidget *>(QStringLiteral("findDock"));
+        auto *findBar = window.findChild<FindBar *>();
         QVERIFY(clearFilters != nullptr && rotationHistory != nullptr && pauseStream != nullptr);
         QVERIFY(streamToolbar != nullptr && parseErrorsDock != nullptr);
         const bool clearEnabled = clearFilters->isEnabled();
@@ -2732,7 +2727,7 @@ private slots:
         const bool streamVisible = streamToolbar->isVisible();
         const bool parseVisible = parseErrorsDock->isVisible();
         const bool histogramVisible = histogramDock != nullptr && histogramDock->isVisible();
-        const bool findVisible = findDock != nullptr && findDock->isVisible();
+        const bool findVisible = findBar != nullptr && findBar->isVisible();
         const QString statusText = window.statusBar()->currentMessage();
         const QString title = window.windowTitle();
 
@@ -2757,9 +2752,9 @@ private slots:
         {
             QCOMPARE(histogramDock->isVisible(), histogramVisible);
         }
-        if (findDock != nullptr)
+        if (findBar != nullptr)
         {
-            QCOMPARE(findDock->isVisible(), findVisible);
+            QCOMPARE(findBar->isVisible(), findVisible);
         }
         QCOMPARE(window.statusBar()->currentMessage(), statusText);
         QCOMPARE(window.windowTitle(), title);

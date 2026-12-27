@@ -100,6 +100,7 @@ ParseErrorsDock::ParseErrorsDock(QWidget *parent)
     mList->setTextElideMode(Qt::ElideMiddle);
     mList->setAlternatingRowColors(true);
     layout->addWidget(mList, /*stretch=*/1);
+    body->setFocusProxy(mList);
 
     // Minimum on the content widget, not the dock: setting it on the
     // dock propagates the floor onto the entire QMainWindow even
