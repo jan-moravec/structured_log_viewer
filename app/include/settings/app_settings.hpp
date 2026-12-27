@@ -81,6 +81,14 @@ public:
     [[nodiscard]] bool RestoreLastSession() const;
     void SetRestoreLastSession(bool restore);
 
+    /**
+     * @brief Whether the network streams of the last run listen again at once when the next start brings them back.
+     *
+     * Otherwise, their tabs wait until the user starts them. It has no effect if the next start brings nothing back.
+     */
+    [[nodiscard]] bool ListenAgainAtStart() const;
+    void SetListenAgainAtStart(bool listen);
+
     /** @brief How many sessions the Recent Sessions menu keeps. The setter limits it to the allowed range. */
     [[nodiscard]] int MaxRecentSessions() const;
     void SetMaxRecentSessions(int count);

@@ -2,8 +2,8 @@
  * @brief Description of where a log came from.
  *
  * A SourceDescriptor records the kind of source, such as a file or a network stream, its format and settings, and the
- * locations to reopen it from. Each location keeps the path to open and a normalized key used to tell whether two paths
- * are the same file.
+ * locations to reopen it from. It holds everything that is needed to open the source again the same way. Each location
+ * keeps the path to open and a normalized key used to tell whether two paths are the same file.
  *
  * This is part of the config module.
  */
@@ -13,6 +13,7 @@
 #include "loglib/core/path_key.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -36,6 +37,49 @@ struct SourceLocator
     std::string key;
 
     friend bool operator==(const SourceLocator &, const SourceLocator &) = default;
+};
+
+/**
+ * @brief The certificates of a listener that accepts encrypted connections.
+ *
+ * It holds paths only, as UTF-8 text. The content of a certificate or a key is never saved.
+ */
+struct ListenerTls
+{
+    std::string certificateChain;
+    std::string privateKey;
+    /** @brief The authorities that sign the certificates of the clients. Empty to use those of the system. */
+    std::string caBundle;
+    bool requireClientCertificate = false;
+
+    friend bool operator==(const ListenerTls &, const ListenerTls &) = default;
+};
+
+/**
+ * @brief How to listen for a network stream again, apart from the address and the format.
+ *
+ * The locator of the source has the protocol, the address and the port. A session saved without these settings gets the
+ * defaults.
+ */
+struct ListenerSettings
+{
+    /** @brief How many clients may be connected at the same time unless the user chooses another number. */
+    static constexpr std::size_t DEFAULT_MAX_CLIENTS = 16;
+
+    /** @brief Whether to detect the format from the first bytes. The format of the source is then only the last one. */
+    bool detectFormat = false;
+    /** @brief Only used with TCP. */
+    std::size_t maxClients = DEFAULT_MAX_CLIENTS;
+    std::optional<ListenerTls> tls;
+    /**
+     * @brief Whether the user has to agree before the application listens.
+     *
+     * It is set for a session that came from a file, because such a file can be written by anyone and must not open a
+     * port. The file has this value only while it is set.
+     */
+    bool askBeforeStart = false;
+
+    friend bool operator==(const ListenerSettings &, const ListenerSettings &) = default;
 };
 
 /**
@@ -78,12 +122,31 @@ struct SourceDescriptor
      * they are and does not search again. Configurations saved without this value get true.
      */
     bool followRotationSiblings = true;
+    /**
+     * @brief Whether the last file is followed as it grows. The files before it are its older rotated files.
+     *
+     * Only used with files. The saved file has this value only while it is set.
+     */
+    bool follow = false;
+    /** @brief Only used with a network stream. */
+    std::optional<ListenerSettings> listener;
 };
 
 /** @brief True if there is a source with at least one locator, so that it can be opened. */
 [[nodiscard]] inline bool HasLocators(const std::optional<SourceDescriptor> &source) noexcept
 {
     return source.has_value() && !source->locators.empty();
+}
+
+/**
+ * @brief True if the source can be opened again later, so that a session with it is worth saving.
+ *
+ * Files are read again, a followed file is followed again, and a network stream listens on the same address again. The
+ * other end of standard input is gone.
+ */
+[[nodiscard]] inline bool CanReopen(const std::optional<SourceDescriptor> &source) noexcept
+{
+    return source.has_value() && !source->locators.empty() && source->kind != SourceDescriptor::Kind::Stdin;
 }
 
 /** @brief Adds a file, given as UTF-8 text, to a source with the key that MakePathKey gives for it. */

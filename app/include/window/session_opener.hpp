@@ -68,7 +68,8 @@ public:
     /**
      * @brief Opens logs, a configuration, or a configuration together with the logs it is for.
      *
-     * A saved session opens its own logs, in a tab of its own if this one is in use.
+     * A saved session opens its own logs, in a tab of its own if this one is in use. The session of a network stream
+     * waits there until the user starts it, because a file must not open a port on its own.
      */
     Outcome Open(const QStringList &files, Mode mode = Mode::Append);
 
@@ -89,6 +90,13 @@ public:
     /** @brief Listens on a port that the user enters. */
     void ChooseNetworkStream();
 
+    /**
+     * @brief Lets the user change where and how the network stream of this tab listens, and starts it again there.
+     *
+     * The filters stay and the rows go, so it asks first if there are any. Does nothing for any other tab.
+     */
+    void ChangeAddress();
+
     /** @brief Listens on a port. The size of the buffer for lines that were not read yet has a default. */
     void OpenNetworkStream(
         const NetworkStreamDialog::Config &stream, std::optional<std::size_t> maxQueueBytes = std::nullopt
@@ -98,15 +106,26 @@ public:
     /** @brief Opens a session from the history. One that cannot be opened is removed from the history. */
     void OpenRecent(const QString &uuid);
 
-    /** @brief Opens the session of the last run in this tab. Does nothing if the file is gone. */
+    /**
+     * @brief Opens the session of the last run in this tab. Does nothing if the file is gone.
+     *
+     * A network stream listens again only if the preferences allow it.
+     */
     void OpenLastSession(const QString &path);
 
     /** @brief Adds a tab, unless the selected one is empty. */
     void SelectEmptyTab();
 
+    /** @brief Makes a session that did not come from the history wait for the user before it listens. */
+    static void AskBeforeListening(loglib::LogConfiguration &session);
+
 private:
     [[nodiscard]] LogSession &Session() const;
     [[nodiscard]] bool IsTabEmpty() const;
+
+    /** @brief Whether a stream can open in this tab. It then keeps the columns and filters that were loaded there. */
+    [[nodiscard]] bool TakesStream() const;
+
     [[nodiscard]] QStringList AskForFiles();
 
     bool OpenLogs(const QStringList &files, Mode mode);
@@ -120,7 +139,7 @@ private:
     /** @brief Opens a session in the selected tab if that is empty, and in a new one otherwise. */
     void OpenInEmptyTab(loglib::LogConfiguration session, const QString &path, const QString &uuid = {});
 
-    /** @brief Opens a session in the selected tab. Tells the user if it was a stream, which has to be opened again. */
+    /** @brief Opens a session in the selected tab. Tells the user if it was standard input, which is gone. */
     void OpenInThisTab(loglib::LogConfiguration session, const QString &path, const QString &uuid = {});
 
     /** @brief Asks before files of another computer are opened, because that can send the login of the user there. */

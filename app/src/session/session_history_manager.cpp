@@ -1,5 +1,6 @@
 #include "session/session_history_manager.hpp"
 
+#include "session/input_files.hpp"
 #include "settings/app_settings.hpp"
 #include "support/log_warning.hpp"
 #include "support/qstring_path.hpp"
@@ -58,6 +59,21 @@ constexpr std::chrono::milliseconds WRITE_LOCK_TIMEOUT_SHUTDOWN{5000};
 QString EntryKey(int index, const QString &field)
 {
     return QStringLiteral("%1/%2/%3").arg(QLatin1String(SETTINGS_ENTRIES_GROUP)).arg(index).arg(field);
+}
+
+/** An unknown number comes from a newer program. The entry then has no icon, but it still opens. */
+RecentSessionEntry::Kind KindOf(int saved)
+{
+    switch (static_cast<RecentSessionEntry::Kind>(saved))
+    {
+    case RecentSessionEntry::Kind::FollowedFile:
+        return RecentSessionEntry::Kind::FollowedFile;
+    case RecentSessionEntry::Kind::NetworkStream:
+        return RecentSessionEntry::Kind::NetworkStream;
+    case RecentSessionEntry::Kind::Files:
+        break;
+    }
+    return RecentSessionEntry::Kind::Files;
 }
 
 /**
@@ -147,28 +163,6 @@ QString SessionHistoryManager::WriteSnapshot(const loglib::LogConfiguration &con
     return WriteSnapshotAndPublish(configuration, reuseUuid, /*publishOpenWindow=*/false);
 }
 
-QString SessionHistoryManager::WriteUnlistedSnapshot(const loglib::LogConfiguration &configuration)
-{
-    QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    // Another program that starts now must not clean up the folder while the file is written.
-    const std::unique_ptr<QLockFile> lockFile = TakeLockFile(WRITE_LOCK_TIMEOUT_RUNTIME);
-    const QString jsonPath = PathForUuid(uuid);
-    if (lockFile == nullptr || jsonPath.isEmpty())
-    {
-        return {};
-    }
-    try
-    {
-        loglib::SaveConfiguration(configuration, logapp::QStringToFsPath(jsonPath), loglib::SaveScope::Full);
-    }
-    catch (const std::exception &e)
-    {
-        logapp::LogWarning() << "WriteUnlistedSnapshot failed:" << e.what();
-        return {};
-    }
-    return uuid;
-}
-
 QString SessionHistoryManager::WriteSnapshotAndPublish(
     const loglib::LogConfiguration &configuration, const QString &reuseUuid, bool publishOpenWindow, bool *publishedOut
 )
@@ -177,7 +171,7 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
     {
         *publishedOut = false;
     }
-    QString uuid = reuseUuid;
+    QString uuid = reuseUuid.isEmpty() ? FreeEntryOf(configuration.source) : reuseUuid;
     if (uuid.isEmpty())
     {
         uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -222,7 +216,9 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
                 return e.uuid == uuid;
             });
             const bool inPlaceFastPath = it != entries.end() && it == entries.begin() && it->label == entry.label &&
-                                         it->primaryLocator == entry.primaryLocator && it->fileCount == entry.fileCount;
+                                         it->primaryLocator == entry.primaryLocator &&
+                                         it->fileCount == entry.fileCount && it->kind == entry.kind &&
+                                         it->liveKey == entry.liveKey;
             if (inPlaceFastPath)
             {
                 const std::optional<QString> currentLast = mIndexStorage->ReadLastUuid();
@@ -354,6 +350,67 @@ bool SessionHistoryManager::Touch(const QString &uuid)
         emit changed();
     }
     return bumped;
+}
+
+void SessionHistoryManager::Hold(const QString &uuid)
+{
+    if (!uuid.isEmpty())
+    {
+        ++mHeldUuids[uuid];
+    }
+}
+
+void SessionHistoryManager::Release(const QString &uuid)
+{
+    if (const auto held = mHeldUuids.find(uuid); held != mHeldUuids.end() && --held.value() == 0)
+    {
+        mHeldUuids.erase(held);
+    }
+}
+
+bool SessionHistoryManager::IsHeld(const QString &uuid) const
+{
+    return mHeldUuids.contains(uuid);
+}
+
+bool SessionHistoryManager::Contains(const QString &uuid) const
+{
+    const QList<RecentSessionEntry> entries = List();
+    return std::ranges::any_of(entries, [&](const RecentSessionEntry &entry) { return entry.uuid == uuid; });
+}
+
+QString SessionHistoryManager::LiveKeyOf(const std::optional<loglib::SourceDescriptor> &source)
+{
+    if (!source.has_value() || source->locators.empty())
+    {
+        return {};
+    }
+    if (source->kind == loglib::SourceDescriptor::Kind::NetworkStream)
+    {
+        // Such a session comes from a file and must not replace the entry of a stream that the user opened.
+        if (source->listener.has_value() && source->listener->askBeforeStart)
+        {
+            return {};
+        }
+        // Only one listener can have the port, with or without encryption.
+        QString address = QString::fromStdString(source->locators.front().key);
+        return address.replace(QStringLiteral("tcp+tls://"), QStringLiteral("tcp://"));
+    }
+    return source->follow ? QString::fromStdString(MainLocatorOf(*source).key) : QString();
+}
+
+QString SessionHistoryManager::FreeEntryOf(const std::optional<loglib::SourceDescriptor> &source) const
+{
+    const QString key = LiveKeyOf(source);
+    if (key.isEmpty())
+    {
+        return {};
+    }
+    const QList<RecentSessionEntry> entries = List();
+    const auto entry = std::ranges::find_if(entries, [&](const RecentSessionEntry &candidate) {
+        return candidate.liveKey == key && !IsHeld(candidate.uuid);
+    });
+    return entry == entries.end() ? QString() : entry->uuid;
 }
 
 void SessionHistoryManager::Remove(const QString &uuid)
@@ -488,7 +545,7 @@ QString SessionHistoryManager::BuildLabel(const loglib::LogConfiguration &config
         return QStringLiteral("(no source)");
     }
 
-    const QString primary = QString::fromStdString(configuration.source->locators.front().path);
+    const QString primary = QString::fromStdString(MainLocatorOf(*configuration.source).path);
     // An address has no file name.
     QString primaryLabel;
     if (configuration.source->kind == loglib::SourceDescriptor::Kind::NetworkStream ||
@@ -505,7 +562,8 @@ QString SessionHistoryManager::BuildLabel(const loglib::LogConfiguration &config
         }
     }
     const auto extra = static_cast<int>(configuration.source->locators.size()) - 1;
-    if (extra <= 0)
+    // Which rotated files a followed file has changes while it is open.
+    if (extra <= 0 || configuration.source->follow)
     {
         return primaryLabel;
     }
@@ -518,7 +576,17 @@ RecentSessionEntry SessionHistoryManager::MakeEntryMetadata(const loglib::LogCon
     entry.label = BuildLabel(configuration);
     if (configuration.source.has_value() && !configuration.source->locators.empty())
     {
-        entry.primaryLocator = QString::fromStdString(configuration.source->locators.front().path);
+        const loglib::SourceDescriptor &source = *configuration.source;
+        if (source.kind == loglib::SourceDescriptor::Kind::NetworkStream)
+        {
+            entry.kind = RecentSessionEntry::Kind::NetworkStream;
+        }
+        else if (source.follow)
+        {
+            entry.kind = RecentSessionEntry::Kind::FollowedFile;
+        }
+        entry.liveKey = LiveKeyOf(configuration.source);
+        entry.primaryLocator = QString::fromStdString(MainLocatorOf(source).path);
         entry.fileCount = static_cast<int>(configuration.source->locators.size());
     }
     return entry;
@@ -755,6 +823,8 @@ QList<RecentSessionEntry> QSettingsRecentsIndexStorage::Read() const
         entry.primaryLocator = settings.value(EntryKey(i, QStringLiteral("primary"))).toString();
         entry.fileCount = settings.value(EntryKey(i, QStringLiteral("fileCount")), 0).toInt();
         entry.timestampMsEpoch = settings.value(EntryKey(i, QStringLiteral("ts")), 0).toLongLong();
+        entry.kind = KindOf(settings.value(EntryKey(i, QStringLiteral("kind")), 0).toInt());
+        entry.liveKey = settings.value(EntryKey(i, QStringLiteral("liveKey"))).toString();
         out.push_back(std::move(entry));
     }
     return out;
@@ -778,6 +848,8 @@ void QSettingsRecentsIndexStorage::Write(const QList<RecentSessionEntry> &entrie
         settings.setValue(EntryKey(i, QStringLiteral("primary")), e.primaryLocator);
         settings.setValue(EntryKey(i, QStringLiteral("fileCount")), e.fileCount);
         settings.setValue(EntryKey(i, QStringLiteral("ts")), e.timestampMsEpoch);
+        settings.setValue(EntryKey(i, QStringLiteral("kind")), static_cast<int>(e.kind));
+        settings.setValue(EntryKey(i, QStringLiteral("liveKey")), e.liveKey);
     }
     Sync(settings, "Write entries");
 

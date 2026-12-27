@@ -361,3 +361,16 @@ TEST_CASE(
     options.tls->privateKey = dir.Path() / "missing-key.pem";
     CHECK_THROWS_AS(TcpServerProducer(options), IoError);
 }
+
+TEST_CASE("A TLS server needs both a certificate and a key", "[tcp_server_producer_tls][tls][network]")
+{
+    const auto needsBoth = MessageMatches(ContainsSubstring("TLS needs a certificate chain and a private key"));
+
+    TcpServerProducer::Options withoutCertificate = TlsServerOptions();
+    withoutCertificate.tls->certificateChain.clear();
+    CHECK_THROWS_MATCHES(TcpServerProducer(withoutCertificate), IoError, needsBoth);
+
+    TcpServerProducer::Options withoutKey = TlsServerOptions();
+    withoutKey.tls->privateKey.clear();
+    CHECK_THROWS_MATCHES(TcpServerProducer(withoutKey), IoError, needsBoth);
+}

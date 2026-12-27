@@ -6,6 +6,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/input_files.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
@@ -37,6 +38,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <variant>
 
@@ -335,6 +337,8 @@ void LogSession::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int column
 
 LogSession::~LogSession()
 {
+    AssignAutoSaveUuid({});
+
     // Their workers use the models.
     delete mLoader;
     mLoader = nullptr;
@@ -354,30 +358,17 @@ LogSession::~LogSession()
     mAnchors = nullptr;
 }
 
-bool LogSession::SaveForRestart()
-{
-    if (!IsFileTail())
-    {
-        return SaveSnapshot(/*publishOpenWindow=*/false);
-    }
-    if (!CanPersistRestorableSnapshot())
-    {
-        return true;
-    }
-    // Not under the id that the session may have, because the history lists that one.
-    const QString uuid = mHistoryManager->WriteUnlistedSnapshot(BuildConfiguration());
-    if (uuid.isEmpty())
-    {
-        return false;
-    }
-    SetAutoSaveUuid(uuid);
-    return true;
-}
-
 bool LogSession::IsFileTail() const noexcept
 {
-    const bool isFile = mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File;
-    return isFile && (EffectiveTerminalMode() == Mode::LiveTail || !mLoader->FileToFollow().isEmpty());
+    return mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File &&
+           mCurrentSource->follow;
+}
+
+bool LogSession::HasLiveEntryToUpdate() const
+{
+    // An entry that the user removed from the history must not come back only because its tab closes.
+    return mHistoryManager != nullptr && (IsFileTail() || IsNetworkStream()) && !HasNoLog() &&
+           mHistoryManager->Contains(mAutoSaveUuid);
 }
 
 SessionCloseDecision LogSession::CloseDecision() const noexcept
@@ -390,11 +381,7 @@ SessionCloseDecision LogSession::CloseDecision() const noexcept
     {
         return SessionCloseDecision::Prompt;
     }
-    if (ShouldAutoSaveAfterStreaming(EffectiveTerminalMode()))
-    {
-        return SessionCloseDecision::Autosave;
-    }
-    return SessionCloseDecision::Prompt;
+    return loglib::CanReopen(mCurrentSource) ? SessionCloseDecision::Autosave : SessionCloseDecision::Prompt;
 }
 
 SessionSourceMode LogSession::SourceMode() const noexcept
@@ -521,9 +508,10 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
         mCurrentSource->kind == loglib::SourceDescriptor::Kind::File)
     {
         loglib::LogConfiguration named;
-        named.source = mCurrentSource;
+        // The name of a followed file must not change with every rotated file that loads before it.
+        named.source = mCurrentSource->follow ? SourceWithWaitingFiles() : *mCurrentSource;
         snapshot.shortLabel = SessionHistoryManager::BuildLabel(named);
-        snapshot.tooltip = QString::fromStdString(mCurrentSource->locators.front().path);
+        snapshot.tooltip = QString::fromStdString(MainLocatorOf(*named.source).path);
         snapshot.sourceLabel = snapshot.tooltip;
         if (snapshot.tooltip.isEmpty() && !mStreamingFileName.isEmpty())
         {
@@ -582,6 +570,32 @@ bool LogSession::IsBlank() const
     }
     const SessionPresentationSnapshot snapshot = PresentationSnapshot();
     return snapshot.operations == 0 && snapshot.rowCount == 0 && snapshot.errorCount == 0;
+}
+
+bool LogSession::HasNoLog() const
+{
+    return mModel->rowCount() == 0 && mMode == Mode::Idle &&
+           (!mCurrentSource.has_value() || mLastTerminalMode == Mode::Idle);
+}
+
+bool LogSession::IsNetworkStream() const noexcept
+{
+    return mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::NetworkStream;
+}
+
+bool LogSession::CanStartListening() const
+{
+    return IsNetworkStream() && mMode == Mode::Idle && mModel->rowCount() == 0;
+}
+
+void LogSession::SetListenError(QString error)
+{
+    if (mListenError == error)
+    {
+        return;
+    }
+    mListenError = std::move(error);
+    emit presentationChanged();
 }
 
 AnchorManager *LogSession::Anchors() const noexcept
@@ -729,12 +743,20 @@ void LogSession::ForgetSource()
     DetachAutoSaveUuid();
     mSortWaits = false;
     ResetFilters();
-    mAnchors->ClearAll();
-    ResetParseErrorLog();
     ResetCurrentSource();
     SetFallbackTabLabel({});
+    ForgetRows();
+}
+
+void LogSession::ForgetRows()
+{
+    mAnchors->ClearAll();
+    ResetParseErrorLog();
+    SetListenError({});
     ResetMode();
     ResetStreamingCountersAndFileName();
+    // The compiled filters refer to values of the rows that are gone.
+    CompileExpression();
 }
 
 void LogSession::AppendSimpleLeaf(loglib::FilterCondition condition)
@@ -938,15 +960,18 @@ loglib::LogConfiguration LogSession::BuildConfiguration()
     {
         return configuration;
     }
-    loglib::SourceDescriptor source = *mCurrentSource;
+    configuration.source = SourceWithWaitingFiles();
+    return configuration;
+}
+
+loglib::SourceDescriptor LogSession::SourceWithWaitingFiles() const
+{
+    // The callers have checked that there is a source.
+    loglib::SourceDescriptor source = mCurrentSource.value_or(loglib::SourceDescriptor());
     if (source.kind == loglib::SourceDescriptor::Kind::File)
     {
-        QStringList waiting = mLoader->WaitingFiles();
-        if (!mLoader->FileToFollow().isEmpty())
-        {
-            waiting.append(mLoader->FileToFollow());
-        }
-        for (const QString &file : std::as_const(waiting))
+        const QStringList waiting = mLoader->WaitingFiles();
+        for (const QString &file : waiting)
         {
             if (!loglib::ContainsPathKey(source, logapp::PathKeyOf(file)))
             {
@@ -954,8 +979,7 @@ loglib::LogConfiguration LogSession::BuildConfiguration()
             }
         }
     }
-    configuration.source = std::move(source);
-    return configuration;
+    return source;
 }
 
 bool LogSession::SavesColumnsOnly() const noexcept
@@ -985,14 +1009,19 @@ bool LogSession::SaveSnapshot(bool publishOpenWindow)
     {
         return false;
     }
-    mAutoSaveUuid = uuid;
+    AssignAutoSaveUuid(uuid);
     mAutoSaveUuidPublished = mAutoSaveUuidPublished || published;
     return true;
 }
 
 void LogSession::ContinueAutoSave(const QString &uuid)
 {
-    mAutoSaveUuid = uuid;
+    const bool isLive = IsFileTail() || IsNetworkStream();
+    if (isLive && uuid != mAutoSaveUuid && mHistoryManager != nullptr && mHistoryManager->IsHeld(uuid))
+    {
+        return;
+    }
+    AssignAutoSaveUuid(uuid);
     mAutoSaveUuidPublished = mHistoryManager != nullptr && mHistoryManager->Touch(uuid) &&
                              !RestorableSessionUuid().isEmpty() && mHistoryManager->AddOpenSession(uuid);
 }
@@ -1012,13 +1041,6 @@ void LogSession::SetMode(Mode mode)
     {
         ApplyDisplayOrder();
     }
-    emit presentationChanged();
-}
-
-void LogSession::MarkAsStoppedLiveTail()
-{
-    mMode = Mode::Idle;
-    mLastTerminalMode = Mode::LiveTail;
     emit presentationChanged();
 }
 
@@ -1209,6 +1231,14 @@ void LogSession::AddSourceFile(const std::string &path, const std::string &key)
     emit presentationChanged();
 }
 
+void LogSession::SetFollowsFile(bool follows)
+{
+    if (mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File)
+    {
+        mCurrentSource->follow = follows;
+    }
+}
+
 void LogSession::ApplyRotationHistoryPreference(bool enabled)
 {
     mDisableRotationHistoryOverride = false;
@@ -1264,6 +1294,14 @@ void LogSession::ReportFailedTail(const QString &path, const std::exception &err
         tr("Error Opening Log Stream"),
         MessagesAsParseErrors({"Failed to open '" + path.toStdString() + "' for streaming: " + error.what()})
     );
+}
+
+void LogSession::ReportFailedListener(const QString &address, const QString &reason)
+{
+    const QString message = tr("Failed to listen on %1: %2").arg(address, reason);
+    mAppLogger.warn(std::runtime_error(message.toStdString()), "opening the stream failed");
+    ReportErrors(tr("Error Opening Network Stream"), MessagesAsParseErrors({message.toStdString()}));
+    SetListenError(reason);
 }
 
 void LogSession::ShowStatus(const QString &message)
@@ -1341,9 +1379,19 @@ void LogSession::SetDisableRotationHistoryOverride(bool disable)
     emit presentationChanged();
 }
 
-void LogSession::SetAutoSaveUuid(QString uuid)
+void LogSession::SetAutoSaveUuid(const QString &uuid)
 {
-    mAutoSaveUuid = std::move(uuid);
+    AssignAutoSaveUuid(uuid);
+}
+
+void LogSession::AssignAutoSaveUuid(const QString &uuid)
+{
+    if (mHistoryManager != nullptr)
+    {
+        mHistoryManager->Hold(uuid);
+        mHistoryManager->Release(mAutoSaveUuid);
+    }
+    mAutoSaveUuid = uuid;
 }
 
 void LogSession::SetAutoSaveUuidPublished(bool published) noexcept
@@ -1362,31 +1410,8 @@ void LogSession::DetachAutoSaveUuid()
     {
         mHistoryManager->RemoveOpenSession(mAutoSaveUuid);
     }
-    mAutoSaveUuid.clear();
+    AssignAutoSaveUuid({});
     mAutoSaveUuidPublished = false;
-}
-
-bool LogSession::ShouldAutoSaveAfterStreaming(Mode justFinishedMode) const noexcept
-{
-    if (!loglib::HasLocators(mCurrentSource))
-    {
-        return false;
-    }
-    // HasLocators has checked that there is a source, which clang-tidy does not see.
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    const auto &source = *mCurrentSource;
-    if (source.kind != loglib::SourceDescriptor::Kind::File)
-    {
-        // The address of a stream is not something that can be opened again.
-        return false;
-    }
-    if (justFinishedMode == Mode::LiveTail)
-    {
-        // The rows of a live tail may not be in the file any more. Closing asks, while quitting still saves the
-        // session.
-        return false;
-    }
-    return true;
 }
 
 bool LogSession::CanPersistRestorableSnapshot() const noexcept
@@ -1395,16 +1420,7 @@ bool LogSession::CanPersistRestorableSnapshot() const noexcept
     {
         return false;
     }
-    if (!mCurrentSource.has_value())
-    {
-        return !mAutoSaveUuid.isEmpty();
-    }
-    const auto &source = *mCurrentSource;
-    if (source.kind != loglib::SourceDescriptor::Kind::File)
-    {
-        return false;
-    }
-    return !source.locators.empty();
+    return mCurrentSource.has_value() ? loglib::CanReopen(mCurrentSource) : !mAutoSaveUuid.isEmpty();
 }
 
 bool LogSession::ShouldAutoDetectRotationHistory() const
@@ -1427,25 +1443,8 @@ bool LogSession::EffectiveAutoDetectRotationHistory() const
 
 QString LogSession::RestorableSessionUuid() const noexcept
 {
-    if (mAutoSaveUuid.isEmpty())
-    {
-        return {};
-    }
-    if (!mCurrentSource.has_value())
-    {
-        // A saved configuration without a source brings back its columns.
-        return mAutoSaveUuid;
-    }
-    const auto &source = *mCurrentSource;
-    if (source.kind != loglib::SourceDescriptor::Kind::File)
-    {
-        return {};
-    }
-    if (source.locators.empty())
-    {
-        return {};
-    }
-    return mAutoSaveUuid;
+    // A saved configuration without a source brings back its columns.
+    return !mCurrentSource.has_value() || loglib::CanReopen(mCurrentSource) ? mAutoSaveUuid : QString();
 }
 
 int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetMicros) const

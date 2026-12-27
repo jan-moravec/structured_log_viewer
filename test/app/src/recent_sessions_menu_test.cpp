@@ -111,6 +111,36 @@ private slots:
         QCOMPARE(entry->toolTip(), QStringLiteral("/logs/one (+ 2 more)\n") + age);
     }
 
+    void TestALiveEntrySaysSo()
+    {
+        RecentSessionEntry entry;
+        entry.uuid = QStringLiteral("tail");
+        entry.label = QStringLiteral("app.log");
+        entry.primaryLocator = QStringLiteral("/logs/app.log");
+        entry.kind = RecentSessionEntry::Kind::FollowedFile;
+        entry.liveKey = QStringLiteral("file");
+        RecentSessionEntry stream = entry;
+        stream.uuid = QStringLiteral("stream");
+        stream.label = QStringLiteral("tcp://0.0.0.0:5514");
+        stream.primaryLocator = stream.label;
+        stream.kind = RecentSessionEntry::Kind::NetworkStream;
+        stream.liveKey = QStringLiteral("tcp");
+        // Two tabs followed the same file.
+        RecentSessionEntry older = entry;
+        older.uuid = QStringLiteral("older");
+        mStorage->Write({entry, stream, older});
+
+        QMenu menu;
+        const RecentSessionsMenu recent(&menu, mHistory.get());
+        emit menu.aboutToShow();
+        // Two entries, a separator and the command to clear them.
+        QCOMPARE(menu.actions().size(), 4);
+        QCOMPARE(menu.actions().at(0)->text(), QStringLiteral("app.log (live)"));
+        QCOMPARE(menu.actions().at(1)->text(), QStringLiteral("TCP 0.0.0.0:5514 (live)"));
+        QVERIFY(menu.actions().at(0)->toolTip().startsWith(QStringLiteral("/logs/app.log\n")));
+        QVERIFY(menu.actions().at(1)->toolTip().contains(QStringLiteral("Export Session Bundle")));
+    }
+
     void TestChoosingAndClearing()
     {
         Add(QStringLiteral("one"), std::chrono::seconds(1));

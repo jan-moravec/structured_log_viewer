@@ -4,10 +4,12 @@
 #include "application/cli_parser.hpp"
 #include "application/file_open_events.hpp"
 #include "models/log_model.hpp"
+#include "session/live_stream.hpp"
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
 #include "session/workspace_persistence.hpp"
+#include "settings/app_settings.hpp"
 #include "test_window.hpp"
 #include "window/session_archive.hpp"
 #include "window/session_opener.hpp"
@@ -124,6 +126,15 @@ private:
             file.write("{\"n\":" + QByteArray::number(row) + "}\n");
         }
         return file.fileName();
+    }
+
+    /** A stream that listens on a port that the system chooses. */
+    [[nodiscard]] static NetworkStreamConfig AnyLocalPort()
+    {
+        NetworkStreamConfig config;
+        config.protocol = NetworkStreamConfig::Protocol::Udp;
+        config.bindAddress = QStringLiteral("127.0.0.1");
+        return config;
     }
 
     /** What the program saved about its windows. */
@@ -335,6 +346,49 @@ private slots:
         QVERIFY(WaitForRows(Windows()[0]->activeSession(), 4));
         QVERIFY(WaitForRows(Windows()[1]->activeSession(), 5));
         QCOMPARE(mProgram->History().List().size(), 2);
+    }
+
+    /** A followed file and a stream are marked as open as soon as they start, because they have no end. */
+    void TestLiveSessionsComeBackAfterACrash()
+    {
+        Start();
+        const QString log = WriteLog(QStringLiteral("a.jsonl"), 3);
+        Windows().front()->activeSession()->Loader()->OpenLiveTail(log);
+        mProgram->OpenFiles({});
+        Windows().back()->Opener()->OpenNetworkStream(AnyLocalPort());
+        const QStringList open = mProgram->History().OpenSessions();
+        QCOMPARE(open.size(), 2);
+        mProgram.reset();
+        QSettingsRecentsIndexStorage().WriteOpenSessions(open);
+
+        Start();
+        QCOMPARE(Windows().size(), std::size_t{2});
+        const LogSession *const tail = Windows()[0]->activeSession();
+        QTRY_COMPARE_WITH_TIMEOUT(tail->Model()->rowCount(), 3, TIMEOUT_MS);
+        QVERIFY(tail->IsLiveTailSession());
+        QVERIFY(Windows()[1]->activeSession()->IsNetworkStream());
+        QVERIFY(Windows()[1]->activeSession()->Model()->IsStreamingActive());
+        QCOMPARE(mProgram->History().List().size(), 2);
+    }
+
+    void TestANetworkStreamListensAgainAtTheNextStart()
+    {
+        Start();
+        Windows().front()->Opener()->OpenNetworkStream(AnyLocalPort());
+        QuitAndStartAgain();
+        QVERIFY(Windows().front()->activeSession()->Model()->IsStreamingActive());
+        QCOMPARE(mProgram->History().List().size(), 1);
+
+        mProgram->Settings().SetListenAgainAtStart(false);
+        QuitAndStartAgain();
+        LogSession *const session = Windows().front()->activeSession();
+        QVERIFY(session->CanStartListening());
+        QVERIFY(session->ListenError().isEmpty());
+        // Quitting without having started it must not lose the address.
+        QuitAndStartAgain();
+        QVERIFY(Windows().front()->activeSession()->CanStartListening());
+        QVERIFY(Windows().front()->activeSession()->Loader()->StartListening());
+        QCOMPARE(mProgram->History().List().size(), 1);
     }
 
     void TestACrashWithVeryManySessionsBringsSomeBack()

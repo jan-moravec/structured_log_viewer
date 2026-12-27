@@ -419,6 +419,43 @@ TEST_CASE("slp query --save-columns omits session state", "[cli][session][e2e]")
     CHECK_FALSE(written.source.has_value());
 }
 
+TEST_CASE("slp query applies the session of a live source to the files it is given", "[cli][session][e2e]")
+{
+    loglib::LogConfiguration configuration = DetectedConfiguration();
+    configuration.view.expression = Query("level:error");
+    SECTION("a followed file")
+    {
+        configuration.source = loglib::SourceDescriptor{
+            .locators = {{.path = "/gone/app.log", .key = "/gone/app.log"}},
+            .follow = true,
+        };
+    }
+    SECTION("a network stream")
+    {
+        configuration.source = loglib::SourceDescriptor{
+            .kind = loglib::SourceDescriptor::Kind::NetworkStream,
+            .locators = {{.path = "tcp+tls://127.0.0.1:5514", .key = "tcp+tls://127.0.0.1:5514"}},
+            .listener = loglib::ListenerSettings{.detectFormat = true, .tls = loglib::ListenerTls{}},
+        };
+    }
+    const auto configPath = WriteConfig("live_source.json", configuration, loglib::SaveScope::Full);
+
+    const auto result = RunSlp({
+        "query",
+        "--tz",
+        "UTC",
+        "--template-dir",
+        EmptyTemplates(),
+        "--config",
+        configPath.string(),
+        "--count",
+        WriteLog().string(),
+    });
+    INFO(result.err);
+    REQUIRE(result.exitCode == 0);
+    CHECK(result.out == "2\n");
+}
+
 TEST_CASE("slp query save flags report write failure as exit 5", "[cli][session][e2e]")
 {
     const auto blocker = ScratchRoot() / "blocker";

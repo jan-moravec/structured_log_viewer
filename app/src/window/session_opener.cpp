@@ -5,6 +5,7 @@
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/log_warning.hpp"
 #include "support/qstring_path.hpp"
@@ -58,7 +59,7 @@ SessionOpener::Mode ModeFor(Qt::KeyboardModifiers modifiers)
     return modifiers.testFlag(Qt::ShiftModifier) ? SessionOpener::Mode::Replace : SessionOpener::Mode::Append;
 }
 
-/** Whether a tab has nothing that a new source would replace. A file that is still being opened is ignored. */
+/** Whether a tab has no source and no rows. A file that is still being opened is ignored. */
 bool HasNothingLoaded(const LogSession &session)
 {
     return !session.CurrentSource().has_value() && session.Model()->rowCount() == 0;
@@ -79,6 +80,25 @@ LogSession &SessionOpener::Session() const
 bool SessionOpener::IsTabEmpty() const
 {
     return HasNothingLoaded(Session()) && !Session().Loader()->IsOpeningFile();
+}
+
+bool SessionOpener::TakesStream() const
+{
+    return Session().HasNoLog() && !Session().Loader()->IsOpeningFile();
+}
+
+void SessionOpener::AskBeforeListening(loglib::LogConfiguration &session)
+{
+    if (session.source.has_value() && session.source->kind == loglib::SourceDescriptor::Kind::NetworkStream)
+    {
+        // A session without settings for the listener does not say its format reliably.
+        if (!session.source->listener.has_value())
+        {
+            const bool isDetected = session.source->format.format == loglib::LogFormat::Json;
+            session.source->listener = loglib::ListenerSettings{.detectFormat = isDetected};
+        }
+        session.source->listener->askBeforeStart = true;
+    }
 }
 
 void SessionOpener::SelectEmptyTab()
@@ -145,6 +165,8 @@ SessionOpener::Outcome SessionOpener::Open(const QStringList &files, Mode mode)
     {
         return Outcome::Cancelled;
     }
+    // If none of the logs can be opened, the session still names its own source.
+    AskBeforeListening(*configuration);
     Session().Loader()->ReplaceWithFiles(std::move(*configuration), path, input.logs);
     return Outcome::AppliedConfigurationToLogs;
 }
@@ -156,16 +178,21 @@ SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path
     {
         return Outcome::Failed;
     }
-    if (FileSourceOf(configuration->source) != nullptr)
+    if (const loglib::SourceDescriptor *const files = FileSourceOf(configuration->source); files != nullptr)
     {
         // A session of the logs that this tab shows only changes how they look, unless they are followed.
         const LogSession &session = Session();
         const bool hasRows = session.Model()->rowCount() > 0 || session.IsSessionActive();
-        const bool isLiveTail = session.EffectiveTerminalMode() == LogSession::Mode::LiveTail;
+        const bool isLiveTail = session.IsFileTail() || files->follow;
         if (!hasRows || isLiveTail || !NamesSameFiles(session.CurrentSource(), configuration->source))
         {
             return OpenSessionWithLogs(std::move(*configuration), path, mode);
         }
+    }
+    if (configuration->source.has_value() &&
+        configuration->source->kind == loglib::SourceDescriptor::Kind::NetworkStream)
+    {
+        return OpenSessionWithLogs(std::move(*configuration), path, mode);
     }
     if (Session().IsSessionActive())
     {
@@ -182,10 +209,12 @@ SessionOpener::Outcome SessionOpener::OpenSessionWithLogs(
     loglib::LogConfiguration session, const QString &path, Mode mode
 )
 {
-    if (!ConfirmNetworkFiles(*FileSourceOf(session.source)))
+    if (const loglib::SourceDescriptor *const files = FileSourceOf(session.source);
+        files != nullptr && !ConfirmNetworkFiles(*files))
     {
         return Outcome::Cancelled;
     }
+    AskBeforeListening(session);
     if (mode == Mode::Append)
     {
         OpenInEmptyTab(std::move(session), path);
@@ -281,7 +310,10 @@ void SessionOpener::ChooseFileToFollow()
         return;
     }
     remembered::RememberOpenFolderOf(file);
-    SelectEmptyTab();
+    if (!TakesStream())
+    {
+        mTabs->AddTab();
+    }
     Session().Loader()->OpenLiveTail(file);
 }
 
@@ -312,6 +344,7 @@ void SessionOpener::LoadConfiguration(const QString &path)
     const loglib::SourceDescriptor *const files = FileSourceOf(configuration->source);
     if ((files == nullptr || ConfirmNetworkFiles(*files)) && mArchive->PrepareClose(&Session()))
     {
+        AskBeforeListening(*configuration);
         OpenInThisTab(std::move(*configuration), path);
     }
 }
@@ -370,7 +403,16 @@ void SessionOpener::OpenLastSession(const QString &path)
     const QString name = file.completeBaseName();
     const bool isFromHistory = mServices.history != nullptr && !QUuid::fromString(name).isNull() &&
                                file.absoluteDir() == QDir(mServices.history->SessionsDir());
-    Session().Loader()->OpenSession(std::move(*session), path, isFromHistory ? name : QString());
+    if (!isFromHistory)
+    {
+        AskBeforeListening(*session);
+    }
+    Session().Loader()->OpenSession(
+        std::move(*session),
+        path,
+        isFromHistory ? name : QString(),
+        mServices.settings.ListenAgainAtStart() ? SessionLoader::Listening::Start : SessionLoader::Listening::Wait
+    );
 }
 
 void SessionOpener::OpenInEmptyTab(loglib::LogConfiguration session, const QString &path, const QString &uuid)
@@ -393,12 +435,7 @@ void SessionOpener::OpenInEmptyTab(loglib::LogConfiguration session, const QStri
 
 void SessionOpener::OpenInThisTab(loglib::LogConfiguration session, const QString &path, const QString &uuid)
 {
-    const bool wasStream = loglib::HasLocators(session.source) && FileSourceOf(session.source) == nullptr;
     Session().Loader()->OpenSession(std::move(session), path, uuid);
-    if (!wasStream)
-    {
-        return;
-    }
     if (Session().SavesColumnsOnly())
     {
         mServices.prompts.Show(
@@ -408,15 +445,7 @@ void SessionOpener::OpenInThisTab(loglib::LogConfiguration session, const QStrin
             tr("This saved session includes a stdin source; the columns and filters have been restored, but stdin "
                "cannot be reopened. Relaunch with `-` or `--stdin` to read from a new pipe.")
         );
-        return;
     }
-    mServices.prompts.Show(
-        mWindow,
-        UserPrompts::Severity::Information,
-        tr("Network Stream Session"),
-        tr("This session was a network stream; the columns and filters have been restored, but the producer must be "
-           "re-bound manually via 'Open Network Stream...'.")
-    );
 }
 
 bool SessionOpener::ConfirmNetworkFiles(const loglib::SourceDescriptor &source)
@@ -463,12 +492,53 @@ void SessionOpener::ChooseNetworkStream()
     }
 }
 
+void SessionOpener::ChangeAddress()
+{
+    const LogSession &session = Session();
+    if (!session.IsNetworkStream())
+    {
+        return;
+    }
+    NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
+    dialog.setWindowTitle(tr("Change Address"));
+    if (const std::optional<NetworkStreamConfig> config =
+            ListenerConfigOf(session.CurrentSource().value_or(loglib::SourceDescriptor()));
+        config.has_value())
+    {
+        dialog.ShowConfiguration(*config);
+    }
+    if (dialog.exec() != QDialog::Accepted)
+    {
+        return;
+    }
+    if (const int rows = session.Model()->rowCount(); rows > 0)
+    {
+        const UserPrompts::Answer answer = mServices.prompts.Ask(
+            mWindow,
+            {
+                .severity = UserPrompts::Severity::Warning,
+                .title = tr("Change Address"),
+                .text = tr("Changing the address removes the %n line(s) of this tab.", nullptr, rows),
+                .explanation =
+                    tr("The filters, the sorting and the highlight rules stay. To keep the lines, cancel "
+                       "and export the session as a bundle first."),
+                .accept = tr("Change Address"),
+            }
+        );
+        if (answer != UserPrompts::Answer::Accept)
+        {
+            return;
+        }
+    }
+    session.Loader()->Listen(dialog.Configuration());
+}
+
 void SessionOpener::OpenNetworkStream(
     const NetworkStreamDialog::Config &stream, std::optional<std::size_t> maxQueueBytes
 )
 {
     OpenLiveStream(
-        IsTabEmpty(),
+        TakesStream(),
         [&](const jspdlog::json_logger &logger) { return OpenNetworkListener(stream, maxQueueBytes, logger); },
         tr("Error Opening Network Stream"),
         tr("Failed to start network listener on %1:%2").arg(stream.bindAddress, QString::number(stream.port))
@@ -489,7 +559,7 @@ void SessionOpener::OpenStandardInput()
     }
     // At the start of the program, standard input replaces a file that is still being opened.
     const bool opened = OpenLiveStream(
-        HasNothingLoaded(Session()),
+        Session().HasNoLog(),
         [](const jspdlog::json_logger &logger) { return ::OpenStandardInput(logger); },
         tr("Error Opening Standard Input"),
         tr("Failed to attach to stdin")

@@ -250,6 +250,15 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         "Only applies to the primary instance on first launch with no command-line files."
     );
 
+    mListenAgainCheckBox = new QCheckBox("Listen again at start", this);
+    mListenAgainCheckBox->setObjectName(QStringLiteral("listenAgainAtStart"));
+    mListenAgainCheckBox->setToolTip(
+        "When enabled, the restored tabs of network streams listen on their addresses again at once. "
+        "Otherwise, they come back with their filters and a Start Listening button."
+    );
+    // Without a restored session there is no tab that could listen.
+    connect(mRestoreLastSessionCheckBox, &QCheckBox::toggled, mListenAgainCheckBox, &QWidget::setEnabled);
+
     mRecentSessionsMaxSpinBox = new QSpinBox(this);
     mRecentSessionsMaxSpinBox->setRange(
         AppSettings::LOWEST_MAX_RECENT_SESSIONS, AppSettings::HIGHEST_MAX_RECENT_SESSIONS
@@ -322,6 +331,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     auto *sessionGroup = new QGroupBox("Session History", this);
     auto *sessionLayout = new QVBoxLayout(sessionGroup);
     sessionLayout->addWidget(mRestoreLastSessionCheckBox);
+    sessionLayout->addWidget(mListenAgainCheckBox);
     sessionLayout->addWidget(new QLabel("Maximum Recent Sessions entries:"));
     sessionLayout->addWidget(mRecentSessionsMaxSpinBox);
 
@@ -394,6 +404,7 @@ void PreferencesEditor::Accept()
     mSettings.SetStreamNewestFirst(mStreamNewestFirstCheckBox->isChecked());
     mSettings.SetFileNewestFirst(mStaticNewestFirstCheckBox->isChecked());
     mSettings.SetRestoreLastSession(mRestoreLastSessionCheckBox->isChecked());
+    mSettings.SetListenAgainAtStart(mListenAgainCheckBox->isChecked());
     mSettings.SetMaxRecentSessions(mRecentSessionsMaxSpinBox->value());
 }
 
@@ -403,6 +414,8 @@ void PreferencesEditor::UpdateFields()
     mStreamNewestFirstCheckBox->setChecked(mSettings.StreamNewestFirst());
     mStaticNewestFirstCheckBox->setChecked(mSettings.FileNewestFirst());
     mRestoreLastSessionCheckBox->setChecked(mSettings.RestoreLastSession());
+    mListenAgainCheckBox->setChecked(mSettings.ListenAgainAtStart());
+    mListenAgainCheckBox->setEnabled(mSettings.RestoreLastSession());
     mRecentSessionsMaxSpinBox->setValue(mSettings.MaxRecentSessions());
     {
         // Filling in a value is not a change by the user.

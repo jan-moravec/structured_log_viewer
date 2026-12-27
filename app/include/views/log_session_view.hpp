@@ -293,6 +293,12 @@ signals:
     /** @brief Emitted when the progress strip's Cancel button is clicked. */
     void progressCancelRequested();
 
+    /** @brief The user wants the network stream of this tab to listen. */
+    void startListeningRequested();
+
+    /** @brief The user wants to change where the network stream of this tab listens. */
+    void changeAddressRequested();
+
 protected:
     void changeEvent(QEvent *event) override;
 
@@ -350,4 +356,13 @@ private:
 
     /** @brief Creates the progress strip on first use. */
     void EnsureProgressStrip();
+
+    /** @brief Shows a strip above the table while the session has a network stream that can be started. */
+    void UpdateListenStrip();
+
+    /** @brief Creates that strip on first use. */
+    void EnsureListenStrip();
+
+    QWidget *mListenStrip = nullptr;
+    QLabel *mListenLabel = nullptr;
 };

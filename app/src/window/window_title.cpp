@@ -1,6 +1,7 @@
 #include "window/window_title.hpp"
 
 #include "models/log_model.hpp"
+#include "session/input_files.hpp"
 #include "session/log_session.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -13,7 +14,7 @@
 namespace
 {
 
-/** Returns the path of the first file of a session, or an empty text if it does not show files. */
+/** Returns the path of the main file of a session, or an empty text if it does not show files. */
 QString FilePath(const LogSession &session)
 {
     const auto &source = session.CurrentSource();
@@ -21,7 +22,7 @@ QString FilePath(const LogSession &session)
     {
         return {};
     }
-    return QString::fromStdString(source->locators.front().path);
+    return QString::fromStdString(MainLocatorOf(*source).path);
 }
 
 /** Returns the name of the file, or the address or label of a stream. */

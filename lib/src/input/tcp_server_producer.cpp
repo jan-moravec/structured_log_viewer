@@ -348,6 +348,12 @@ asio::ssl::context BuildSslContext(const TcpServerProducer::TlsOptions &tls)
     {
         throw IoError("TcpServerProducer: requiring a client certificate needs a CA bundle to check it against");
     }
+    // On Windows, opening an empty path sets no error code, so the calls below would report success and the listener
+    // would start without a certificate.
+    if (tls.certificateChain.empty() || tls.privateKey.empty())
+    {
+        throw IoError("TcpServerProducer: TLS needs a certificate chain and a private key");
+    }
 
     asio::ssl::context ctx(asio::ssl::context::tls_server);
     // Disable the old, broken protocols. TLS 1.0 and TLS 1.1 are deprecated, and only TLS 1.2 and TLS 1.3 remain

@@ -2792,14 +2792,14 @@ private slots:
             changedSpy.count() >= 1, "OpenLogStream must flush the outgoing static session before resetting the model"
         );
 
-        // Static entry survives (rewritten with the latest state);
-        // the new live-tail session is intentionally not saved.
-        QCOMPARE(manager.List().size(), 1);
-        QCOMPARE(manager.List().front().uuid, staticUuid);
-
-        // Post-reset: pin cleared so a follow-up flush does not
-        // silently rewrite the static entry.
-        QVERIFY(wired->activeSession()->AutoSaveUuid().isEmpty());
+        // The static entry survives, and the followed file has an
+        // entry of its own, so a follow-up flush does not silently
+        // rewrite the static one.
+        const QString streamUuid = wired->activeSession()->AutoSaveUuid();
+        QVERIFY(!streamUuid.isEmpty());
+        QCOMPARE(manager.List().size(), 2);
+        QCOMPARE(manager.List().front().uuid, streamUuid);
+        QCOMPARE(manager.List().back().uuid, staticUuid);
     }
 };
 

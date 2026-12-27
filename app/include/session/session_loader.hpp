@@ -57,6 +57,15 @@ public:
         Leave,
     };
 
+    /** @brief Whether a saved network stream starts at once. */
+    enum class Listening
+    {
+        /** @brief Yes, unless the source says that the user has to agree first. */
+        Start,
+        /** @brief The user has to start it. */
+        Wait,
+    };
+
     /** @brief Creates the loader of a session, which also becomes its parent. The models must exist already. */
     explicit SessionLoader(LogSession &session);
     /** @brief Stops the worker that opens a file and waits for it. */
@@ -95,14 +104,24 @@ public:
     void ReplaceWithFiles(loglib::LogConfiguration configuration, const QString &path, const QStringList &files);
 
     /**
-     * @brief Replaces everything that is open with a saved session, and opens the files it names.
+     * @brief Replaces everything that is open with a saved session, and opens its source the same way as before.
      *
-     * A session that was a stream gets only its columns and its view back.
+     * Files are read again. A followed file is read as it is now and followed, together with its rotated files, which
+     * are looked up again if the session allows it. A network stream listens on its address again. Its rows are not
+     * saved, and neither are those of standard input, which cannot be opened again.
+     *
+     * If the source cannot be opened, the error is reported, and the session keeps its view and its source. Saving it
+     * and opening it later then tries again.
      *
      * @param path Where the session is saved, for messages.
      * @param uuid The id of the session in the history. The session is saved under it again. Empty if it has none.
      */
-    void OpenSession(loglib::LogConfiguration configuration, const QString &path, const QString &uuid = {});
+    void OpenSession(
+        loglib::LogConfiguration configuration,
+        const QString &path,
+        const QString &uuid = {},
+        Listening listening = Listening::Start
+    );
 
     /**
      * @brief Applies a configuration to the rows that are open.
@@ -114,26 +133,29 @@ public:
     void ApplyConfiguration(loglib::LogConfiguration configuration, const QString &path);
 
     /**
-     * @brief Follows a file in place of everything that is open.
+     * @brief Follows a file in place of everything that is open. A session without a log keeps its view.
      *
      * Its rotated files are loaded first. If the given file is itself a rotated one, the current file of its log is
      * followed.
      */
     void OpenLiveTail(const QString &file, RotatedHistory history = RotatedHistory::Add);
 
-    /**
-     * @brief Follows the file of a saved live tail again, with the saved view.
-     *
-     * The file may have been rotated since then, so its rotated files are looked up again if the session allows it. If
-     * the file cannot be opened, the error is reported, and the session keeps its view and its source. Saving it for
-     * another restart then tries again.
-     *
-     * @param path Where the session is saved, for messages.
-     */
-    void ContinueLiveTail(loglib::LogConfiguration configuration, const QString &path);
-
-    /** @brief Shows an opened stream in place of everything that is open. */
+    /** @brief Shows an opened stream in place of everything that is open. A session without a log keeps its view. */
     void OpenLiveStream(LiveStream stream);
+
+    /**
+     * @brief Listens on an address in place of the network stream of this session.
+     *
+     * The columns, the filters, the sort and the highlight rules stay, and the rows are removed. The old listener stops
+     * first, so the new one can use the same port. If listening fails, the error is reported, and the session keeps the
+     * new address, so that the user can correct it or try again.
+     *
+     * @return Whether the session listens now.
+     */
+    bool Listen(const NetworkStreamConfig &config);
+
+    /** @brief Listens on the address of this session again. Returns whether that worked, as Listen does. */
+    bool StartListening();
 
     /** @brief The file that is followed as soon as its rotated files are loaded. Otherwise empty. */
     [[nodiscard]] const QString &FileToFollow() const noexcept
@@ -235,6 +257,12 @@ private:
     /** @brief Adds files to those that are open or waiting, and starts to open them if nothing else is loading. */
     void Enqueue(const QStringList &files, RotatedHistory history);
 
+    /** @brief Stops everything that runs in this session and removes its rows. The session still describes them. */
+    void RemoveRows();
+
+    /** @brief Follows the file of the saved session that was just applied. */
+    void ContinueLiveTail();
+
     /** @brief Resets the session and gives it a configuration. */
     void StartWithConfiguration(loglib::LogConfiguration configuration, const QString &path, bool rowsFollow);
 
@@ -253,7 +281,11 @@ private:
     /** @brief Remembers how to undo the rotated files that were added. */
     void RememberRotatedFiles(QStringList original, bool wasLiveTail);
 
-    /** @brief Saves the session and resets it, because a stream named next replaces it. */
+    /**
+     * @brief Saves the session and resets it, because a stream named next replaces it.
+     *
+     * If the session has no log, it keeps its columns and its view for the stream.
+     */
     void LeaveCurrentSource(const QString &next);
 
     /** @brief Starts the worker that opens a file. */
@@ -286,7 +318,7 @@ private:
     /** @brief Follows the file that waited for its rotated files. */
     void FollowWaitingFile();
 
-    /** @brief Starts a live stream. The session already describes its source. */
+    /** @brief Starts a live stream and saves the session. The session already describes its source. */
     void StartLiveStream(LiveStream stream);
 
     /** @brief Settles the session after the last source ended. */

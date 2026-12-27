@@ -4,6 +4,7 @@
 #include "session/log_session_presentation.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/qstring_path.hpp"
 #include "support/user_prompts.hpp"
@@ -24,12 +25,11 @@
 namespace
 {
 
-/** Whether a session can be opened again from what was saved about it. */
-bool CanReopen(const logapp::persistence::WorkspaceTab &tab)
+/** Whether something was saved about the session of a tab. */
+bool WasSaved(const logapp::persistence::WorkspaceTab &tab)
 {
-    const bool hasFiles = tab.sourceMode != SessionSourceMode::Empty && tab.sourceMode != SessionSourceMode::Network &&
-                          tab.sourceMode != SessionSourceMode::Stdin;
-    return tab.restorePolicy != logapp::persistence::RestorePolicy::Skip && !tab.sessionUuid.isEmpty() && hasFiles;
+    const bool hasSource = tab.sourceMode != SessionSourceMode::Empty && tab.sourceMode != SessionSourceMode::Stdin;
+    return tab.restorePolicy != logapp::persistence::RestorePolicy::Skip && !tab.sessionUuid.isEmpty() && hasSource;
 }
 
 void RestoreNames(LogSession &session, const logapp::persistence::WorkspaceTab &tab)
@@ -60,6 +60,11 @@ bool SessionArchive::PrepareClose(LogSession *session)
     switch (session->CloseDecision())
     {
     case SessionCloseDecision::Silent:
+        if (session->HasLiveEntryToUpdate())
+        {
+            // The user changed nothing, so it does not matter much if this fails.
+            static_cast<void>(session->SaveSnapshot(/*publishOpenWindow=*/false));
+        }
         break;
     case SessionCloseDecision::Autosave:
         mayClose = session->SaveSnapshot(/*publishOpenWindow=*/false);
@@ -93,7 +98,21 @@ bool SessionArchive::PrepareCloseAll()
 
 QString SessionArchive::CloseExplanation(const LogSession &session)
 {
-    if (session.ShouldAutoSaveAfterStreaming(session.SessionMode()))
+    if (session.IsFileTail())
+    {
+        return tr(
+            "Save writes the columns, the filters and the highlights, and which file to follow. The lines are read "
+            "from the file again when the session is opened."
+        );
+    }
+    if (session.IsNetworkStream())
+    {
+        return tr(
+            "Save writes the columns, the filters and the highlights, and where to listen. The lines are not "
+            "saved. To keep them, export the session as a bundle."
+        );
+    }
+    if (loglib::CanReopen(session.CurrentSource()))
     {
         return {};
     }
@@ -104,10 +123,7 @@ QString SessionArchive::CloseExplanation(const LogSession &session)
             "cannot be read again."
         );
     }
-    return tr(
-        "Save writes session settings such as columns, filters, and highlights. "
-        "The source connection and retained rows are not included."
-    );
+    return tr("Save writes session settings such as columns, filters, and highlights.");
 }
 
 bool SessionArchive::AskBeforeClose(LogSession *session)
@@ -222,7 +238,7 @@ void SessionArchive::SaveForRestart()
 {
     for (LogSession *const session : mTabs->Sessions())
     {
-        static_cast<void>(session->SaveForRestart());
+        static_cast<void>(session->SaveSnapshot(/*publishOpenWindow=*/false));
     }
 }
 
@@ -230,9 +246,9 @@ void SessionArchive::SaveOnClose()
 {
     for (LogSession *const session : mTabs->Sessions())
     {
-        if (session->IsFileTail() || session->ShouldAutoSaveAfterStreaming(session->EffectiveTerminalMode()))
+        if (loglib::CanReopen(session->CurrentSource()))
         {
-            static_cast<void>(session->SaveForRestart());
+            static_cast<void>(session->SaveSnapshot(/*publishOpenWindow=*/false));
         }
     }
 }
@@ -262,7 +278,7 @@ QStringList SessionArchive::RestoreTabs(
         LogSession *const session = i == 0 ? mTabs->SessionAt(0) : mTabs->AddTab(/*select=*/false);
         // Without a source the tab stays empty, but it keeps its name.
         RestoreNames(*session, tabs[i]);
-        if (!CanReopen(tabs[i]))
+        if (!WasSaved(tabs[i]))
         {
             continue;
         }
@@ -292,14 +308,17 @@ QString SessionArchive::RestoreTab(
     try
     {
         loglib::LogConfiguration saved = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
-        if (tab.sourceMode == SessionSourceMode::LiveTailFile)
+        if (tab.sourceMode == SessionSourceMode::LiveTailFile && saved.source.has_value())
         {
-            session.Loader()->ContinueLiveTail(std::move(saved), path);
+            // Saved windows can know this although the session does not say it.
+            saved.source->follow = true;
         }
-        else
-        {
-            session.Loader()->OpenSession(std::move(saved), path, tab.sessionUuid);
-        }
+        session.Loader()->OpenSession(
+            std::move(saved),
+            path,
+            tab.sessionUuid,
+            mServices.settings.ListenAgainAtStart() ? SessionLoader::Listening::Start : SessionLoader::Listening::Wait
+        );
     }
     catch (const std::exception &error)
     {

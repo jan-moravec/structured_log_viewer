@@ -3704,6 +3704,34 @@ private slots:
         QTRY_VERIFY(!editor->isVisible());
     }
 
+    /** Without a restored session there is no tab that could listen, so the second choice depends on the first. */
+    void TestPreferencesEditorOffersToListenAgain()
+    {
+        const auto restore = qScopeGuard([] {
+            TestSettings().SetRestoreLastSession(true);
+            TestSettings().SetListenAgainAtStart(true);
+        });
+        auto *const editor = mWindow->findChild<PreferencesEditor *>();
+        QVERIFY(editor != nullptr);
+        editor->UpdateFields();
+        auto *const listenAgain = editor->findChild<QCheckBox *>(QStringLiteral("listenAgainAtStart"));
+        QVERIFY(listenAgain != nullptr);
+        QVERIFY(listenAgain->isChecked() && listenAgain->isEnabled());
+        listenAgain->setChecked(false);
+        for (QPushButton *const button : editor->findChildren<QPushButton *>())
+        {
+            if (button->text() == QStringLiteral("Ok"))
+            {
+                button->click();
+            }
+        }
+        QVERIFY(!TestSettings().ListenAgainAtStart());
+
+        TestSettings().SetRestoreLastSession(false);
+        editor->UpdateFields();
+        QVERIFY(!listenAgain->isEnabled());
+    }
+
     // Live preview + rollback: toggling Preferences checkboxes
     // updates the model + theme immediately, and Cancel/X-close
     // rewinds to the pre-dialog state.

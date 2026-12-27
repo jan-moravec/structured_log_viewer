@@ -320,6 +320,42 @@ template <> struct glz::meta<loglib::SourceLocator>
     static constexpr auto value = object("path", &T::path, "key", &T::key);
 };
 
+template <> struct glz::meta<loglib::ListenerTls> : loglib::internal::AllKeysOptional
+{
+    using T = loglib::ListenerTls;
+    static constexpr auto value = object(
+        "certificateChain",
+        &T::certificateChain,
+        "privateKey",
+        &T::privateKey,
+        "caBundle",
+        &T::caBundle,
+        "requireClientCertificate",
+        &T::requireClientCertificate
+    );
+};
+
+template <> struct glz::meta<loglib::ListenerSettings> : loglib::internal::AllKeysOptional
+{
+    using T = loglib::ListenerSettings;
+
+    static constexpr auto readAskBeforeStart = [](T &self, bool value) { self.askBeforeStart = value; };
+    static constexpr auto writeAskBeforeStart = [](const T &self) {
+        return self.askBeforeStart ? std::optional<bool>(true) : std::nullopt;
+    };
+
+    static constexpr auto value = object(
+        "detectFormat",
+        &T::detectFormat,
+        "maxClients",
+        &T::maxClients,
+        "tls",
+        &T::tls,
+        "askBeforeStart",
+        glz::custom<readAskBeforeStart, writeAskBeforeStart>
+    );
+};
+
 /**
  * @brief The saved field names of the nested types are listed explicitly. Renaming a member then fails to compile and
  * cannot silently change the saved format.
@@ -327,6 +363,13 @@ template <> struct glz::meta<loglib::SourceLocator>
 template <> struct glz::meta<loglib::SourceDescriptor> : loglib::internal::AllKeysOptional
 {
     using T = loglib::SourceDescriptor;
+
+    /** @brief Only a followed file has the key, so that a program that does not know it can read all other sessions. */
+    static constexpr auto readFollow = [](T &self, bool value) { self.follow = value; };
+    static constexpr auto writeFollow = [](const T &self) {
+        return self.follow ? std::optional<bool>(true) : std::nullopt;
+    };
+
     static constexpr auto value = object(
         "kind",
         &T::kind,
@@ -335,7 +378,11 @@ template <> struct glz::meta<loglib::SourceDescriptor> : loglib::internal::AllKe
         "locators",
         &T::locators,
         "followRotationSiblings",
-        &T::followRotationSiblings
+        &T::followRotationSiblings,
+        "follow",
+        glz::custom<readFollow, writeFollow>,
+        "listener",
+        &T::listener
     );
 };
 

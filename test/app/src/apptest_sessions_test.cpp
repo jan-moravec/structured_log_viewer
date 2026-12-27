@@ -2618,10 +2618,9 @@ private slots:
         QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
     }
 
-    // `ShouldAutoSaveSession` filters out live-tail / network-
-    // stream sessions: they can't be rebound from a JSON snapshot,
-    // so saving them would create entries that never reopen.
-    void TestAutoSaveSkipsLiveTailAndNetworkStreamSessions()
+    // Recent Sessions lists every session whose source can be
+    // opened again, and no other.
+    void TestClosingListsEverySourceThatCanBeOpenedAgain()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
@@ -2630,14 +2629,14 @@ private slots:
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
 
-        // Case A: live-tail on a File source. A plain kind check
-        // would let it through; the gate must also see `LiveTail`.
+        // Case A: a followed file.
         {
             auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
             wired->activeSession()->SetCurrentSource(
                 loglib::SourceDescriptor{
                     .kind = loglib::SourceDescriptor::Kind::File,
                     .locators = {{.path = "/tmp/live.log", .key = "/tmp/live.log"}},
+                    .follow = true,
                 }
             );
             wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
@@ -2645,12 +2644,11 @@ private slots:
             wired->close();
             QCoreApplication::processEvents();
 
-            QVERIFY2(
-                manager.List().isEmpty(), "closeEvent must not auto-save a live-tail session into Recent Sessions"
-            );
+            QCOMPARE(manager.List().size(), 1);
+            QCOMPARE(manager.List().front().kind, RecentSessionEntry::Kind::FollowedFile);
         }
 
-        // Case B: NetworkStream source -- not re-bindable.
+        // Case B: a network stream.
         {
             auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
             wired->activeSession()->SetCurrentSource(
@@ -2664,16 +2662,31 @@ private slots:
             wired->close();
             QCoreApplication::processEvents();
 
-            QVERIFY2(
-                manager.List().isEmpty(), "closeEvent must not auto-save a network-stream session into Recent Sessions"
+            QCOMPARE(manager.List().size(), 2);
+            QCOMPARE(manager.List().front().kind, RecentSessionEntry::Kind::NetworkStream);
+        }
+
+        // Case C: standard input, whose other end is gone.
+        {
+            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            wired->activeSession()->SetCurrentSource(
+                loglib::SourceDescriptor{
+                    .kind = loglib::SourceDescriptor::Kind::Stdin,
+                    .locators = {{.path = "<stdin>", .key = "<stdin>"}},
+                }
             );
+            wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
+
+            wired->close();
+            QCoreApplication::processEvents();
+
+            QCOMPARE(manager.List().size(), 2);
         }
     }
 
-    // `RestoreLastSessionFromPath` must not stream a NetworkStream
-    // URI as a static file. Restore succeeds (columns / filters
-    // installed) but no streaming attempt is made.
-    void TestRestoreLastSessionSkipsNetworkStreamSource()
+    // The address of a network stream is not the name of a file.
+    // The restored session listens on it.
+    void TestRestoreLastSessionListensOnTheAddressOfANetworkStream()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
@@ -2682,8 +2695,6 @@ private slots:
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
 
-        // Hand-craft a NetworkStream session JSON (legacy: older
-        // builds auto-saved streams before the gate landed).
         const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString jsonPath = manager.PathForUuid(uuid);
         QDir().mkpath(QFileInfo(jsonPath).absolutePath());
@@ -2696,24 +2707,18 @@ private slots:
         }
         builder.source = (loglib::SourceDescriptor{
             .kind = loglib::SourceDescriptor::Kind::NetworkStream,
-            .locators = {{.path = "tcp://127.0.0.1:5170", .key = "tcp://127.0.0.1:5170"}},
+            .locators = {{.path = "tcp://127.0.0.1:0", .key = "tcp://127.0.0.1:0"}},
         });
         loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
         QVERIFY(QFileInfo::exists(jsonPath));
 
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
-        // No streaming attempt -- `finishedSpy` must stay at 0.
-        const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         wired->Opener()->OpenLastSession(jsonPath);
-        // Pump the event loop briefly.
-        for (int i = 0; i < 5; ++i)
-        {
-            QCoreApplication::processEvents();
-        }
+        QCoreApplication::processEvents();
 
-        QCOMPARE(finishedSpy.count(), 0);
-        // uuid still pinned so future saves update this entry.
+        QVERIFY(TestPrompts().Messages().isEmpty());
+        QVERIFY(wired->activeSession()->Model()->IsStreamingActive());
         QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
     }
 
@@ -2816,12 +2821,10 @@ private slots:
         QVERIFY2(!openSet.contains(uuid), "external uuid-shaped JSON must not be published into openWindowsAtQuit");
     }
 
-    // Non-File source kinds (NetworkStream today) must not publish
-    // into `openWindowsAtQuit`. The recents index still owns the
-    // entry (Touch / manual rebind work) but fan-restore must skip
-    // it; otherwise every launch resurrects a "re-bind manually"
-    // popup loop.
-    void TestRestoreLastSessionDoesNotPublishNetworkStreamUuid()
+    // A session of standard input must not publish into
+    // `openWindowsAtQuit`, because the other end of the pipe is gone
+    // at the next start.
+    void TestRestoreLastSessionDoesNotPublishTheUuidOfStandardInput()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
@@ -2834,8 +2837,8 @@ private slots:
         // it, `Touch` would short-circuit and mask the gate.
         loglib::LogConfiguration cfg;
         cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::NetworkStream,
-            .locators = {{.path = "tcp://127.0.0.1:5170", .key = "tcp://127.0.0.1:5170"}},
+            .kind = loglib::SourceDescriptor::Kind::Stdin,
+            .locators = {{.path = "<stdin>", .key = "<stdin>"}},
         };
         const QString uuid = manager.WriteSnapshot(cfg);
         QVERIFY(!uuid.isEmpty());
@@ -2847,18 +2850,21 @@ private slots:
         wired->Opener()->OpenLastSession(jsonPath);
         QCoreApplication::processEvents();
 
-        // Window owns the uuid (so a manual rebind updates the
-        // same entry), but the restorability predicate hides it.
+        // The window owns the uuid, but the session cannot be
+        // restored.
         QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
         QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
 
         const QStringList openSet = manager.OpenSessions();
-        QVERIFY2(!openSet.contains(uuid), "NetworkStream uuid must not be published into openWindowsAtQuit on restore");
+        QVERIFY2(
+            !openSet.contains(uuid),
+            "the uuid of standard input must not be published into openWindowsAtQuit on restore"
+        );
     }
 
     // Companion: same invariant for the menu reopen path
     // (`OpenRecentSession(uuid)`).
-    void TestOpenRecentSessionDoesNotPublishNetworkStreamUuid()
+    void TestOpenRecentSessionDoesNotPublishTheUuidOfStandardInput()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
@@ -2869,17 +2875,14 @@ private slots:
 
         loglib::LogConfiguration cfg;
         cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::NetworkStream,
-            .locators = {{.path = "tcp://127.0.0.1:5171", .key = "tcp://127.0.0.1:5171"}},
+            .kind = loglib::SourceDescriptor::Kind::Stdin,
+            .locators = {{.path = "<stdin>", .key = "<stdin>"}},
         };
         const QString uuid = manager.WriteSnapshot(cfg);
         QVERIFY(!uuid.isEmpty());
         QVERIFY(QFileInfo::exists(manager.PathForUuid(uuid)));
 
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-        // Suppress the non-File source modal so the offscreen
-        // runner doesn't hang.
-
         wired->Opener()->OpenRecent(uuid);
         QCoreApplication::processEvents();
 
@@ -2887,7 +2890,9 @@ private slots:
         QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
 
         const QStringList openSet = manager.OpenSessions();
-        QVERIFY2(!openSet.contains(uuid), "NetworkStream uuid must not be published into openWindowsAtQuit on reopen");
+        QVERIFY2(
+            !openSet.contains(uuid), "the uuid of standard input must not be published into openWindowsAtQuit on reopen"
+        );
     }
 
     // -------------------------------------------------------------------------

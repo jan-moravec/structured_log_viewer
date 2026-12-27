@@ -174,7 +174,9 @@ void LogSessionView::Initialise(ThemeControl *theme)
     }
     if (mSession != nullptr)
     {
-        mTableView->SetStartCardCondition([session = mSession] { return session != nullptr && session->IsBlank(); });
+        mTableView->SetStartCardCondition([session = mSession] {
+            return session != nullptr && session->IsBlank() && !session->CanStartListening();
+        });
         // The header would sort the table again if it reported the change, although the rows are sorted already.
         connect(mSession, &LogSession::sortRestored, this, [this] {
             QHeaderView *const header = mTableView->horizontalHeader();
@@ -183,6 +185,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
             header->setSortIndicator(filter->SortColumn(), filter->SortOrder());
         });
         connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
+        connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
         // Opening a log without valid rows changes no rows, so nothing else would repaint the table.
         connect(mSession, &LogSession::presentationChanged, mTableView, [table = mTableView] {
             if (table->model() == nullptr || table->model()->rowCount() == 0)
@@ -1115,6 +1118,57 @@ void LogSessionView::EnsureProgressStrip()
     {
         mLayout->addWidget(mProgressStrip, 0);
     }
+}
+
+void LogSessionView::UpdateListenStrip()
+{
+    if (mSession == nullptr || !mSession->CanStartListening())
+    {
+        if (mListenStrip != nullptr)
+        {
+            mListenStrip->hide();
+        }
+        return;
+    }
+    EnsureListenStrip();
+    const QString address = mSession->PresentationSnapshot().sourceLabel;
+    const QString &error = mSession->ListenError();
+    mListenLabel->setText(
+        error.isEmpty() ? tr("This tab is not listening on %1.").arg(address)
+                        : tr("Could not listen on %1: %2").arg(address, error)
+    );
+    mListenStrip->show();
+}
+
+void LogSessionView::EnsureListenStrip()
+{
+    if (mListenStrip != nullptr)
+    {
+        return;
+    }
+    mListenStrip = new QWidget(this);
+    mListenStrip->setObjectName(QStringLiteral("listenStrip"));
+    mListenLabel = new QLabel(mListenStrip);
+    mListenLabel->setObjectName(QStringLiteral("listenLabel"));
+    // The text can come from a file.
+    mListenLabel->setTextFormat(Qt::PlainText);
+    mListenLabel->setWordWrap(true);
+    auto *const start = new QPushButton(tr("Start Listening"), mListenStrip);
+    start->setObjectName(QStringLiteral("startListeningButton"));
+    auto *const change = new QPushButton(tr("Change Address..."), mListenStrip);
+    change->setObjectName(QStringLiteral("changeAddressButton"));
+    connect(start, &QPushButton::clicked, this, &LogSessionView::startListeningRequested);
+    connect(change, &QPushButton::clicked, this, &LogSessionView::changeAddressRequested);
+
+    auto *const layout = new QHBoxLayout(mListenStrip);
+    layout->setContentsMargins(
+        PROGRESS_STRIP_MARGIN_H, PROGRESS_STRIP_MARGIN_V, PROGRESS_STRIP_MARGIN_H, PROGRESS_STRIP_MARGIN_V
+    );
+    layout->setSpacing(PROGRESS_STRIP_SPACING);
+    layout->addWidget(mListenLabel, 1);
+    layout->addWidget(start);
+    layout->addWidget(change);
+    mLayout->insertWidget(0, mListenStrip);
 }
 
 void LogSessionView::ShowOperationProgress(const QString &label, int percent)

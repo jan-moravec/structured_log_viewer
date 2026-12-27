@@ -95,8 +95,8 @@ public:
     /**
      * @brief Tells whether this session may be closed or replaced without asking the user.
      *
-     * Unsaved filters of a session that is saved on its own do not need a question. Changes in the open highlight rules
-     * editor always do, because the saved session does not contain them.
+     * Unsaved filters do not need a question if the source can be opened again, because the session is then saved on
+     * its own. Changes in the open highlight rules editor always do, because the saved session does not contain them.
      */
     [[nodiscard]] SessionCloseDecision CloseDecision() const noexcept;
 
@@ -124,6 +124,28 @@ public:
      * does a source that a loaded configuration names but that was not opened, even though both give the tab a name.
      */
     [[nodiscard]] bool IsBlank() const;
+
+    /**
+     * @brief Whether no log was opened here yet, or none that is still described.
+     *
+     * The session may have columns, filters and a source, which then come from a configuration. A stream that opens
+     * here keeps them.
+     */
+    [[nodiscard]] bool HasNoLog() const;
+
+    /** @brief Whether the source is a network stream, which may be running or not. */
+    [[nodiscard]] bool IsNetworkStream() const noexcept;
+
+    /** @brief Whether the session names a network stream that does not run and has no rows, so it can be started. */
+    [[nodiscard]] bool CanStartListening() const;
+
+    /** @brief Why listening failed the last time. Empty if it did not. */
+    [[nodiscard]] const QString &ListenError() const noexcept
+    {
+        return mListenError;
+    }
+
+    void SetListenError(QString error);
 
     [[nodiscard]] AnchorManager *Anchors() const noexcept;
     [[nodiscard]] HighlightRuleSet *Highlights() const noexcept;
@@ -217,6 +239,14 @@ public:
      * SessionLoader calls it after it removed the rows. Use SessionLoader::ResetForNewSource instead.
      */
     void ForgetSource();
+
+    /**
+     * @brief Forgets everything that belongs to the rows. The source, the columns and the whole view stay, and the
+     * filters are applied to the next rows.
+     *
+     * SessionLoader calls it after it removed the rows.
+     */
+    void ForgetRows();
 
     /** @brief The filters of the Filters menu by their id. SimpleLeafOrder has their order. */
     [[nodiscard]] const std::unordered_map<std::string, loglib::FilterCondition> &SimpleLeaves() const noexcept
@@ -318,17 +348,17 @@ public:
      */
     void SaveToFile(const QString &path, loglib::SaveScope scope);
 
-    /**
-     * @brief Saves this session when the program ends, so that the next start can restore it.
-     *
-     * A followed file is saved without an entry in the history. Everything else is saved as by SaveSnapshot.
-     */
-    [[nodiscard]] bool SaveForRestart();
-
     /** @brief Whether this session follows a file, will do so after its rotated files, or did so until it stopped. */
     [[nodiscard]] bool IsFileTail() const noexcept;
 
-    /** @brief Saves this session under an id that the history already has, and restores it at the next start. */
+    /** @brief Whether the entry of a live source is out of date, because its columns are only known while it runs. */
+    [[nodiscard]] bool HasLiveEntryToUpdate() const;
+
+    /**
+     * @brief Saves this session under an id that the history already has, and restores it at the next start.
+     *
+     * If another session is open under the id, a live source gets an entry of its own when it is saved.
+     */
     void ContinueAutoSave(const QString &uuid);
 
     [[nodiscard]] Mode SessionMode() const noexcept
@@ -349,9 +379,6 @@ public:
     {
         return (mMode != Mode::Idle) ? mMode : mLastTerminalMode;
     }
-
-    /** @brief Makes the session count as a stopped live tail, although its file could not be followed. */
-    void MarkAsStoppedLiveTail();
 
     /** @brief Whether rows are arriving or may still arrive. */
     [[nodiscard]] bool IsSessionActive() const noexcept
@@ -489,6 +516,13 @@ public:
     void AddSourceFile(const std::string &path, const std::string &key);
 
     /**
+     * @brief Sets whether the last file of the source is followed, now or when the session is opened again.
+     *
+     * Does nothing when the source is not a set of files.
+     */
+    void SetFollowsFile(bool follows);
+
+    /**
      * @brief Takes over the preference to follow rotated siblings after the user changed it.
      *
      * This also ends the opt-out from the command line, because the user made a newer choice. The session calls it when
@@ -507,6 +541,9 @@ public:
 
     /** @brief Reports that a file could not be followed. */
     void ReportFailedTail(const QString &path, const std::exception &error);
+
+    /** @brief Reports that the program could not listen on an address, and keeps the reason as ListenError. */
+    void ReportFailedListener(const QString &address, const QString &reason);
 
     /** @brief Shows a message in the status bar, by emitting statusMessage. */
     void ShowStatus(const QString &message);
@@ -631,7 +668,7 @@ public:
         return mAutoSaveUuidPublished;
     }
 
-    void SetAutoSaveUuid(QString uuid);
+    void SetAutoSaveUuid(const QString &uuid);
 
     void SetAutoSaveUuidPublished(bool published) noexcept;
 
@@ -641,23 +678,15 @@ public:
     /**
      * @brief The id for restoring this session at the next start, or an empty string if that is not possible.
      *
-     * Files can be restored, and so can a configuration without a source. A stream cannot.
+     * Everything but standard input can be restored, also a configuration without a source.
      */
     [[nodiscard]] QString RestorableSessionUuid() const noexcept;
 
     /**
-     * @brief Whether a session that ended in this mode is saved on its own instead of asking the user.
-     *
-     * Only files that were read once qualify. A followed file can be restored after quitting, but closing its tab still
-     * asks, because its rows may be gone.
-     */
-    [[nodiscard]] bool ShouldAutoSaveAfterStreaming(Mode justFinishedMode) const noexcept;
-
-    /**
      * @brief Whether this session can be saved for a later restore.
      *
-     * That needs a history and a file as the source, which may also be a followed one. Without a source, the session
-     * must have been saved before.
+     * That needs a history and a source that can be opened again. Without a source, the session must have been saved
+     * before.
      */
     [[nodiscard]] bool CanPersistRestorableSnapshot() const noexcept;
 
@@ -834,6 +863,12 @@ private:
     /** @brief Removes a condition from the ones the Filters menu lists. */
     void EraseSimpleLeaf(const std::string &id);
 
+    /** @brief The source with the files that are not loaded yet. The session needs one. */
+    [[nodiscard]] loglib::SourceDescriptor SourceWithWaitingFiles() const;
+
+    /** @brief Changes the id, and tells the history which one is in use. */
+    void AssignAutoSaveUuid(const QString &uuid);
+
     /** @brief Builds the expression of the view from the simple leaves and the given other parts, and applies it. */
     void InstallExpression(std::vector<loglib::FilterExpression> advanced);
 
@@ -901,6 +936,8 @@ private:
     SessionAnchorsSelection mAnchorsSelection;
 
     bool mDisableRotationHistoryOverride = false;
+
+    QString mListenError;
 
     QString mAutoSaveUuid;
     bool mAutoSaveUuidPublished = false;

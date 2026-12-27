@@ -204,6 +204,7 @@ void MainWindow::ConnectFileMenu()
     connect(mUi->actionOpenInNewTab, &QAction::triggered, mOpener, &SessionOpener::ChooseFilesForNewTab);
     connect(mUi->actionOpenLogStream, &QAction::triggered, mOpener, &SessionOpener::ChooseFileToFollow);
     connect(mUi->actionOpenNetworkStream, &QAction::triggered, mOpener, &SessionOpener::ChooseNetworkStream);
+    connect(mUi->actionChangeAddress, &QAction::triggered, mOpener, &SessionOpener::ChangeAddress);
     connect(mUi->actionLoadConfiguration, &QAction::triggered, mOpener, &SessionOpener::ChooseConfiguration);
 
     const auto *const recentSessions = new RecentSessionsMenu(mUi->menuRecentSessions, mServices.history);
@@ -337,6 +338,8 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     connect(view, &LogSessionView::statusMessageRequested, this, [this, session](const QString &message) {
         ShowStatus(session, message);
     });
+    connect(view, &LogSessionView::startListeningRequested, this, [session] { session->Loader()->StartListening(); });
+    connect(view, &LogSessionView::changeAddressRequested, mOpener, &SessionOpener::ChangeAddress);
     connect(view, &LogSessionView::rowNotVisible, this, [this, session] {
         ShowStatus(session, tr("Row is not currently visible."));
     });
@@ -456,6 +459,7 @@ void MainWindow::UpdateActions()
     {
         action->setEnabled(isIdle);
     }
+    mUi->actionChangeAddress->setEnabled(activeSession()->IsNetworkStream());
 }
 
 void MainWindow::FillViewMenu()

@@ -117,6 +117,7 @@ private:
     QCheckBox *mHighContrastLevelsCheckBox;
     QComboBox *mOverviewRailWidthComboBox;
     QCheckBox *mRestoreLastSessionCheckBox;
+    QCheckBox *mListenAgainCheckBox;
     QSpinBox *mRecentSessionsMaxSpinBox;
     QScrollArea *mScrollArea = nullptr;
 

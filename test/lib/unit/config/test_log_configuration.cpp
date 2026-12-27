@@ -565,6 +565,74 @@ TEST_CASE("Source round-trips every kind and the logfmt format", "[log_configura
     }
 }
 
+TEST_CASE("Source round-trips a followed file", "[log_configuration]")
+{
+    LogConfiguration configuration;
+    configuration.source = SourceDescriptor{.locators = {{.path = "/logs/app.log", .key = "/logs/app.log"}}};
+    CHECK_FALSE(SerializeConfiguration(configuration).contains("\"follow\""));
+
+    configuration.source->follow = true;
+    const LogConfiguration loaded = ParseConfiguration(SerializeConfiguration(configuration));
+    REQUIRE(loaded.source.has_value());
+    CHECK(loaded.source->follow);
+    CHECK_FALSE(loaded.source->listener.has_value());
+}
+
+TEST_CASE("Source round-trips the settings of a listener", "[log_configuration]")
+{
+    LogConfiguration configuration;
+    configuration.source = SourceDescriptor{
+        .kind = SourceDescriptor::Kind::NetworkStream,
+        .locators = {{.path = "tcp+tls://0.0.0.0:5514", .key = "tcp+tls://0.0.0.0:5514"}},
+        .listener = ListenerSettings{
+            .detectFormat = true,
+            .maxClients = 3,
+            .tls = ListenerTls{
+                .certificateChain = "/certs/chain.pem",
+                .privateKey = "/certs/key.pem",
+                .caBundle = "/certs/ca.pem",
+                .requireClientCertificate = true,
+            },
+        },
+    };
+    const std::string saved = SerializeConfiguration(configuration);
+    CHECK_FALSE(saved.contains("askBeforeStart"));
+    const LogConfiguration loaded = ParseConfiguration(saved);
+    REQUIRE(loaded.source.has_value());
+    CHECK(loaded.source->listener == configuration.source->listener);
+
+    configuration.source->listener->askBeforeStart = true;
+    const LogConfiguration asking = ParseConfiguration(SerializeConfiguration(configuration));
+    REQUIRE(asking.source.has_value());
+    CHECK(asking.source->listener == configuration.source->listener);
+}
+
+TEST_CASE("A source without the settings for reopening it loads with the defaults", "[log_configuration]")
+{
+    const LogConfiguration loaded = ParseConfiguration(
+        R"({"version":1,"columns":[],"source":{"kind":"networkStream","locators":[{"path":"tcp://[::1]:9000","key":"tcp://[::1]:9000"}]}})"
+    );
+    REQUIRE(loaded.source.has_value());
+    CHECK_FALSE(loaded.source->follow);
+    CHECK_FALSE(loaded.source->listener.has_value());
+
+    const LogConfiguration empty = ParseConfiguration(
+        R"({"version":1,"columns":[],"source":{"kind":"networkStream","listener":{},"locators":[{"path":"udp://a:1","key":"udp://a:1"}]}})"
+    );
+    REQUIRE(empty.source.has_value());
+    CHECK(empty.source->listener == ListenerSettings{});
+}
+
+TEST_CASE("Everything but standard input can be reopened", "[log_configuration]")
+{
+    CHECK_FALSE(CanReopen(std::nullopt));
+    CHECK_FALSE(CanReopen(SourceDescriptor{}));
+    const std::vector<SourceLocator> locators = {{.path = "a", .key = "a"}};
+    CHECK(CanReopen(SourceDescriptor{.kind = SourceDescriptor::Kind::File, .locators = locators}));
+    CHECK(CanReopen(SourceDescriptor{.kind = SourceDescriptor::Kind::NetworkStream, .locators = locators}));
+    CHECK_FALSE(CanReopen(SourceDescriptor{.kind = SourceDescriptor::Kind::Stdin, .locators = locators}));
+}
+
 TEST_CASE("Source round-trips a multi-file descriptor and a regex pattern", "[log_configuration]")
 {
     LogConfiguration configuration;

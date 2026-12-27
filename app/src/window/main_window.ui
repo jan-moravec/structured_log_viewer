@@ -96,6 +96,8 @@
     <addaction name="actionPauseStream"/>
     <addaction name="actionFollowTail"/>
     <addaction name="actionStopStream"/>
+    <addaction name="separator"/>
+    <addaction name="actionChangeAddress"/>
    </widget>
    <widget class="QMenu" name="menuSettings">
     <property name="title">
@@ -422,6 +424,14 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+X</string>
+   </property>
+  </action>
+  <action name="actionChangeAddress">
+   <property name="text">
+    <string>Change &amp;Address...</string>
+   </property>
+   <property name="toolTip">
+    <string>Listen on another address in this tab. The filters stay and the table starts empty.</string>
    </property>
   </action>
   <action name="actionNewTab">
