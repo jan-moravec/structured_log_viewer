@@ -105,9 +105,9 @@ Structured Log Viewer has four ingestion modes:
 | Mode               | Open with                                      | Source                                            | Lifetime and persistence                         |
 | ------------------ | ---------------------------------------------- | ------------------------------------------------- | ------------------------------------------------ |
 | **Static**         | `File → Open…` (`Ctrl+O`) or drag and drop     | One or more finished files, merged into one table | Snapshot; eligible for session auto-save         |
-| **Stream**         | `File → Open Log Stream…` (`Ctrl+Shift+O`)     | One growing file                                  | Live tail with rotation handling; not auto-saved |
+| **Stream**         | `File → Open Log Stream…` (`Ctrl+Shift+O`)     | One growing file                                  | Live tail with rotation handling; auto-saved     |
 | **Standard input** | `StructuredLogViewer -` or `--stdin`           | One pipe or redirected file                       | Live until EOF; never auto-saved                 |
-| **Network**        | `File → Open Network Stream…` (`Ctrl+Shift+L`) | One TCP or UDP listener                           | Live until stopped; not auto-saved               |
+| **Network**        | `File → Open Network Stream…` (`Ctrl+Shift+L`) | One TCP or UDP listener                           | Live until stopped; auto-saved without the lines |
 
 All modes detect JSON Lines, logfmt, CSV, and registered regex templates. Network mode defaults to Auto-detect but also allows a manual format. Stream, stdin, and network modes share the retention cap and Pause / Follow newest / Stop controls. **Stop** ends any live session; EOF ends stdin the same way. Rows remain as a static snapshot. **Save Configuration…**, **Save Session…**, **Load Configuration…**, and **Preferences** are disabled until the live source ends.
 
@@ -276,6 +276,16 @@ Use **File → Open Network Stream…** (`Ctrl+Shift+L`). The dialog asks for:
 
 The dialog values are persisted via `QSettings` so the next invocation defaults to your last choice. UDP cannot use TLS — DTLS is intentionally out of scope; encrypted log shipping is the TCP+TLS path.
 
+If you loaded a configuration or a session into the tab and it shows no log yet, the stream opens in this tab and uses its columns, filters, sort and highlight rules. The same is true for **File → Open Log Stream…**.
+
+The stream appears in **File → Recent Sessions** as soon as it listens. Choosing it there listens on the same address with the same settings, and the table starts empty. See [Sessions and Recent Sessions](#sessions-and-recent-sessions).
+
+### Changing the address
+
+**Stream → Change Address…** shows the settings of the stream in the current tab and listens again with the ones you choose. It also works after **Stop**, and for the same port, for example with another certificate. The filters, the sort and the highlight rules stay, and the table starts empty. If the tab has lines, it asks first.
+
+If the program cannot listen, for example because another program uses the port or a certificate is missing, the tab keeps its filters. A strip above the table says what is wrong and offers **Start Listening**, to try again, and **Change Address…**.
+
 ### TCP vs UDP
 
 | Aspect                 | TCP                                                                                  | UDP                                                                |
@@ -292,7 +302,7 @@ Network sessions reuse the Stream Mode toolbar (Pause / Follow newest / Stop) an
 
 ### Stop semantics
 
-**Stop** closes every open client connection (TCP), shuts the listening socket, joins the I/O worker, and leaves the visible rows around as a static snapshot for further filtering / sorting / copying. Closing the application also cleanly shuts the session down. Once stopped, the same listening port is free again for the next session.
+**Stop** closes every open client connection (TCP), shuts the listening socket, joins the I/O worker, and leaves the visible rows around as a static snapshot for further filtering / sorting / copying. **Stream → Change Address…** starts it again. Closing the application also cleanly shuts the session down. Once stopped, the same listening port is free again for the next session.
 
 ### Non-goals
 
@@ -430,7 +440,7 @@ A v1 bundle is a standard checksummed zstd stream. Its decompressed content is J
 All original sources are deliberately flattened into that single JSONL source. Original file paths, source boundaries, raw formatting, parser settings, and original line IDs are discarded. Anchors are remapped to dense flattened row IDs and rebased to the bundle path; moving the bundle before opening it rebases the embedded source and anchors again to the new location. To inspect a bundle outside the app, run `zstd -d bundle.slvbundle -o bundle.jsonl` (or `unzstd`) and use any text or `jq` JSONL workflow.
 
 - The export dialog only asks for a destination path. Encoder knobs (compression level and worker threads) live under an **Advanced options** disclosure that stays collapsed by default; sensible defaults (zstd level 3, worker count matched to the machine's cores up to 8) are used unless you open the section and change them.
-- Exporting an active live-tail or network session asks for confirmation, stops the producer, and captures the rows retained at that point. Reopening does not restart the producer.
+- Exporting an active live-tail or network session asks for confirmation, stops the producer, and captures the rows retained at that point. Reopening the bundle does not restart the producer.
 - Export is unavailable while a static or compressed file is still loading.
 - A deferred progress dialog reports rows written and supports cancellation. The writer uses a unique sibling staging file, enables the zstd frame checksum, flushes it to disk, and then atomically replaces the destination. Cancellation or failure removes the staging file without changing the destination.
 
@@ -747,15 +757,29 @@ A *configuration* captures the current column layout — headers, keys, print fo
 
 ## Sessions and Recent Sessions
 
-A *session* stores the configuration, sort, and source when that source can be represented. Static files reopen automatically. A file saved from Stream Mode reopens as a static snapshot; a saved network listener restores the view but must be opened again manually. Stdin sessions save the columns only because a pipe cannot be reopened.
+A *session* stores the configuration, the sort and the source. Opening it opens the source the same way as before:
+
+| Source                      | What opening the session does                                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------------- |
+| Files                       | Reads the files again.                                                                              |
+| A file from Open Log Stream | Reads the file as it is now, together with its rotated files, and follows it.                       |
+| A network stream            | Listens on the same address with the same settings. The table starts empty.                         |
+| Standard input              | Nothing. A pipe cannot be opened again, so these sessions save the columns only and are not listed. |
+
+The lines that came over the network are not part of a session. To keep them, use **File → Export Session Bundle…**. For an encrypted stream, the session stores the paths of the certificate and key files, never their content.
 
 - **File → Save Session…** (`Ctrl+Shift+S`) writes the current view state and any reusable source to a `.json` file.
-- **File → Load Configuration or Session…** auto-detects the file type and replaces the current tab, after asking about unsaved changes. Static sessions reopen their files; configurations and non-reopenable sources leave the table empty.
+- **File → Load Configuration or Session…** auto-detects the file type and replaces the current tab, after asking about unsaved changes. A configuration and a session of standard input leave the table empty.
 - **File → Open…**, drag and drop, and the command line also reopen the files of a saved session. They keep the log of the current tab and use a new tab for the session. If the tab shows the same files already, the saved view is applied to it.
+- A session file of a network stream does not open a port on its own. The tab shows the address and waits until you press **Start Listening**.
 - A session file that names files on another computer (`\\server\share\…`) asks before it opens them.
 - **File → Recent Sessions** lists the most recently auto-saved sessions. Click an entry to re-open it. The list is bounded by **Settings → Preferences… → Session History → Maximum Recent Sessions entries** (default 20); **Clear Recent Sessions** at the bottom of the submenu drops every entry.
 
-Only static-file sessions are auto-saved to Recent Sessions. Stream, stdin, and network sessions are excluded because their live producer cannot be restored.
+Recent Sessions lists every session whose source can be opened again. Followed files and network streams have an icon and the word *(live)*, for example `app.log (live)` or `TCP 0.0.0.0:5514 (live)`. Each followed file and each address has one entry, which is updated when you open it again. The entry is written when the source opens and again when you close the tab or quit, so it has the filters that you used last.
+
+If the source cannot be opened, because the file is gone, the port is in use or a certificate is missing, the tab keeps its filters and says what is wrong. The entry stays in the list.
+
+A version of the program that does not know live sessions cannot read their files, and drops such an entry when you choose it.
 
 ### New Window vs New Session
 
@@ -786,7 +810,7 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 
 ### Tab labels and indicators
 
-- While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. After a launch restore, network and stdin placeholders keep the name they had when the workspace was saved. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` while the tab strip is focused to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles persist with the workspace. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
+- While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. After a launch restore, stdin placeholders keep the name they had when the workspace was saved. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` while the tab strip is focused to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles persist with the workspace. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
 - Each tab includes a localized operation word so status is not colour-only: Idle, Ingesting, Decompressing, Exporting, Parsing, Waiting, Paused, Listening, Disconnected, or Failed. A glyph may prefix the label (`▶`, `↻`, `⇧`, `…`, `⧖`, `⏸`, `○`, `∅`, `⚠`) but is never the only representation.
 - The label ends with `●` for unsaved session changes, including an unsaved Highlight Rules draft, and `!` when parse errors are present.
 
@@ -795,8 +819,8 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 Close Tab, Close Window, quit, **New Session**, and a destructive file replace share one decision model:
 
 - A clean tab closes or resets silently.
-- A dirty restorable file-backed tab autosaves silently. The snapshot is used for Recent Sessions and the next launch. If that write fails, the tab stays open and an error explains that the session could not be saved.
-- Any other dirty tab — untitled, live-tail, network, stdin, or a tab with an unsaved Highlight Rules draft — asks **Save** / **Discard** / **Cancel**. The prompt names the tab. **Save** writes a session JSON (columns, filters, highlights, and a reusable file source). It does not include retained rows or reconnect a live producer. For a stdin tab, **Save** writes the columns only. Session Bundle export stays on **File → Export Session Bundle…**; it is not a close-prompt option.
+- A dirty tab whose source can be opened again — files, a followed file, or a network stream — autosaves silently. The snapshot is used for Recent Sessions and the next launch. If that write fails, the tab stays open and an error explains that the session could not be saved.
+- Any other dirty tab — untitled, stdin, or a tab with an unsaved Highlight Rules draft — asks **Save** / **Discard** / **Cancel**. The prompt names the tab. **Save** writes a session JSON (columns, filters, highlights, and the source). It does not include the lines of a stream. For a stdin tab, **Save** writes the columns only. Session Bundle export stays on **File → Export Session Bundle…**; it is not a close-prompt option.
 - **Cancel** leaves workers running. On Close Window or quit, **Cancel** aborts the whole operation, including later tabs that were not prompted yet.
 - After **Save** or **Discard**, that tab's workers are cancelled and drained. Sibling tabs keep their work.
 - A failed **Save** keeps the tab open with an actionable error.
@@ -806,8 +830,9 @@ Close Tab, Close Window, quit, **New Session**, and a destructive file replace s
 - **File → New Window** (`Ctrl+Shift+N`) opens another window with its own ordered tab strip.
 - On the next launch, the application restores saved windows, tab order, and the selected tab. Up to 25 windows restore immediately; any extras stay deferred and are kept across a later normal quit so they can restore on a following launch.
 - File-backed sessions reopen from their saved session when the files are still available.
-- A tab that follows a file with **File → Open Log Stream…** follows it again, with the filters, sort and highlight rules it had, even if the tail was stopped before you quit. This does not depend on whether you chose **Save** or **Discard** when you quit. The file is read again as it is now: if it was rotated in between, its rotated files are loaded first, and lines that are in none of these files are gone. If the file no longer exists, the tab reports that and stays empty, and the next launch tries again. Such a tab does not appear in Recent Sessions.
-- Network and stdin entries restore as empty tabs that keep their last automatic name. Open the network stream again from **File → Open Network Stream…**; relaunch with `-` or `--stdin` to attach standard input again.
+- A tab that follows a file with **File → Open Log Stream…** follows it again, with the filters, sort and highlight rules it had, even if the tail was stopped before you quit. The file is read again as it is now: if it was rotated in between, its rotated files are loaded first, and lines that are in none of these files are gone. If the file no longer exists, the tab reports that and stays empty, and the next launch tries again.
+- A tab with a network stream listens on its address again at once, with the filters, sort and highlight rules it had. The table starts empty. If you turn off **Settings → Preferences… → Session History → Listen again at start**, the tab waits until you press **Start Listening**. A tab whose session file you never started also waits.
+- A stdin tab restores as an empty tab that keeps its last automatic name. Relaunch with `-` or `--stdin` to attach standard input again.
 - A tab that fails to reopen does not stop restoration of the remaining tabs or windows.
 
 ## Themes
@@ -854,6 +879,7 @@ Open **Settings → Preferences…** to change application-wide settings. The di
 **Session History** — applied transactionally on **Ok**.
 
 - **Restore last session on launch** — when on, the most recent auto-saved [session](#sessions-and-recent-sessions) is reopened automatically on startup. Skipped for command-line files, `-` / `--stdin`, and new-instance launches.
+- **Listen again at start** — when on, which is the default, the restored tabs of network streams listen on their addresses again at once. When off, they come back with a **Start Listening** button. Needs **Restore last session on launch**.
 - **Maximum Recent Sessions entries** — cap on how many entries appear in **File → Recent Sessions**. Older entries are evicted as new sessions are saved.
 
 Changes apply to every tab of every open window. Click **Ok** to keep them (stored via `QSettings` under the organization `jan-moravec` / application `StructuredLogViewer`), or **Cancel** to return to the values from before you opened the dialog. The previous configuration is automatically restored the next time you launch the application.

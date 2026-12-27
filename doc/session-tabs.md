@@ -146,11 +146,30 @@ and is then destroyed. The registry keeps the reported tabs only while no other
 window is open, so a quit that closes all windows restores all of them, and a
 window that was closed on its own does not come back.
 
-`LogSession::SaveForRestart` saves a session for the next start. A session that
-follows a file is saved without an entry in Recent Sessions, and the workspace
-keeps a copy of the saved file. The next start hands it to
-`SessionLoader::ContinueLiveTail`, which applies the view first and then follows
-the file. Network streams and standard input come back as empty tabs.
+## Opening a session again
+
+`loglib::CanReopen` is the one place that says whether a source can be opened
+again: a file, a followed file or a network stream, but not standard input. The
+Recent Sessions list, the close decision and the restart all ask it.
+
+`loglib::SourceDescriptor` says everything that this needs. `follow` tells a
+followed file from one that is read once, and `listener` has the settings of a
+network stream. Certificates and keys are named by their paths.
+`DescribeListener` and `ListenerConfigOf` translate between it and the choices of
+the dialog.
+
+`SessionLoader::OpenSession` applies the view first and then opens the source,
+whether the session comes from a file, the history or the last run. A source that
+cannot be opened stays in the session, so opening it again tries again. For a
+network stream, `LogSession::CanStartListening` then shows a strip above the
+table with the reason. The same strip appears while `askBeforeStart` is set.
+`SessionOpener::AskBeforeListening` sets it for every session file that does not
+come from the history, because a file must not open a port on its own.
+
+A live source has no end at which it could be saved. `SessionLoader` saves the
+session as soon as the source is open, which also marks it as open for the start
+after a crash. `SessionHistoryManager::LiveKeyOf` identifies the source, and a new
+session of it takes over the entry that no open session holds.
 
 ## Preferences and prompts
 
