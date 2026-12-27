@@ -116,13 +116,18 @@ public:
      */
     void ScrollToProxyRow(int proxyRow, bool replaceSelection);
 
+    /** @brief Shows or hides a column. Hiding the column that the rows are sorted by also ends the sorting. */
+    void SetColumnVisible(int column, bool visible);
+
     /**
-     * @brief Applies configured column visibility to the table header.
+     * @brief Shows and hides the columns as the model says.
      *
-     * The operation is idempotent and is a no-op when the model or
-     * header is unavailable.
+     * The model does not report a change of the visibility, so call this after changing it there.
      */
     void ApplyColumnVisibility();
+
+    /** @brief Makes the visible columns as wide as their content. The last one fills the rest of the table. */
+    void FitColumns();
 
     /**
      * @brief Parsed timestamp input.
@@ -289,6 +294,9 @@ signals:
     /** @brief Emitted when the progress strip's Cancel button is clicked. */
     void progressCancelRequested();
 
+protected:
+    void changeEvent(QEvent *event) override;
+
 private:
     /**
      * @brief Creates and wires the table, rail, and layout.
@@ -302,6 +310,18 @@ private:
     /** @brief Draws the icons of the level column if they are on, and only there. */
     void UpdateLevelColumn();
 
+    /** @brief Applies the fonts and header colors of the theme. */
+    void ApplyTableStyle(const ThemeControl *theme);
+
+    /** @brief Keeps the columns of the table in line with those of the model. */
+    void ConnectColumns();
+
+    /** @brief Moves a column of the model after the user dragged its header. */
+    void OnHeaderSectionMoved(int column, int oldPosition, int newPosition);
+
+    /** @brief Puts the sections of the header back in the order of the model. */
+    void ResetHeaderOrder();
+
     QPointer<LogSession> mSession;
     LogTableView *mTableView = nullptr;
     OverviewRailModel *mOverviewRailModel = nullptr;
@@ -313,6 +333,9 @@ private:
 
     // Column carrying the level delegate, or -1 when detached.
     int mInstalledLevelDelegateColumn = -1;
+
+    // Set while a column moves, because putting the header in order reports moves too.
+    bool mMovingColumn = false;
 
     // Last submitted Go to Timestamp input.
     QString mLastGotoTimestampInput;

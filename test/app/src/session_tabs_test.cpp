@@ -32,6 +32,7 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
+#include "window/column_menus.hpp"
 #include "window/filter_controller.hpp"
 #include "window/main_window.hpp"
 
@@ -3005,8 +3006,8 @@ private slots:
         window.ActivateTabForTest(0);
 
         const std::vector<bool> visibilityB = ColumnVisibility(*sessionB);
-        window.ShowColumnsManager();
-        QPointer<ColumnsManagerDialog> columnsDialog = window.ColumnsManagerDialogForTest();
+        window.findChild<ColumnMenus *>()->ShowManager();
+        QPointer<ColumnsManagerDialog> columnsDialog = window.findChild<ColumnsManagerDialog *>();
         QVERIFY(!columnsDialog.isNull());
         QVERIFY(columnsDialog->isVisible());
 
@@ -3017,7 +3018,7 @@ private slots:
 
         window.ActivateTabForTest(1);
         QCOMPARE(window.activeSession(), sessionB);
-        QVERIFY(window.ColumnsManagerDialogForTest() == nullptr);
+        QVERIFY(!columnsDialog->isVisible());
         QVERIFY(window.ConfigurationDiagnosticsDialogForTest() == nullptr);
         QCOMPARE(ColumnVisibility(*sessionB), visibilityB);
         QTRY_VERIFY(columnsDialog.isNull());
@@ -3043,8 +3044,8 @@ private slots:
         QVERIFY(sessionB != nullptr);
         window.ActivateTabForTest(0);
 
-        window.ShowColumnsManager();
-        QPointer<ColumnsManagerDialog> dialog = window.ColumnsManagerDialogForTest();
+        window.findChild<ColumnMenus *>()->ShowManager();
+        QPointer<ColumnsManagerDialog> dialog = window.findChild<ColumnsManagerDialog *>();
         QVERIFY(!dialog.isNull());
         const std::vector<bool> visibilityA = ColumnVisibility(*sessionA);
         const std::vector<bool> visibilityB = ColumnVisibility(*sessionB);
@@ -3083,8 +3084,8 @@ private slots:
         QVERIFY(sessionB != nullptr);
         window.ActivateTabForTest(0);
 
-        window.ShowColumnsManager();
-        QPointer<ColumnsManagerDialog> columnsDialog = window.ColumnsManagerDialogForTest();
+        window.findChild<ColumnMenus *>()->ShowManager();
+        QPointer<ColumnsManagerDialog> columnsDialog = window.findChild<ColumnsManagerDialog *>();
         QVERIFY(!columnsDialog.isNull());
         window.ShowConfigurationDiagnosticsForTest();
         QPointer<ConfigurationDiagnosticsDialog> diagnosticsDialog = window.ConfigurationDiagnosticsDialogForTest();
@@ -4840,8 +4841,7 @@ private slots:
         QVERIFY(filtersMenu != nullptr);
         QVERIFY(texts(filtersMenu).contains(QStringLiteral("a && b")));
 
-        const MainWindow::HeaderContextMenu header = window.BuildHeaderContextMenu(0);
-        const std::unique_ptr<QMenu> headerMenu(header.menu);
+        const std::unique_ptr<QMenu> headerMenu(window.findChild<ColumnMenus *>()->CreateHeaderMenu(0));
         QVERIFY(headerMenu != nullptr);
         QVERIFY(texts(headerMenu.get()).contains(QStringLiteral("Hide \"R&&D\"")));
         QVERIFY(texts(headerMenu.get()).contains(QStringLiteral("a && b")));

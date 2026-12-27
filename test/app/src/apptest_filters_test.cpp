@@ -33,6 +33,7 @@
 #include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
+#include "window/column_menus.hpp"
 #include "window/main_window.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -1574,12 +1575,12 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
 
         const QAction *addFilterAction = nullptr;
-        for (const QAction *act : built.menu->actions())
+        for (const QAction *act : built->actions())
         {
             if (act->text().startsWith(QStringLiteral("Add filter on")))
             {
@@ -1607,11 +1608,11 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(mWindow->Filters().contains(filterId.toStdString()), "filter must land in mFilters before remove");
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
 
-        const QMenu *subMenu = built.menu->findChild<QMenu *>(filterId);
+        const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed via the struct");
         QAction *removeAction = nullptr;
         const QString removeLabel = MainWindow::tr("Remove");
@@ -1654,7 +1655,7 @@ private slots:
         SaveLayoutForTest(*model, savedPath.toStdString());
         model->Reset();
         LoadLayoutForTest(*model, savedPath.toStdString());
-        mWindow->ApplyColumnVisibility();
+        mWindow->activeSessionView()->ApplyColumnVisibility();
         QCoreApplication::processEvents();
 
         QCOMPARE(model->rowCount(), 0);
@@ -1667,12 +1668,12 @@ private slots:
         SetFilter(mWindow->activeSession(), filterId, reloadedLevelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
-        auto built = mWindow->BuildHeaderContextMenu(reloadedLevelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(reloadedLevelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
 
         const QAction *addFilterAction = nullptr;
-        for (const QAction *act : built.menu->actions())
+        for (const QAction *act : built->actions())
         {
             if (act->text().startsWith(QStringLiteral("Add filter on")))
             {
@@ -1684,7 +1685,7 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         QVERIFY2(!addFilterAction->isEnabled(), "Add filter must be disabled when the model has no rows");
 
-        const QMenu *subMenu = built.menu->findChild<QMenu *>(filterId);
+        const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         const QString editLabel = MainWindow::tr("Edit");
         const QString removeLabel = MainWindow::tr("Remove");
@@ -1868,10 +1869,10 @@ private slots:
         );
 
         // Step 2: trigger Edit from the column-header sub-menu.
-        auto built = mWindow->BuildHeaderContextMenu(timeCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard headerMenuDeleter([&built]() { built.menu->deleteLater(); });
-        const QMenu *subMenu = built.menu->findChild<QMenu *>(filterId);
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(timeCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard headerMenuDeleter([&built]() { built->deleteLater(); });
+        const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         QAction *editAction = nullptr;
         const QString editLabel = MainWindow::tr("Edit");
@@ -4165,12 +4166,12 @@ private slots:
         // disabled and neither direction is checked. Identify
         // the Clear entry by `objectName` so a future label
         // tweak doesn't need a test edit.
-        auto built = mWindow->BuildHeaderContextMenu(categoryCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(categoryCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
         // `QScopeGuard` covers any QVERIFY2-driven early
         // return; reset before building a second menu.
-        const QScopeGuard freeMenu1([&built]() { built.menu->deleteLater(); });
+        const QScopeGuard freeMenu1([&built]() { built->deleteLater(); });
 
         const auto findSortBlock = [](QMenu *menu) -> std::tuple<QAction *, QAction *, QAction *> {
             QAction *clearSort = nullptr;
@@ -4198,7 +4199,7 @@ private slots:
             return {clearSort, asc, desc};
         };
 
-        auto [clearSortNoSort, ascNoSort, descNoSort] = findSortBlock(built.menu);
+        auto [clearSortNoSort, ascNoSort, descNoSort] = findSortBlock(built);
         QVERIFY2(
             clearSortNoSort != nullptr && ascNoSort != nullptr && descNoSort != nullptr,
             "header menu must always include the Sort block"
@@ -4210,11 +4211,11 @@ private slots:
         // checked and the shared `actionClearSort` is enabled.
         mWindow->findChild<LogTableView *>()->sortByColumn(categoryCol, Qt::DescendingOrder);
         QCoreApplication::processEvents();
-        auto built2 = mWindow->BuildHeaderContextMenu(categoryCol, nullptr);
-        QVERIFY2(built2.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard freeMenu2([&built2]() { built2.menu->deleteLater(); });
+        QMenu *const built2 = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(categoryCol);
+        QVERIFY2(built2 != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard freeMenu2([&built2]() { built2->deleteLater(); });
 
-        auto [clearSortActive, ascActive, descActive] = findSortBlock(built2.menu);
+        auto [clearSortActive, ascActive, descActive] = findSortBlock(built2);
         QVERIFY2(
             clearSortActive != nullptr && ascActive != nullptr && descActive != nullptr,
             "header menu must always include the Sort block"
@@ -4372,14 +4373,14 @@ private slots:
         model->RefreshColumnHealth();
         QCoreApplication::processEvents();
 
-        auto built = mWindow->BuildHeaderContextMenu(msgCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(msgCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
-        const QScopeGuard freeMenu([&built]() { built.menu->deleteLater(); });
+        const QScopeGuard freeMenu([&built]() { built->deleteLater(); });
 
         const QAction *asc = nullptr;
         const QAction *desc = nullptr;
-        for (const QAction *act : built.menu->actions())
+        for (const QAction *act : built->actions())
         {
             if (act == nullptr || act->isSeparator())
             {
@@ -4405,17 +4406,17 @@ private slots:
             desc->toolTip().contains(QStringLiteral("does not match")),
             "disabled header Sort descending must explain the type-mismatch cause via tooltip"
         );
-        QVERIFY2(built.menu->toolTipsVisible(), "header menu must opt into per-action tooltips");
+        QVERIFY2(built->toolTipsVisible(), "header menu must opt into per-action tooltips");
 
         // Control: a type-clean column keeps Asc / Desc enabled
         // on the same right-click path.
-        auto controlBuilt = mWindow->BuildHeaderContextMenu(categoryCol, nullptr);
-        QVERIFY2(controlBuilt.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard freeControl([&controlBuilt]() { controlBuilt.menu->deleteLater(); });
+        QMenu *const controlBuilt = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(categoryCol);
+        QVERIFY2(controlBuilt != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard freeControl([&controlBuilt]() { controlBuilt->deleteLater(); });
 
         const QAction *controlAsc = nullptr;
         const QAction *controlDesc = nullptr;
-        for (const QAction *act : controlBuilt.menu->actions())
+        for (const QAction *act : controlBuilt->actions())
         {
             if (act == nullptr || act->isSeparator())
             {

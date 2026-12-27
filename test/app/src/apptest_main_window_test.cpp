@@ -33,6 +33,7 @@
 #include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
+#include "window/column_menus.hpp"
 #include "window/main_window.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
@@ -3570,11 +3571,11 @@ private slots:
         SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
 
-        const QMenu *subMenu = built.menu->findChild<QMenu *>(filterId);
+        const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         QAction *editAction = nullptr;
         const QString editLabel = MainWindow::tr("Edit");
@@ -3632,16 +3633,16 @@ private slots:
         // (re-showing is owned by the `View` menu), add a filter on
         // `level` so the filter group is present, and root the menu
         // at `level` (still visible) so every group is reachable.
-        mWindow->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
         const QString filterId = QStringLiteral("order-test");
         SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
 
-        const QList<QAction *> topActions = built.menu->actions();
+        const QList<QAction *> topActions = built->actions();
         QCOMPARE(topActions.size(), 9);
 
         // Order: Hide, Edit column, separator, Add filter on,
@@ -3790,10 +3791,10 @@ private slots:
         );
 
         // Step 2: open the editor via the column-header sub-menu's Edit action.
-        auto built = mWindow->BuildHeaderContextMenu(timeCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard headerMenuDeleter([&built]() { built.menu->deleteLater(); });
-        const QMenu *subMenu = built.menu->findChild<QMenu *>(filterId);
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(timeCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard headerMenuDeleter([&built]() { built->deleteLater(); });
+        const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         QAction *editAction = nullptr;
         const QString editLabel = MainWindow::tr("Edit");

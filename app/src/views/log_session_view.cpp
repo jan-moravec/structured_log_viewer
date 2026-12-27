@@ -15,12 +15,17 @@
 #include "views/overview_rail_widget.hpp"
 
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/support/theme.hpp>
 #include <loglib/time/time_input.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
+#include <QDebug>
 #include <QDialog>
+#include <QEvent>
+#include <QFont>
+#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -31,9 +36,11 @@
 #include <QModelIndex>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QString>
+#include <QStringList>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -56,6 +63,53 @@ constexpr int PROGRESS_PERCENT_MAX = 100;
 constexpr int PROGRESS_STRIP_MARGIN_H = 4;
 constexpr int PROGRESS_STRIP_MARGIN_V = 2;
 constexpr int PROGRESS_STRIP_SPACING = 6;
+
+/** Returns the text, or an empty one if there is none. */
+QString TextOf(const std::optional<std::string> &text)
+{
+    return QString::fromStdString(text.value_or(std::string()));
+}
+
+/**
+ * Returns the style sheet of the cells. They use a fixed-width font unless the theme names a font. The rule applies to
+ * the cells only, so that the rows, the header and the scroll bars keep the size of the normal font.
+ */
+QString CellStyle(const loglib::Theme *theme)
+{
+    if (theme != nullptr && !TextOf(theme->app.fontFamily).isEmpty())
+    {
+        return {};
+    }
+    QStringList families = QFontDatabase::systemFont(QFontDatabase::FixedFont).families();
+    if (families.isEmpty())
+    {
+        return {};
+    }
+    // A family name can contain spaces.
+    for (QString &family : families)
+    {
+        family = QStringLiteral("\"%1\"").arg(family);
+    }
+    return QStringLiteral("QTableView::item { font-family: %1; }").arg(families.join(QStringLiteral(", ")));
+}
+
+/** Returns the style sheet of the header, with the colors that the theme names. */
+QString HeaderStyle(const loglib::Theme *theme)
+{
+    QString style = QStringLiteral("padding: 8px; font-weight: bold;");
+    if (theme != nullptr)
+    {
+        if (const QString color = TextOf(theme->table.headerBackground); !color.isEmpty())
+        {
+            style += QStringLiteral(" background-color: %1;").arg(color);
+        }
+        if (const QString color = TextOf(theme->table.headerForeground); !color.isEmpty())
+        {
+            style += QStringLiteral(" color: %1;").arg(color);
+        }
+    }
+    return QStringLiteral("QHeaderView::section { %1 }").arg(style);
+}
 } // namespace
 
 LogSessionView::LogSessionView(LogSession *session, ThemeControl *theme, QWidget *parent)
@@ -152,6 +206,12 @@ void LogSessionView::Initialise(ThemeControl *theme)
     // load. `-1` on a sortable header means "no sort indicator".
     mTableView->sortByColumn(-1, Qt::SortOrder::AscendingOrder);
 
+    mTableView->setShowGrid(true);
+    mTableView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    mTableView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    mTableView->setContextMenuPolicy(Qt::CustomContextMenu);
+    ApplyTableStyle(theme);
+
     if (auto *header = mTableView->horizontalHeader())
     {
         header->setSectionResizeMode(QHeaderView::Interactive);
@@ -172,6 +232,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
     if (mSession != nullptr)
     {
         ConnectAppearance(theme);
+        ConnectColumns();
     }
 }
 
@@ -194,7 +255,16 @@ void LogSessionView::ConnectAppearance(const ThemeControl *theme)
     });
     if (theme != nullptr)
     {
-        connect(theme, &ThemeControl::themeChanged, this, &LogSessionView::UpdateLevelColumn);
+        connect(theme, &ThemeControl::themeChanged, this, [this, theme] {
+            UpdateLevelColumn();
+            ApplyTableStyle(theme);
+            // The cells with a color of their own take it from the model.
+            mSession->Model()->RefreshAllRowStyles();
+            // This also removes what a dialog in front of the table may have left behind.
+            mTableView->viewport()->update();
+            mTableView->horizontalHeader()->update();
+            mTableView->verticalHeader()->update();
+        });
     }
 
     const AppSettings &settings = mSession->Settings();
@@ -322,29 +392,131 @@ void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
     // untouched so exploration doesn't clobber the last-clicked row.
 }
 
+void LogSessionView::ConnectColumns()
+{
+    // The header was connected to the model first, so it has the new columns here.
+    const LogModel *const model = mSession->Model();
+    connect(model, &QAbstractItemModel::modelReset, this, &LogSessionView::ApplyColumnVisibility);
+    // The header forgets which sections are hidden when a column moves while there are no rows.
+    connect(model, &QAbstractItemModel::columnsMoved, this, &LogSessionView::ApplyColumnVisibility);
+
+    QHeaderView *const header = mTableView->horizontalHeader();
+    connect(header, &QHeaderView::sectionMoved, this, &LogSessionView::OnHeaderSectionMoved);
+
+    // The parser reads a copy of the columns while a log loads, so they cannot be moved or edited then. The menu of the
+    // rows stays, because a filter does not change the columns.
+    const auto lockColumns = [this, header] {
+        const bool unlocked = !mSession->IsSessionActive();
+        header->setSectionsMovable(unlocked);
+        header->setContextMenuPolicy(unlocked ? Qt::CustomContextMenu : Qt::NoContextMenu);
+    };
+    connect(mSession, &LogSession::presentationChanged, this, lockColumns);
+    lockColumns();
+}
+
+void LogSessionView::OnHeaderSectionMoved(int column, int oldPosition, int newPosition)
+{
+    if (mMovingColumn)
+    {
+        return;
+    }
+    mMovingColumn = true;
+    const auto guard = qScopeGuard([this] { mMovingColumn = false; });
+
+    // The columns move in the model, and the header always shows them in that order. If it did not, the position would
+    // name another column.
+    if (oldPosition == column)
+    {
+        mSession->Model()->MoveColumn(column, newPosition);
+    }
+    else
+    {
+        qWarning() << "The table header was not in the order of the columns. Column" << column << "was at"
+                   << oldPosition;
+        emit statusMessageRequested(tr("Couldn't apply column move; please try again."));
+    }
+    ResetHeaderOrder();
+    ApplyColumnVisibility();
+}
+
+void LogSessionView::ResetHeaderOrder()
+{
+    QHeaderView *const header = mTableView->horizontalHeader();
+    const QSignalBlocker blocker(header);
+    // Moving a section shifts only the sections after it, so one pass is enough.
+    for (int column = 0; column < header->count(); ++column)
+    {
+        header->moveSection(header->visualIndex(column), column);
+    }
+}
+
+void LogSessionView::SetColumnVisible(int column, bool visible)
+{
+    LogModel *const model = mSession->Model();
+    if (column < 0 || column >= model->columnCount())
+    {
+        return;
+    }
+    model->Table().SetColumnVisible(static_cast<std::size_t>(column), visible);
+    QHeaderView *const header = mTableView->horizontalHeader();
+    header->setSectionHidden(column, !visible);
+    // Nothing in the table would show that the rows are still sorted.
+    if (!visible && header->isSortIndicatorShown() && header->sortIndicatorSection() == column)
+    {
+        mTableView->sortByColumn(-1, Qt::AscendingOrder);
+    }
+    // The search looks only at visible columns.
+    mSession->InvalidateFindMatches();
+}
+
 void LogSessionView::ApplyColumnVisibility()
 {
-    // This method only applies table-header state.
-    if (mSession == nullptr || mTableView == nullptr)
+    if (mSession == nullptr)
     {
         return;
     }
-    auto *model = mSession->Model();
-    if (model == nullptr)
-    {
-        return;
-    }
-    QHeaderView *header = mTableView->horizontalHeader();
-    if (header == nullptr)
-    {
-        return;
-    }
-    const auto &columns = model->Layout().Columns();
+    QHeaderView *const header = mTableView->horizontalHeader();
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
     const std::size_t end = std::min(columns.size(), static_cast<std::size_t>(std::max(0, header->count())));
     for (std::size_t i = 0; i < end; ++i)
     {
         header->setSectionHidden(static_cast<int>(i), !columns[i].visible);
     }
+    mSession->InvalidateFindMatches();
+}
+
+void LogSessionView::FitColumns()
+{
+    const QHeaderView *const header = mTableView->horizontalHeader();
+    for (int column = 0; column < header->count() - 1; ++column)
+    {
+        // Measuring a column reads rows, so skip those that are not shown.
+        if (!header->isSectionHidden(column))
+        {
+            mTableView->resizeColumnToContents(column);
+        }
+    }
+}
+
+void LogSessionView::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::FontChange)
+    {
+        // A widget with a style sheet does not take the font of its parent.
+        QFont headerFont = font();
+        mTableView->setFont(headerFont);
+        headerFont.setBold(true);
+        mTableView->horizontalHeader()->setFont(headerFont);
+    }
+}
+
+void LogSessionView::ApplyTableStyle(const ThemeControl *theme)
+{
+    // Setting a style sheet also makes Qt read the colors of the palette again, so set it even if the text is the same.
+    const loglib::Theme *const active = theme != nullptr ? &theme->Active() : nullptr;
+    mTableView->setStyleSheet(CellStyle(active));
+    mTableView->horizontalHeader()->setStyleSheet(HeaderStyle(active));
 }
 
 void LogSessionView::UpdateLevelColumn()

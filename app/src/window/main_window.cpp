@@ -2,8 +2,6 @@
 #include "./ui_main_window.h"
 
 #include "dialogs/advanced_filter_editor.hpp"
-#include "dialogs/column_editor.hpp"
-#include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "dialogs/filter_editor.hpp"
@@ -25,7 +23,6 @@
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "settings/remembered_state.hpp"
-#include "support/column_labels.hpp"
 #include "support/log_warning.hpp"
 #include "support/menu_text.hpp"
 #include "support/qstring_path.hpp"
@@ -35,6 +32,7 @@
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
+#include "window/column_menus.hpp"
 #include "window/filter_controller.hpp"
 #include "window/find_controller.hpp"
 #include "window/main_toolbar.hpp"
@@ -63,7 +61,6 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QCloseEvent>
-#include <QCollator>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -179,15 +176,6 @@ QString FormatRelativeTimestamp(qint64 timestampMsEpoch, qint64 nowMs)
 constexpr int STATUS_MESSAGE_TIMEOUT_MS = static_cast<int>(StatusPanel::MESSAGE_TIMEOUT.count());
 
 // Extract stable column keys; out-of-range rows produce an inert empty key set.
-[[nodiscard]] std::vector<std::string> ColumnKeysForRow(int rowIndex, const std::vector<loglib::Column> &columns)
-{
-    if (rowIndex < 0 || static_cast<size_t>(rowIndex) >= columns.size())
-    {
-        return {};
-    }
-    return columns[static_cast<size_t>(rowIndex)].keys;
-}
-
 /** Builds the message shown when no tzdata folder was found. It lists every folder that was searched. */
 QString FormatTzdataNotFoundMessage(const std::vector<std::filesystem::path> &searched)
 {
@@ -372,8 +360,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
         connect(mServices.theme, &ThemeControl::themeChanged, this, &MainWindow::OnThemeChanged);
     }
 
-    ApplyTableStyleSheet();
-
     // Session and view construction guarantees a complete proxy and selection-model chain.
 
     mActionToggleOverviewRail = new QAction(tr("&Overview rail"), this);
@@ -389,11 +375,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     connect(
         &mServices.settings, &AppSettings::showOverviewRailChanged, mActionToggleOverviewRail, &QAction::setChecked
     );
-
-    mTableView->resizeColumnsToContents();
-
-    // Apply shell-owned policies uniformly to the initial and later tab views.
-    ApplyTableChromeToView(mSessionView);
 
     // Rebuild on demand. This is the only escape hatch when every
     // header section is hidden (right-click needs a visible section).
@@ -565,18 +546,7 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
         statusBar()->showMessage(message, STATUS_MESSAGE_TIMEOUT_MS);
     });
 
-    // Sort actions. `actionSortBy` is the split-button face;
-    // it just opens the per-column dropdown (sort has no
-    // generic editor). `actionClearSort` is the single slot
-    // shared across the Sort menu, toolbar, status-bar
-    // indicator, and header right-click.
-    connect(ui->actionClearSort, &QAction::triggered, this, &MainWindow::ClearSort);
-    ui->actionClearSort->setDisabled(true);
-    // Rebuild per-column entries on every open.
-    if (ui->menuSort != nullptr)
-    {
-        connect(ui->menuSort, &QMenu::aboutToShow, this, &MainWindow::RebuildSortMenu);
-    }
+    mColumnMenus = new ColumnMenus(ui->menuSort, ui->actionClearSort, mFilterController, mServices.theme, this);
 
     mIcons = new ThemedIcons(this);
     mStreamControls = new StreamControls(
@@ -815,8 +785,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
         RestoreWindowChrome();
     }
 
-    UpdateClearSortAction();
-
     // Install scoped subscriptions only after all receivers exist.
     InstallActiveSessionConnections();
 
@@ -847,6 +815,7 @@ MainWindow::~MainWindow()
 
     // From here on nothing that happens in a session or in a dock may reach this window or its parts.
     mFindController->Bind(nullptr, nullptr);
+    mColumnMenus->Bind(nullptr, nullptr);
     mFilterController->Bind(nullptr);
     mSessionConnections.Clear();
     // Per-tab callbacks must not outlive shell members they access.
@@ -1117,7 +1086,6 @@ void MainWindow::RebindSharedDocks(const SessionBindContext &context)
         }
     };
     destroyIfOriginMismatched(mDiagnosticsDialog, mDiagnosticsDialogSession);
-    destroyIfOriginMismatched(mColumnsManagerDialog, mColumnsManagerDialogSession);
 
     if (!mHighlightRulesEditor.isNull())
     {
@@ -1207,11 +1175,6 @@ SessionInstanceId MainWindow::AddNewTab(bool makeActive, SessionInstanceId id)
     PrepareSession(session);
     auto *view = new LogSessionView(session, mServices.theme);
 
-    // Shell-owned table chrome parity with the initial tab (H4 fix).
-    // Also runs the theme stylesheet + level-icon delegate seed so
-    // the freshly-constructed view matches the ctor-time appearance.
-    ApplyTableChromeToView(view);
-
     auto record = std::make_unique<WindowTab>();
     record->id = session->InstanceId();
     record->session = session;
@@ -1274,7 +1237,7 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
     connections +=
         connect(session, &LogSession::filtersDirtyChanged, this, [this](bool /*dirty*/) { UpdateWindowTitle(); });
     connections += connect(session, &LogSession::firstLiveRowsArrived, this, [this, view] {
-        FitColumns(view);
+        view->FitColumns();
         UpdateWindowTitle();
     });
     connections += connect(
@@ -1304,7 +1267,7 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
         }
     });
     connections += connect(loader, &SessionLoader::loadingFinished, this, [this, session, view] {
-        FitColumns(view);
+        view->FitColumns();
         if (session == mSession)
         {
             ShowStateOfActiveSession();
@@ -1315,34 +1278,6 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
             ShowExportResult(session, result);
         });
     mProgress->AddSession(session, view);
-}
-
-void MainWindow::ApplyTableChromeToView(LogSessionView *view)
-{
-    if (view == nullptr)
-    {
-        return;
-    }
-    LogTableView *table = view->TableView();
-    if (table == nullptr)
-    {
-        return;
-    }
-    // Apply identical scrolling behavior to every tab.
-    table->setShowGrid(true);
-    table->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-    table->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    // Context-menu policy: required for the shell's header +
-    // row context menus to open at all (`ShowHeaderContextMenu`
-    // / `ShowRowContextMenu` are wired via the scoped bag against
-    // the ACTIVE tab; without the policy they never fire).
-    table->setContextMenuPolicy(Qt::CustomContextMenu);
-    if (QHeaderView *header = table->horizontalHeader(); header != nullptr)
-    {
-        header->setContextMenuPolicy(Qt::CustomContextMenu);
-        header->setStyleSheet(mLastHeaderStyleSheet);
-    }
-    table->setStyleSheet(mLastBodyStyleSheet);
 }
 
 void MainWindow::ApplyPendingPresentation(LogSession *session)
@@ -1404,11 +1339,6 @@ void MainWindow::OpenHighlightRulesEditorForTest()
 HighlightRulesEditor *MainWindow::HighlightRulesEditorForTest() const noexcept
 {
     return mHighlightRulesEditor.data();
-}
-
-ColumnsManagerDialog *MainWindow::ColumnsManagerDialogForTest() const noexcept
-{
-    return mColumnsManagerDialog.data();
 }
 
 void MainWindow::ShowConfigurationDiagnosticsForTest()
@@ -1545,8 +1475,6 @@ void MainWindow::OnActiveTabChanged(int newIndex)
 
     // (3) Refresh shell-owned UI mirrors from the new active session.
     ShowStateOfActiveSession();
-    UpdateClearSortAction();
-    ApplyColumnVisibility();
     SyncConfigurationUi(newSession);
     mProgress->SetActiveSession(newSession);
 
@@ -1820,6 +1748,7 @@ void MainWindow::InstallActiveSessionConnections()
     mStreamControls->Bind(mSession, mSessionView);
     mFindController->Bind(mSession, mSessionView);
     mFilterController->Bind(mSession);
+    mColumnMenus->Bind(mSession, mSessionView);
 
     // --- Model-owned signals: columns/level delegate/highlight sync ----
     mSessionConnections +=
@@ -1829,7 +1758,6 @@ void MainWindow::InstallActiveSessionConnections()
                 mHighlightRulesEditor->SetColumns(mModel->Layout().Columns());
             }
         });
-    mSessionConnections += connect(mModel, &QAbstractItemModel::modelReset, this, &MainWindow::ApplyColumnVisibility);
 
     // --- View / rail / progress ----------------------------------------
     mSessionConnections += connect(
@@ -1842,29 +1770,14 @@ void MainWindow::InstallActiveSessionConnections()
         connect(mSessionView, &LogSessionView::statusMessageRequested, this, [this](const QString &message) {
             statusBar()->showMessage(message, STATUS_MESSAGE_TIMEOUT_MS);
         });
-    // --- Header / row context menus + column moves ---------------------
-    mSessionConnections +=
-        connect(mTableView->horizontalHeader(), &QHeaderView::sectionMoved, this, &MainWindow::OnHeaderSectionMoved);
-    mSessionConnections += connect(
-        mTableView->horizontalHeader(),
-        &QHeaderView::customContextMenuRequested,
-        this,
-        &MainWindow::ShowHeaderContextMenu
-    );
     mSessionConnections +=
         connect(mTableView, &QWidget::customContextMenuRequested, this, &MainWindow::ShowRowContextMenu);
-    mSessionConnections += connect(mModel, &QAbstractItemModel::columnsMoved, this, &MainWindow::OnSourceColumnsMoved);
 
     // --- Shell action -> view-owned table (Copy, follow-tail toggle,
     // anchor color hotkeys, clear-anchor, jump-to-tail pill,
     // double-click details) --------------------------------------------
     mSessionConnections +=
         connect(ui->actionCopy, &QAction::triggered, mTableView, &LogTableView::CopySelectedRowsToClipboard);
-
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::layoutChanged, this, &MainWindow::UpdateClearSortAction);
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::modelReset, this, &MainWindow::UpdateClearSortAction);
 
     // --- Double-click -> details ---------------------------------------
     mSessionConnections +=
@@ -2058,33 +1971,6 @@ void MainWindow::DropFilesForTest(const QStringList &files, Qt::KeyboardModifier
 }
 #endif
 
-void MainWindow::UpdateUi()
-{
-    FitColumns(mSessionView);
-}
-
-void MainWindow::FitColumns(LogSessionView *view)
-{
-    if (view == nullptr)
-    {
-        return;
-    }
-    LogTableView *const table = view->TableView();
-    const QHeaderView *header = table->horizontalHeader();
-    const int columnCount = table->model()->columnCount();
-    // Skip the trailing column (it stretches to fill) and hidden
-    // columns -- `resizeColumnToContents` walks the model even for
-    // zero-width sections.
-    for (int i = 0; i < columnCount - 1; ++i)
-    {
-        if (header != nullptr && header->isSectionHidden(i))
-        {
-            continue;
-        }
-        table->resizeColumnToContents(i);
-    }
-}
-
 bool MainWindow::event(QEvent *event)
 {
     switch (event->type())
@@ -2121,53 +2007,17 @@ bool MainWindow::event(QEvent *event)
         }
         break;
     }
-    case QEvent::ApplicationFontChange:
-    {
-        const QFont applicationFont = qApp->font();
-        QFont headerFont = applicationFont;
-        headerFont.setBold(true);
-        for (const auto &tab : mTabs)
-        {
-            if (LogTableView *table = (tab != nullptr && !tab->view.isNull()) ? tab->view->TableView() : nullptr;
-                table != nullptr)
-            {
-                table->setFont(applicationFont);
-                table->horizontalHeader()->setFont(headerFont);
-            }
-        }
-        break;
-    }
     case QEvent::ApplicationPaletteChange:
     case QEvent::ThemeChange:
     {
-        // Skip during our own apply -- `OnThemeChanged` handles
-        // the QSS re-apply once at the end. No-theme test path
-        // also skips (nothing to re-evaluate).
-        if (mServices.theme == nullptr || mServices.theme->IsApplyingTheme())
+        // The desktop may have changed between light and dark. The theme sets a palette too, which must not come back
+        // here.
+        if (mServices.theme != nullptr && !mServices.theme->IsApplyingTheme())
         {
-            break;
-        }
-        // OS theme flip: re-evaluate Auto. If the resolved theme
-        // is unchanged (Force mode, or same kind on Auto),
-        // `OnThemeChanged` won't fire -- refresh the QSS manually
-        // so palette-derived colours follow.
-        const QString priorName = QString::fromStdString(mServices.theme->Active().name);
-        mServices.theme->Reevaluate();
-        const QString currentName = QString::fromStdString(mServices.theme->Active().name);
-        if (priorName == currentName)
-        {
-            ApplyTableStyleSheet();
+            mServices.theme->Reevaluate();
         }
         break;
     }
-    case QEvent::StyleChange:
-        if (mServices.theme != nullptr && mServices.theme->IsApplyingTheme())
-        {
-            break;
-        }
-        // External `qApp->setStyle` (defensive -- we have none).
-        ApplyTableStyleSheet();
-        break;
     default:
         break;
     }
@@ -2484,7 +2334,6 @@ void MainWindow::NewSession()
     if (PrepareSessionClose(mSession))
     {
         mSession->Clear();
-        UpdateUi();
     }
 }
 
@@ -3220,21 +3069,6 @@ void MainWindow::SyncConfigurationUi(const LogSession *session)
         ui->actionSaveSession->setEnabled(enabled);
         ui->actionPreferences->setEnabled(enabled);
     }
-    const LogSessionView *view = LogSessionViewForSession(session);
-    if (view == nullptr)
-    {
-        return;
-    }
-    // Header reorder + right-click are gated mid-stream because
-    // `LogModel::MoveColumn` would race with `AppendKeys` mutating
-    // `columns`. The View menu stays reachable (only flips `visible`).
-    //
-    // The row right-click menu is NOT gated: its only effect is
-    // adding a filter, which doesn't race with the streaming pipeline,
-    // and "narrow to newer logs" is a useful live-tail workflow.
-    QHeaderView *header = view->TableView()->horizontalHeader();
-    header->setSectionsMovable(enabled);
-    header->setContextMenuPolicy(enabled ? Qt::CustomContextMenu : Qt::NoContextMenu);
 }
 
 void MainWindow::ShowShortcutsDialog()
@@ -3485,7 +3319,7 @@ void MainWindow::BuildMainToolbar()
     insertToolBar(mStreamControls->Toolbar(), mMainToolbar);
     connect(mMainToolbar, &MainToolbar::addFilterMenuOpening, mFilterController, &FilterController::FillAddMenu);
     connect(mMainToolbar, &MainToolbar::clearFiltersMenuOpening, mFilterController, &FilterController::FillRemoveMenu);
-    connect(mMainToolbar, &MainToolbar::sortMenuOpening, this, &MainWindow::RebuildSortByMenu);
+    connect(mMainToolbar, &MainToolbar::sortMenuOpening, mColumnMenus, &ColumnMenus::FillSortMenu);
 
     mIcons->Add(ui->menuRecentSessions->menuAction(), this, QStringLiteral(":/icons/file-clock.svg"));
     mIcons->FollowDocks();
@@ -3510,194 +3344,6 @@ void MainWindow::RevealParseErrors()
 {
     mParseErrorsDock->show();
     mParseErrorsDock->raise();
-}
-
-void MainWindow::ClearSort()
-{
-    if (mTableView == nullptr)
-    {
-        return;
-    }
-    // Same call shape `SetColumnVisible` and post-load rebuild
-    // paths use, so proxy / header / config stay in lockstep
-    // through one well-trodden path. No-op safe when no sort
-    // is active. All UI surfaces already gate on
-    // `actionClearSort`'s enabled state; the guard is for the
-    // test seam and programmatic callers.
-    mTableView->sortByColumn(-1, Qt::AscendingOrder);
-}
-
-bool MainWindow::AppendSortByEntries(QMenu *menu)
-{
-    if (menu == nullptr || mModel == nullptr || mSortFilterProxyModel == nullptr)
-    {
-        return false;
-    }
-
-    const auto &columns = mModel->Layout().Columns();
-    if (columns.empty())
-    {
-        return false;
-    }
-
-    // Kept out of `tr()` so a translator can't alter the
-    // glyphs - they must match `QHeaderView`'s sort-indicator
-    // triangles. Tests pin these code points.
-    static constexpr QChar SORT_ASC_GLYPH(u'\u25B2');  // ▲
-    static constexpr QChar SORT_DESC_GLYPH(u'\u25BC'); // ▼
-
-    // Disable rows when the model has no rows: a sort would be
-    // a structural no-op but the action would still appear
-    // available. Mirrors Add-filter's "model has rows" gate.
-    const bool modelHasRows = mModel->rowCount() > 0;
-    const int currentColumn = mSortFilterProxyModel->SortColumn();
-    const Qt::SortOrder currentOrder = mSortFilterProxyModel->SortOrder();
-
-    // Header-disambiguated labels (`name` vs `name [user|id]`),
-    // same helper the View / Add-filter / Clear-filters menus
-    // use.
-    const std::vector<QString> labels = logapp::ColumnLabels(columns);
-
-    bool addedAny = false;
-    for (size_t i = 0; i < columns.size(); ++i)
-    {
-        // Skip hidden columns - re-show is delegated to the
-        // View menu (same as the filter menus).
-        if (!columns[i].visible)
-        {
-            continue;
-        }
-        const QString &label = labels[i];
-        const int columnIdx = static_cast<int>(i);
-
-        // Capture stable `keys` so a column reorder between
-        // menu build and click still hits the right column.
-        const auto &keys = columns[i].keys;
-
-        const bool isActiveSortColumn = (currentColumn == columnIdx);
-
-        // Disable Asc/Desc when the column's data doesn't
-        // match its configured type: the sort would use the
-        // wrong comparator and produce a misleading order.
-        // The tooltip points at Configuration Diagnostics.
-        const auto health = mModel->ColumnHealth(columnIdx);
-        const bool typeMismatch = health.has_value() && health->presentSlots > health->matchingSlots;
-        const bool ascDescEnabled = modelHasRows && !typeMismatch;
-        const QString mismatchTooltip =
-            tr("This column's data does not match its configured type, so sorting is disabled. "
-               "Open Configuration Diagnostics to inspect or change the type.");
-
-        // Two checkable rows per column: glyph + quoted column
-        // label. The host menu's title and the triangle carry
-        // the verb and direction; no "Sort by" prefix needed.
-        // Only the label is translated; the glyph stays a
-        // literal code-point.
-        const QString quotedLabel = tr("\"%1\"").arg(logapp::LiteralMenuText(label));
-        const QString ascText = QString(SORT_ASC_GLYPH) + QLatin1Char(' ') + quotedLabel;
-        const QString descText = QString(SORT_DESC_GLYPH) + QLatin1Char(' ') + quotedLabel;
-
-        QAction *ascAct = menu->addAction(ascText);
-        ascAct->setCheckable(true);
-        ascAct->setChecked(isActiveSortColumn && currentOrder == Qt::AscendingOrder);
-        ascAct->setEnabled(ascDescEnabled);
-        if (typeMismatch)
-        {
-            ascAct->setToolTip(mismatchTooltip);
-        }
-        // NOLINTNEXTLINE(bugprone-exception-escape) - vector<string> capture copy can technically throw bad_alloc.
-        connect(ascAct, &QAction::triggered, this, [this, keys]() {
-            const int idx = FindColumnIndexByKeys(keys);
-            if (idx < 0 || mTableView == nullptr)
-            {
-                return;
-            }
-            mTableView->sortByColumn(idx, Qt::AscendingOrder);
-        });
-
-        QAction *descAct = menu->addAction(descText);
-        descAct->setCheckable(true);
-        descAct->setChecked(isActiveSortColumn && currentOrder == Qt::DescendingOrder);
-        descAct->setEnabled(ascDescEnabled);
-        if (typeMismatch)
-        {
-            descAct->setToolTip(mismatchTooltip);
-        }
-        // NOLINTNEXTLINE(bugprone-exception-escape) - vector<string> capture copy can technically throw bad_alloc.
-        connect(descAct, &QAction::triggered, this, [this, keys]() {
-            const int idx = FindColumnIndexByKeys(keys);
-            if (idx < 0 || mTableView == nullptr)
-            {
-                return;
-            }
-            mTableView->sortByColumn(idx, Qt::DescendingOrder);
-        });
-
-        addedAny = true;
-    }
-
-    if (addedAny)
-    {
-        // Enable per-action tooltips so the type-mismatch
-        // explanation surfaces on hover (QMenu hides them by
-        // default).
-        menu->setToolTipsVisible(true);
-    }
-
-    return addedAny;
-}
-
-void MainWindow::UpdateClearSortAction()
-{
-    ui->actionClearSort->setEnabled(mSortFilterProxyModel->SortColumn() >= 0);
-}
-
-void MainWindow::AppendSortEntriesOrPlaceholder(QMenu *menu)
-{
-    if (menu == nullptr)
-    {
-        return;
-    }
-    if (mModel == nullptr || mModel->Layout().Columns().empty())
-    {
-        QAction *placeholder = menu->addAction(tr("(no columns yet)"));
-        placeholder->setEnabled(false);
-        return;
-    }
-    if (!AppendSortByEntries(menu))
-    {
-        // Every column hidden - surface a placeholder pointing
-        // at the View menu. Same wording as
-        // `RebuildAddFilterMenu`.
-        QAction *placeholder = menu->addAction(tr("(every column is hidden – use View menu to show one)"));
-        placeholder->setEnabled(false);
-    }
-}
-
-void MainWindow::RebuildSortMenu()
-{
-    QMenu *menu = ui->menuSort;
-    if (menu == nullptr)
-    {
-        return;
-    }
-    menu->clear();
-    // Re-attach `actionClearSort` (the `clear()` above
-    // detached it without destroying the action). Its enabled
-    // state is already driven by `UpdateSortStatus`, so no
-    // resync is needed here.
-    menu->addAction(ui->actionClearSort);
-    menu->addSeparator();
-    AppendSortEntriesOrPlaceholder(menu);
-}
-
-void MainWindow::RebuildSortByMenu(QMenu *menu)
-{
-    if (menu == nullptr)
-    {
-        return;
-    }
-    menu->clear();
-    AppendSortEntriesOrPlaceholder(menu);
 }
 
 void MainWindow::changeEvent(QEvent *event)
@@ -4416,7 +4062,7 @@ void MainWindow::ShowConfigurationDiagnostics()
                 {
                     return;
                 }
-                EditColumn(columnIndex);
+                mColumnMenus->EditColumn(columnIndex);
             }
         );
     }
@@ -4430,65 +4076,6 @@ void MainWindow::ShowConfigurationDiagnostics()
     mDiagnosticsDialog->show();
     mDiagnosticsDialog->raise();
     mDiagnosticsDialog->activateWindow();
-}
-
-void MainWindow::EditColumn(int columnIndex)
-{
-    if (mModel == nullptr)
-    {
-        return;
-    }
-    const auto &columns = mModel->Layout().Columns();
-    if (columnIndex < 0 || static_cast<size_t>(columnIndex) >= columns.size())
-    {
-        return;
-    }
-    ColumnEditor editor(mModel, columnIndex, this);
-    if (editor.exec() == QDialog::Accepted)
-    {
-        // Re-push visibility to the header and refresh the
-        // diagnostics summary; the editor already handled the
-        // model-side state.
-        ApplyColumnVisibility();
-        mStatusPanel->RefreshMismatchedColumns();
-        UpdateUi();
-    }
-}
-
-void MainWindow::ShowColumnsManager()
-{
-    if (!mColumnsManagerDialog)
-    {
-        mColumnsManagerDialog = new ColumnsManagerDialog(mModel, this);
-        mColumnsManagerDialog->setAttribute(Qt::WA_DeleteOnClose, false);
-        // RebindSharedDocks closes the dialog on a tab switch. A change that is still on its way then belongs to
-        // the old tab, and must not reach the column with the same index in the new one.
-        const QPointer<LogSession> origin = mSession;
-        connect(
-            mColumnsManagerDialog,
-            &ColumnsManagerDialog::columnVisibilityChangeRequested,
-            this,
-            [this, origin](int columnIndex, bool visible) {
-                if (origin == mSession)
-                {
-                    SetColumnVisible(columnIndex, visible);
-                }
-            }
-        );
-        connect(
-            mColumnsManagerDialog, &ColumnsManagerDialog::columnEditRequested, this, [this, origin](int columnIndex) {
-                if (origin == mSession)
-                {
-                    EditColumn(columnIndex);
-                }
-            }
-        );
-    }
-    mColumnsManagerDialogSession = mSession;
-    mColumnsManagerDialog->Refresh();
-    mColumnsManagerDialog->show();
-    mColumnsManagerDialog->raise();
-    mColumnsManagerDialog->activateWindow();
 }
 
 namespace
@@ -4648,7 +4235,10 @@ std::optional<loglib::LogConfiguration> MainWindow::ReadConfiguration(const QStr
 
 void MainWindow::ShowAppliedConfiguration(LogSession *session, const std::vector<FilterValidationFailure> &dropped)
 {
-    FitColumns(LogSessionViewForSession(session));
+    if (LogSessionView *const view = LogSessionViewForSession(session); view != nullptr)
+    {
+        view->FitColumns();
+    }
     UpdateWindowTitle();
     if (mHighlightRulesEditor != nullptr && mHighlightRulesEditorSession.data() == session)
     {
@@ -4733,31 +4323,7 @@ const std::unordered_map<std::string, loglib::FilterCondition> &MainWindow::Filt
 
 void MainWindow::OnThemeChanged()
 {
-    // Clear the "last applied" tracker so `ApplyTableStyleSheet` re-runs
-    // the polish cascade. `QStyleSheetStyle` caches palette-derived
-    // colours at polish time, and our "skip unchanged writes" guard
-    // would otherwise leave the cache frozen on the old theme.
-    mLastBodyStyleSheet = QString{};
-    mLastHeaderStyleSheet = QString{};
-    ApplyTableStyleSheet();
     ApplyThemedWindowIcon();
-
-    // Re-query brushes for cells whose `data(BackgroundRole)` returns
-    // an explicit colour (Error / Warn / anchor); the QSS polish above
-    // only covers palette-default cells.
-    if (mModel != nullptr)
-    {
-        mModel->RefreshAllRowStyles();
-    }
-    if (mTableView != nullptr)
-    {
-        // Headers don't go through `data()`, so the emit above doesn't
-        // reach them. Repaint also flushes any backing-store fragments
-        // left by a modal dialog (e.g. Preferences) that was overlapping.
-        mTableView->viewport()->update();
-        mTableView->horizontalHeader()->update();
-        mTableView->verticalHeader()->update();
-    }
 
     // These widgets cache palette-derived state (e.g. brushes
     // stamped on table items) and won't update from a bare
@@ -4772,10 +4338,6 @@ void MainWindow::OnThemeChanged()
         {
             window->RefreshPalette();
         }
-    }
-    if (mColumnsManagerDialog != nullptr)
-    {
-        mColumnsManagerDialog->RefreshPalette();
     }
 
     // Re-tint the Lucide icons so a Light <-> Dark flip keeps them
@@ -4797,407 +4359,6 @@ void MainWindow::ApplyThemedWindowIcon()
         (kind == loglib::ThemeKind::Light) ? QStringLiteral(":/icon-black.png") : QStringLiteral(":/icon-white.png");
     // Set for the application, because a dialog that is already open does not follow the icon of its parent.
     QApplication::setWindowIcon(QIcon(iconPath));
-}
-
-void MainWindow::ApplyTableStyleSheet()
-{
-    // Body chrome comes from `ThemeControl::ApplyTheme`'s palette. The only
-    // body rule we need is a monospace family for log cells, scoped to
-    // `QTableView::item` so the widget's font metrics — which Qt uses to
-    // size scrollbars/rows/headers — stay on the system default. Keeps the
-    // `TestTailEdgeTopFollowsScrollbarMinimum` scenario intact and matches
-    // the family used by the raw-JSON pane. Skipped when the theme pins
-    // `app.fontFamily` so the user's choice wins end-to-end.
-    QString bodyRule;
-    const bool themeOverridesFont = mServices.theme != nullptr &&
-                                    mServices.theme->Active().app.fontFamily.has_value() &&
-                                    !mServices.theme->Active().app.fontFamily->empty();
-    if (!themeOverridesFont)
-    {
-        const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-        const QStringList families = mono.families();
-        if (!families.isEmpty())
-        {
-            // Quote each family so names with spaces (e.g. "Cascadia Mono")
-            // parse correctly inside the QSS list.
-            QStringList quoted;
-            quoted.reserve(families.size());
-            for (const QString &fam : families)
-            {
-                quoted.append(QStringLiteral("\"%1\"").arg(fam));
-            }
-            bodyRule = QStringLiteral("QTableView::item { font-family: %1; }").arg(quoted.join(QStringLiteral(", ")));
-        }
-    }
-
-    QString headerRule = QStringLiteral("QHeaderView::section { padding: 8px; font-weight: bold;");
-    if (mServices.theme != nullptr)
-    {
-        const loglib::Theme &theme = mServices.theme->Active();
-        if (theme.table.headerBackground.has_value() && !theme.table.headerBackground->empty())
-        {
-            headerRule +=
-                QStringLiteral(" background-color: %1;").arg(QString::fromStdString(*theme.table.headerBackground));
-        }
-        if (theme.table.headerForeground.has_value() && !theme.table.headerForeground->empty())
-        {
-            headerRule += QStringLiteral(" color: %1;").arg(QString::fromStdString(*theme.table.headerForeground));
-        }
-    }
-    headerRule += QStringLiteral(" }");
-
-    // Skip unchanged writes -- even an empty `setStyleSheet`
-    // triggers Qt's full polish cascade.
-    const bool bodyChanged = bodyRule != mLastBodyStyleSheet;
-    const bool headerChanged = headerRule != mLastHeaderStyleSheet;
-    mLastBodyStyleSheet = bodyRule;
-    mLastHeaderStyleSheet = headerRule;
-    if (!bodyChanged && !headerChanged)
-    {
-        return;
-    }
-    // Every tab, not only the selected one: switching tabs does not
-    // restyle the incoming table.
-    for (const auto &tab : mTabs)
-    {
-        LogTableView *table = (tab != nullptr && !tab->view.isNull()) ? tab->view->TableView() : nullptr;
-        if (table == nullptr)
-        {
-            continue;
-        }
-        if (bodyChanged)
-        {
-            table->setStyleSheet(bodyRule);
-        }
-        if (headerChanged)
-        {
-            table->horizontalHeader()->setStyleSheet(headerRule);
-        }
-    }
-}
-
-void MainWindow::OnHeaderSectionMoved(int logicalIndex, int oldVisualIndex, int newVisualIndex)
-{
-    if (mApplyingSectionMove)
-    {
-        // Re-entered by the visual-reset loop below; swallow.
-        return;
-    }
-    const QHeaderView *header = mTableView->horizontalHeader();
-    if (header == nullptr)
-    {
-        return;
-    }
-    // The slot only handles a drag against an identity-mapped
-    // header (visual == logical for every section). Anything else
-    // would fold a stale visual permutation into the move and
-    // rotate the wrong source column. We restore identity at the
-    // end of every move; assert in debug, recover in release.
-    Q_ASSERT_X(
-        oldVisualIndex == logicalIndex,
-        "MainWindow::OnHeaderSectionMoved",
-        "header expected to be visual==logical before each drag"
-    );
-    if (oldVisualIndex != logicalIndex)
-    {
-        // Drop the drag, force identity, re-apply visibility, and
-        // dump the full permutation so a recurrence in the wild is
-        // at least diagnosable.
-        QStringList permutation;
-        const int sectionCount = header->count();
-        permutation.reserve(sectionCount);
-        for (int logical = 0; logical < sectionCount; ++logical)
-        {
-            permutation.append(QStringLiteral("%1->%2").arg(logical).arg(header->visualIndex(logical)));
-        }
-        qWarning() << "MainWindow::OnHeaderSectionMoved: header was not identity-mapped"
-                   << "(logicalIndex=" << logicalIndex << ", oldVisualIndex=" << oldVisualIndex
-                   << ", newVisualIndex=" << newVisualIndex
-                   << ", logical->visual=" << permutation.join(QLatin1Char(',')) << "); resetting and ignoring drag.";
-        statusBar()->showMessage(tr("Couldn't apply column move; please try again."), STATUS_MESSAGE_TIMEOUT_MS);
-        ResetHeaderToIdentity();
-        ApplyColumnVisibility();
-        return;
-    }
-    const auto &columns = mModel->Layout().Columns();
-    if (logicalIndex < 0 || static_cast<size_t>(logicalIndex) >= columns.size())
-    {
-        return;
-    }
-    // Identity-mapped header, so `newVisualIndex` is the absolute
-    // final position the column should land at.
-    const int dest = newVisualIndex;
-    const int src = logicalIndex;
-    if (src == dest)
-    {
-        return;
-    }
-
-    mApplyingSectionMove = true;
-    // RAII reset: a latched guard would silently disable every
-    // subsequent header drag if anything below threw.
-    const auto guard = qScopeGuard([this]() { mApplyingSectionMove = false; });
-
-    // The slot runs from the Qt event loop, where an unhandled
-    // exception is UB. Wrap so a throw leaves the UI in a known
-    // baseline rather than tearing the app down.
-    try
-    {
-        // `MoveColumn` emits `columnsMoved` synchronously; the
-        // slot re-applies visibility and recompiles the filter
-        // expression (leaves bind by `columnKeys`, no remap needed).
-        (void)mModel->MoveColumn(src, dest);
-
-        // Qt usually restores visual == logical for shifted columns
-        // by itself, but reset defensively so the next drag starts
-        // from a known baseline regardless of Qt-version drift.
-        // Re-entry is swallowed by `mApplyingSectionMove`.
-        ResetHeaderToIdentity();
-    }
-    catch (const std::exception &e)
-    {
-        qWarning() << "MainWindow::OnHeaderSectionMoved: exception while applying move:" << e.what();
-        statusBar()->showMessage(
-            tr("Failed to apply column move: %1").arg(QString::fromLocal8Bit(e.what())), STATUS_MESSAGE_TIMEOUT_MS
-        );
-        // Recover to a known baseline. `OnSourceColumnsMoved` only
-        // fires on a committed move, so re-apply visibility here.
-        ResetHeaderToIdentity();
-        ApplyColumnVisibility();
-    }
-    catch (...)
-    {
-        qWarning() << "MainWindow::OnHeaderSectionMoved: unknown exception while applying move";
-        statusBar()->showMessage(tr("Failed to apply column move."), STATUS_MESSAGE_TIMEOUT_MS);
-        ResetHeaderToIdentity();
-        ApplyColumnVisibility();
-    }
-}
-
-void MainWindow::OnSourceColumnsMoved(
-    const QModelIndex &parent, int first, int last, const QModelIndex &destParent, int destColumn
-)
-{
-    // Flat table model, so nested-parent moves are nonsense. Qt
-    // carries parent fields for compatibility; ignore defensively.
-    if (parent.isValid() || destParent.isValid())
-    {
-        return;
-    }
-    if (first != last)
-    {
-        // Both move paths (`LogModel::MoveColumn` and the streaming
-        // timestamp bubble) move a single column. Multi-column moves
-        // would need a deliberate redesign; bail safely.
-        return;
-    }
-    const int src = first;
-    // `columnsMoved`'s `destColumn` uses "insert before" semantics.
-    const int finalDest = (destColumn > src) ? destColumn - 1 : destColumn;
-    if (src == finalDest)
-    {
-        return;
-    }
-    // Re-apply hidden flags after the move. Qt usually carries them
-    // through `columnsMoved`, but `initializeSections()` clears them
-    // when the source has zero rows. Pinned by
-    // `TestSourceColumnMovePreservesHiddenColumn`.
-    //
-    // The trailing `SyncColumnFilterIndicators` inside
-    // `ApplyColumnVisibility` picks up the new section indices.
-    // Syncing earlier could flash the funnel on the wrong column
-    // while hidden flags are still mid-flight.
-    ApplyColumnVisibility();
-}
-
-void MainWindow::ResetHeaderToIdentity()
-{
-    QHeaderView *header = mTableView->horizontalHeader();
-    if (header == nullptr)
-    {
-        return;
-    }
-    const QSignalBlocker blocker(header);
-    // Walk left-to-right and pin each logical index to its matching
-    // visual position. Earlier iterations only touch later positions,
-    // so the loop converges in one sweep.
-    for (int target = 0; target < header->count(); ++target)
-    {
-        const int currentVisual = header->visualIndex(target);
-        if (currentVisual != target)
-        {
-            header->moveSection(currentVisual, target);
-        }
-    }
-#ifndef NDEBUG
-    // Crash in debug if the loop failed to converge -- a soft
-    // "ignore the drag" warning in `OnHeaderSectionMoved` would be
-    // a much harder regression to trace.
-    for (int logical = 0; logical < header->count(); ++logical)
-    {
-        Q_ASSERT_X(
-            header->visualIndex(logical) == logical,
-            "MainWindow::ResetHeaderToIdentity",
-            "header is not identity-mapped after reset"
-        );
-    }
-#endif
-}
-
-void MainWindow::ShowHeaderContextMenu(const QPoint &pos)
-{
-    QHeaderView *header = mTableView->horizontalHeader();
-    if (header == nullptr)
-    {
-        return;
-    }
-    const int logical = header->logicalIndexAt(pos);
-    if (logical < 0)
-    {
-        return;
-    }
-    HeaderContextMenu built = BuildHeaderContextMenu(logical, header);
-    if (built.menu == nullptr)
-    {
-        return;
-    }
-    built.menu->setAttribute(Qt::WA_DeleteOnClose);
-    built.menu->popup(header->mapToGlobal(pos));
-}
-
-MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColumn, QWidget *parent)
-{
-    HeaderContextMenu result;
-    const auto &columns = mModel->Layout().Columns();
-    if (logicalColumn < 0 || static_cast<size_t>(logicalColumn) >= columns.size())
-    {
-        return result;
-    }
-    auto *menu = new QMenu(parent != nullptr ? parent : mTableView);
-    result.menu = menu;
-
-    // Capture stable `keys` rather than the logical index: a column
-    // move while the menu is open would otherwise leave the action
-    // pointing at the wrong column. `FindColumnIndexByKeys`
-    // re-resolves at trigger time.
-    const std::vector<std::string> &thisKeys = columns[static_cast<size_t>(logicalColumn)].keys;
-    const auto &thisColumn = columns[static_cast<size_t>(logicalColumn)];
-
-    // Only the clicked column's label is needed -- re-showing hidden
-    // columns is handled by the `View` menu, not this context menu.
-    const QString thisLabel =
-        logapp::LiteralMenuText(logapp::ColumnLabel(mModel->Layout().Columns(), static_cast<size_t>(logicalColumn)));
-
-    // Only offer Hide for visible columns. Production right-clicks
-    // always hit a visible section; the test seam may pass a hidden
-    // index, where Hide would be a confusing no-op.
-    if (thisColumn.visible)
-    {
-        const QAction *hideAction = menu->addAction(tr("Hide \"%1\"").arg(thisLabel));
-        connect(hideAction, &QAction::triggered, this, [this, keys = thisKeys]() {
-            const int idx = FindColumnIndexByKeys(keys);
-            if (idx >= 0)
-            {
-                SetColumnVisible(idx, false);
-            }
-        });
-    }
-
-    // "Edit column..." is available even on hidden columns so the
-    // editor doubles as the way to bring one back. Re-resolution by
-    // stable keys mirrors the Hide path above.
-    const QAction *editColumnAction = menu->addAction(tr("Edit column \"%1\"…").arg(thisLabel));
-    connect(editColumnAction, &QAction::triggered, this, [this, keys = thisKeys]() {
-        const int idx = FindColumnIndexByKeys(keys);
-        if (idx >= 0)
-        {
-            EditColumn(idx);
-        }
-    });
-
-    mFilterController->AppendColumnEntries(menu, logicalColumn);
-
-    const bool modelHasRows = mModel->rowCount() > 0;
-
-    // Sort block: `Sort ascending|descending by "<col>"` and
-    // `Clear sort`, contextualised to the clicked column.
-    // Hidden columns are skipped (production right-clicks
-    // always hit a visible section).
-    if (thisColumn.visible)
-    {
-        if (!menu->isEmpty())
-        {
-            menu->addSeparator();
-        }
-        const int currentSortColumn = (mSortFilterProxyModel != nullptr) ? mSortFilterProxyModel->SortColumn() : -1;
-        const Qt::SortOrder currentSortOrder =
-            (mSortFilterProxyModel != nullptr) ? mSortFilterProxyModel->SortOrder() : Qt::AscendingOrder;
-
-        // Same type-mismatch gate as the Sort menu - a
-        // mismatched column would sort via the wrong comparator
-        // and mislead. The header tooltip already exposes the
-        // diagnostic.
-        const auto sortHealth = mModel->ColumnHealth(logicalColumn);
-        const bool sortTypeMismatch = sortHealth.has_value() && sortHealth->presentSlots > sortHealth->matchingSlots;
-        const bool sortAscDescEnabled = modelHasRows && !sortTypeMismatch;
-        const QString sortMismatchTooltip =
-            tr("This column's data does not match its configured type, so sorting is disabled. "
-               "Open Configuration Diagnostics to inspect or change the type.");
-        // Enable per-action tooltips so the type-mismatch
-        // explanation surfaces on hover.
-        menu->setToolTipsVisible(true);
-
-        QAction *sortAscAction = menu->addAction(tr("Sort ascending by \"%1\"").arg(thisLabel));
-        sortAscAction->setCheckable(true);
-        sortAscAction->setChecked(currentSortColumn == logicalColumn && currentSortOrder == Qt::AscendingOrder);
-        sortAscAction->setEnabled(sortAscDescEnabled);
-        if (sortTypeMismatch)
-        {
-            sortAscAction->setToolTip(sortMismatchTooltip);
-        }
-        connect(sortAscAction, &QAction::triggered, this, [this, keys = thisKeys]() {
-            const int idx = FindColumnIndexByKeys(keys);
-            if (idx < 0 || mTableView == nullptr)
-            {
-                return;
-            }
-            mTableView->sortByColumn(idx, Qt::AscendingOrder);
-        });
-
-        QAction *sortDescAction = menu->addAction(tr("Sort descending by \"%1\"").arg(thisLabel));
-        sortDescAction->setCheckable(true);
-        sortDescAction->setChecked(currentSortColumn == logicalColumn && currentSortOrder == Qt::DescendingOrder);
-        sortDescAction->setEnabled(sortAscDescEnabled);
-        if (sortTypeMismatch)
-        {
-            sortDescAction->setToolTip(sortMismatchTooltip);
-        }
-        connect(sortDescAction, &QAction::triggered, this, [this, keys = thisKeys]() {
-            const int idx = FindColumnIndexByKeys(keys);
-            if (idx < 0 || mTableView == nullptr)
-            {
-                return;
-            }
-            mTableView->sortByColumn(idx, Qt::DescendingOrder);
-        });
-
-        // Re-attach the shared `actionClearSort` so the header
-        // menu inherits its text, enabled state, tooltip, and
-        // every shortcut and icon - one source of truth
-        // across every Sort surface. The host menu is built
-        // fresh per right-click and `deleteLater`d on dismiss,
-        // so re-attaching is safe.
-        if (ui->actionClearSort != nullptr)
-        {
-            menu->addAction(ui->actionClearSort);
-        }
-    }
-
-    // Re-showing hidden columns is intentionally not offered here:
-    // the `View` menu already covers it (and is the only escape
-    // hatch when *every* column is hidden, since no header section
-    // is left to right-click).
-    return result;
 }
 
 void MainWindow::ShowRowContextMenu(const QPoint &pos)
@@ -5507,53 +4668,6 @@ void MainWindow::EditAnchorNoteOnCurrentRow()
     EditAnchorNoteForRow(sourceRow);
 }
 
-void MainWindow::SetColumnVisible(int logicalIndex, bool visible)
-{
-    const auto &columns = mModel->Layout().Columns();
-    if (logicalIndex < 0 || static_cast<size_t>(logicalIndex) >= columns.size())
-    {
-        return;
-    }
-    mModel->Table().SetColumnVisible(static_cast<size_t>(logicalIndex), visible);
-    QHeaderView *header = mTableView->horizontalHeader();
-    if (header == nullptr)
-    {
-        return;
-    }
-    header->setSectionHidden(logicalIndex, !visible);
-    // Hiding the sorted-by column would leave the sort active with
-    // no UI glyph to clear it; reset to the unsorted baseline.
-    // Pinned by `TestHidingSortedColumnClearsSort`.
-    if (!visible && header->isSortIndicatorShown() && header->sortIndicatorSection() == logicalIndex)
-    {
-        mTableView->sortByColumn(-1, Qt::AscendingOrder);
-    }
-    // `MatchRow` honours `Column::visible`, but visibility flips
-    // don't emit any of the signals the session listens
-    // to. Invalidate explicitly so the indicator can't strand a
-    // count that still includes hits from hidden columns.
-    mSession->InvalidateFindMatches();
-}
-
-void MainWindow::ApplyColumnVisibility()
-{
-    // Header visibility is applied by
-    // `LogSessionView::ApplyColumnVisibility`. Shell-scoped
-    // follow-ups (find-cache invalidation + filter-indicator
-    // refresh) stay here because they touch the find dock and
-    // filter menus which belong to shell chrome. This wrapper
-    // preserves the ordering: apply header first, then invalidate
-    // caches.
-    if (mSessionView != nullptr)
-    {
-        mSessionView->ApplyColumnVisibility();
-    }
-    // Visibility may have changed without a signal -- this is also
-    // called from header-recovery and configuration-load paths. Drop
-    // the find cache for the same reason as `SetColumnVisible`.
-    mSession->InvalidateFindMatches();
-}
-
 void MainWindow::RebuildViewMenu()
 {
     QMenu *viewMenu = ui->menuView;
@@ -5566,7 +4680,7 @@ void MainWindow::RebuildViewMenu()
     // Top entry so it stays reachable even when no columns exist.
     QAction *manageColumnsAction = viewMenu->addAction(tr("&Manage columns\u2026"));
     manageColumnsAction->setObjectName(QStringLiteral("actionManageColumns"));
-    connect(manageColumnsAction, &QAction::triggered, this, &MainWindow::ShowColumnsManager);
+    connect(manageColumnsAction, &QAction::triggered, mColumnMenus, &ColumnMenus::ShowManager);
 
     // Always reachable: opens the dock from cold and re-opens it
     // after the user dismissed it via the title-bar X.
@@ -5619,35 +4733,6 @@ void MainWindow::RebuildViewMenu()
         viewMenu->addAction(mMainToolbar->toggleViewAction());
     }
 
-    const auto &columns = mModel->Layout().Columns();
-    if (columns.empty())
-    {
-        viewMenu->addSeparator();
-        // Disabled placeholder so an empty View menu is not silent.
-        QAction *placeholder = viewMenu->addAction(tr("(no columns yet)"));
-        placeholder->setEnabled(false);
-        return;
-    }
     viewMenu->addSeparator();
-    const std::vector<QString> labels = logapp::ColumnLabels(columns);
-    for (size_t i = 0; i < columns.size(); ++i)
-    {
-        QAction *action = viewMenu->addAction(logapp::LiteralMenuText(labels[i]));
-        action->setCheckable(true);
-        action->setChecked(columns[i].visible);
-        // Capture stable `keys` so the toggle still hits the right
-        // column if a column move lands between show and trigger.
-        connect(action, &QAction::toggled, this, [this, keys = columns[i].keys](bool on) {
-            const int idx = FindColumnIndexByKeys(keys);
-            if (idx >= 0)
-            {
-                SetColumnVisible(idx, on);
-            }
-        });
-    }
-}
-
-int MainWindow::FindColumnIndexByKeys(const std::vector<std::string> &keys) const
-{
-    return mSession->FindColumnIndexByKeys(keys);
+    mColumnMenus->AppendColumnToggles(viewMenu);
 }

@@ -33,6 +33,7 @@
 #include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
+#include "window/column_menus.hpp"
 #include "window/filter_controller.hpp"
 #include "window/main_window.hpp"
 
@@ -2228,7 +2229,7 @@ private slots:
             "column must default to visible before hide"
         );
 
-        mWindow->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
 
         QVERIFY2(
             !model->Layout().Columns()[static_cast<size_t>(levelCol)].visible, "Column::visible must flip to false"
@@ -2255,13 +2256,13 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        mWindow->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
 
-        const QList<QAction *> topActions = built.menu->actions();
+        const QList<QAction *> topActions = built->actions();
         QVERIFY2(!topActions.isEmpty(), "visible-column menu must contain at least the Hide entry");
         QVERIFY2(topActions.front()->text().startsWith("Hide"), "first action must be the Hide entry");
 
@@ -2289,13 +2290,13 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
-        mWindow->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
 
-        for (const QAction *act : built.menu->actions())
+        for (const QAction *act : built->actions())
         {
             QVERIFY2(
                 !act->text().startsWith("Hide"), "menu rooted at a hidden column must not advertise a Hide action"
@@ -2314,12 +2315,12 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
 
         QAction *addFilterAction = nullptr;
-        for (QAction *act : built.menu->actions())
+        for (QAction *act : built->actions())
         {
             if (act->text().startsWith(QStringLiteral("Add filter on")))
             {
@@ -2378,16 +2379,16 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(3));
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
 
-        const QList<QMenu *> subMenus = built.menu->findChildren<QMenu *>();
+        const QList<QMenu *> subMenus = built->findChildren<QMenu *>();
         QCOMPARE(subMenus.size(), 2);
-        QVERIFY2(built.menu->findChild<QMenu *>(levelFilter1) != nullptr, "level-filter-1 submenu must be exposed");
-        QVERIFY2(built.menu->findChild<QMenu *>(levelFilter2) != nullptr, "level-filter-2 submenu must be exposed");
+        QVERIFY2(built->findChild<QMenu *>(levelFilter1) != nullptr, "level-filter-1 submenu must be exposed");
+        QVERIFY2(built->findChild<QMenu *>(levelFilter2) != nullptr, "level-filter-2 submenu must be exposed");
         QVERIFY2(
-            built.menu->findChild<QMenu *>(msgFilter) == nullptr,
+            built->findChild<QMenu *>(msgFilter) == nullptr,
             "filters on a different column must not appear in this header menu"
         );
 
@@ -2423,12 +2424,12 @@ private slots:
         const int columnCount = model->columnCount();
         QVERIFY2(columnCount >= 2, "fixture must yield at least two columns");
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
 
         QAction *addFilterAction = nullptr;
-        for (QAction *act : built.menu->actions())
+        for (QAction *act : built->actions())
         {
             if (act->text().startsWith(QStringLiteral("Add filter on")))
             {
@@ -2444,17 +2445,7 @@ private slots:
         const int src = levelCol;
         const int dest = (src == 0) ? columnCount - 1 : 0;
         QVERIFY(src != dest);
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "OnHeaderSectionMoved",
-                Qt::DirectConnection,
-                Q_ARG(int, src),
-                Q_ARG(int, src),
-                Q_ARG(int, dest)
-            ),
-            "OnHeaderSectionMoved slot must be invocable via meta-object"
-        );
+        mWindow->activeSessionView()->TableView()->horizontalHeader()->moveSection(src, dest);
         QCoreApplication::processEvents();
         QCOMPARE(ColumnByHeader(*model, QStringLiteral("category")), dest);
 
@@ -2531,17 +2522,7 @@ private slots:
         const int src = timeCol;
         const int dest = (src == 0) ? columnCount - 1 : 0;
         QVERIFY(src != dest);
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "OnHeaderSectionMoved",
-                Qt::DirectConnection,
-                Q_ARG(int, src),
-                Q_ARG(int, src),
-                Q_ARG(int, dest)
-            ),
-            "OnHeaderSectionMoved slot must be invocable via meta-object"
-        );
+        mWindow->activeSessionView()->TableView()->horizontalHeader()->moveSection(src, dest);
         QCoreApplication::processEvents();
         const int timeColAfter = ColumnByHeader(*model, QStringLiteral("timestamp"));
         QCOMPARE(timeColAfter, dest);
@@ -2567,7 +2548,7 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
         auto *model = mWindow->Model();
 
-        mWindow->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
         const QTemporaryDir savedDir;
@@ -2580,7 +2561,7 @@ private slots:
         // the loaded flags onto the header.
         model->Reset();
         LoadLayoutForTest(*model, savedPath.toStdString());
-        mWindow->ApplyColumnVisibility();
+        mWindow->activeSessionView()->ApplyColumnVisibility();
         QCoreApplication::processEvents();
 
         const auto &reloadedColumns = model->Layout().Columns();
@@ -2800,7 +2781,7 @@ private slots:
 
         // Hide `level`; after the move it lands at `dest` and the
         // matching header section should still report hidden.
-        mWindow->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
         const QHeaderView *header = mWindow->findChild<LogTableView *>()->horizontalHeader();
         QVERIFY2(header != nullptr, "view must own a horizontal header");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
@@ -2843,7 +2824,7 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
         auto *model = mWindow->Model();
-        mWindow->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
 
         const QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
@@ -2868,7 +2849,7 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
         auto *model = mWindow->Model();
 
-        mWindow->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
         const QHeaderView *header = mWindow->findChild<LogTableView *>()->horizontalHeader();
         QVERIFY2(header != nullptr, "view must own a horizontal header");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
@@ -2990,17 +2971,7 @@ private slots:
         const int src = levelCol;
         const int dest = (src == 0) ? columnCount - 1 : 0;
         QVERIFY(src != dest);
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "OnHeaderSectionMoved",
-                Qt::DirectConnection,
-                Q_ARG(int, src),
-                Q_ARG(int, src),
-                Q_ARG(int, dest)
-            ),
-            "OnHeaderSectionMoved slot must be invocable via meta-object"
-        );
+        mWindow->activeSessionView()->TableView()->horizontalHeader()->moveSection(src, dest);
         QCoreApplication::processEvents();
 
         const int levelColAfter = ColumnByHeader(*model, QStringLiteral("category"));
@@ -3349,12 +3320,12 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter installed on msg column");
 
-        mWindow->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
         QCoreApplication::processEvents();
         // Hiding is a header-view concern; the filter cache stays.
         QVERIFY2(model->HasFilterForColumn(msgCol), "hiding a column must not drop the per-column filter cache entry");
 
-        mWindow->SetColumnVisible(msgCol, true);
+        mWindow->activeSessionView()->SetColumnVisible(msgCol, true);
         QCoreApplication::processEvents();
         QVERIFY2(model->HasFilterForColumn(msgCol), "re-showing the column must surface the same cache entry");
 
@@ -4228,8 +4199,8 @@ private slots:
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         QVERIFY(model->Layout().Columns()[static_cast<size_t>(msgCol)].visible);
 
-        mWindow->ShowColumnsManager();
-        const ColumnsManagerDialog *dialog = mWindow->ColumnsManagerDialogForTest();
+        mWindow->findChild<ColumnMenus *>()->ShowManager();
+        const ColumnsManagerDialog *dialog = mWindow->findChild<ColumnsManagerDialog *>();
         QVERIFY(dialog != nullptr);
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
         auto *table = dialog->findChild<QTableWidget *>();
@@ -4322,8 +4293,8 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY(msgCol >= 0);
 
-        mWindow->ShowColumnsManager();
-        ColumnsManagerDialog *dialog = mWindow->ColumnsManagerDialogForTest();
+        mWindow->findChild<ColumnMenus *>()->ShowManager();
+        ColumnsManagerDialog *dialog = mWindow->findChild<ColumnsManagerDialog *>();
         QVERIFY(dialog != nullptr);
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
         auto *table = dialog->findChild<QTableWidget *>();
@@ -4530,7 +4501,7 @@ private slots:
         QVERIFY2(!beforeHide.isEmpty(), "precondition: 'info' must match while level is visible");
         QCOMPARE(beforeHide.front().column(), levelCol);
 
-        mWindow->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
         const QModelIndexList afterHide = proxy->MatchRow(start, Qt::DisplayRole, needle, 1, flags, true, 0);
@@ -4559,7 +4530,7 @@ private slots:
         QVERIFY2(header->isSortIndicatorShown(), "precondition: sort indicator must be shown after sortByColumn");
         QCOMPARE(header->sortIndicatorSection(), levelCol);
 
-        mWindow->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
 
         QVERIFY2(
             !header->isSortIndicatorShown() || header->sortIndicatorSection() != levelCol,
@@ -4585,7 +4556,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(header->sortIndicatorSection(), levelCol);
 
-        mWindow->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
 
         QVERIFY2(
             header->isSortIndicatorShown() && header->sortIndicatorSection() == levelCol,
@@ -4776,7 +4747,7 @@ private slots:
         );
         spy.clear();
 
-        mWindow->SetColumnVisible(categoryCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(categoryCol, false);
         QVERIFY2(
             spy.count() > 0 || spy.wait(60000),
             "Hiding a column must invalidate the find cache and trigger a fresh MatchCountRequested"
@@ -4933,7 +4904,7 @@ private slots:
         auto *model = mWindow->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
-        mWindow->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
         emit menu->aboutToShow();
 
         for (const QAction *act : menu->actions())
@@ -5044,7 +5015,7 @@ private slots:
         auto *model = mWindow->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
-        mWindow->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
         emit menu->aboutToShow();
 
         for (const QAction *act : menu->actions())
@@ -5102,8 +5073,8 @@ private slots:
 
         // Hide every visible column. `SetColumnVisible`
         // clears the sort if the sorted column gets hidden.
-        mWindow->SetColumnVisible(categoryCol, false);
-        mWindow->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(categoryCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
         QCoreApplication::processEvents();
 
         // Toolbar dropdown: a single placeholder, disabled.

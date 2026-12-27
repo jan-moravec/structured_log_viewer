@@ -72,6 +72,7 @@ class QMenu;
 class QTabWidget;
 QT_END_NAMESPACE
 
+class ColumnMenus;
 class FilterController;
 class MainToolbar;
 class ProgressPresenter;
@@ -438,13 +439,6 @@ public:
     [[nodiscard]] HighlightRulesEditor *HighlightRulesEditorForTest() const noexcept;
 
     /**
-     * @brief Returns the Columns Manager dialog, if it exists.
-     *
-     * @return The dialog, or `nullptr` when it has not been opened.
-     */
-    [[nodiscard]] class ColumnsManagerDialog *ColumnsManagerDialogForTest() const noexcept;
-
-    /**
      * @brief Opens the configuration diagnostics dialog through the production path.
      */
     void ShowConfigurationDiagnosticsForTest();
@@ -607,11 +601,6 @@ public:
      */
     bool AutoSaveSessionSnapshot(LogSession *session, bool publishOpenWindow);
 
-    void UpdateUi();
-
-    /** @brief Fits the visible columns of a tab to their content. */
-    static void FitColumns(LogSessionView *view);
-
     /**
      * @brief Test-only direct accessor for the live filter proxy. Tests
      * inspect the filtered row count and column-rank state through
@@ -622,30 +611,6 @@ public:
     {
         return mSortFilterProxyModel;
     }
-
-    /**
-     * @brief Toggle column visibility. Updates `Column::visible` and the
-     * header. No-op for an out-of-range index. Public for tests and
-     * the View menu.
-     * @param logicalIndex The logical column index.
-     * @param visible The new visibility state.
-     */
-    void SetColumnVisible(int logicalIndex, bool visible);
-
-    /**
-     * @brief Open the per-column editor dialog modally on @p columnIndex.
-     * Reached from the header right-click menu, the diagnostics
-     * dialog (row double-click), and the columns manager's
-     * Edit\u2026 button. No-op for out-of-range indices.
-     * @param columnIndex The logical column index.
-     */
-    void EditColumn(int columnIndex);
-
-    /**
-     * @brief Show the modeless `ColumnsManagerDialog` (constructed lazily).
-     * A second call raises the existing instance.
-     */
-    void ShowColumnsManager();
 
     /**
      * @brief Show + raise the Record Details dock and pin it to @p proxyIndex
@@ -666,37 +631,6 @@ public:
      * @param sourceRow The source-model row index.
      */
     void OpenRecordDetailWindow(int sourceRow);
-
-    /**
-     * @brief Push every `Column::visible` flag to the header. Idempotent;
-     * run after a load or reorder.
-     */
-    void ApplyColumnVisibility();
-
-    /**
-     * @brief Restore the header so visual == logical for every section.
-     * Suppresses re-entry into `OnHeaderSectionMoved` while doing
-     * so. Idempotent.
-     */
-    void ResetHeaderToIdentity();
-
-    /**
-     * @brief Result of `BuildHeaderContextMenu`. Caller owns `menu`.
-     */
-    struct HeaderContextMenu
-    {
-        QMenu *menu = nullptr;
-    };
-
-    /**
-     * @brief Build the right-click header menu for @p logicalColumn.
-     * Caller owns `result.menu`. `result.menu` is null when
-     * @p logicalColumn is out of range.
-     * @param logicalColumn The logical column index.
-     * @param parent The optional Qt parent.
-     * @return The result described above.
-     */
-    [[nodiscard]] HeaderContextMenu BuildHeaderContextMenu(int logicalColumn, QWidget *parent = nullptr);
 
     /**
      * @brief Build the row right-click menu for source-model row @p sourceRow.
@@ -1171,12 +1105,6 @@ private slots:
     void ShowConfigurationDiagnostics();
 
     /**
-     * @brief Applies the shared style sheets and table policies to a session view.
-     * @param view The view to configure; `nullptr` is ignored.
-     */
-    void ApplyTableChromeToView(LogSessionView *view);
-
-    /**
      * @brief Updates the window after a session got a configuration.
      *
      * @param dropped The filters that do not fit the columns. The user is told about them.
@@ -1188,51 +1116,6 @@ private slots:
      * @param session The session that just became selected; `nullptr` is ignored.
      */
     void ApplyPendingPresentation(LogSession *session);
-    /**
-     * @brief Drop the active column sort via
-     * `mTableView->sortByColumn(-1, ...)` so proxy, header, and
-     * persisted config stay in lockstep. Bound to
-     * `actionClearSort` (Sort menu, toolbar, status bar,
-     * header right-click).
-     */
-    void ClearSort();
-
-    /**
-     * @brief Translate a header drag into a source-side `LogModel::
-     * MoveColumn`, then restore visual == logical. The runtime
-     * filter remap and visibility re-apply happen in
-     * `OnSourceColumnsMoved`, which also catches implicit moves
-     * (e.g. mid-stream timestamp bubbling).
-     * @param logicalIndex The logical column index.
-     * @param oldVisualIndex The `oldVisualIndex` value.
-     * @param newVisualIndex The `newVisualIndex` value.
-     */
-    void OnHeaderSectionMoved(int logicalIndex, int oldVisualIndex, int newVisualIndex);
-
-    /**
-     * @brief `LogModel::columnsMoved` slot: re-apply `Column::visible`
-     * and rebuild the compiled filter (which caches resolved
-     * column indices; leaves themselves bind by `columnKeys`).
-     * Handles both header-drag and streaming-induced column moves
-     * (the timestamp bubble in `LogModel::AppendBatch`). Qt
-     * clears hidden flags via `initializeSections()` on a
-     * zero-row source, hence the visibility re-apply.
-     * @param parent The optional Qt parent.
-     * @param first The `first` value.
-     * @param last The `last` value.
-     * @param destParent The `destParent` value.
-     * @param destColumn The `destColumn` value.
-     */
-    void OnSourceColumnsMoved(
-        const QModelIndex &parent, int first, int last, const QModelIndex &destParent, int destColumn
-    );
-
-    /**
-     * @brief Build and show the header context menu at @p pos.
-     * @param pos The position in widget coordinates.
-     */
-    void ShowHeaderContextMenu(const QPoint &pos);
-
     /**
      * @brief Build and show the row right-click menu at @p pos (viewport
      * coords). Adds an inclusive time-range filter pinned to the first
@@ -1401,16 +1284,6 @@ private:
     void AppendAnchorActionsToRowMenu(QMenu *menu, int sourceRow);
 
     /**
-     * @brief Logical index of the column whose `keys` match @p keys, or
-     * `-1` if none. `keys` is the only identifier that survives a
-     * reorder; menu lambdas use it to re-resolve the target column
-     * at trigger time.
-     * @param keys The `keys` value.
-     * @return The result described above.
-     */
-    [[nodiscard]] int FindColumnIndexByKeys(const std::vector<std::string> &keys) const;
-
-    /**
      * @brief Opens files that were dropped, chosen or named on the command line. They may include a configuration.
      *
      * - Only logs are opened in the active tab, as the mode says.
@@ -1485,8 +1358,6 @@ private:
 
     /** @brief Reads a configuration or a saved session. Shows a warning and returns nullopt if that fails. */
     [[nodiscard]] std::optional<loglib::LogConfiguration> ReadConfiguration(const QString &path);
-
-    void ApplyTableStyleSheet();
 
     /**
      * @brief Pick the light- or dark-variant title-bar icon to match the
@@ -1567,54 +1438,8 @@ private:
     /** @brief Paints the icons of the window and of all tables again. */
     void RefreshIcons();
 
-    /** @brief Enables the action that clears the sort while the selected tab is sorted. */
-    void UpdateClearSortAction();
-
     /** @brief Shows the list of parse errors in front of the docks that share its place. */
     void RevealParseErrors();
-
-    /**
-     * @brief Repopulate `menuSort`: `actionClearSort` + separator,
-     * then two checkable rows per visible column
-     * (`▲ "<col>"` / `▼ "<col>"`) whose check state mirrors
-     * the proxy's current sort. Hooked to `aboutToShow` so the
-     * menu always reflects the live configuration.
-     */
-    void RebuildSortMenu();
-
-    /**
-     * @brief Repopulate the Sort split-button dropdown with the same
-     * per-column rows as `RebuildSortMenu`, minus the
-     * Clear-sort row (the toolbar has its own Clear-Sort button
-     * next to this one).
-     * @param menu The menu to populate.
-     */
-    void RebuildSortByMenu(QMenu *menu);
-
-    /**
-     * @brief Append two checkable rows per visible column to @p menu
-     * (`▲ "<col>"` / `▼ "<col>"`) whose check state mirrors
-     * the proxy's sort. The triangle is the same glyph
-     * `QHeaderView` paints as its sort indicator. Rows are
-     * disabled when the model has no rows or the column's data
-     * doesn't match its configured type; disabled rows carry a
-     * tooltip pointing at Configuration Diagnostics. Shared
-     * core for `RebuildSortMenu` and `RebuildSortByMenu`;
-     * returns true if any row was added (so the caller can
-     * fall back to a placeholder when every column is hidden).
-     * @param menu The menu to populate.
-     * @return The result described above.
-     */
-    bool AppendSortByEntries(QMenu *menu);
-
-    /**
-     * @brief `AppendSortByEntries` plus the placeholder fallbacks both
-     * Sort surfaces share: `(no columns yet)` for an empty
-     * configuration and `(every column is hidden ...)` when
-     * nothing visible remains.
-     * @param menu The menu to populate.
-     */
-    void AppendSortEntriesOrPlaceholder(QMenu *menu);
 
     /** @brief Makes the toolbar, the status bar, the title and the menus match the state of the active session. */
     void ShowStateOfActiveSession();
@@ -1734,6 +1559,7 @@ private:
     StreamControls *mStreamControls = nullptr;
     FindController *mFindController = nullptr;
     FilterController *mFilterController = nullptr;
+    ColumnMenus *mColumnMenus = nullptr;
     StatusPanel *mStatusPanel = nullptr;
 
     /**
@@ -1953,18 +1779,6 @@ private:
     QPointer<LogSession> mDiagnosticsDialogSession;
 
     /**
-     * @brief Lazy-owned bulk column manager dialog; survives close so a
-     * second open reuses the same window.
-     */
-    QPointer<class ColumnsManagerDialog> mColumnsManagerDialog;
-
-    /**
-     * @brief Originating session for `mColumnsManagerDialog`;
-     * same semantics as `mDiagnosticsDialogSession` above.
-     */
-    QPointer<LogSession> mColumnsManagerDialogSession;
-
-    /**
      * @brief Originating session for `mHighlightRulesEditor`.
      * Rebind restores that session's draft into the shared editor
      * instead of destroying it. `QPointer` so a session torn down
@@ -1978,16 +1792,6 @@ private:
      * the float / dock / close chrome.
      */
     RecordDetailDock *mRecordDetailDock = nullptr;
-
-    /**
-     * @brief Last QSS pushed to the table body / header. Compared on
-     * re-apply so we can skip unchanged writes -- Qt re-polishes
-     * the whole view on every `setStyleSheet`, even no-op ones.
-     * We cache our own snapshot (not `widget->styleSheet()`) so
-     * external writers can't trip the diff.
-     */
-    QString mLastBodyStyleSheet;
-    QString mLastHeaderStyleSheet;
 
     /**
      * @brief One snapshot window plus the scoped `destroyed` connection
@@ -2022,13 +1826,6 @@ private:
 
     /** @brief Tells the user how an export ended. */
     void ShowExportResult(LogSession *session, const ExportResult &result);
-
-    /**
-     * @brief Re-entrancy guard for `OnHeaderSectionMoved`: the slot
-     * re-fires `sectionMoved` while resetting visual order, and
-     * we swallow that volley.
-     */
-    bool mApplyingSectionMove = false;
 
 #ifdef LOGAPP_BUILD_TESTING
     bool mFailNextAutoSaveForTest = false;

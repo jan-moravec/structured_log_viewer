@@ -19,7 +19,9 @@ set(PROJECT_SOURCES
     src/window/main_window.cpp
     include/window/main_window.hpp
     include/window/window_services.hpp
+    src/window/column_menus.cpp
     src/window/filter_controller.cpp
+    include/window/column_menus.hpp
     include/window/filter_controller.hpp
     src/window/find_controller.cpp
     include/window/find_controller.hpp

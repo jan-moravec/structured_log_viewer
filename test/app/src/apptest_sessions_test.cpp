@@ -239,10 +239,10 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
         auto *model = mWindow->Model();
-        mWindow->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
-        mWindow->SetColumnVisible(levelCol, true);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, true);
 
         QVERIFY2(
             model->Layout().Columns()[static_cast<size_t>(levelCol)].visible, "Column::visible must flip back to true"
@@ -263,7 +263,7 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
         auto *model = mWindow->Model();
 
-        mWindow->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
 
         const QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
@@ -273,7 +273,7 @@ private slots:
         // Re-show first so the load + reapply has something to
         // do; otherwise the test would pass without the new
         // `ApplyColumnVisibility` inside `TryLoadAsConfiguration`.
-        mWindow->SetColumnVisible(levelCol, true);
+        mWindow->activeSessionView()->SetColumnVisible(levelCol, true);
         const QHeaderView *header = mWindow->findChild<LogTableView *>()->horizontalHeader();
         QVERIFY2(header != nullptr, "view must own a horizontal header");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
