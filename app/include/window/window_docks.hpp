@@ -1,0 +1,150 @@
+/**
+ * @brief The panels around the table of a window, and the actions that show and hide them.
+ *
+ * WindowDocks creates the find bar, the parse errors, the record details, the anchors and the histogram, and connects
+ * them to the table of the selected tab. All tabs share the docks. A dock stores what belongs to a tab in the session
+ * of that tab when another one is selected.
+ */
+#pragma once
+
+#include <loglib/core/row_batch.hpp>
+
+#include <QObject>
+#include <QPointer>
+#include <QString>
+
+#include <functional>
+#include <vector>
+
+class AnchorsDock;
+class AppSettings;
+class FilterController;
+class FindDock;
+class HistogramDock;
+class LogSession;
+class LogSessionView;
+class ParseErrorsDock;
+class QAction;
+class QDockWidget;
+class QKeySequence;
+class QMainWindow;
+class QMenu;
+class RecordDetailDock;
+class RecordDetails;
+class ThemeControl;
+
+/** @brief The docks of a window and their actions. */
+class WindowDocks : public QObject
+{
+    Q_OBJECT
+
+public:
+    /** @brief Creates the docks, all of them hidden. The histogram sets a time filter through filters. */
+    WindowDocks(
+        QAction *showRecordDetails,
+        FilterController *filters,
+        AppSettings &settings,
+        ThemeControl *theme,
+        QMainWindow *window
+    );
+
+    /** @brief Shows a tab in all docks until the next call. */
+    void Bind(LogSession *session, LogSessionView *view);
+
+    /** @brief Puts docks that share a side into tabs, for a window without a saved arrangement. */
+    void ArrangeByDefault();
+
+    /** @brief Adds the actions that show and hide the docks and the overview rail. */
+    void AppendToggles(QMenu *menu) const;
+
+    /** @brief Adds errors to the list of a session. If its tab is not selected, they are shown when it is. */
+    void ShowParseErrors(
+        LogSession *session, const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source
+    );
+
+    /** @brief Clears the errors of a session, because it gets a new source. */
+    void ForgetParseErrors(const LogSession *session);
+
+    /** @brief Shows the parse errors and brings them to the front. */
+    void RevealParseErrors();
+
+    [[nodiscard]] FindDock *Find() const noexcept
+    {
+        return mFind;
+    }
+
+    [[nodiscard]] ParseErrorsDock *ParseErrors() const noexcept
+    {
+        return mParseErrors;
+    }
+
+    [[nodiscard]] AnchorsDock *Anchors() const noexcept
+    {
+        return mAnchors;
+    }
+
+    [[nodiscard]] QAction *ToggleFind() const noexcept
+    {
+        return mToggleFind;
+    }
+
+    [[nodiscard]] QAction *ToggleAnchors() const noexcept
+    {
+        return mToggleAnchors;
+    }
+
+    [[nodiscard]] QAction *ToggleHistogram() const noexcept
+    {
+        return mToggleHistogram;
+    }
+
+    [[nodiscard]] QAction *ToggleOverviewRail() const noexcept
+    {
+        return mToggleOverviewRail;
+    }
+
+private:
+    void CreateFind();
+    void CreateParseErrors();
+    void CreateRecordDetails();
+    void CreateAnchors();
+    void CreateHistogram(FilterController *filters);
+    void CreateOverviewRailToggle(AppSettings &settings);
+
+    /** @brief Selects a row in the table, given by its position in the model. */
+    void SelectRow(int sourceRow);
+
+    /** @brief Creates an action for a dock or the rail, and adds it to the window so that its shortcut works. */
+    QAction *CreateToggle(const QString &text, const QString &objectName, const QKeySequence &shortcut);
+
+    /**
+     * @brief Makes an action show and hide a dock, and keeps its check mark right when the user closes the dock.
+     *
+     * A dock that is behind another one in a tab counts as shown.
+     *
+     * @param closed Signal of the dock for when it is closed, and not only covered.
+     * @param show Shows the dock.
+     */
+    template <class Dock>
+    void Connect(Dock *dock, QAction *toggle, void (Dock::*closed)(), const std::function<void()> &show);
+
+    QMainWindow *mWindow;
+    ThemeControl *mTheme;
+
+    FindDock *mFind = nullptr;
+    ParseErrorsDock *mParseErrors = nullptr;
+    RecordDetailDock *mRecordDetails = nullptr;
+    AnchorsDock *mAnchors = nullptr;
+    HistogramDock *mHistogram = nullptr;
+    RecordDetails *mDetails = nullptr;
+
+    QAction *mToggleFind = nullptr;
+    QAction *mToggleParseErrors = nullptr;
+    QAction *mToggleRecordDetails;
+    QAction *mToggleAnchors = nullptr;
+    QAction *mToggleHistogram = nullptr;
+    QAction *mToggleOverviewRail = nullptr;
+
+    QPointer<LogSession> mSession;
+    QPointer<LogSessionView> mView;
+};

@@ -1,0 +1,154 @@
+#include "window/stream_controls.hpp"
+
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "session/log_session.hpp"
+#include "session/session_loader.hpp"
+#include "views/log_session_view.hpp"
+#include "views/log_table_view.hpp"
+#include "window/main_toolbar.hpp"
+#include "window/themed_icons.hpp"
+
+#include <QAction>
+#include <QMainWindow>
+#include <QSignalBlocker>
+#include <QToolBar>
+
+#include <chrono>
+
+StreamControls::StreamControls(const Actions &actions, ThemedIcons &icons, QMainWindow *window)
+    : QObject(window), mActions(actions), mToolbar(window->addToolBar(tr("Stream")))
+{
+    mToolbar->setObjectName(QStringLiteral("streamToolbar"));
+    mToolbar->setMovable(true);
+    mToolbar->setAllowedAreas(Qt::AllToolBarAreas);
+    mToolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    mToolbar->setIconSize({MainToolbar::ICON_SIZE_PX, MainToolbar::ICON_SIZE_PX});
+    mToolbar->addAction(actions.pause);
+    mToolbar->addAction(actions.follow);
+    mToolbar->addAction(actions.stop);
+    mToolbar->hide();
+
+    // The button shows what a click does, so a paused stream has the icon for playing.
+    icons.Add(actions.pause, mToolbar, QStringLiteral(":/icons/pause.svg"), QStringLiteral(":/icons/square-play.svg"));
+    icons.Add(actions.follow, mToolbar, QStringLiteral(":/icons/arrow-down-to-line.svg"));
+    icons.Add(actions.stop, mToolbar, QStringLiteral(":/icons/square.svg"));
+
+    mTicker.setInterval(std::chrono::seconds(1));
+    connect(&mTicker, &QTimer::timeout, this, &StreamControls::ticked);
+
+    connect(actions.pause, &QAction::toggled, this, [this](bool paused) {
+        if (!mSession.isNull())
+        {
+            mSession->SetPaused(paused);
+        }
+    });
+    connect(actions.stop, &QAction::triggered, this, [this] {
+        if (!mSession.isNull())
+        {
+            mSession->StopStreaming();
+        }
+    });
+    connect(actions.follow, &QAction::toggled, this, [this](bool follows) {
+        if (!mSession.isNull() && !mView.isNull())
+        {
+            mSession->SetFollowsNewest(follows);
+            mView->TableView()->SetPendingNewRowsSuppressed(follows);
+        }
+    });
+}
+
+void StreamControls::Bind(LogSession *session, LogSessionView *view)
+{
+    mConnections.Clear();
+    mSession = session;
+    mView = view;
+    Refresh();
+    if (session == nullptr || view == nullptr)
+    {
+        return;
+    }
+
+    mConnections += connect(session, &LogSession::presentationChanged, this, &StreamControls::Refresh);
+    mConnections += connect(session->Loader(), &SessionLoader::loadingFinished, this, &StreamControls::Refresh);
+    mConnections += connect(session, &LogSession::displayOrderApplied, this, [this] {
+        if (mSession->Model()->IsStreamingActive())
+        {
+            ScrollToNewestRowIfFollowing();
+        }
+    });
+    mConnections +=
+        connect(session->Model(), &LogModel::lineCountChanged, this, &StreamControls::ScrollToNewestRowIfFollowing);
+    ConnectView();
+    // Rows that arrived while the tab was hidden did not scroll its table.
+    ScrollToNewestRowIfFollowing();
+}
+
+void StreamControls::ConnectView()
+{
+    const LogTableView *const table = mView->TableView();
+    const auto stopFollowing = [this] { mActions.follow->setChecked(false); };
+    mConnections += connect(mView, &LogSessionView::followTailDisengageRequested, this, stopFollowing);
+    mConnections += connect(table, &LogTableView::userScrolledAwayFromTail, this, stopFollowing);
+
+    const auto followLiveTail = [this] {
+        if (mSession->IsLiveTailSession())
+        {
+            mActions.follow->setChecked(true);
+        }
+    };
+    mConnections += connect(table, &LogTableView::userScrolledToTail, this, followLiveTail);
+    mConnections += connect(table, &LogTableView::jumpToTailRequested, this, [this, followLiveTail] {
+        mView->TableView()->AcknowledgePendingNewRows();
+        mView->JumpToNewestRow();
+        followLiveTail();
+    });
+}
+
+void StreamControls::Refresh()
+{
+    if (mSession.isNull())
+    {
+        return;
+    }
+    // The mode of the session is set before the model starts to stream.
+    const bool isLiveTail = mSession->IsLiveTailSession();
+    mToolbar->setVisible(isLiveTail);
+    // A click while nothing streams would set the state for the next stream.
+    mActions.pause->setEnabled(isLiveTail);
+    mActions.follow->setEnabled(isLiveTail);
+    mActions.stop->setEnabled(isLiveTail);
+
+    {
+        const QtStreamingLogSink *sink = mSession->Model()->Sink();
+        const QSignalBlocker blocker(mActions.pause);
+        mActions.pause->setChecked(isLiveTail && sink != nullptr && sink->IsPaused());
+    }
+    const bool follows = mSession->FollowsNewest();
+    {
+        const QSignalBlocker blocker(mActions.follow);
+        mActions.follow->setChecked(follows);
+    }
+    if (!mView.isNull())
+    {
+        mView->TableView()->SetPendingNewRowsSuppressed(follows);
+    }
+
+    if (!isLiveTail)
+    {
+        mTicker.stop();
+    }
+    else if (!mTicker.isActive())
+    {
+        mTicker.start();
+    }
+}
+
+void StreamControls::ScrollToNewestRowIfFollowing()
+{
+    // Rows can still arrive while the last tab closes, and then there is no view.
+    if (!mSession.isNull() && !mView.isNull() && mSession->IsLiveTailSession() && mActions.follow->isChecked())
+    {
+        mView->JumpToNewestRow();
+    }
+}

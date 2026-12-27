@@ -14,6 +14,7 @@
 #include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
@@ -30,9 +31,13 @@
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
+#include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
+#include "window/column_menus.hpp"
 #include "window/main_window.hpp"
+#include "window/row_actions.hpp"
+#include "window/session_opener.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -154,6 +159,17 @@
 #include <vector>
 
 using namespace apptest_support;
+
+namespace
+{
+
+/** Returns the time range that a filter editor submitted. */
+loglib::TimeCondition SubmittedTimes(const QSignalSpy &spy)
+{
+    return std::get<loglib::TimeCondition>(spy.at(0).at(1).value<loglib::FilterCondition>().test);
+}
+
+} // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture; moc expects this declaration shape.
 class FiltersTest : public apptest_support::AppTestBase
@@ -345,7 +361,7 @@ private slots:
     // visibility probe run end-to-end. Line 12 -> source row 11.
     void TestMainWindowGotoLineJumpsToRequestedSourceRow()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(view != nullptr);
 
@@ -376,7 +392,7 @@ private slots:
     // the hint must show the current range, not the stale one.
     void TestGotoLineOutOfRangeAfterShrinkSurfacesLiveRange()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(view != nullptr);
 
@@ -422,7 +438,7 @@ private slots:
     // in the status bar and the selection stays.
     void TestParseErrorActivationSelectsTheRowOfItsLine()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         auto *dock = mWindow->findChild<ParseErrorsDock *>();
         QVERIFY(model != nullptr && view != nullptr && dock != nullptr);
@@ -434,7 +450,7 @@ private slots:
             lines.append(QStringLiteral(R"({"msg": "line-%1"})").arg(i));
         }
         const TempJsonFile fixture(lines);
-        mWindow->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Replace);
+        mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
         QVERIFY(test_common::WaitUntil([&] {
             QCoreApplication::processEvents();
             return model->rowCount() == 10 && !model->IsStreamingActive();
@@ -495,7 +511,7 @@ private slots:
         {"header":"ok","keys":["ok"],"printFormat":"{:.1f}","type":"any","parseFormats":[],"visible":true}
     ]})"));
 
-        mWindow->LoadConfigurationFromPathForTest(configPath);
+        mWindow->UseConfiguration(configPath);
         QCoreApplication::processEvents();
 
         QCOMPARE(dock->Count(), 1);
@@ -677,13 +693,13 @@ private slots:
         cfg.bindAddress = QStringLiteral("127.0.0.1");
         cfg.port = 0;
 
-        mWindow->StartNetworkStreamForTest(cfg, 1024 * 1024);
-        const auto &source = mWindow->CurrentSourceForTest();
+        mWindow->Opener()->OpenNetworkStream(cfg, 1024 * 1024);
+        const auto &source = mWindow->activeSession()->CurrentSource();
         QVERIFY(source.has_value());
         QCOMPARE(source->format.regex.pattern, tmpl.regex.pattern);
         QCOMPARE(source->format.continuation, userMode);
         QVERIFY(source->format.regex.headerAnchor.empty());
-        mWindow->NewSessionForTest();
+        mWindow->Trigger("actionNewSession");
         QCoreApplication::processEvents();
     }
 
@@ -696,15 +712,15 @@ private slots:
         cfg.format = NetworkStreamDialog::Format::Json;
         cfg.bindAddress = QStringLiteral("127.0.0.1");
         cfg.port = 0;
-        mWindow->StartNetworkStreamForTest(cfg, /*maxQueueBytes=*/64);
+        mWindow->Opener()->OpenNetworkStream(cfg, /*maxQueueBytes=*/64);
 
         auto *label = mWindow->findChild<QLabel *>(QStringLiteral("streamingStatusLabel"));
         QVERIFY(label != nullptr);
         QVERIFY(!label->text().contains(QStringLiteral("bytes dropped")));
 
         const QRegularExpressionMatch portMatch =
-            QRegularExpression(QStringLiteral(R"(:(\d+)$)")).match(mWindow->StreamingFileNameForTest());
-        QVERIFY2(portMatch.hasMatch(), qPrintable(mWindow->StreamingFileNameForTest()));
+            QRegularExpression(QStringLiteral(R"(:(\d+)$)")).match(mWindow->activeSession()->StreamingFileName());
+        QVERIFY2(portMatch.hasMatch(), qPrintable(mWindow->activeSession()->StreamingFileName()));
         const auto port = static_cast<uint16_t>(portMatch.captured(1).toUInt());
 
         std::string blob;
@@ -720,7 +736,7 @@ private slots:
         }));
         QVERIFY(label->toolTip().contains(QStringLiteral("more slowly")));
 
-        mWindow->NewSessionForTest();
+        mWindow->Trigger("actionNewSession");
         QCoreApplication::processEvents();
     }
 
@@ -728,7 +744,7 @@ private slots:
     // file, not the row with the same line in the first file.
     void TestParseErrorActivationSelectsTheRowInItsOwnFile()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         auto *dock = mWindow->findChild<ParseErrorsDock *>();
         QVERIFY(model != nullptr && view != nullptr && dock != nullptr);
@@ -742,7 +758,7 @@ private slots:
         const TempJsonFile second(
             {QStringLiteral(R"({"msg": "b-1"})"), QStringLiteral("not json"), QStringLiteral(R"({"msg": "b-3"})")}
         );
-        mWindow->OpenFilesForTest({first.Path(), second.Path()}, MainWindow::OpenMode::Replace);
+        mWindow->Opener()->Open({first.Path(), second.Path()}, SessionOpener::Mode::Replace);
         QVERIFY(test_common::WaitUntil([&] {
             QCoreApplication::processEvents();
             return model->rowCount() == 5 && !model->IsStreamingActive() && dock->Count() > 0;
@@ -800,8 +816,8 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
-        auto *proxy = mWindow->FilterModel();
+        auto *model = mWindow->activeSession()->Model();
+        auto *proxy = mWindow->activeSession()->FilterProxy();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(model != nullptr);
         QVERIFY(proxy != nullptr);
@@ -859,7 +875,7 @@ private slots:
     // and does nothing else.
     void TestGotoLineNoLogLoadedSurfacesHint()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
         QCOMPARE(model->rowCount(), 0);
 
@@ -969,13 +985,13 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *proxy = mWindow->FilterModel();
+        auto *proxy = mWindow->activeSession()->FilterProxy();
         QVERIFY(proxy != nullptr);
         QCOMPARE(proxy->SortColumn(), -1);
 
         // Middle row's exact timestamp: 2024-04-28T10:00:02+00:00.
         // Feed epoch micros directly so the test is timezone-agnostic.
-        const auto *table = &mWindow->Model()->Table();
+        const auto *table = &mWindow->activeSession()->Model()->Table();
         const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
 
@@ -997,7 +1013,7 @@ private slots:
     // past last.
     void TestFindFirstRowAtOrAfterHandlesInterleavedMissingTimestamps()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         Q_ASSERT(model != nullptr);
 
         const QStringList lines{
@@ -1054,8 +1070,8 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
-        auto *proxy = mWindow->FilterModel();
+        auto *model = mWindow->activeSession()->Model();
+        auto *proxy = mWindow->activeSession()->FilterProxy();
         QVERIFY(model != nullptr);
         QVERIFY(proxy != nullptr);
         QCOMPARE(model->rowCount(), 3);
@@ -1106,7 +1122,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        const int msgCol = ColumnByHeader(*mWindow->Model(), QStringLiteral("msg"));
+        const int msgCol = ColumnByHeader(*mWindow->activeSession()->Model(), QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
         auto *view = mWindow->findChild<LogTableView *>();
@@ -1114,7 +1130,7 @@ private slots:
         view->sortByColumn(msgCol, Qt::DescendingOrder);
         QCoreApplication::processEvents();
 
-        auto *proxy = mWindow->FilterModel();
+        auto *proxy = mWindow->activeSession()->FilterProxy();
         QVERIFY(proxy != nullptr);
         QCOMPARE(proxy->SortColumn(), msgCol);
 
@@ -1134,7 +1150,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(model != nullptr);
         QVERIFY(view != nullptr);
@@ -1229,7 +1245,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(model != nullptr);
         QVERIFY(view != nullptr);
@@ -1262,7 +1278,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
         // Baseline: fast path returns the middle row exactly.
@@ -1272,7 +1288,7 @@ private slots:
         QVERIFY(model->TimestampsAreMonotonic());
         QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros), 1);
 
-        mWindow->Model()->ForceNonMonotonicTimestampsForTest();
+        mWindow->activeSession()->Model()->ForceNonMonotonicTimestampsForTest();
         QVERIFY(!model->TimestampsAreMonotonic());
 
         // Same query, different branch, same answer.
@@ -1294,7 +1310,7 @@ private slots:
     // through `LogModel::AppendBatch`.
     void TestLogModelTimestampsMonotonicFlipsOnBatchBoundaryInversion()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY` aborts on null.
         QVERIFY(model->TimestampsAreMonotonic());
@@ -1355,10 +1371,10 @@ private slots:
     // verdict.
     void TestLogModelTimestampsMonotonicResetsOnNewSession()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
-        mWindow->Model()->ForceNonMonotonicTimestampsForTest();
+        mWindow->activeSession()->Model()->ForceNonMonotonicTimestampsForTest();
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY` aborts on null.
         QVERIFY(!model->TimestampsAreMonotonic());
 
@@ -1402,7 +1418,7 @@ private slots:
         QCOMPARE(columns[static_cast<size_t>(levelCol)].type, loglib::ColumnType::Enumeration);
 
         FilterEditor editor(*run.model, QStringLiteral("test-filter"));
-        editor.Load(levelCol, QStringList{});
+        editor.Load(FilterOn(*run.model, levelCol, Values({})));
 
         const auto *picker = editor.findChild<QListView *>();
         const auto *proxy = editor.findChild<QSortFilterProxyModel *>();
@@ -1562,12 +1578,12 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         const QAction *addFilterAction = nullptr;
-        for (const QAction *act : built.menu->actions())
+        for (const QAction *act : built->actions())
         {
             if (act->text().startsWith(QStringLiteral("Add filter on")))
             {
@@ -1591,26 +1607,18 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
         const QString filterId = QStringLiteral("header-remove");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
-        QVERIFY2(mWindow->Filters().contains(filterId.toStdString()), "filter must land in mFilters before remove");
+        QVERIFY2(
+            mWindow->activeSession()->SimpleLeaves().contains(filterId.toStdString()),
+            "filter must land in mFilters before remove"
+        );
 
-        auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
-        const QMenu *subMenu = built.menu->findChild<QMenu *>(filterId);
+        const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed via the struct");
         QAction *removeAction = nullptr;
         const QString removeLabel = MainWindow::tr("Remove");
@@ -1629,7 +1637,10 @@ private slots:
         removeAction->trigger();
         QCoreApplication::processEvents();
 
-        QVERIFY2(!mWindow->Filters().contains(filterId.toStdString()), "Remove must drop the filter from mFilters");
+        QVERIFY2(
+            !mWindow->activeSession()->SimpleLeaves().contains(filterId.toStdString()),
+            "Remove must drop the filter from mFilters"
+        );
     }
 
     // With zero rows, Add-filter and per-filter Edit must be
@@ -1642,7 +1653,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
 
         // Round-trip the configuration so the model keeps its
         // streamed columns but loses all rows. Same shape as
@@ -1653,7 +1664,7 @@ private slots:
         SaveLayoutForTest(*model, savedPath.toStdString());
         model->Reset();
         LoadLayoutForTest(*model, savedPath.toStdString());
-        mWindow->ApplyColumnVisibility();
+        mWindow->activeSessionView()->ApplyColumnVisibility();
         QCoreApplication::processEvents();
 
         QCOMPARE(model->rowCount(), 0);
@@ -1663,26 +1674,15 @@ private slots:
         // Inject a filter post-reload so the Edit/Remove submenus
         // are populated. `FilterEnumSubmitted` does not need rows.
         const QString filterId = QStringLiteral("empty-model-filter");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, reloadedLevelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, reloadedLevelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
-        auto built = mWindow->BuildHeaderContextMenu(reloadedLevelCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built.menu->deleteLater(); });
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(reloadedLevelCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         const QAction *addFilterAction = nullptr;
-        for (const QAction *act : built.menu->actions())
+        for (const QAction *act : built->actions())
         {
             if (act->text().startsWith(QStringLiteral("Add filter on")))
             {
@@ -1694,7 +1694,7 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         QVERIFY2(!addFilterAction->isEnabled(), "Add filter must be disabled when the model has no rows");
 
-        const QMenu *subMenu = built.menu->findChild<QMenu *>(filterId);
+        const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         const QString editLabel = MainWindow::tr("Edit");
         const QString removeLabel = MainWindow::tr("Remove");
@@ -1717,7 +1717,7 @@ private slots:
     // filter) but keep the anchor sub-menu live.
     void TestRowContextMenuOffersAnchorOnlyForMonostateTimeSlot()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         Q_ASSERT(model != nullptr);
 
         // Three rows so the parser promotes `timestamp` to `Type::Time`;
@@ -1750,7 +1750,7 @@ private slots:
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
         QCOMPARE(model->rowCount(), 3);
 
-        QMenu *first = mWindow->BuildRowContextMenu(/*sourceRow=*/0, nullptr);
+        QMenu *first = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
         QVERIFY2(first != nullptr, "row 0 has a timestamp slot, menu must be offered");
         const QScopeGuard firstDeleter([&first]() { first->deleteLater(); });
         QVERIFY2(
@@ -1759,7 +1759,7 @@ private slots:
             "row 0's populated time slot must keep the time-range action"
         );
 
-        QMenu *middle = mWindow->BuildRowContextMenu(/*sourceRow=*/1, nullptr);
+        QMenu *middle = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(middle != nullptr, "row 1's anchor sub-menu must keep the row menu alive");
         const QScopeGuard middleDeleter([&middle]() { middle->deleteLater(); });
         QVERIFY2(
@@ -1783,25 +1783,25 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QCOMPARE(model->rowCount(), 3);
         const qint64 row1Micros = model->data(model->index(1, timeCol), LogModelItemDataRole::SortRole).toLongLong();
         QVERIFY2(row1Micros > 0, "row 1 must carry a positive epoch-microseconds timestamp");
 
-        QMenu *menu = mWindow->BuildRowContextMenu(/*sourceRow=*/1, nullptr);
-        QVERIFY2(menu != nullptr, "BuildRowContextMenu must return a menu for a row with a timestamp");
+        QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
+        QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
         QAction *newerAction =
             FindMenuActionByText(menu, MainWindow::tr("Show only newer logs (%1)").arg(QStringLiteral("timestamp")));
         QVERIFY2(newerAction != nullptr, "menu must carry the newer-logs action");
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(0));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(0));
 
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
-        const auto &installed = mWindow->Filters().begin()->second;
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        const auto &installed = mWindow->activeSession()->SimpleLeaves().begin()->second;
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(installed.test));
         QCOMPARE(installed.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
         QVERIFY(std::get<loglib::TimeCondition>(installed.test).begin.has_value());
@@ -1819,13 +1819,13 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QCOMPARE(model->rowCount(), 3);
         const qint64 row2Micros = model->data(model->index(2, timeCol), LogModelItemDataRole::SortRole).toLongLong();
         QVERIFY2(row2Micros > 0, "row 2 must carry a positive epoch-microseconds timestamp");
 
-        QMenu *menu = mWindow->BuildRowContextMenu(/*sourceRow=*/2, nullptr);
-        QVERIFY2(menu != nullptr, "BuildRowContextMenu must return a menu for a row with a timestamp");
+        QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(2);
+        QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
         QAction *olderAction =
@@ -1835,8 +1835,8 @@ private slots:
         olderAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
-        const auto &installed = mWindow->Filters().begin()->second;
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        const auto &installed = mWindow->activeSession()->SimpleLeaves().begin()->second;
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(installed.test));
         QCOMPARE(installed.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
         QVERIFY2(
@@ -1855,14 +1855,14 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const qint64 row1Micros = model->data(model->index(1, timeCol), LogModelItemDataRole::SortRole).toLongLong();
         QVERIFY2(row1Micros > 0, "row 1 must carry a positive epoch-microseconds timestamp");
 
         // Step 1: install a `(row1Micros, nullopt)` filter via the
         // row menu.
-        QMenu *rowMenu = mWindow->BuildRowContextMenu(/*sourceRow=*/1, nullptr);
-        QVERIFY2(rowMenu != nullptr, "BuildRowContextMenu must return a menu for a row with a timestamp");
+        QMenu *rowMenu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
+        QVERIFY2(rowMenu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard rowMenuDeleter([&rowMenu]() { rowMenu->deleteLater(); });
         QAction *newerAction =
             FindMenuActionByText(rowMenu, MainWindow::tr("Show only newer logs (%1)").arg(QStringLiteral("timestamp")));
@@ -1870,18 +1870,19 @@ private slots:
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
-        const QString filterId = QString::fromStdString(mWindow->Filters().begin()->first);
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        const QString filterId = QString::fromStdString(mWindow->activeSession()->SimpleLeaves().begin()->first);
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(mWindow->Filters().begin()->second.test).end.has_value(),
+            !std::get<loglib::TimeCondition>(mWindow->activeSession()->SimpleLeaves().begin()->second.test)
+                 .end.has_value(),
             "installed filter must carry an open upper bound (nullopt)"
         );
 
         // Step 2: trigger Edit from the column-header sub-menu.
-        auto built = mWindow->BuildHeaderContextMenu(timeCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard headerMenuDeleter([&built]() { built.menu->deleteLater(); });
-        const QMenu *subMenu = built.menu->findChild<QMenu *>(filterId);
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(timeCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard headerMenuDeleter([&built] { built->deleteLater(); });
+        const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         QAction *editAction = nullptr;
         const QString editLabel = MainWindow::tr("Edit");
@@ -1921,9 +1922,9 @@ private slots:
         QCoreApplication::processEvents();
 
         // Step 4: filter must keep its `(row1Micros, nullopt)` shape.
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
-        const auto it = mWindow->Filters().find(filterId.toStdString());
-        QVERIFY2(it != mWindow->Filters().end(), "filter id must survive Edit -> OK");
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        const auto it = mWindow->activeSession()->SimpleLeaves().find(filterId.toStdString());
+        QVERIFY2(it != mWindow->activeSession()->SimpleLeaves().end(), "filter id must survive Edit -> OK");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
         QCOMPARE(it->second.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
@@ -1975,7 +1976,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const qint64 row0Micros = model->data(model->index(0, timeCol), LogModelItemDataRole::SortRole).toLongLong();
         const qint64 row2Micros = model->data(model->index(2, timeCol), LogModelItemDataRole::SortRole).toLongLong();
         QVERIFY2(row0Micros > 0 && row2Micros > row0Micros, "fixture rows must carry increasing timestamps");
@@ -1991,7 +1992,9 @@ private slots:
         model->SetTimeZone(kolkata);
 
         FilterEditor editor(*model, QStringLiteral("tz-round-trip"));
-        editor.Load(timeCol, std::optional<qint64>{row0Micros}, std::optional<qint64>{row2Micros});
+        editor.Load(FilterOn(
+            *mWindow->activeSession()->Model(), timeCol, loglib::TimeCondition{.begin = row0Micros, .end = row2Micros}
+        ));
 
         const auto *beginDate = editor.findChild<QDateEdit *>(QStringLiteral("beginDateEdit"));
         const auto *beginTime = editor.findChild<QTimeEdit *>(QStringLiteral("beginTimeEdit"));
@@ -2014,32 +2017,15 @@ private slots:
         QCOMPARE(shownWallClock(beginDate, beginTime), displayZoneWallClock(row0Micros));
         QCOMPARE(shownWallClock(endDate, endTime), displayZoneWallClock(row2Micros));
 
-        std::optional<qint64> submittedBegin;
-        std::optional<qint64> submittedEnd;
-        int submissions = 0;
-        QObject::connect(
-            &editor,
-            &FilterEditor::FilterTimeStampSubmitted,
-            &editor,
-            [&](const QString &, int, std::optional<qint64> begin, std::optional<qint64> end) {
-                submittedBegin = begin;
-                submittedEnd = end;
-                ++submissions;
-            }
-        );
+        const QSignalSpy spy(&editor, &FilterEditor::submitted);
         auto *ok = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
         QVERIFY(ok != nullptr);
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY` aborts on null.
         ok->click();
         QCoreApplication::processEvents();
 
-        QCOMPARE(submissions, 1);
-        QVERIFY(submittedBegin.has_value());
-        QVERIFY(submittedEnd.has_value());
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        QCOMPARE(*submittedBegin, row0Micros);
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        QCOMPARE(*submittedEnd, row2Micros);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(SubmittedTimes(spy), (loglib::TimeCondition{.begin = row0Micros, .end = row2Micros}));
     }
 
     // A range may cross midnight, and an edit may widen it past the
@@ -2049,10 +2035,12 @@ private slots:
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
 
-        FilterEditor editor(*mWindow->Model(), QStringLiteral("overnight"));
+        FilterEditor editor(*mWindow->activeSession()->Model(), QStringLiteral("overnight"));
         const qint64 begin = QDateTime(QDate(2024, 4, 27), QTime(22, 0), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
         const qint64 end = QDateTime(QDate(2024, 4, 28), QTime(2, 0), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
-        editor.Load(timeCol, std::optional<qint64>{begin}, std::optional<qint64>{end});
+        editor.Load(
+            FilterOn(*mWindow->activeSession()->Model(), timeCol, loglib::TimeCondition{.begin = begin, .end = end})
+        );
 
         auto *beginDate = editor.findChild<QDateEdit *>(QStringLiteral("beginDateEdit"));
         auto *beginTime = editor.findChild<QTimeEdit *>(QStringLiteral("beginTimeEdit"));
@@ -2085,18 +2073,19 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        FilterEditor editor(*mWindow->Model(), QStringLiteral("microseconds"));
+        FilterEditor editor(*mWindow->activeSession()->Model(), QStringLiteral("microseconds"));
         constexpr qint64 BEGIN = 1'714'262'400'000'123;
         constexpr qint64 END = 1'714'262'402'000'456;
-        editor.Load(timeCol, std::optional<qint64>{BEGIN}, std::optional<qint64>{END});
+        editor.Load(
+            FilterOn(*mWindow->activeSession()->Model(), timeCol, loglib::TimeCondition{.begin = BEGIN, .end = END})
+        );
 
-        const QSignalSpy spy(&editor, &FilterEditor::FilterTimeStampSubmitted);
+        const QSignalSpy spy(&editor, &FilterEditor::submitted);
         auto *ok = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
         QVERIFY(ok != nullptr);
         ok->click();
         QCOMPARE(spy.count(), 1);
-        QCOMPARE(spy.at(0).at(2).value<std::optional<qint64>>(), std::optional<qint64>{BEGIN});
-        QCOMPARE(spy.at(0).at(3).value<std::optional<qint64>>(), std::optional<qint64>{END});
+        QCOMPARE(SubmittedTimes(spy), (loglib::TimeCondition{.begin = BEGIN, .end = END}));
     }
 
     /**
@@ -2107,7 +2096,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         std::vector<std::filesystem::path> searched;
         const auto tzdata = loglib::FindTzdataDirectory(
             loglib::DefaultTzdataSearchRoots(logapp::QStringToFsPath(QCoreApplication::applicationDirPath())), searched
@@ -2121,15 +2110,16 @@ private slots:
         const qint64 begin = QDateTime(QDate(2024, 10, 27), QTime(1, 10), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
         const qint64 end = QDateTime(QDate(2024, 10, 27), QTime(1, 40), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
         FilterEditor editor(*model, QStringLiteral("repeated-hour"));
-        editor.Load(timeCol, std::optional<qint64>{begin}, std::optional<qint64>{end});
+        editor.Load(
+            FilterOn(*mWindow->activeSession()->Model(), timeCol, loglib::TimeCondition{.begin = begin, .end = end})
+        );
 
-        const QSignalSpy spy(&editor, &FilterEditor::FilterTimeStampSubmitted);
+        const QSignalSpy spy(&editor, &FilterEditor::submitted);
         auto *ok = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
         QVERIFY(ok != nullptr);
         ok->click();
         QCOMPARE(spy.count(), 1);
-        QCOMPARE(spy.at(0).at(2).value<std::optional<qint64>>(), std::optional<qint64>{begin});
-        QCOMPARE(spy.at(0).at(3).value<std::optional<qint64>>(), std::optional<qint64>{end});
+        QCOMPARE(SubmittedTimes(spy), (loglib::TimeCondition{.begin = begin, .end = end}));
     }
 
     /** Moving the end to the shown begin selects the row at the begin, not an empty range. */
@@ -2137,10 +2127,12 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        FilterEditor editor(*mWindow->Model(), QStringLiteral("one-millisecond"));
+        FilterEditor editor(*mWindow->activeSession()->Model(), QStringLiteral("one-millisecond"));
         constexpr qint64 BEGIN = 1'714'262'400'000'123;
         constexpr qint64 END = 1'714'262'402'000'456;
-        editor.Load(timeCol, std::optional<qint64>{BEGIN}, std::optional<qint64>{END});
+        editor.Load(
+            FilterOn(*mWindow->activeSession()->Model(), timeCol, loglib::TimeCondition{.begin = BEGIN, .end = END})
+        );
 
         const auto *beginTime = editor.findChild<QTimeEdit *>(QStringLiteral("beginTimeEdit"));
         auto *endTime = editor.findChild<QTimeEdit *>(QStringLiteral("endTimeEdit"));
@@ -2148,13 +2140,12 @@ private slots:
         QVERIFY(endTime != nullptr);
         endTime->setTime(beginTime->time());
 
-        const QSignalSpy spy(&editor, &FilterEditor::FilterTimeStampSubmitted);
+        const QSignalSpy spy(&editor, &FilterEditor::submitted);
         auto *ok = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
         QVERIFY(ok != nullptr);
         ok->click();
         QCOMPARE(spy.count(), 1);
-        QCOMPARE(spy.at(0).at(2).value<std::optional<qint64>>(), std::optional<qint64>{BEGIN});
-        QCOMPARE(spy.at(0).at(3).value<std::optional<qint64>>(), std::optional<qint64>{BEGIN});
+        QCOMPARE(SubmittedTimes(spy), (loglib::TimeCondition{.begin = BEGIN, .end = BEGIN}));
     }
 
     // At its minimum width the find bar still has room for every child.
@@ -2195,7 +2186,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
 
         // Engage a sort on `level` via the view, then save the
         // configuration and reload it. Sort state lives on the
@@ -2240,7 +2231,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
@@ -2272,17 +2263,20 @@ private slots:
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
         const QString savedPath = savedDir.filePath(QStringLiteral("advanced-only.json"));
-        mWindow->SaveConfigurationToPathForTest(savedPath);
+        mWindow->activeSession()->SaveToFile(savedPath, loglib::SaveScope::Full);
 
         // Remove the filter, so that only the load can bring it back.
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
         QVERIFY2(!clearAction->isEnabled(), "precondition: action starts disabled with no simple filters");
 
-        mWindow->LoadConfigurationFromPathForTest(savedPath);
+        mWindow->UseConfiguration(savedPath);
         QCoreApplication::processEvents();
 
-        QVERIFY2(mWindow->Filters().empty(), "an Advanced-only expression must not populate mSimpleLeaves");
+        QVERIFY2(
+            mWindow->activeSession()->SimpleLeaves().empty(),
+            "an Advanced-only expression must not populate mSimpleLeaves"
+        );
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
             "precondition: the loaded Advanced tree must still be filtering rows"
@@ -2312,7 +2306,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
@@ -2330,15 +2324,11 @@ private slots:
         mWindow->activeSession()->SetFilterExpression(advancedTree);
 
         // A filter from the filter editor must keep the advanced tree.
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("simple-after-advanced")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m2")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("simple-after-advanced"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"}
         );
         QCoreApplication::processEvents();
 
@@ -2373,7 +2363,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
@@ -2381,10 +2371,10 @@ private slots:
         loglib::FilterCondition exactEmpty;
         exactEmpty.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = ""};
         exactEmpty.columnKeys = msgKeys;
-        mWindow->CommitAdvancedFilterForTest(loglib::MakeLeaf(std::move(exactEmpty)));
+        mWindow->activeSession()->SetFilterExpression(loglib::MakeLeaf(std::move(exactEmpty)));
         QCoreApplication::processEvents();
 
-        QCOMPARE(static_cast<int>(mWindow->Filters().size()), 1);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->SimpleLeaves().size()), 1);
         const auto *filtersMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuFilters"));
         QVERIFY2(filtersMenu != nullptr, "MainWindow must expose its Filters menu");
         bool foundExactEmptyTitle = false;
@@ -2419,7 +2409,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
@@ -2462,12 +2452,12 @@ private slots:
         andChildren.push_back(std::move(leafM2));
         andChildren.push_back(std::move(orNode));
 
-        mWindow->CommitAdvancedFilterForTest(loglib::MakeAnd(std::move(andChildren)));
+        mWindow->activeSession()->SetFilterExpression(loglib::MakeAnd(std::move(andChildren)));
         QCoreApplication::processEvents();
 
         // Two Filters-menu entries (the extracted Leaves); the Or
         // stays under the wire as a non-Leaf child.
-        QCOMPARE(static_cast<int>(mWindow->Filters().size()), 2);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->SimpleLeaves().size()), 2);
 
         const auto &current = mWindow->activeSession()->View().expression;
         const auto *asAnd = std::get_if<loglib::FilterExpression::And>(&current.node);
@@ -2502,7 +2492,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
@@ -2544,21 +2534,21 @@ private slots:
             )
         );
         andChildren.push_back(loglib::MakeOr(std::move(orChildren)));
-        mWindow->CommitAdvancedFilterForTest(loglib::MakeAnd(std::move(andChildren)));
+        mWindow->activeSession()->SetFilterExpression(loglib::MakeAnd(std::move(andChildren)));
         QCoreApplication::processEvents();
 
-        QCOMPARE(static_cast<int>(mWindow->Filters().size()), 1);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->SimpleLeaves().size()), 1);
         QVERIFY2(clearAction->isEnabled(), "precondition: action must be enabled with a mixed Advanced tree");
         QVERIFY2(!button->isHidden(), "precondition: button must be visible with a mixed Advanced tree");
 
         // Remove the sole simple leaf. `mSimpleLeaves` empties, but
         // the Or child stays on the expression -- the action / button
         // must not react as if all filters are gone.
-        const QString simpleLeafId = QString::fromStdString(mWindow->Filters().begin()->first);
+        const QString simpleLeafId = QString::fromStdString(mWindow->activeSession()->SimpleLeaves().begin()->first);
         mWindow->activeSession()->RemoveFilter(simpleLeafId.toStdString());
         QCoreApplication::processEvents();
 
-        QVERIFY2(mWindow->Filters().empty(), "simple leaf must be gone after ClearFilter");
+        QVERIFY2(mWindow->activeSession()->SimpleLeaves().empty(), "simple leaf must be gone after ClearFilter");
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
             "the Advanced Or subtree must survive ClearFilter of the sibling simple leaf"
@@ -2587,7 +2577,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
@@ -2617,7 +2607,7 @@ private slots:
             "ClearAllFilters must reset the expression to match-all even when the "
             "root is an Advanced Or/Not/And-with-non-Leaf subtree"
         );
-        QVERIFY2(mWindow->Filters().empty(), "simple-mode leaves must be drained too");
+        QVERIFY2(mWindow->activeSession()->SimpleLeaves().empty(), "simple-mode leaves must be drained too");
     }
 
     // With no active filter, the header has no decoration and no
@@ -2626,11 +2616,11 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        QVERIFY2(mWindow->Filters().empty(), "no filters submitted; baseline state");
+        QVERIFY2(mWindow->activeSession()->SimpleLeaves().empty(), "no filters submitted; baseline state");
         // Fixture precondition: `msg` is type-clean (every cell is
         // a string), so no warning glyph competes for the slot.
         const auto msgHealth = model->ColumnHealth(msgCol);
@@ -2661,25 +2651,21 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
         const QString filterId = QStringLiteral("hf-single");
         const QString needle = QStringLiteral("m42");
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, filterId),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, needle),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            filterId,
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = needle.toStdString()}
         );
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
 
         const QVariant decoration = model->headerData(msgCol, Qt::Horizontal, Qt::DecorationRole);
         QVERIFY(decoration.canConvert<QIcon>());
@@ -2700,34 +2686,26 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
         // Insert deliberately reverse-sorted to prove the sort runs.
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("hf-zebra")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("zebra")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("hf-zebra"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "zebra"}
         );
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("hf-apple")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("apple")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("hf-apple"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "apple"}
         );
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(2));
 
         const QString tooltip = model->headerData(msgCol, Qt::Horizontal, Qt::ToolTipRole).toString();
         const qsizetype applePos = tooltip.indexOf(QStringLiteral("apple"));
@@ -2743,31 +2721,25 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("hf-temporary")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m1")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("hf-temporary"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
-        QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter recorded on msg column");
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        QVERIFY2(HeaderShowsFilter(*model, msgCol), "precondition: filter recorded on msg column");
 
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
 
-        QVERIFY2(mWindow->Filters().empty(), "ClearAllFilters must drain mFilters");
-        QVERIFY2(
-            !model->HasFilterForColumn(msgCol), "ClearAllFilters must propagate into LogModel::HasFilterForColumn"
-        );
+        QVERIFY2(mWindow->activeSession()->SimpleLeaves().empty(), "ClearAllFilters must drain mFilters");
+        QVERIFY2(!HeaderShowsFilter(*model, msgCol), "ClearAllFilters must remove the filter from the header");
 
         const QVariant decoration = model->headerData(msgCol, Qt::Horizontal, Qt::DecorationRole);
         if (decoration.canConvert<QIcon>())
@@ -2789,19 +2761,15 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("hf-coexist")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m7")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("hf-coexist"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m7"}
         );
         QCoreApplication::processEvents();
         const QVariant funnelOnlyVariant = model->headerData(msgCol, Qt::Horizontal, Qt::DecorationRole);
@@ -2837,26 +2805,21 @@ private slots:
     }
 
     // A palette flip must re-tint the funnel decoration. Pins
-    // the `RefreshHeaderIcons` call inside `RefreshThemedIcons`:
-    // without it, the cached pixmap would stay pinned to the
-    // pre-flip `WindowText` colour.
+    // that the header notices the new color, because it keeps
+    // the icon that it drew last.
     void TestHeaderFilterFunnelRetintsAfterPaletteChange()
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "category column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("hf-palette")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m2")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("hf-palette"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"}
         );
         QCoreApplication::processEvents();
 
@@ -2913,8 +2876,7 @@ private slots:
         const int redPixels = opaquePixelCount(redIcon, qRgb(255, 0, 0));
         QVERIFY2(redPixels > 0, "funnel must paint in the red WindowText colour after the first palette flip");
 
-        // Flip to blue. Without `RefreshHeaderIcons` the cached
-        // red pixmap would stay pinned and bluePixels would be 0.
+        // Flip to blue. The header must not show the red icon again.
         QPalette bluePalette = QApplication::palette();
         bluePalette.setColor(QPalette::Active, QPalette::WindowText, QColor(0, 0, 255));
         bluePalette.setColor(QPalette::Inactive, QPalette::WindowText, QColor(0, 0, 255));
@@ -3097,80 +3059,6 @@ private slots:
     }
 #endif
 
-    // Regression: invalid regex submitted via `FilterSubmitted` is
-    // rejected up front (status-bar error, existing filters kept)
-    // instead of silently hiding every row.
-    void TestRegexFilterSubmissionRejectsInvalid()
-    {
-        // Fixture: a few rows so we can verify "no filter applied".
-        const TempJsonFile fixture(MakeParityFixture());
-
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
-        loglib::FileLineSource *fileSourcePtr = fileSource.get();
-        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
-
-        loglib::ParserOptions options;
-        options.stopToken = stopToken;
-        options.threads = 1;
-        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
-        QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
-        const int totalRows = model->rowCount();
-        QVERIFY2(totalRows > 0, "fixture must produce at least one row");
-
-        const LogFilterModel *filterModel = mWindow->FilterModel();
-        QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
-
-        mWindow->statusBar()->clearMessage();
-
-        // `*[invalid` is syntactically broken;
-        // `QRegularExpression::isValid()` returns false and the
-        // matcher must short-circuit.
-        const QString filterId = QStringLiteral("invalid-regex");
-        const int column = 0;
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, column),
-                Q_ARG(QString, QStringLiteral("*[invalid")),
-                Q_ARG(int, static_cast<int>(loglib::TextMatch::RegularExpression))
-            ),
-            "FilterSubmitted slot must be invocable via meta-object"
-        );
-        QCoreApplication::processEvents();
-
-        // The rule must be rejected: every row stays visible.
-        QCOMPARE(filterModel->rowCount(), totalRows);
-
-        const QString msg = mWindow->statusBar()->currentMessage();
-        QVERIFY2(
-            msg.contains(QStringLiteral("Invalid regular expression"), Qt::CaseInsensitive),
-            qPrintable(QStringLiteral("status bar must explain the rejection; got '%1'").arg(msg))
-        );
-
-        // No filter menu entry should have been created.
-        const auto filterActions = mWindow->findChildren<QAction *>();
-        for (const QAction *action : filterActions)
-        {
-            QVERIFY2(
-                action->data().toString() != filterId,
-                qPrintable(QStringLiteral("filter '%1' must not appear in the menu after rejection").arg(filterId))
-            );
-        }
-
-        model->EndStreaming(false);
-    }
-
     // String filters match the user-visible (one-line, simplified)
     // text, not the raw bytes with embedded `\n`. All four match
     // modes share one path.
@@ -3222,22 +3110,15 @@ private slots:
         const QString displayed = model->index(0, msgCol).data(Qt::DisplayRole).toString();
         QCOMPARE(displayed, QStringLiteral("line1 line2"));
 
-        const LogFilterModel *filterModel = mWindow->FilterModel();
+        const LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
 
         const auto submitFilter = [&](const QString &filterId, const QString &pattern, loglib::TextMatch match) {
-            QVERIFY2(
-                QMetaObject::invokeMethod(
-                    mWindow,
-                    "FilterSubmitted",
-                    Qt::DirectConnection,
-                    Q_ARG(LogSession *, mWindow->activeSession()),
-                    Q_ARG(QString, filterId),
-                    Q_ARG(int, msgCol),
-                    Q_ARG(QString, pattern),
-                    Q_ARG(int, static_cast<int>(match))
-                ),
-                "FilterSubmitted slot must be invocable via meta-object"
+            SetFilter(
+                mWindow->activeSession(),
+                filterId,
+                msgCol,
+                loglib::TextCondition{.match = match, .pattern = pattern.toStdString()}
             );
             QCoreApplication::processEvents();
         };
@@ -3310,7 +3191,7 @@ private slots:
         QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
         QCOMPARE(model->rowCount(), 40);
 
-        const LogFilterModel *filterModel = mWindow->FilterModel();
+        const LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
 
         // Walk the table the same way Find does (every column,
@@ -3403,21 +3284,10 @@ private slots:
 
         // Install an enum filter selecting only "info" -> 6 visible rows.
         const QString filterId = QStringLiteral("find-with-filter");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
-        LogFilterModel *filterModel = mWindow->FilterModel();
+        LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
         QCOMPARE(filterModel->rowCount(), FIXTURE_LINES / 2);
 
@@ -3443,18 +3313,7 @@ private slots:
         QVERIFY(model->rowCount() > filterModel->rowCount());
 
         // Drive `FindRecords` (next=true, no wildcard / regex).
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FindRecords",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("info")),
-                Q_ARG(bool, true),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            ),
-            "FindRecords slot must be invocable via meta-object"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("info"), true, false, false);
         QCoreApplication::processEvents();
 
         // Selection moved to the next visible info row.
@@ -3521,7 +3380,7 @@ private slots:
 
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY2(tableView != nullptr, "MainWindow must own a LogTableView");
-        const LogFilterModel *filterModel = mWindow->FilterModel();
+        const LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
         QCOMPARE(filterModel->rowCount(), FIXTURE_LINES);
 
@@ -3534,18 +3393,7 @@ private slots:
         visited.reserve(FIXTURE_LINES);
         for (int step = 0; step < FIXTURE_LINES; ++step)
         {
-            QVERIFY2(
-                QMetaObject::invokeMethod(
-                    mWindow,
-                    "FindRecords",
-                    Qt::DirectConnection,
-                    Q_ARG(QString, QStringLiteral("needle")),
-                    Q_ARG(bool, true),
-                    Q_ARG(bool, false),
-                    Q_ARG(bool, false)
-                ),
-                "FindRecords slot must be invocable via meta-object"
-            );
+            emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("needle"), true, false, false);
             const QModelIndex selected = tableView->selectionModel()->currentIndex();
             QVERIFY2(selected.isValid(), "FindRecords must select a match");
             visited.append(selected.row());
@@ -3601,7 +3449,7 @@ private slots:
 
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY2(tableView != nullptr, "MainWindow must own a LogTableView");
-        const LogFilterModel *filterModel = mWindow->FilterModel();
+        const LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
 
         tableView->selectionModel()->clearSelection();
@@ -3667,7 +3515,7 @@ private slots:
 
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY2(tableView != nullptr, "MainWindow must own a LogTableView");
-        auto *filterModel = mWindow->FilterModel();
+        auto *filterModel = mWindow->activeSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel");
 
         // Anchor at row 0 so `FindRecords` walks forward from row 1.
@@ -3680,18 +3528,7 @@ private slots:
         // (substring `abc-\d+` is in none of them) and left the
         // selection at row 0. The fix routes through regex, so we
         // expect a hit at row 3.
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FindRecords",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("abc-\\d+")),
-                Q_ARG(bool, true),
-                Q_ARG(bool, false),
-                Q_ARG(bool, true)
-            ),
-            "FindRecords slot must be invocable via meta-object"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("abc-\\d+"), true, false, true);
         QCoreApplication::processEvents();
 
         QModelIndex selected = tableView->selectionModel()->currentIndex();
@@ -3734,18 +3571,7 @@ private slots:
         tableView->selectionModel()->setCurrentIndex(
             filterModel->index(0, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows
         );
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FindRecords",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("*xyz*")),
-                Q_ARG(bool, true),
-                Q_ARG(bool, true),
-                Q_ARG(bool, false)
-            ),
-            "FindRecords slot must be invocable via meta-object"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("*xyz*"), true, true, false);
         QCoreApplication::processEvents();
         selected = tableView->selectionModel()->currentIndex();
         QVERIFY2(selected.isValid(), "FindRecords with wildcards must advance to a match");
@@ -3757,18 +3583,7 @@ private slots:
         tableView->selectionModel()->setCurrentIndex(
             filterModel->index(2, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows
         );
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FindRecords",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("abc")),
-                Q_ARG(bool, true),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            ),
-            "FindRecords slot must be invocable via meta-object"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("abc"), true, false, false);
         QCoreApplication::processEvents();
         selected = tableView->selectionModel()->currentIndex();
         QVERIFY2(selected.isValid(), "contains find must advance to a match");
@@ -4011,33 +3826,13 @@ private slots:
         label->setText(QStringLiteral("sentinel-do-not-touch"));
 
         // The visibility gate must short-circuit before any write.
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "UpdateFindMatchCount",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("info")),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            ),
-            "UpdateFindMatchCount must be invocable via meta-object"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("info"), false, false);
         QCOMPARE(label->text(), QStringLiteral("sentinel-do-not-touch"));
 
         // Empty needle must also short-circuit -- pre-fix it would
         // have cleared the sentinel even though nothing was on
         // screen to clear.
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "UpdateFindMatchCount",
-                Qt::DirectConnection,
-                Q_ARG(QString, QString()),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            ),
-            "UpdateFindMatchCount must accept an empty needle"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->MatchCountRequested(QString(), false, false);
         QCOMPARE(label->text(), QStringLiteral("sentinel-do-not-touch"));
     }
 
@@ -4158,7 +3953,7 @@ private slots:
         auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("clearFiltersSplitMenu"));
         QVERIFY2(menu != nullptr, "clear-filters dropdown must exist");
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(0));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(0));
         emit menu->aboutToShow();
 
         const QList<QAction *> entries = menu->actions();
@@ -4182,52 +3977,23 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "fixture must produce columns");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
 
         const QString levelFilterInfo = QStringLiteral("clear-list-level-info");
         const QString levelFilterWarn = QStringLiteral("clear-list-level-warn");
         const QString msgFilter = QStringLiteral("clear-list-msg");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, levelFilterInfo),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted must be invocable"
-        );
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, levelFilterWarn),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("warn")})
-            ),
-            "FilterEnumSubmitted must be invocable"
-        );
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, msgFilter),
-                Q_ARG(int, msgCol),
-                Q_ARG(QString, QStringLiteral("m1")),
-                Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
-            ),
-            "FilterSubmitted must be invocable"
+        SetFilter(mWindow->activeSession(), levelFilterInfo, levelCol, Values({QStringLiteral("info")}));
+        SetFilter(mWindow->activeSession(), levelFilterWarn, levelCol, Values({QStringLiteral("warn")}));
+        SetFilter(
+            mWindow->activeSession(),
+            msgFilter,
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(3));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(3));
 
         auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("clearFiltersSplitMenu"));
         QVERIFY2(menu != nullptr, "clear-filters dropdown must exist");
@@ -4278,39 +4044,21 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "fixture must produce columns");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
 
         const QString keepId = QStringLiteral("single-remove-keep");
         const QString dropId = QStringLiteral("single-remove-drop");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, keepId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted must be invocable"
-        );
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, dropId),
-                Q_ARG(int, msgCol),
-                Q_ARG(QString, QStringLiteral("noise")),
-                Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
-            ),
-            "FilterSubmitted must be invocable"
+        SetFilter(mWindow->activeSession(), keepId, levelCol, Values({QStringLiteral("info")}));
+        SetFilter(
+            mWindow->activeSession(),
+            dropId,
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "noise"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(2));
 
         auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("clearFiltersSplitMenu"));
         QVERIFY2(menu != nullptr, "clear-filters dropdown must exist");
@@ -4331,13 +4079,13 @@ private slots:
         dropEntry->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
         QVERIFY2(
-            mWindow->Filters().contains(keepId.toStdString()),
+            mWindow->activeSession()->SimpleLeaves().contains(keepId.toStdString()),
             "the un-triggered filter must survive a single-entry remove"
         );
         QVERIFY2(
-            !mWindow->Filters().contains(dropId.toStdString()),
+            !mWindow->activeSession()->SimpleLeaves().contains(dropId.toStdString()),
             "the triggered filter must be gone after a single-entry remove"
         );
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
@@ -4435,12 +4183,12 @@ private slots:
         // disabled and neither direction is checked. Identify
         // the Clear entry by `objectName` so a future label
         // tweak doesn't need a test edit.
-        auto built = mWindow->BuildHeaderContextMenu(categoryCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(categoryCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
         // `QScopeGuard` covers any QVERIFY2-driven early
         // return; reset before building a second menu.
-        const QScopeGuard freeMenu1([&built]() { built.menu->deleteLater(); });
+        const QScopeGuard freeMenu1([&built] { built->deleteLater(); });
 
         const auto findSortBlock = [](QMenu *menu) -> std::tuple<QAction *, QAction *, QAction *> {
             QAction *clearSort = nullptr;
@@ -4468,7 +4216,7 @@ private slots:
             return {clearSort, asc, desc};
         };
 
-        auto [clearSortNoSort, ascNoSort, descNoSort] = findSortBlock(built.menu);
+        auto [clearSortNoSort, ascNoSort, descNoSort] = findSortBlock(built);
         QVERIFY2(
             clearSortNoSort != nullptr && ascNoSort != nullptr && descNoSort != nullptr,
             "header menu must always include the Sort block"
@@ -4480,11 +4228,11 @@ private slots:
         // checked and the shared `actionClearSort` is enabled.
         mWindow->findChild<LogTableView *>()->sortByColumn(categoryCol, Qt::DescendingOrder);
         QCoreApplication::processEvents();
-        auto built2 = mWindow->BuildHeaderContextMenu(categoryCol, nullptr);
-        QVERIFY2(built2.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard freeMenu2([&built2]() { built2.menu->deleteLater(); });
+        QMenu *const built2 = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(categoryCol);
+        QVERIFY2(built2 != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard freeMenu2([&built2] { built2->deleteLater(); });
 
-        auto [clearSortActive, ascActive, descActive] = findSortBlock(built2.menu);
+        auto [clearSortActive, ascActive, descActive] = findSortBlock(built2);
         QVERIFY2(
             clearSortActive != nullptr && ascActive != nullptr && descActive != nullptr,
             "header menu must always include the Sort block"
@@ -4502,7 +4250,7 @@ private slots:
         // Triggering the entry drops the proxy's sort.
         clearSortActive->trigger();
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->FilterModel()->SortColumn(), -1);
+        QCOMPARE(mWindow->activeSession()->FilterProxy()->SortColumn(), -1);
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
 
@@ -4536,7 +4284,7 @@ private slots:
         // Click drops the proxy sort and re-disables the button.
         button->click();
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->FilterModel()->SortColumn(), -1);
+        QCOMPARE(mWindow->activeSession()->FilterProxy()->SortColumn(), -1);
         QVERIFY2(!button->isEnabled(), "toolbar Clear-Sort button must re-disable after the sort is cleared");
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
@@ -4550,7 +4298,7 @@ private slots:
     {
         const int categoryCol = StreamFixtureForColumnTests();
         QVERIFY2(categoryCol >= 0, "fixture must expose `category` column");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
 
@@ -4634,7 +4382,7 @@ private slots:
     {
         const int categoryCol = StreamFixtureForColumnTests();
         QVERIFY2(categoryCol >= 0, "fixture must expose `category` column");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
 
@@ -4642,14 +4390,14 @@ private slots:
         model->RefreshColumnHealth();
         QCoreApplication::processEvents();
 
-        auto built = mWindow->BuildHeaderContextMenu(msgCol, nullptr);
-        QVERIFY2(built.menu != nullptr, "BuildHeaderContextMenu must return a menu");
+        QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(msgCol);
+        QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
-        const QScopeGuard freeMenu([&built]() { built.menu->deleteLater(); });
+        const QScopeGuard freeMenu([&built] { built->deleteLater(); });
 
         const QAction *asc = nullptr;
         const QAction *desc = nullptr;
-        for (const QAction *act : built.menu->actions())
+        for (const QAction *act : built->actions())
         {
             if (act == nullptr || act->isSeparator())
             {
@@ -4675,17 +4423,17 @@ private slots:
             desc->toolTip().contains(QStringLiteral("does not match")),
             "disabled header Sort descending must explain the type-mismatch cause via tooltip"
         );
-        QVERIFY2(built.menu->toolTipsVisible(), "header menu must opt into per-action tooltips");
+        QVERIFY2(built->toolTipsVisible(), "header menu must opt into per-action tooltips");
 
         // Control: a type-clean column keeps Asc / Desc enabled
         // on the same right-click path.
-        auto controlBuilt = mWindow->BuildHeaderContextMenu(categoryCol, nullptr);
-        QVERIFY2(controlBuilt.menu != nullptr, "BuildHeaderContextMenu must return a menu");
-        const QScopeGuard freeControl([&controlBuilt]() { controlBuilt.menu->deleteLater(); });
+        QMenu *const controlBuilt = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(categoryCol);
+        QVERIFY2(controlBuilt != nullptr, "CreateHeaderMenu must return a menu");
+        const QScopeGuard freeControl([&controlBuilt] { controlBuilt->deleteLater(); });
 
         const QAction *controlAsc = nullptr;
         const QAction *controlDesc = nullptr;
-        for (const QAction *act : controlBuilt.menu->actions())
+        for (const QAction *act : controlBuilt->actions())
         {
             if (act == nullptr || act->isSeparator())
             {
@@ -4799,7 +4547,7 @@ private slots:
     {
         // Stream into `mWindow`'s own model so the live filter pipeline
         // applies. `RunStreaming` builds a detached model and is not
-        // wired to `mWindow->FilterModel()`.
+        // wired to `mWindow->activeSession()->FilterProxy()`.
         constexpr int FIXTURE_LINES = 100;
         QStringList lines;
         lines.reserve(FIXTURE_LINES);
@@ -4833,22 +4581,10 @@ private slots:
         QCOMPARE(columns[static_cast<size_t>(valueCol)].type, loglib::ColumnType::Integer);
 
         const QString filterId = QStringLiteral("numeric-range");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterNumericRangeSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, valueCol),
-                Q_ARG(std::optional<double>, std::optional<double>{20.0}),
-                Q_ARG(std::optional<double>, std::optional<double>{40.0})
-            ),
-            "FilterNumericRangeSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, valueCol, loglib::NumberCondition{.min = 20.0, .max = 40.0});
         QCoreApplication::processEvents();
 
-        const LogFilterModel *filterModel = mWindow->FilterModel();
+        const LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
         QVERIFY(filterModel != nullptr);
         QCOMPARE(filterModel->rowCount(), 21); // 20..40 inclusive
 
@@ -4889,213 +4625,17 @@ private slots:
         QCOMPARE(columns[static_cast<size_t>(flagCol)].type, loglib::ColumnType::Boolean);
 
         const QString filterId = QStringLiteral("boolean-true-only");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterBooleanSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, flagCol),
-                Q_ARG(bool, true),
-                Q_ARG(bool, false)
-            ),
-            "FilterBooleanSubmitted slot must be invocable via meta-object"
+        SetFilter(
+            mWindow->activeSession(),
+            filterId,
+            flagCol,
+            loglib::BooleanCondition{.includeTrue = true, .includeFalse = false}
         );
         QCoreApplication::processEvents();
 
-        const LogFilterModel *filterModel = mWindow->FilterModel();
+        const LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
         QVERIFY(filterModel != nullptr);
         QCOMPARE(filterModel->rowCount(), FIXTURE_LINES / 2); // half are true
-
-        model->EndStreaming(false);
-    }
-
-    // Numeric-range filter survives a serialise+reload round trip:
-    // the saved JSON reloads, replays through `AddFilter`, passes the
-    // type-match check, and the editor opens preloaded with the
-    // saved bounds.
-    void TestSavedNumericRangeFilterRoundTrips()
-    {
-        constexpr int FIXTURE_LINES = 100;
-        QStringList lines;
-        lines.reserve(FIXTURE_LINES);
-        for (int i = 0; i < FIXTURE_LINES; ++i)
-        {
-            lines.append(QStringLiteral(R"({"value": %1})").arg(i));
-        }
-        const TempJsonFile fixture(lines);
-
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
-        loglib::FileLineSource *fileSourcePtr = fileSource.get();
-        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
-
-        loglib::ParserOptions options;
-        options.stopToken = stopToken;
-        options.threads = 1;
-        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
-        QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
-
-        const int valueCol = ColumnByHeader(*model, QStringLiteral("value"));
-        QVERIFY2(valueCol >= 0, "value column must exist");
-
-        // Serialise the saved leaf and round-trip it through glaze
-        // to confirm the wire-format keys survive (mirrors the
-        // lib-side tests for `Type::Number`). Leaf binds by
-        // `columnKeys`; resolve the `value` column's keys once.
-        const std::vector<std::string> valueKeys = model->Layout().Columns()[static_cast<size_t>(valueCol)].keys;
-
-        loglib::LogConfiguration cfg;
-        loglib::FilterCondition leaf;
-        leaf.test = loglib::NumberCondition{.min = 10.0, .max = 19.0};
-        leaf.columnKeys = valueKeys;
-        cfg.view.expression = WireLeavesAsExpression({leaf});
-
-        const QTemporaryDir roundTripDir;
-        QVERIFY(roundTripDir.isValid());
-        const QString roundTripPath = roundTripDir.filePath(QStringLiteral("roundtrip.json"));
-        loglib::SaveConfiguration(cfg, roundTripPath.toStdString(), loglib::SaveScope::Full);
-        const loglib::LogConfiguration loaded = loglib::LoadConfiguration(roundTripPath.toStdString());
-        const auto loadedLeaves = WireLeavesOf(loaded.view.expression);
-        QCOMPARE(loadedLeaves.size(), static_cast<size_t>(1));
-        QVERIFY(std::holds_alternative<loglib::NumberCondition>(loadedLeaves[0].test));
-        QVERIFY(std::get<loglib::NumberCondition>(loadedLeaves[0].test).min.has_value());
-        QVERIFY(std::get<loglib::NumberCondition>(loadedLeaves[0].test).max.has_value());
-
-        // Replay the round-tripped leaf through `AddFilter`. The
-        // type-match check accepts (Number vs Integer column) and
-        // the editor opens preloaded with the bounds.
-        mWindow->statusBar()->clearMessage();
-        const QString filterId = QStringLiteral("saved-numeric-roundtrip");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "AddFilter",
-                Qt::DirectConnection,
-                Q_ARG(QString, filterId),
-                Q_ARG(std::optional<loglib::FilterCondition>, loadedLeaves[0])
-            ),
-            "AddFilter slot must be invocable via meta-object"
-        );
-        QCoreApplication::processEvents();
-
-        // The saved filter survived the type-match check (no drop msg).
-        const QString msg = mWindow->statusBar()->currentMessage();
-        QVERIFY2(
-            !msg.contains(QStringLiteral("was removed"), Qt::CaseInsensitive),
-            qPrintable(QStringLiteral("expected no drop message; got '%1'").arg(msg))
-        );
-
-        // A `FilterEditor` opens with the saved bounds. Confirm by
-        // probing the top-level editor's getters.
-        FilterEditor *editor = nullptr;
-        for (QWidget *widget : QApplication::topLevelWidgets())
-        {
-            if (auto *e = qobject_cast<FilterEditor *>(widget))
-            {
-                editor = e;
-                break;
-            }
-        }
-        QVERIFY2(editor != nullptr, "FilterEditor must open for a Number-typed saved filter");
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
-        const auto editorMin = editor->GetNumericRangeMin();
-        const auto editorMax = editor->GetNumericRangeMax();
-        QVERIFY(editorMin.has_value());
-        QVERIFY(editorMax.has_value());
-        QCOMPARE(editorMin.value(), 10.0);
-        QCOMPARE(editorMax.value(), 19.0);
-
-        editor->close();
-        editor->deleteLater();
-        QCoreApplication::processEvents();
-
-        model->EndStreaming(false);
-    }
-
-    // A saved numeric-range filter against a column whose type
-    // changed underneath gets dropped at `AddFilter` time -- same as
-    // a string filter on a now-enum column.
-    void TestSavedNumericRangeFilterDroppedOnTypeMismatch()
-    {
-        // `level` auto-detects to enum, so a saved numeric-range
-        // filter on the same row mismatches the column type.
-        const QStringList levels{QStringLiteral("info"), QStringLiteral("warn"), QStringLiteral("error")};
-        QStringList lines;
-        lines.reserve(300);
-        for (int i = 0; i < 300; ++i)
-        {
-            lines.append(QStringLiteral(R"({"category": "%1"})").arg(levels[i % levels.size()]));
-        }
-        const TempJsonFile fixture(lines);
-
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
-        loglib::FileLineSource *fileSourcePtr = fileSource.get();
-        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
-
-        loglib::ParserOptions options;
-        options.stopToken = stopToken;
-        options.threads = 1;
-        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
-        QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
-
-        const int levelCol = ColumnByHeader(*model, QStringLiteral("category"));
-        QVERIFY2(levelCol >= 0, "level column must exist");
-        QCOMPARE(model->Layout().Columns()[static_cast<size_t>(levelCol)].type, loglib::ColumnType::Enumeration);
-
-        loglib::FilterCondition savedFilter;
-        savedFilter.test = loglib::NumberCondition{.min = 0.0, .max = 1.0};
-        savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
-
-        mWindow->statusBar()->clearMessage();
-        const QString filterId = QStringLiteral("saved-numeric-mismatch");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "AddFilter",
-                Qt::DirectConnection,
-                Q_ARG(QString, filterId),
-                Q_ARG(std::optional<loglib::FilterCondition>, savedFilter)
-            ),
-            "AddFilter slot must be invocable via meta-object"
-        );
-        QCoreApplication::processEvents();
-
-        const QString message = mWindow->statusBar()->currentMessage();
-        QVERIFY2(
-            message.contains(QStringLiteral("was removed because the column type changed"), Qt::CaseInsensitive),
-            qPrintable(QStringLiteral("expected status-bar drop message; got '%1'").arg(message))
-        );
-
-        // Filter was dropped, model is unfiltered.
-        const LogFilterModel *filterModel = mWindow->FilterModel();
-        QVERIFY(filterModel != nullptr);
-        QCOMPARE(filterModel->rowCount(), 300);
-
-        // Close any drop editor (saved-filter drop opens an empty one).
-        for (QWidget *widget : QApplication::topLevelWidgets())
-        {
-            if (auto *editor = qobject_cast<FilterEditor *>(widget))
-            {
-                editor->close();
-                editor->deleteLater();
-            }
-        }
-        QCoreApplication::processEvents();
 
         model->EndStreaming(false);
     }
@@ -5138,11 +4678,14 @@ private slots:
         QVERIFY2(valueCol >= 0, "value column must exist");
 
         FilterEditor editor(*model, QStringLiteral("inf-coerce"));
-        editor.Load(
+        editor.Load(FilterOn(
+            *mWindow->activeSession()->Model(),
             valueCol,
-            std::optional<double>(std::numeric_limits<double>::infinity()),
-            std::optional<double>(-std::numeric_limits<double>::infinity())
-        );
+            loglib::NumberCondition{
+                .min = std::numeric_limits<double>::infinity(),
+                .max = -std::numeric_limits<double>::infinity(),
+            }
+        ));
 
         QVERIFY2(
             !editor.GetNumericRangeMin().has_value(),
@@ -5154,78 +4697,13 @@ private slots:
         );
 
         // NaN should also coerce.
-        editor.Load(valueCol, std::optional<double>(std::nan("")), std::optional<double>(std::nan("")));
+        editor.Load(FilterOn(
+            *mWindow->activeSession()->Model(),
+            valueCol,
+            loglib::NumberCondition{.min = std::nan(""), .max = std::nan("")}
+        ));
         QVERIFY2(!editor.GetNumericRangeMin().has_value(), "NaN min must coerce to unbounded");
         QVERIFY2(!editor.GetNumericRangeMax().has_value(), "NaN max must coerce to unbounded");
-
-        model->EndStreaming(false);
-    }
-
-    // The inverted-range status-bar message uses the C-locale,
-    // max-digits10 formatter so distinct bounds (`12345.6789` vs.
-    // `12345.6790`) stay distinguishable.
-    void TestNumericRangeRejectionMessagePreservesPrecision()
-    {
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-
-        QStringList lines;
-        lines.reserve(64);
-        for (int i = 0; i < 64; ++i)
-        {
-            lines.append(QStringLiteral(R"({"value": %1.5})").arg(i));
-        }
-        const TempJsonFile fixture(lines);
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
-        loglib::FileLineSource *fileSourcePtr = fileSource.get();
-        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
-
-        loglib::ParserOptions options;
-        options.stopToken = stopToken;
-        options.threads = 1;
-        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
-        QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
-
-        const int valueCol = ColumnByHeader(*model, QStringLiteral("value"));
-        QVERIFY2(valueCol >= 0, "value column must exist");
-
-        // Pick exactly-representable doubles whose precision-6
-        // rendering collides (`"1e+06"`) but whose max_digits10
-        // rendering differs. Both values are exact in IEEE 754.
-        constexpr double MIN_VALUE = 1000000.0078125;  // = 1e6 + 1/128
-        constexpr double MAX_VALUE = 1000000.00390625; // = 1e6 + 1/256, < MIN_VALUE
-
-        mWindow->statusBar()->clearMessage();
-        const QString filterId = QStringLiteral("inverted-precision");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterNumericRangeSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, valueCol),
-                Q_ARG(std::optional<double>, std::optional<double>(MIN_VALUE)),
-                Q_ARG(std::optional<double>, std::optional<double>(MAX_VALUE))
-            ),
-            "FilterNumericRangeSubmitted slot must be invocable via meta-object"
-        );
-        QCoreApplication::processEvents();
-
-        const QString message = mWindow->statusBar()->currentMessage();
-        QVERIFY2(
-            message.contains(QStringLiteral("1000000.0078125")),
-            qPrintable(QStringLiteral("rejection message must preserve full precision of min; got '%1'").arg(message))
-        );
-        QVERIFY2(
-            message.contains(QStringLiteral("1000000.00390625")),
-            qPrintable(QStringLiteral("rejection message must preserve full precision of max; got '%1'").arg(message))
-        );
 
         model->EndStreaming(false);
     }
@@ -5263,10 +4741,10 @@ private slots:
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
             auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-            wired->RestoreLastSessionFromPath(jsonPath);
+            wired->Opener()->OpenLastSession(jsonPath);
             QCoreApplication::processEvents();
 
-            QCOMPARE(wired->ActiveSessionUuid(), uuid);
+            QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
             QVERIFY2(
                 wired->activeSession()->RestorableSessionUuid().isEmpty(),
                 "fan-restore must skip NetworkStream sessions"
@@ -5290,17 +4768,17 @@ private slots:
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
             auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-            wired->RestoreLastSessionFromPath(jsonPath);
+            wired->Opener()->OpenLastSession(jsonPath);
             QCoreApplication::processEvents();
 
-            QCOMPARE(wired->ActiveSessionUuid(), uuid);
+            QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
             QCOMPARE(wired->activeSession()->RestorableSessionUuid(), uuid);
         }
 
         // Case C: no session pinned -- trivially empty.
         {
             auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-            QVERIFY(wired->ActiveSessionUuid().isEmpty());
+            QVERIFY(wired->activeSession()->AutoSaveUuid().isEmpty());
             QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
         }
     }

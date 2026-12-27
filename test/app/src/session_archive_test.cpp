@@ -1,0 +1,152 @@
+/** Tests for what happens to sessions when they are closed, saved and restored. */
+
+#include "session/session_loader.hpp"
+#include "test_session_tabs.hpp"
+#include "window/session_archive.hpp"
+
+#include <QFileInfo>
+#include <QTest>
+
+#include <optional>
+#include <vector>
+
+using namespace apptest_support;
+using logapp::persistence::WorkspaceTab;
+
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
+class SessionArchiveTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    std::optional<TestSessionTabs> mTest;
+
+    /** Lets a tab look as if it had shown something from standard input. */
+    static void ShowStandardInput(LogSession *session)
+    {
+        session->SetCurrentSource(
+            loglib::SourceDescriptor{.kind = loglib::SourceDescriptor::Kind::Stdin, .locators = {{.path = "stdin"}}}
+        );
+        session->MarkFiltersDirty();
+    }
+
+private slots:
+    static void initTestCase()
+    {
+        UseTestProfile();
+    }
+
+    void init()
+    {
+        TestPrompts().Clear();
+        mTest.emplace();
+    }
+
+    void cleanup()
+    {
+        mTest.reset();
+    }
+
+    void TestAnEmptyTabClosesWithoutAQuestion()
+    {
+        QVERIFY(mTest->archive->PrepareCloseAll());
+        QVERIFY(TestPrompts().Questions().isEmpty());
+        QVERIFY(mTest->history.List().isEmpty());
+    }
+
+    void TestALogIsSavedBeforeItCloses()
+    {
+        LogSession *const session = mTest->tabs->ActiveSession();
+        session->Loader()->OpenFiles({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        QVERIFY(TestSessionTabs::WaitForRows(session, 3));
+        QVERIFY(mTest->archive->PrepareClose(session));
+        QVERIFY(TestPrompts().Questions().isEmpty());
+        QCOMPARE(mTest->history.List().size(), 1);
+
+        session->MarkFiltersDirty();
+        const FolderBlocker blocker(mTest->SessionsFolder());
+        QVERIFY(!mTest->archive->PrepareClose(session));
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QCOMPARE(TestPrompts().Messages().first().title, QStringLiteral("Could Not Save Session"));
+    }
+
+    void TestTheAnswerDecidesWhetherASessionCloses()
+    {
+        LogSession *const session = mTest->tabs->ActiveSession();
+        ShowStandardInput(session);
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        QVERIFY(!mTest->archive->PrepareClose(session));
+        TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
+        QVERIFY(mTest->archive->PrepareClose(session));
+
+        // Without a file name nothing was saved, so the session stays.
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        QVERIFY(!mTest->archive->PrepareClose(session));
+
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        const QString path = mTest->Path(QStringLiteral("saved.json"));
+        TestPrompts().ChooseNext({path});
+        QVERIFY(mTest->archive->PrepareClose(session));
+        QVERIFY(QFileInfo::exists(path));
+        QVERIFY(!session->HasUnsavedChanges());
+    }
+
+    void TestCancellingKeepsAllTabs()
+    {
+        ShowStandardInput(mTest->tabs->ActiveSession());
+        ShowStandardInput(mTest->tabs->AddTab(/*select=*/false));
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        QVERIFY(!mTest->archive->PrepareCloseAll());
+        // The second tab is not asked about any more.
+        QCOMPARE(TestPrompts().Questions().size(), 1);
+    }
+
+    void TestAFailedSaveIsReported()
+    {
+        LogSession *const session = mTest->tabs->ActiveSession();
+        const QString missing = mTest->Path(QStringLiteral("missing/saved.json"));
+        TestPrompts().ChooseNext({missing});
+        QVERIFY(!mTest->archive->SaveSession(session));
+        TestPrompts().ChooseNext({missing});
+        mTest->archive->SaveColumns(session);
+        QCOMPARE(TestPrompts().Messages().size(), 2);
+        QCOMPARE(TestPrompts().Messages().first().title, QStringLiteral("Error Saving Session"));
+        QCOMPARE(TestPrompts().Messages().last().title, QStringLiteral("Error Saving Configuration"));
+    }
+
+    void TestTabsComeBackAfterARestart()
+    {
+        LogSession *const first = mTest->tabs->ActiveSession();
+        first->Loader()->OpenFiles({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        LogSession *const second = mTest->tabs->AddTab(/*select=*/false);
+        second->Loader()->OpenFiles({mTest->WriteLog(QStringLiteral("b.jsonl"), 5)});
+        QVERIFY(TestSessionTabs::WaitForRows(first, 3));
+        QVERIFY(TestSessionTabs::WaitForRows(second, 5));
+        second->SetCustomTabLabel(QStringLiteral("Second"));
+        mTest->tabs->AddTab(/*select=*/false)->SetCustomTabLabel(QStringLiteral("Empty"));
+        mTest->archive->SaveForRestart();
+        std::vector<WorkspaceTab> saved = mTest->archive->CaptureTabs();
+        QCOMPARE(saved.size(), std::size_t{3});
+        saved.push_back({.sessionUuid = QStringLiteral("gone"), .sourceMode = SessionSourceMode::File});
+
+        QWidget window;
+        auto *const tabs = new SessionTabs(mTest->services, &window);
+        SessionArchive archive(tabs, mTest->highlightRules, mTest->services, &window);
+        const QStringList problems = archive.RestoreTabs(saved, /*generation=*/0);
+        QCOMPARE(problems.size(), 1);
+        QVERIFY(problems.first().startsWith(QStringLiteral("Tab 4:")));
+        QCOMPARE(tabs->count(), 4);
+        // The tab that the user looks at stays selected while the others load.
+        QCOMPARE(tabs->currentIndex(), 0);
+        QVERIFY(TestSessionTabs::WaitForRows(tabs->SessionAt(0), 3));
+        QVERIFY(TestSessionTabs::WaitForRows(tabs->SessionAt(1), 5));
+        QCOMPARE(tabs->SessionAt(1)->CustomTabLabel(), QStringLiteral("Second"));
+        QCOMPARE(tabs->SessionAt(2)->CustomTabLabel(), QStringLiteral("Empty"));
+    }
+};
+
+QTEST_MAIN(SessionArchiveTest)
+
+#include "session_archive_test.moc"

@@ -306,6 +306,18 @@ public:
      */
     [[nodiscard]] bool SaveSnapshot(bool publishOpenWindow);
 
+    /** @brief Whether only the columns are worth saving, because standard input cannot be read again. */
+    [[nodiscard]] bool SavesColumnsOnly() const noexcept;
+
+    /**
+     * @brief Saves this session or its columns to a file.
+     *
+     * After the whole session was saved, it has no unsaved changes.
+     *
+     * @throws std::exception if the file cannot be written.
+     */
+    void SaveToFile(const QString &path, loglib::SaveScope scope);
+
     /**
      * @brief Saves this session when the program ends, so that the next start can restore it.
      *
@@ -499,6 +511,9 @@ public:
     /** @brief Shows a message in the status bar, by emitting statusMessage. */
     void ShowStatus(const QString &message);
 
+    /** @brief Shows a warning dialog, by emitting failed. */
+    void ShowFailure(const QString &title, const QString &message);
+
     /** @brief The errors for the parse errors dock, while it shows another session. */
     [[nodiscard]] const SessionParseErrorLog &ParseErrorLog() const noexcept
     {
@@ -602,7 +617,7 @@ public:
         return mDisableRotationHistoryOverride;
     }
 
-    void SetDisableRotationHistoryOverride(bool disable) noexcept;
+    void SetDisableRotationHistoryOverride(bool disable);
 
     /** @brief The id under which the history stores this session. Empty until it is saved for the first time. */
     [[nodiscard]] const QString &AutoSaveUuid() const noexcept
@@ -651,6 +666,12 @@ public:
 
     /** @brief Like ShouldAutoDetectRotationHistory, but the source of this session can also turn it off. */
     [[nodiscard]] bool EffectiveAutoDetectRotationHistory() const;
+
+    /** @brief Returns how much a network stream lost because it was read too slowly. It is 0 for any other source. */
+    [[nodiscard]] std::size_t NetworkDroppedBytes() const;
+
+    /** @brief Tells the user why NetworkDroppedBytes is not 0. */
+    [[nodiscard]] static QString NetworkDropExplanation();
 
     /** @brief Runs since the live tail started. */
     [[nodiscard]] const QElapsedTimer &LiveTailElapsedTimer() const noexcept
@@ -702,7 +723,8 @@ public:
         return mFindMatchCache;
     }
 
-    void SetFindMatchCache(FindMatchCache cache) noexcept;
+    /** @brief Keeps the result of a search and returns the kept one. */
+    const FindMatchCache &SetFindMatchCache(FindMatchCache cache) noexcept;
 
     /**
      * @brief Drops the find matches because the rows changed, and asks for a new search.
@@ -776,12 +798,13 @@ signals:
     /** @brief A message has to be shown in the status bar. */
     void statusMessage(const QString &message);
 
+    /** @brief Asks for a dialog about something that did not work. */
+    void failed(const QString &title, const QString &message);
+
     /**
      * @brief The columns and the view of a configuration are in place.
-     *
-     * @param dropped The filters that do not fit the columns and are gone.
      */
-    void configurationApplied(const std::vector<FilterValidationFailure> &dropped);
+    void configurationApplied();
 
     /** @brief The session itself changed the sort of the rows, so the header of the table has to follow. */
     void sortRestored();

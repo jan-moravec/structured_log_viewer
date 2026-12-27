@@ -1,0 +1,81 @@
+/** Tests for the two actions about rotated logs. */
+
+#include "session/session_loader.hpp"
+#include "settings/app_settings.hpp"
+#include "test_session_tabs.hpp"
+#include "window/rotation_actions.hpp"
+
+#include <QAction>
+#include <QTest>
+
+#include <optional>
+
+using namespace apptest_support;
+
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
+class RotationActionsTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    std::optional<TestSessionTabs> mTest;
+    QAction *mAdd = nullptr;
+    QAction *mUndo = nullptr;
+    RotationActions *mActions = nullptr;
+
+private slots:
+    static void initTestCase()
+    {
+        UseTestProfile();
+    }
+
+    void init()
+    {
+        TestPrompts().Clear();
+        TestSettings().SetAutoDetectRotatedHistory(true);
+        mTest.emplace();
+        mAdd = new QAction(&mTest->window);
+        mAdd->setCheckable(true);
+        mUndo = new QAction(&mTest->window);
+        mActions = new RotationActions(mAdd, mUndo, TestSettings(), mTest->archive, &mTest->window);
+        mActions->Bind(mTest->tabs->ActiveSession());
+    }
+
+    void cleanup()
+    {
+        mTest.reset();
+    }
+
+    void TestTheActionFollowsThePreferenceAndTheLaunchOption()
+    {
+        LogSession *const session = mTest->tabs->ActiveSession();
+        QVERIFY(mAdd->isChecked());
+        session->SetDisableRotationHistoryOverride(true);
+        QVERIFY(!mAdd->isChecked());
+        // The preference is on all the time, and choosing it again still ends the exception.
+        mAdd->trigger();
+        QVERIFY(mAdd->isChecked());
+        QVERIFY(!session->DisableRotationHistoryOverride());
+        mAdd->trigger();
+        QVERIFY(!mAdd->isChecked());
+        QVERIFY(!TestSettings().AutoDetectRotatedHistory());
+    }
+
+    void TestUndoLeavesTheChosenFile()
+    {
+        LogSession *const session = mTest->tabs->ActiveSession();
+        const QString log = mTest->WriteLog(QStringLiteral("app.log"), 3);
+        QVERIFY(!mTest->WriteLog(QStringLiteral("app.log.1"), 5).isEmpty());
+        QVERIFY(!mUndo->isEnabled());
+        session->Loader()->OpenFiles({log});
+        QVERIFY(TestSessionTabs::WaitForRows(session, 8));
+        QVERIFY(mUndo->isEnabled());
+        mUndo->trigger();
+        QVERIFY(TestSessionTabs::WaitForRows(session, 3));
+        QVERIFY(!mUndo->isEnabled());
+    }
+};
+
+QTEST_MAIN(RotationActionsTest)
+
+#include "rotation_actions_test.moc"

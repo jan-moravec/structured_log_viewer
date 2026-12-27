@@ -11,10 +11,12 @@
 #include "support/user_prompts.hpp"
 #include "window/main_window.hpp"
 
+#include <QFile>
 #include <QList>
 #include <QString>
 #include <QStringList>
 
+class QAction;
 class RegexTemplateRegistry;
 class SessionHistoryManager;
 class ThemeControl;
@@ -90,6 +92,22 @@ private:
 /** @brief The prompts of all test windows. Clear them before each test. */
 [[nodiscard]] RecordingPrompts &TestPrompts();
 
+/** @brief Puts a file in the place of a folder, so that nothing can be saved there. Deletes what the folder had. */
+class FolderBlocker
+{
+public:
+    explicit FolderBlocker(const QString &folder);
+    ~FolderBlocker();
+
+    FolderBlocker(const FolderBlocker &) = delete;
+    FolderBlocker &operator=(const FolderBlocker &) = delete;
+    FolderBlocker(FolderBlocker &&) = delete;
+    FolderBlocker &operator=(FolderBlocker &&) = delete;
+
+private:
+    QFile mFile;
+};
+
 /** @brief A main window with the preferences and the prompts of the test program. */
 class TestWindow : public MainWindow
 {
@@ -100,6 +118,21 @@ public:
         RegexTemplateRegistry *templates = nullptr,
         ChromeRestore chromeRestore = ChromeRestore::FromSettings
     );
+
+    /** @brief Returns an action of a menu by its object name. The test fails if there is none. */
+    [[nodiscard]] QAction *Action(const char *name) const;
+
+    /** @brief Chooses an action, as a click in the menu does. A disabled action does nothing. */
+    void Trigger(const char *name) const;
+
+    /** @brief Drops files on the window. */
+    void Drop(const QStringList &files, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
+
+    /** @brief Clicks the close button of a tab. */
+    void CloseTab(int index) const;
+
+    /** @brief Replaces the session of the selected tab with a saved configuration, without its files. */
+    void UseConfiguration(const QString &path) const;
 };
 
 } // namespace apptest_support

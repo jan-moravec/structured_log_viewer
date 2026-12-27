@@ -172,7 +172,7 @@ constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
 /// The line number to show for an anchor, which counts from one.
 [[nodiscard]] std::uint64_t LineNumberOf(const LogModel *model, const std::string &locator, std::uint64_t lineId)
 {
-    return model != nullptr ? model->LineNumberForAnchor(locator, lineId) : lineId + 1;
+    return model != nullptr ? model->Anchors().LineNumberOf(locator, lineId) : lineId + 1;
 }
 
 /// `<qt>`-wrapped tooltip HTML shared by the full rebuild and the
@@ -648,7 +648,7 @@ int AnchorsDock::SourceRowForItem(const QTreeWidgetItem *item) const
         .locator = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString(),
         .lineId = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
     };
-    return mModel->SourceRowForAnchorKey(key);
+    return mModel->Anchors().RowOf(key);
 }
 
 void AnchorsDock::OnItemActivated(QTreeWidgetItem *item, int column)
@@ -764,7 +764,7 @@ void AnchorsDock::OnContextMenuRequested(const QPoint &pos)
         {
             return;
         }
-        emit jumpToAnchorRequested(mModel->SourceRowForAnchorKey(key));
+        emit jumpToAnchorRequested(mModel->Anchors().RowOf(key));
         return;
     }
     if (picked == editNoteAction)

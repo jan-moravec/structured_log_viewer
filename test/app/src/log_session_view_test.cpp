@@ -5,6 +5,8 @@
 #include "models/log_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_loader.hpp"
+#include "test_tab.hpp"
 #include "test_window.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
@@ -13,7 +15,10 @@
 #include <loglib/config/log_configuration.hpp>
 
 #include <QAbstractItemView>
+#include <QApplication>
+#include <QFont>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QObject>
 #include <QPointer>
 #include <QProgressBar>
@@ -24,6 +29,7 @@
 #include <QVBoxLayout>
 
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -313,6 +319,24 @@ private slots:
         QCOMPARE(view->TableView()->alternatingRowColors(), false);
     }
 
+    static void TestSourceRowsOfTheSelectionKeepTheOrderOfTheTable()
+    {
+        TestTab tab;
+        QVERIFY(tab.Open("{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n{\"n\":4}\n{\"n\":5}\n"));
+        tab.Table()->sortByColumn(tab.session.FindColumnIndexByKeys({"n"}), Qt::DescendingOrder);
+        QCOMPARE(tab.view.SourceRows(true), std::vector<std::size_t>{});
+        QCOMPARE(tab.view.SourceRows(false), (std::vector<std::size_t>{4, 3, 2, 1, 0}));
+
+        QItemSelectionModel *const selection = tab.Table()->selectionModel();
+        for (const int row : {4, 0, 1, 3, 1})
+        {
+            selection->select(
+                tab.Table()->model()->index(row, 0), QItemSelectionModel::Toggle | QItemSelectionModel::Rows
+            );
+        }
+        QCOMPARE(tab.view.SourceRows(true), (std::vector<std::size_t>{4, 1, 0}));
+    }
+
     static void TestTableViewSortingEnabledAndHeaderMovableOnConstruction()
     {
         // Sorting and movable header sections are view defaults.
@@ -322,6 +346,49 @@ private slots:
         auto *header = view->TableView()->horizontalHeader();
         QVERIFY(header != nullptr);
         QVERIFY(header->sectionsMovable());
+    }
+
+    static void TestDraggedHeaderMovesTheColumnOfTheModel()
+    {
+        TestTab tab;
+        QVERIFY(tab.Open("{\"a\":1,\"b\":2,\"c\":3}\n"));
+        tab.view.SetColumnVisible(1, false);
+        QHeaderView *const header = tab.Table()->horizontalHeader();
+        header->moveSection(0, 2);
+        const auto &columns = tab.Model()->Layout().Columns();
+        QCOMPARE(columns[0].header, std::string("b"));
+        QCOMPARE(columns[2].header, std::string("a"));
+        for (int i = 0; i < header->count(); ++i)
+        {
+            QCOMPARE(header->visualIndex(i), i);
+            QCOMPARE(header->isSectionHidden(i), i == 0);
+        }
+    }
+
+    /** The parser reads the columns while a log runs, so they stay where they are. */
+    static void TestHeaderIsLockedWhileALogRuns()
+    {
+        TestTab tab;
+        QVERIFY(tab.Follow("{\"a\":1}\n"));
+        const QHeaderView *const header = tab.Table()->horizontalHeader();
+        QVERIFY(!header->sectionsMovable());
+        QCOMPARE(header->contextMenuPolicy(), Qt::NoContextMenu);
+        tab.session.StopStreaming();
+        QTRY_VERIFY(header->sectionsMovable());
+        QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
+    }
+
+    static void TestTableFollowsTheFontOfTheApplication()
+    {
+        const TestTab tab;
+        const QFont original = QApplication::font();
+        const auto restore = qScopeGuard([&original] { QApplication::setFont(original); });
+        QFont larger = original;
+        larger.setPointSize(original.pointSize() + 5);
+        QApplication::setFont(larger);
+        QTRY_COMPARE(tab.Table()->font().pointSize(), larger.pointSize());
+        QCOMPARE(tab.Table()->horizontalHeader()->font().pointSize(), larger.pointSize());
+        QVERIFY(tab.Table()->horizontalHeader()->font().bold());
     }
 
     // Hiding the overview rail must preserve session-view ownership.

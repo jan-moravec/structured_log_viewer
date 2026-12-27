@@ -129,6 +129,9 @@ private:
     /** @brief Stops the worker, waits for it and forgets its result. */
     void DrainWorker();
 
+    /** @brief Tells the user through the session how an export ended. */
+    void Report(const ExportResult &result);
+
     LogSession &mSession;
 
     bool mRunning = false;

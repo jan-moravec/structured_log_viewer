@@ -1,15 +1,19 @@
 #include "window/main_window.hpp"
+#include "window/session_archive.hpp"
+#include "window/session_opener.hpp"
 
 #include "application/cli_parser.hpp"
 #include "application/single_instance_guard.hpp"
 #include "application/window_registry.hpp"
 #include "dialogs/dialog_prompts.hpp"
+#include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/workspace_persistence.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/log_warning.hpp"
+#include "support/time_zones.hpp"
 #include "support/user_prompts.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
@@ -126,8 +130,8 @@ public:
             // OS-open requests must not replace the active investigation.
             window->raise();
             window->activateWindow();
-            window->EnsureFreshActiveTab();
-            window->OpenFilesForCli({displayPath});
+            window->Opener()->SelectEmptyTab();
+            window->Opener()->OpenFromOutside({displayPath});
         }
         else
         {
@@ -200,7 +204,7 @@ private:
     appLog.info({loglib::field::VERSION, std::string_view(SLV_VERSION_STRING)}, "program started");
 
     // Restored filters may format timestamps during window construction.
-    if (!MainWindow::InitializeTimezoneDatabase())
+    if (!logapp::InitializeTimeZones())
     {
         appLog.error("the time zone database could not be loaded");
         return 1;
@@ -241,17 +245,17 @@ private:
     }
 
     // The launch override must govern every source opened below.
-    w.SetRotationHistoryLaunchOverride(parsed.disableRotationHistory);
+    w.activeSession()->SetDisableRotationHistoryOverride(parsed.disableRotationHistory);
 
     if (!cliFiles.isEmpty())
     {
-        w.OpenFilesForCli(cliFiles);
+        w.Opener()->OpenFromOutside(cliFiles);
     }
 
     // Stdin is authoritative and replaces file opens from the same launch.
     if (readStdin)
     {
-        w.OpenStdinStream();
+        w.Opener()->OpenStandardInput();
     }
 
     // Explicit launch inputs take precedence over workspace restoration.
@@ -347,7 +351,7 @@ private:
                 const QString primaryPath = historyManager.PathForUuid(primaryUuid);
                 if (!primaryPath.isEmpty() && QFileInfo::exists(primaryPath))
                 {
-                    w.RestoreLastSessionFromPath(primaryPath);
+                    w.Opener()->OpenLastSession(primaryPath);
                 }
                 else if (logapp::LooksLikeUuid(primaryUuid))
                 {
@@ -365,7 +369,7 @@ private:
                         continue;
                     }
                     MainWindow *peer = createWindow(MainWindow::ChromeRestore::FromSettings);
-                    peer->RestoreLastSessionFromPath(peerPath);
+                    peer->Opener()->OpenLastSession(peerPath);
                     peer->show();
                 }
             }
@@ -375,7 +379,7 @@ private:
                 const auto lastPath = historyManager.LastSessionPath();
                 if (lastPath.has_value())
                 {
-                    w.RestoreLastSessionFromPath(*lastPath);
+                    w.Opener()->OpenLastSession(*lastPath);
                 }
             }
         }
@@ -412,7 +416,7 @@ private:
         const std::vector<MainWindow *> openWindows = windows.OpenWindows();
         for (MainWindow *window : openWindows)
         {
-            window->SaveSessionsForRestart();
+            window->Archive()->SaveForRestart();
             const QString windowUuid = window->activeSession()->RestorableSessionUuid();
             if (!windowUuid.isEmpty())
             {
@@ -459,12 +463,12 @@ private:
                 routeTarget->raise();
                 routeTarget->activateWindow();
                 // Forwarded files use the same non-destructive tab routing as OS opens.
-                routeTarget->EnsureFreshActiveTab();
+                routeTarget->Opener()->SelectEmptyTab();
                 // The override belongs to the active session, so set it after the tab switch.
-                routeTarget->SetRotationHistoryLaunchOverride(
+                routeTarget->activeSession()->SetDisableRotationHistoryOverride(
                     forwardedFlags.testFlag(SingleInstanceGuard::LaunchFlags::DisableRotationHistory)
                 );
-                routeTarget->OpenFilesForCli(files);
+                routeTarget->Opener()->OpenFromOutside(files);
                 if (truncatedCount > 0)
                 {
                     constexpr int TRUNCATION_MESSAGE_TIMEOUT_MS = 8000;
@@ -484,12 +488,12 @@ private:
             child->show();
             child->raise();
             child->activateWindow();
-            child->SetRotationHistoryLaunchOverride(
+            child->activeSession()->SetDisableRotationHistoryOverride(
                 forwardedFlags.testFlag(SingleInstanceGuard::LaunchFlags::DisableRotationHistory)
             );
             if (!files.isEmpty())
             {
-                child->OpenFilesForCli(files);
+                child->Opener()->OpenFromOutside(files);
             }
             if (truncatedCount > 0)
             {

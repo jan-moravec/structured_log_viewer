@@ -10,9 +10,12 @@
 #include "models/histogram_model.hpp"
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
+#include "session/log_session.hpp"
+#include "support/time_zones.hpp"
 #include "test_window.hpp"
 #include "views/histogram_widget.hpp"
 #include "window/main_window.hpp"
+#include "window/session_opener.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/file_line_source.hpp>
@@ -220,7 +223,7 @@ void OpenFixtureInMainWindow(MainWindow &window, const HistogramFixture &fixture
     }
     QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
     QVERIFY(finishedSpy.isValid());
-    window.OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Replace);
+    window.Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
     if (finishedSpy.count() == 0)
     {
         QVERIFY2(finishedSpy.wait(60000), "streamingFinished must arrive");
@@ -243,7 +246,7 @@ private slots:
     void initTestCase()
     {
         QVERIFY2(
-            MainWindow::InitializeTimezoneDatabase(),
+            logapp::InitializeTimeZones(),
             "Failed to initialise timezone database; see qCritical above. The staged "
             "`tzdata/` directory must live next to the apptest binary "
             "(handled by test/app/CMakeLists.txt)."
@@ -309,7 +312,7 @@ private slots:
         const std::int64_t maxUs = range->max.time_since_epoch().count();
         // The fixture has no zone, so its start is a display-zone wall clock.
         QVERIFY2(
-            minUs >= MainWindow::LoadSystemTimeZone().LocalToUtc(YEAR_2026_EPOCH_US),
+            minUs >= logapp::LoadSystemTimeZone().LocalToUtc(YEAR_2026_EPOCH_US),
             "observed min timestamp fell before 2026 -- histogram is likely reading a non-time column"
         );
         QVERIFY(maxUs >= minUs);
@@ -335,7 +338,7 @@ private slots:
 
         // Fixture's canonical `level` values promote the column to
         // `Type::Level`; cached mirror must agree.
-        const int expected = model.FirstLevelColumnIndex();
+        const int expected = model.LevelColumnInfo().Index();
         QVERIFY2(expected >= 0, "fixture must produce a Type::Level column");
         QCOMPARE(hm.LevelColumnIndex(), expected);
 
@@ -742,14 +745,15 @@ private slots:
         const qint64 from = range->min.time_since_epoch().count();
         const qint64 to = range->max.time_since_epoch().count();
 
-        window.AddTimeRangeFilterFromHistogram(from, to);
+        emit dock->timeRangeSelected(from, to);
 
-        const auto &filters = window.Filters();
+        const auto &filters = window.activeSession()->SimpleLeaves();
         const auto it = filters.find("histogram-time-range");
         QVERIFY2(it != filters.end(), "sentinel filter ID must be installed");
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
         QCOMPARE(
-            it->second.columnKeys, window.Model()->Layout().Columns()[static_cast<size_t>(hm->TimeColumnIndex())].keys
+            it->second.columnKeys,
+            window.activeSession()->Model()->Layout().Columns()[static_cast<size_t>(hm->TimeColumnIndex())].keys
         );
         QVERIFY(std::get<loglib::TimeCondition>(it->second.test).begin.has_value());
         QVERIFY(std::get<loglib::TimeCondition>(it->second.test).end.has_value());
@@ -757,8 +761,8 @@ private slots:
         QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).end, to);
 
         // A second drag must replace the filter, not stack a second.
-        window.AddTimeRangeFilterFromHistogram(from, from);
-        const auto &filters2 = window.Filters();
+        emit dock->timeRangeSelected(from, from);
+        const auto &filters2 = window.activeSession()->SimpleLeaves();
         QCOMPARE(filters2.count("histogram-time-range"), std::size_t{1});
         QCOMPARE(*std::get<loglib::TimeCondition>(filters2.at("histogram-time-range").test).end, from);
     }
@@ -781,7 +785,7 @@ private slots:
         // Pin the rung so the bucket->row mapping is deterministic.
         hm->SetBucketSize(loglib::HistogramBucketSize::OneSecond);
 
-        window.JumpToFirstRowInBucket(0);
+        emit dock->bucketClicked(0);
 
         auto *table = window.findChild<QTableView *>();
         QVERIFY(table != nullptr);
@@ -818,7 +822,7 @@ private slots:
 
         constexpr int TARGET_ROW = 5;
         constexpr std::uint8_t TARGET_SLOT = 3;
-        const auto key = model.AnchorKeyForRow(TARGET_ROW);
+        const auto key = model.Anchors().KeyOf(TARGET_ROW);
         QVERIFY2(key.has_value(), "AnchorKeyForRow(5) must resolve after streaming");
         QSignalSpy anchorSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
@@ -858,7 +862,7 @@ private slots:
 
         constexpr int TARGET_ROW = 5;
         constexpr std::uint8_t TARGET_SLOT = 3;
-        const auto key = model.AnchorKeyForRow(TARGET_ROW);
+        const auto key = model.Anchors().KeyOf(TARGET_ROW);
         QVERIFY(key.has_value());
         QSignalSpy addSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
@@ -902,7 +906,7 @@ private slots:
         // interior visual column.
         constexpr int TARGET_ROW = 60;
         constexpr std::uint8_t TARGET_SLOT = 2;
-        const auto key = model.AnchorKeyForRow(TARGET_ROW);
+        const auto key = model.Anchors().KeyOf(TARGET_ROW);
         QVERIFY(key.has_value());
         QSignalSpy anchorSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
@@ -951,7 +955,7 @@ private slots:
 
         constexpr int TARGET_ROW = 5;
         constexpr std::uint8_t TARGET_SLOT = 3;
-        const auto key = model.AnchorKeyForRow(TARGET_ROW);
+        const auto key = model.Anchors().KeyOf(TARGET_ROW);
         QVERIFY(key.has_value());
         QSignalSpy anchorBucketsSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
@@ -1009,7 +1013,7 @@ private slots:
         WaitForBucketsChanged(hm);
         hm.SetBucketSize(loglib::HistogramBucketSize::OneSecond);
 
-        const auto key = model.AnchorKeyForRow(5);
+        const auto key = model.Anchors().KeyOf(5);
         QVERIFY(key.has_value());
         QSignalSpy anchorBucketsSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, 0);
@@ -1055,7 +1059,7 @@ private slots:
         const QRect plotBefore = widget.PlotRectForTest();
         QVERIFY(plotBefore.height() > 0);
 
-        const auto key = model.AnchorKeyForRow(3);
+        const auto key = model.Anchors().KeyOf(3);
         QVERIFY(key.has_value());
         QSignalSpy anchorSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, 1);

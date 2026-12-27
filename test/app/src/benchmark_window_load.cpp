@@ -12,7 +12,9 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "support/qstring_path.hpp"
+#include "support/time_zones.hpp"
 #include "window/main_window.hpp"
+#include "window/session_opener.hpp"
 
 #include <test_common/service_log.hpp>
 
@@ -134,7 +136,7 @@ private slots:
     static void initTestCase()
     {
         apptest_support::UseTestProfile();
-        QVERIFY2(MainWindow::InitializeTimezoneDatabase(), "tzdata must be available next to the test binary");
+        QVERIFY2(logapp::InitializeTimeZones(), "tzdata must be available next to the test binary");
     }
 
     static void BenchWindowLoad()
@@ -164,7 +166,7 @@ private slots:
             Clock::time_point finished;
             QObject::connect(model, &LogModel::streamingFinished, &window, [&finished] { finished = Clock::now(); });
             const LoopWatch watch;
-            window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
+            window.Opener()->Open({path}, SessionOpener::Mode::Replace);
             const bool quiet = watch.RunUntilQuiet(finished, LOAD_LIMIT);
             QVERIFY2(finished != Clock::time_point{}, "the load did not finish in time");
             QVERIFY2(quiet, "the load finished, but the window did not become quiet in time");

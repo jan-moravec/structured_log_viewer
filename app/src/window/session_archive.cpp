@@ -1,0 +1,309 @@
+#include "window/session_archive.hpp"
+
+#include "session/log_session.hpp"
+#include "session/log_session_presentation.hpp"
+#include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
+#include "settings/remembered_state.hpp"
+#include "support/qstring_path.hpp"
+#include "support/user_prompts.hpp"
+#include "window/highlight_rules_dialog.hpp"
+#include "window/session_tabs.hpp"
+
+#include <loglib/config/log_configuration.hpp>
+
+#include <QDir>
+#include <QFileInfo>
+#include <QWidget>
+
+#include <algorithm>
+#include <cstddef>
+#include <exception>
+#include <utility>
+
+namespace
+{
+
+/** Whether a session can be opened again from what was saved about it. */
+bool CanReopen(const logapp::persistence::WorkspaceTab &tab)
+{
+    const bool hasFiles = tab.sourceMode != SessionSourceMode::Empty && tab.sourceMode != SessionSourceMode::Network &&
+                          tab.sourceMode != SessionSourceMode::Stdin;
+    return tab.restorePolicy != logapp::persistence::RestorePolicy::Skip && !tab.sessionUuid.isEmpty() && hasFiles;
+}
+
+void RestoreNames(LogSession &session, const logapp::persistence::WorkspaceTab &tab)
+{
+    if (!tab.customLabel.isEmpty())
+    {
+        session.SetCustomTabLabel(tab.customLabel);
+    }
+    else if (!tab.label.isEmpty())
+    {
+        session.SetFallbackTabLabel(tab.label);
+    }
+}
+
+} // namespace
+
+SessionArchive::SessionArchive(
+    SessionTabs *tabs, const HighlightRulesDialog *highlightRules, WindowServices services, QWidget *window
+)
+    : QObject(window), mTabs(tabs), mHighlightRules(highlightRules), mServices(std::move(services)), mWindow(window)
+{
+}
+
+bool SessionArchive::PrepareClose(LogSession *session)
+{
+    mHighlightRules->StoreEdits(session);
+    bool mayClose = true;
+    switch (session->CloseDecision())
+    {
+    case SessionCloseDecision::Silent:
+        break;
+    case SessionCloseDecision::Autosave:
+        mayClose = session->SaveSnapshot(/*publishOpenWindow=*/false);
+        if (!mayClose)
+        {
+            mServices.prompts.Show(
+                mWindow,
+                UserPrompts::Severity::Warning,
+                tr("Could Not Save Session"),
+                tr("The session could not be saved, so it was not closed. "
+                   "Check that the sessions folder is writable and try again.")
+            );
+        }
+        break;
+    case SessionCloseDecision::Prompt:
+        mayClose = AskBeforeClose(session);
+        break;
+    }
+    if (mayClose)
+    {
+        // The session object may be used again for another log.
+        session->ClearHighlightEditorDraft();
+    }
+    return mayClose;
+}
+
+bool SessionArchive::PrepareCloseAll()
+{
+    return std::ranges::all_of(mTabs->Sessions(), [this](LogSession *session) { return PrepareClose(session); });
+}
+
+QString SessionArchive::CloseExplanation(const LogSession &session)
+{
+    if (session.ShouldAutoSaveAfterStreaming(session.SessionMode()))
+    {
+        return {};
+    }
+    if (session.SavesColumnsOnly())
+    {
+        return tr(
+            "Save writes the columns only. The filters, highlights and rows are lost, because standard input "
+            "cannot be read again."
+        );
+    }
+    return tr(
+        "Save writes session settings such as columns, filters, and highlights. "
+        "The source connection and retained rows are not included."
+    );
+}
+
+bool SessionArchive::AskBeforeClose(LogSession *session)
+{
+    const SessionPresentationSnapshot snapshot = session->PresentationSnapshot();
+    QString name = snapshot.sourceLabel.isEmpty() ? snapshot.shortLabel : snapshot.sourceLabel;
+    if (name.isEmpty())
+    {
+        name = tr("this session");
+    }
+    const UserPrompts::Answer answer = mServices.prompts.Ask(
+        mWindow,
+        {
+            .severity = UserPrompts::Severity::Warning,
+            .title = tr("Close Session"),
+            .text = tr("%1 has unsaved changes.").arg(name),
+            .explanation = CloseExplanation(*session),
+            .accept = tr("Save"),
+            .discard = tr("Discard"),
+        }
+    );
+    if (answer == UserPrompts::Answer::Accept)
+    {
+        return SaveSession(session);
+    }
+    return answer == UserPrompts::Answer::Discard;
+}
+
+bool SessionArchive::SaveSession(LogSession *session)
+{
+    const bool columnsOnly = session->SavesColumnsOnly();
+    if (columnsOnly)
+    {
+        const UserPrompts::Answer answer = mServices.prompts.Ask(
+            mWindow,
+            {
+                .title = tr("Save Session (stdin)"),
+                .text =
+                    tr("This session was read from standard input, which cannot be reopened later. "
+                       "The columns can still be saved so they apply to a future run."
+                       "\n\nSave the columns only?"),
+                .accept = tr("Save"),
+                .acceptIsDefault = true,
+            }
+        );
+        if (answer != UserPrompts::Answer::Accept)
+        {
+            return false;
+        }
+    }
+
+    const QString path = mServices.prompts.ChooseFileToSave(
+        mWindow,
+        {
+            .title = tr("Save Session"),
+            .folder = remembered::OpenFolder(),
+            .filter = tr("JSON (*.json);;All Files (*)"),
+        }
+    );
+    if (path.isEmpty())
+    {
+        return false;
+    }
+    remembered::RememberOpenFolderOf(path);
+    try
+    {
+        session->SaveToFile(path, columnsOnly ? loglib::SaveScope::Columns : loglib::SaveScope::Full);
+    }
+    catch (const std::exception &error)
+    {
+        mServices.prompts.Show(
+            mWindow, UserPrompts::Severity::Warning, tr("Error Saving Session"), QString::fromUtf8(error.what())
+        );
+        return false;
+    }
+    // Nothing more of it can be saved, so there is no reason to ask again.
+    session->ClearFiltersDirty();
+    const QString message = columnsOnly ? tr("Saved the columns to '%1'.") : tr("Saved the session to '%1'.");
+    session->ShowStatus(message.arg(QDir::toNativeSeparators(path)));
+    return true;
+}
+
+void SessionArchive::SaveColumns(LogSession *session)
+{
+    const QString path = mServices.prompts.ChooseFileToSave(
+        mWindow,
+        {
+            .title = tr("Save Configuration"),
+            .folder = remembered::OpenFolder(),
+            .filter = tr("JSON (*.json);;All Files (*)"),
+        }
+    );
+    if (path.isEmpty())
+    {
+        return;
+    }
+    remembered::RememberOpenFolderOf(path);
+    try
+    {
+        session->SaveToFile(path, loglib::SaveScope::Columns);
+        session->ShowStatus(tr("Saved the columns to '%1'.").arg(QDir::toNativeSeparators(path)));
+    }
+    catch (const std::exception &error)
+    {
+        mServices.prompts.Show(
+            mWindow, UserPrompts::Severity::Warning, tr("Error Saving Configuration"), QString::fromUtf8(error.what())
+        );
+    }
+}
+
+void SessionArchive::SaveForRestart()
+{
+    for (LogSession *const session : mTabs->Sessions())
+    {
+        static_cast<void>(session->SaveForRestart());
+    }
+}
+
+void SessionArchive::SaveOnClose()
+{
+    for (LogSession *const session : mTabs->Sessions())
+    {
+        if (session->IsFileTail() || session->ShouldAutoSaveAfterStreaming(session->EffectiveTerminalMode()))
+        {
+            static_cast<void>(session->SaveForRestart());
+        }
+    }
+}
+
+std::vector<logapp::persistence::WorkspaceTab> SessionArchive::CaptureTabs() const
+{
+    std::vector<logapp::persistence::WorkspaceTab> tabs;
+    for (const LogSession *const session : mTabs->Sessions())
+    {
+        tabs.push_back({
+            .sessionUuid = session->RestorableSessionUuid(),
+            .label = session->PresentationSnapshot().shortLabel,
+            .customLabel = session->CustomTabLabel(),
+            .sourceMode = session->SourceMode(),
+        });
+    }
+    return tabs;
+}
+
+QStringList SessionArchive::RestoreTabs(
+    const std::vector<logapp::persistence::WorkspaceTab> &tabs, std::uint64_t generation
+)
+{
+    QStringList problems;
+    for (std::size_t i = 0; i < tabs.size(); ++i)
+    {
+        LogSession *const session = i == 0 ? mTabs->SessionAt(0) : mTabs->AddTab(/*select=*/false);
+        // Without a source the tab stays empty, but it keeps its name.
+        RestoreNames(*session, tabs[i]);
+        if (!CanReopen(tabs[i]))
+        {
+            continue;
+        }
+        if (const QString problem = RestoreTab(*session, tabs[i], generation); !problem.isEmpty())
+        {
+            problems.append(tr("Tab %1: %2").arg(i + 1).arg(problem));
+        }
+        // Opening a session clears the names.
+        RestoreNames(*session, tabs[i]);
+    }
+    return problems;
+}
+
+QString SessionArchive::RestoreTab(
+    const LogSession &session, const logapp::persistence::WorkspaceTab &tab, std::uint64_t generation
+) const
+{
+    QString path = logapp::persistence::WorkspacePersistence::SessionSnapshotPath(generation, tab.sessionUuid);
+    if (!QFileInfo::exists(path) && mServices.history != nullptr)
+    {
+        path = mServices.history->PathForUuid(tab.sessionUuid);
+    }
+    if (!QFileInfo::exists(path))
+    {
+        return tr("saved session %1 was not found.").arg(tab.sessionUuid);
+    }
+    try
+    {
+        loglib::LogConfiguration saved = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
+        if (tab.sourceMode == SessionSourceMode::LiveTailFile)
+        {
+            session.Loader()->ContinueLiveTail(std::move(saved), path);
+        }
+        else
+        {
+            session.Loader()->OpenSession(std::move(saved), path, tab.sessionUuid);
+        }
+    }
+    catch (const std::exception &error)
+    {
+        return QString::fromUtf8(error.what());
+    }
+    return {};
+}

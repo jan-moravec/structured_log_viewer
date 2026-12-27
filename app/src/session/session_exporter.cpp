@@ -3,7 +3,10 @@
 #include "models/anchor_manager.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/log_session_presentation.hpp"
+#include "settings/remembered_state.hpp"
 #include "support/qstring_path.hpp"
+#include "support/readable_amount.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/error.hpp>
@@ -11,6 +14,7 @@
 #include <loglib/output/exports/row_exporter.hpp>
 #include <loglib/output/session_bundle.hpp>
 
+#include <QFileInfo>
 #include <QFuture>
 #include <QtConcurrent/QtConcurrent>
 
@@ -145,7 +149,34 @@ void SessionExporter::OnWorkerFinished()
     }
     mRunning = false;
     emit runningChanged();
+    Report(result);
     emit finished(result);
+}
+
+void SessionExporter::Report(const ExportResult &result)
+{
+    const QString name = QFileInfo(result.destination).fileName();
+    if (result.cancelled)
+    {
+        const QString text = result.isBundle ? tr("Session bundle export cancelled: %1") : tr("Export cancelled: %1");
+        mSession.ShowStatus(text.arg(name));
+        return;
+    }
+    if (!result.error.isEmpty())
+    {
+        const QString title = result.isBundle ? tr("Session Bundle Export Failed") : tr("Export Failed");
+        mSession.ReportErrors(title, MessagesAsParseErrors({result.error.toStdString()}));
+        mSession.ShowFailure(title, result.error);
+        return;
+    }
+    const QString elapsed = logapp::ReadableDuration(result.elapsed);
+    mSession.ShowStatus(
+        result.isBundle
+            ? tr("Exported session bundle with %L1 rows to %2 in %3").arg(result.rows).arg(name, elapsed)
+            : tr("Exported %L1 rows to %2 (%3) in %4").arg(result.rows).arg(name, result.formatLabel, elapsed)
+    );
+    // Only a folder that could be written to is worth offering again.
+    remembered::RememberExportFolderOf(result.destination);
 }
 
 void SessionExporter::RequestStop() noexcept

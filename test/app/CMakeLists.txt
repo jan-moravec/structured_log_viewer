@@ -278,6 +278,41 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_progress_presenter>
 )
 
+# The parts of a main window. Each is tested with a tab of its own, so these programs create no MainWindow.
+set(WINDOW_PARTS
+    column_menus
+    export_actions
+    filter_controller
+    find_controller
+    highlight_rules_dialog
+    recent_sessions_menu
+    rotation_actions
+    row_actions
+    session_archive
+    session_opener
+    status_panel
+    stream_controls
+    window_docks
+)
+foreach(part IN LISTS WINDOW_PARTS)
+    qt_add_executable(apptest_${part} src/${part}_test.cpp)
+    target_link_libraries(apptest_${part} PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+    target_include_directories(apptest_${part} PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+    add_test(NAME apptest_${part} COMMAND apptest_${part} WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_${part}>)
+endforeach()
+
+# The icons and the built-in themes, for the tests that look at them.
+qt_add_resources(ICON_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
+
+qt_add_executable(apptest_log_appearance src/log_appearance_test.cpp ${ICON_RESOURCES})
+target_link_libraries(apptest_log_appearance PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_log_appearance PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_log_appearance
+    COMMAND apptest_log_appearance
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_appearance>
+)
+
 qt_add_executable(apptest_dock_binding src/dock_binding_test.cpp)
 target_link_libraries(apptest_dock_binding PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_dock_binding PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
@@ -287,7 +322,7 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_dock_binding>
 )
 
-qt_add_executable(apptest_session_tabs src/session_tabs_test.cpp)
+qt_add_executable(apptest_session_tabs src/session_tabs_test.cpp ${ICON_RESOURCES})
 target_link_libraries(
     apptest_session_tabs
     PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support ZLIB::ZLIB

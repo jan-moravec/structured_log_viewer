@@ -29,6 +29,9 @@
     </property>
     <addaction name="actionNewWindow"/>
     <addaction name="actionNewSession"/>
+    <addaction name="actionNewTab"/>
+    <addaction name="actionOpenInNewTab"/>
+    <addaction name="separator"/>
     <addaction name="actionOpen"/>
     <addaction name="actionOpenLogStream"/>
     <addaction name="actionOpenNetworkStream"/>
@@ -41,6 +44,9 @@
     <addaction name="separator"/>
     <addaction name="actionExportFilteredRows"/>
     <addaction name="actionExportSessionBundle"/>
+    <addaction name="separator"/>
+    <addaction name="actionRenameTab"/>
+    <addaction name="actionCloseTab"/>
     <addaction name="separator"/>
     <addaction name="actionExit"/>
    </widget>
@@ -98,6 +104,9 @@
     <addaction name="actionPreferences"/>
     <addaction name="actionRegexTemplates"/>
     <addaction name="actionHighlightRules"/>
+    <addaction name="separator"/>
+    <addaction name="actionAutoDetectRotationHistory"/>
+    <addaction name="actionUndoRotationExpansion"/>
    </widget>
    <addaction name="menuFile"/>
    <addaction name="menuEdit"/>
@@ -108,6 +117,9 @@
    <addaction name="menuSettings"/>
   </widget>
   <widget class="QStatusBar" name="statusBar"/>
+  <addaction name="actionNextTab"/>
+  <addaction name="actionPreviousTab"/>
+  <addaction name="actionShowShortcuts"/>
   <action name="actionNewSession">
    <property name="text">
     <string>New &amp;Session</string>
@@ -410,6 +422,87 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+X</string>
+   </property>
+  </action>
+  <action name="actionNewTab">
+   <property name="text">
+    <string>New &amp;Tab</string>
+   </property>
+   <property name="toolTip">
+    <string>Open a new empty tab in this window.</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+T</string>
+   </property>
+  </action>
+  <action name="actionOpenInNewTab">
+   <property name="text">
+    <string>Open in New Ta&amp;b...</string>
+   </property>
+   <property name="toolTip">
+    <string>Open one or more log files in a new tab, without touching the current tab.</string>
+   </property>
+  </action>
+  <action name="actionRenameTab">
+   <property name="text">
+    <string>&amp;Rename Tab</string>
+   </property>
+   <property name="toolTip">
+    <string>Rename the current tab. Press F2 while the tab strip is focused.</string>
+   </property>
+  </action>
+  <action name="actionCloseTab">
+   <property name="text">
+    <string>&amp;Close Tab</string>
+   </property>
+   <property name="toolTip">
+    <string>Close the current tab. Closing the last tab keeps the window open.</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+W</string>
+   </property>
+  </action>
+  <action name="actionNextTab">
+   <property name="text">
+    <string>Next Tab</string>
+   </property>
+  </action>
+  <action name="actionPreviousTab">
+   <property name="text">
+    <string>Previous Tab</string>
+   </property>
+  </action>
+  <action name="actionAutoDetectRotationHistory">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>&amp;Auto-detect rotated log history</string>
+   </property>
+   <property name="toolTip">
+    <string>When opening a log file, also load its rotated companions (`app.log.1`, `app.log-2025-04-28.gz`, ...) as the older prefix of the merged view.</string>
+   </property>
+  </action>
+  <action name="actionUndoRotationExpansion">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>&amp;Undo rotated history expansion</string>
+   </property>
+   <property name="toolTip">
+    <string>Revert to opening just the primary file; drops the auto-loaded rotated companions.</string>
+   </property>
+  </action>
+  <action name="actionShowShortcuts">
+   <property name="text">
+    <string>Keyboard Shortcuts</string>
+   </property>
+   <property name="toolTip">
+    <string>Show every keyboard shortcut available in this window.</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+/</string>
    </property>
   </action>
  </widget>

@@ -10,6 +10,7 @@
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
+#include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 
 #include <loglib/config/column_layout.hpp>
@@ -686,7 +687,11 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
         );
     }
     ClearHighlightEditorDraft();
-    emit configurationApplied(dropped);
+    emit configurationApplied();
+    if (!dropped.empty())
+    {
+        ShowFailure(tr("Filters Dropped on Load"), DescribeDroppedFilters(dropped));
+    }
 }
 
 void LogSession::ApplyWaitingSort()
@@ -919,7 +924,7 @@ void LogSession::UpdateView()
     // again, its anchors would mark other lines.
     mView.anchors = mAnchors->Entries();
     std::erase_if(mView.anchors, [this](const loglib::AnchorEntry &entry) {
-        return mModel->IsStreamLocator(entry.pathKey);
+        return mModel->Anchors().IsStream(entry.pathKey);
     });
 }
 
@@ -951,6 +956,20 @@ loglib::LogConfiguration LogSession::BuildConfiguration()
     }
     configuration.source = std::move(source);
     return configuration;
+}
+
+bool LogSession::SavesColumnsOnly() const noexcept
+{
+    return mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::Stdin;
+}
+
+void LogSession::SaveToFile(const QString &path, loglib::SaveScope scope)
+{
+    loglib::SaveConfiguration(BuildConfiguration(), logapp::QStringToFsPath(path), scope);
+    if (scope == loglib::SaveScope::Full)
+    {
+        ClearFiltersDirty();
+    }
 }
 
 bool LogSession::SaveSnapshot(bool publishOpenWindow)
@@ -1252,6 +1271,11 @@ void LogSession::ShowStatus(const QString &message)
     emit statusMessage(message);
 }
 
+void LogSession::ShowFailure(const QString &title, const QString &message)
+{
+    emit failed(title, message);
+}
+
 void LogSession::ResetParseErrorLog() noexcept
 {
     mParseErrorLog.batches.clear();
@@ -1285,9 +1309,9 @@ void LogSession::SetFindQuery(SessionFindQueryState query) noexcept
     mFindQuery = std::move(query);
 }
 
-void LogSession::SetFindMatchCache(FindMatchCache cache) noexcept
+const LogSession::FindMatchCache &LogSession::SetFindMatchCache(FindMatchCache cache) noexcept
 {
-    mFindMatchCache = std::move(cache);
+    return mFindMatchCache.emplace(std::move(cache));
 }
 
 void LogSession::InvalidateFindMatches()
@@ -1311,9 +1335,10 @@ void LogSession::SetAnchorsSelection(SessionAnchorsSelection selection) noexcept
     mAnchorsSelection = std::move(selection);
 }
 
-void LogSession::SetDisableRotationHistoryOverride(bool disable) noexcept
+void LogSession::SetDisableRotationHistoryOverride(bool disable)
 {
     mDisableRotationHistoryOverride = disable;
+    emit presentationChanged();
 }
 
 void LogSession::SetAutoSaveUuid(QString uuid)
@@ -1587,6 +1612,18 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
         }
     }
     return -1;
+}
+
+std::size_t LogSession::NetworkDroppedBytes() const
+{
+    const bool isNetwork =
+        mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::NetworkStream;
+    return isNetwork ? mModel->DroppedByteCount() : 0;
+}
+
+QString LogSession::NetworkDropExplanation()
+{
+    return tr("The network stream was read more slowly than the sender wrote, so the oldest bytes were dropped.");
 }
 
 int LogSession::FindColumnIndexByKeys(const std::vector<std::string> &keys) const

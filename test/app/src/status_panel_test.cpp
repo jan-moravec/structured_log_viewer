@@ -1,0 +1,178 @@
+/** Tests for what the status bar of a window says about the selected tab. */
+
+#include "models/log_filter_model.hpp"
+#include "test_tab.hpp"
+#include "window/status_panel.hpp"
+
+#include <loglib/config/filter_expression.hpp>
+
+#include <QLabel>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QStatusBar>
+#include <QTest>
+
+#include <optional>
+
+using namespace apptest_support;
+
+namespace
+{
+
+loglib::FilterCondition LevelIs(const char *level)
+{
+    loglib::FilterCondition filter;
+    filter.columnKeys = {"level"};
+    filter.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = level};
+    return filter;
+}
+
+} // namespace
+
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
+class StatusPanelTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    [[nodiscard]] QString LabelText(const char *name) const
+    {
+        const auto *label = mBar->findChild<QLabel *>(QString::fromLatin1(name));
+        return label == nullptr || label->isHidden() ? QString() : label->text();
+    }
+
+    [[nodiscard]] QPushButton *Button(const char *name) const
+    {
+        return mBar->findChild<QPushButton *>(QString::fromLatin1(name));
+    }
+
+    // The tabs come before the bar, because the panel must be gone before they are.
+    std::optional<TestTab> mFirst;
+    std::optional<TestTab> mSecond;
+    std::optional<QStatusBar> mBar;
+    StatusPanel *mPanel = nullptr;
+
+private slots:
+    static void initTestCase()
+    {
+        UseTestProfile();
+    }
+
+    void init()
+    {
+        mFirst.emplace();
+        mSecond.emplace();
+        mBar.emplace();
+        mPanel = new StatusPanel(&*mBar);
+        mPanel->Bind(&mFirst->session);
+    }
+
+    void cleanup()
+    {
+        mBar.reset();
+        mSecond.reset();
+        mFirst.reset();
+    }
+
+    void TestAnEmptyTabShowsNothing()
+    {
+        for (const QWidget *widget : mBar->findChildren<QWidget *>(Qt::FindDirectChildrenOnly))
+        {
+            QVERIFY2(widget->objectName().isEmpty() || widget->isHidden(), qPrintable(widget->objectName()));
+        }
+    }
+
+    void TestTheRowsAndTheirFilterAreShown()
+    {
+        QVERIFY(mFirst->Open(
+            R"({"level":"info"})"
+            "\n"
+            R"({"level":"warn"})"
+            "\n"
+        ));
+        QCOMPARE(LabelText("rowsShownLabel"), QStringLiteral("2 lines"));
+        QVERIFY(Button("clearFiltersStatusButton")->isHidden());
+
+        mFirst->session.SetFilter("f", LevelIs("warn"));
+        QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("1 of 2 shown"), TestTab::TIMEOUT_MS);
+        QVERIFY(!Button("clearFiltersStatusButton")->isHidden());
+
+        const QSignalSpy clicked(mPanel, &StatusPanel::clearFiltersClicked);
+        Button("clearFiltersStatusButton")->click();
+        QCOMPARE(clicked.count(), 1);
+        mFirst->session.ClearFilters();
+        QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("2 lines"), TestTab::TIMEOUT_MS);
+        QVERIFY(Button("clearFiltersStatusButton")->isHidden());
+    }
+
+    void TestTheSortNamesItsColumn()
+    {
+        QVERIFY(mFirst->Open(
+            R"({"level":"info"})"
+            "\n"
+        ));
+        QVERIFY(Button("clearSortStatusButton")->isHidden());
+        mFirst->Table()->sortByColumn(0, Qt::DescendingOrder);
+        QTRY_VERIFY_WITH_TIMEOUT(!Button("clearSortStatusButton")->isHidden(), TestTab::TIMEOUT_MS);
+        QCOMPARE(
+            Button("clearSortStatusButton")->toolTip(),
+            QStringLiteral("Sorted by \"level\" (descending) - click to clear.")
+        );
+        mFirst->Table()->sortByColumn(-1, Qt::AscendingOrder);
+        QTRY_VERIFY_WITH_TIMEOUT(Button("clearSortStatusButton")->isHidden(), TestTab::TIMEOUT_MS);
+    }
+
+    void TestALiveTailIsDescribedUntilItStops()
+    {
+        QVERIFY(mFirst->Follow(
+            R"({"level":"info"})"
+            "\n"
+        ));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            LabelText("streamingStatusLabel").startsWith(QStringLiteral("Streaming")), TestTab::TIMEOUT_MS
+        );
+        QVERIFY(LabelText("streamingStatusLabel").contains(QStringLiteral("since start")));
+
+        mFirst->session.SetPaused(true);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            LabelText("streamingStatusLabel").startsWith(QStringLiteral("Paused")), TestTab::TIMEOUT_MS
+        );
+        mFirst->session.TriggerRotationFlash();
+        QVERIFY(LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")));
+
+        mFirst->session.StopStreaming();
+        QTRY_VERIFY_WITH_TIMEOUT(LabelText("streamingStatusLabel").isEmpty(), TestTab::TIMEOUT_MS);
+    }
+
+    void TestOnlyTheBoundTabIsShown()
+    {
+        QVERIFY(mFirst->Open(
+            R"({"level":"info"})"
+            "\n"
+        ));
+        mPanel->Bind(&mSecond->session);
+        QCOMPARE(LabelText("rowsShownLabel"), QString());
+
+        mFirst->session.SetFilter("f", LevelIs("warn"));
+        QCOMPARE(mFirst->session.FilterProxy()->rowCount(), 0);
+        QCOMPARE(LabelText("rowsShownLabel"), QString());
+        QVERIFY(Button("clearFiltersStatusButton")->isHidden());
+
+        mPanel->Bind(&mFirst->session);
+        QCOMPARE(LabelText("rowsShownLabel"), QStringLiteral("0 of 1 shown"));
+    }
+
+    void TestDroppedParseErrorsAreCountedSeparately()
+    {
+        mPanel->ShowParseErrorCount(3, 0);
+        QVERIFY(!Button("parseErrorsStatusButton")->isHidden());
+        QVERIFY(Button("parseErrorsStatusButton")->text().startsWith(QStringLiteral("3 parse error")));
+        mPanel->ShowParseErrorCount(3, 2);
+        QCOMPARE(Button("parseErrorsStatusButton")->text(), QStringLiteral("3 parse error(s) (+2 dropped)"));
+        mPanel->ShowParseErrorCount(0, 0);
+        QVERIFY(Button("parseErrorsStatusButton")->isHidden());
+    }
+};
+
+QTEST_MAIN(StatusPanelTest)
+#include "status_panel_test.moc"

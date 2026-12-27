@@ -13,6 +13,7 @@
 #include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
@@ -33,6 +34,7 @@
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
 #include "window/main_window.hpp"
+#include "window/session_opener.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -649,10 +651,10 @@ private slots:
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        wired->OpenFilesForTest({fixtureA.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
@@ -666,7 +668,7 @@ private slots:
         QCoreApplication::processEvents();
 
         finishedSpy.clear();
-        wired->OpenFilesForTest({fixtureB.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -701,10 +703,10 @@ private slots:
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        wired->OpenFilesForTest({fixtureA.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
@@ -712,7 +714,7 @@ private slots:
 
         // Shift-Open (destructive Replace) must produce a NEW uuid.
         finishedSpy.clear();
-        wired->OpenFilesForTest({fixtureB.Path()}, MainWindow::OpenMode::Replace);
+        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Replace);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -741,11 +743,11 @@ private slots:
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
         // Establish session A.
-        wired->OpenFilesForTest({fixtureA.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
@@ -759,16 +761,18 @@ private slots:
         const QTemporaryDir configDir;
         QVERIFY(configDir.isValid());
         const QString configPath = QDir(configDir.path()).filePath(QStringLiteral("columns_only.json"));
-        wired->SaveConfigurationToPathForTest(configPath, loglib::SaveScope::Columns);
-        wired->LoadConfigurationFromPathForTest(configPath);
+        wired->activeSession()->SaveToFile(configPath, loglib::SaveScope::Columns);
+        wired->UseConfiguration(configPath);
         QCoreApplication::processEvents();
 
         // No pinned uuid after the load so the next AutoSave forks
         // rather than overwriting session A.
-        QVERIFY2(wired->ActiveSessionUuid().isEmpty(), "LoadConfiguration must detach the previous recents pin");
+        QVERIFY2(
+            wired->activeSession()->AutoSaveUuid().isEmpty(), "LoadConfiguration must detach the previous recents pin"
+        );
 
         finishedSpy.clear();
-        wired->OpenFilesForTest({fixtureB.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -811,16 +815,16 @@ private slots:
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
         // Establish session A and pin its uuid into the window.
-        wired->OpenFilesForTest({fixtureA.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
         const QString uuidA = manager.List().front().uuid;
-        QCOMPARE(wired->ActiveSessionUuid(), uuidA);
+        QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuidA);
         const QString pathA = manager.PathForUuid(uuidA);
         QVERIFY(QFileInfo::exists(pathA));
 
@@ -831,7 +835,7 @@ private slots:
         const QTemporaryDir configDir;
         QVERIFY(configDir.isValid());
         const QString sessionPath = QDir(configDir.path()).filePath(QStringLiteral("session_full.json"));
-        wired->SaveConfigurationToPathForTest(sessionPath, loglib::SaveScope::Full);
+        wired->activeSession()->SaveToFile(sessionPath, loglib::SaveScope::Full);
         wired->activeSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(sessionPath)), sessionPath
         );
@@ -839,14 +843,14 @@ private slots:
 
         // No pinned uuid after a successful probe.
         QVERIFY2(
-            wired->ActiveSessionUuid().isEmpty(),
+            wired->activeSession()->AutoSaveUuid().isEmpty(),
             "TryLoadAsConfiguration must detach the previous recents pin on a successful load"
         );
 
         // Append fires AutoSave; with the detach, a brand-new uuid
         // is minted instead of clobbering session A.
         finishedSpy.clear();
-        wired->OpenFilesForTest({fixtureB.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -856,7 +860,7 @@ private slots:
             entries.front().uuid != entries.back().uuid,
             "loading a session JSON via the probe path and appending new files must yield distinct uuids"
         );
-        QVERIFY2(wired->ActiveSessionUuid() != uuidA, "follow-up AutoSave must not reuse the prior pin");
+        QVERIFY2(wired->activeSession()->AutoSaveUuid() != uuidA, "follow-up AutoSave must not reuse the prior pin");
 
         // Session A's JSON is untouched: single-locator File
         // source still points at fixtureA.
@@ -888,41 +892,33 @@ private slots:
         // count is a clean signal for "filter still active".
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})"), QStringLiteral(R"({"msg": "beta"})")});
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        wired->OpenFilesForTest({fixtureA.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
         const QString uuidA = manager.List().front().uuid;
-        QCOMPARE(wired->ActiveSessionUuid(), uuidA);
+        QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuidA);
 
-        auto *model = wired->Model();
+        auto *model = wired->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
-        auto *filterModel = wired->FilterModel();
+        auto *filterModel = wired->activeSession()->FilterProxy();
         QVERIFY(filterModel != nullptr);
         QCOMPARE(filterModel->rowCount(), 2);
 
-        // Substring filter that drops `beta`; rowCount falls to 1.
-        // A leaked-clear regression would bump it back to 2.
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                wired.get(),
-                "FilterSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, wired.get()->activeSession()),
-                Q_ARG(QString, QStringLiteral("survives-failed-probe")),
-                Q_ARG(int, msgCol),
-                Q_ARG(QString, QStringLiteral("alpha")),
-                Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
-            ),
-            "FilterSubmitted slot must be invocable via meta-object"
+        // This leaves one row. If the failed attempt cleared the filter, there would be two again.
+        SetFilter(
+            wired->activeSession(),
+            QStringLiteral("survives-failed-probe"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "alpha"}
         );
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 1);
-        QCOMPARE(wired->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(wired->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
 
         // Pin a deterministic sort so the indicator preservation is
         // also observable.
@@ -945,12 +941,12 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            wired->ActiveSessionUuid() == uuidA,
+            wired->activeSession()->AutoSaveUuid() == uuidA,
             "failed probe must preserve the prior recents pin so an Append open extends the same entry"
         );
 
         // Filters and sort survive the failed probe.
-        QCOMPARE(wired->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(wired->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
         QCOMPARE(filterModel->rowCount(), 1);
         QCOMPARE(filterModel->SortColumn(), msgCol);
         QCOMPARE(filterModel->SortOrder(), Qt::DescendingOrder);
@@ -1076,18 +1072,18 @@ private slots:
         );
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
-        wired->SetCurrentSourceForTest(
+        wired->activeSession()->SetCurrentSource(
             loglib::SourceDescriptor{
                 .kind = loglib::SourceDescriptor::Kind::File,
                 .locators = {{.path = "/tmp/livetail-finished.log", .key = "/tmp/livetail-finished.log"}},
             }
         );
-        wired->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
+        wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
 
         // Drive a real `streamingFinished` so the MainWindow lambda
         // captures `mLastTerminalSessionMode = LiveTail` before
         // resetting `mSessionMode = Idle`.
-        auto *model = wired->Model();
+        auto *model = wired->activeSession()->Model();
         QVERIFY(model != nullptr);
         const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());

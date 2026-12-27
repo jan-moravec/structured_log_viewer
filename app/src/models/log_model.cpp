@@ -3,11 +3,8 @@
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/qt_streaming_log_sink.hpp"
-#include "support/column_type_name.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
-#include "theme/icon_loader.hpp"
-#include "theme/theme_control.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -21,22 +18,13 @@
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
-#include <QApplication>
-#include <QBrush>
-#include <QColor>
 #include <QCoreApplication>
-#include <QFont>
 #include <QFutureWatcher>
-#include <QIcon>
 #include <QMetaObject>
 #include <QModelIndex>
-#include <QPalette>
-#include <QPointer>
 #include <QString>
 #include <QStringList>
-#include <QStyle>
 #include <QThread>
-#include <QToolTip>
 #include <QVariant>
 #include <QtConcurrent/QtConcurrent>
 
@@ -63,7 +51,12 @@ LogModel::LogModel(
     AnchorManager *anchors,
     HighlightRuleSet *highlights
 )
-    : QAbstractTableModel{parent}, mTheme(theme), mAnchors(anchors), mHighlights(highlights)
+    : QAbstractTableModel{parent},
+      mAnchors(anchors),
+      mRowAnchors(mLogTable, anchors),
+      mLevelColumn(mLogTable, theme),
+      mRowAppearance(mLogTable, mRowAnchors, mLevelColumn, highlights, theme),
+      mHeaderAppearance(mLogTable, mLevelColumn, theme)
 {
     qRegisterMetaType<StreamingResult>("StreamingResult");
     qRegisterMetaType<EnumColumnsChangeReason>("EnumColumnsChangeReason");
@@ -76,15 +69,23 @@ LogModel::LogModel(
     if (mAnchors != nullptr)
     {
         // Repaint only the rows of the anchor that changed. A changed note needs only a new tooltip.
-        connect(mAnchors, &AnchorManager::anchorChanged, this, &LogModel::RefreshRowsForAnchor);
-        connect(mAnchors, &AnchorManager::anchorNoteChanged, this, &LogModel::RefreshTooltipRowsForAnchor);
-        connect(mAnchors, &AnchorManager::anchorsReset, this, &LogModel::RefreshAllAnchorRows);
+        connect(mAnchors, &AnchorManager::anchorChanged, this, [this](const AnchorManager::Key &key) {
+            AnnounceRowsOf(key, {Qt::BackgroundRole, Qt::ForegroundRole, Qt::ToolTipRole});
+        });
+        connect(mAnchors, &AnchorManager::anchorNoteChanged, this, [this](const AnchorManager::Key &key) {
+            AnnounceRowsOf(key, {Qt::ToolTipRole});
+        });
+        connect(mAnchors, &AnchorManager::anchorsReset, this, [this] {
+            AnnounceAllRows({Qt::BackgroundRole, Qt::ForegroundRole, Qt::ToolTipRole});
+        });
     }
-    if (mHighlights != nullptr)
+    if (highlights != nullptr)
     {
         // Repaint all rows, which happens rarely enough. The window follows rulesChanged itself for its message in the
         // status bar.
-        connect(mHighlights, &HighlightRuleSet::matchesChanged, this, &LogModel::RefreshAllHighlightRows);
+        connect(highlights, &HighlightRuleSet::matchesChanged, this, [this] {
+            AnnounceAllRows({Qt::BackgroundRole, Qt::ForegroundRole, Qt::FontRole});
+        });
     }
 }
 
@@ -194,11 +195,10 @@ void LogModel::TeardownStreamingSessionInternal(bool resetTable)
         // session does not inherit a prior "non-monotonic" verdict.
         mTimestampsMonotonic = true;
         mLastAppendedTimestampMicros.reset();
-        // A new source could get the address of an old one, so empty this too.
-        mCanonicalLocatorCache.clear();
+        mRowAnchors.ForgetSources();
         // Drop stale mismatch badges before the reset settles.
         RefreshColumnHealth();
-        mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
+        mLevelColumn.Forget();
 
         endResetModel();
 
@@ -226,17 +226,14 @@ void LogModel::BeginStreamingShared(std::unique_ptr<loglib::LineSource> source)
     // A new session starts without the previous producer; a live stream sets its own after this.
     mProducer.reset();
 
-    // Drop cache entries for the about-to-be-released sources.
-    mCanonicalLocatorCache.clear();
+    mRowAnchors.ForgetSources();
 
     mLogTable.Reset();
     if (source != nullptr)
     {
         mLogTable.AddSource(std::move(source));
     }
-    // Cache the new source's canonical locator so the GUI hot
-    // path stays allocation-free.
-    PrewarmCanonicalLocatorCache();
+    mRowAnchors.AddNewSources();
 
     mErrorCount = 0;
     mStreamingErrors.clear();
@@ -364,7 +361,7 @@ loglib::StopToken LogModel::AppendStreaming(
     mSink->SetRetentionCap(0);
 
     // Work out the locator of the new source, so that painting does not have to.
-    PrewarmCanonicalLocatorCache();
+    mRowAnchors.AddNewSources();
 
     // Arm the sink for the new worker. The rows and counters stay.
     const loglib::StopToken stopToken = mSink->Arm();
@@ -508,7 +505,7 @@ loglib::StopToken LogModel::AppendStreaming(
     mLogTable.AddSource(std::move(source));
     mProducer = std::move(producer);
 
-    PrewarmCanonicalLocatorCache();
+    mRowAnchors.AddNewSources();
 
     // Arm a new generation without resetting rows or counters.
     const loglib::StopToken stopToken = mSink->Arm();
@@ -586,11 +583,11 @@ void LogModel::AppendBatch(loglib::RowBatch batch)
     {
         // Read the keys of the anchors while their rows exist. Remove the anchors only after the rows are gone, because
         // the signal makes listeners read the model.
-        std::vector<AnchorManager::Key> evictedAnchorKeys = CollectAnchorKeysInPrefix(dropCount);
+        std::vector<AnchorManager::Key> evictedAnchorKeys = mRowAnchors.AnchoredKeysBefore(dropCount);
         beginRemoveRows(QModelIndex(), 0, dropCount - 1);
         mLogTable.EvictPrefixRows(static_cast<size_t>(dropCount));
         endRemoveRows();
-        if (!evictedAnchorKeys.empty() && mAnchors != nullptr)
+        if (!evictedAnchorKeys.empty())
         {
             // Remove them together, which gives a single signal.
             mAnchors->RemoveAnchors(evictedAnchorKeys);
@@ -611,11 +608,6 @@ void LogModel::AppendBatch(loglib::RowBatch batch)
         beginInsertRows(QModelIndex(), currentRowCount, newRowCount - 1);
     }
 
-    // Note the level column. If the batch does not change it, the cached value is put back below. Until then it is
-    // looked up again, because a listener could call data in the middle of the append.
-    const int firstLevelColumnBefore = ComputeFirstLevelColumnIndex();
-    mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
-
     loglib::LogTable::AppendBatchResult appendResult = mLogTable.AppendBatch(std::move(batch));
     const auto capturedErrorCount = static_cast<qsizetype>(appendResult.errors.size());
     AppendStreamingErrors(appendResult.errors);
@@ -628,17 +620,9 @@ void LogModel::AppendBatch(loglib::RowBatch batch)
         UpdateTimestampMonotonicity(currentRowCount, static_cast<int>(mLogTable.RowCount()));
     }
 
-    // Defensive: today batches only add rows, but a future source-
-    // bearing batch path must still see a warm cache.
-    PrewarmCanonicalLocatorCache();
-
-    // Restore the cache when the post-batch index didn't change;
-    // otherwise leave it invalidated for lazy rebuild.
-    const int firstLevelColumnAfter = ComputeFirstLevelColumnIndex();
-    if (firstLevelColumnAfter == firstLevelColumnBefore)
-    {
-        mFirstLevelColumnCache = firstLevelColumnAfter;
-    }
+    // The rows are painted as soon as they are announced below, so be ready for new columns and sources.
+    mLevelColumn.Forget();
+    mRowAnchors.AddNewSources();
 
     // Views see the new rows now, but the change of an enumeration is announced only below. A filter that depends on it
     // can be wrong in between and is applied again then.
@@ -752,173 +736,13 @@ int LogModel::columnCount(const QModelIndex &parent) const
     return static_cast<int>(mLogTable.ColumnCount());
 }
 
-namespace
-{
-QString FormatTypeName(loglib::ColumnType type, bool autoDetect, bool awaitingDetection)
-{
-    if (autoDetect && type == loglib::ColumnType::Any)
-    {
-        // Detection left the column as Any because its values are of more than one kind.
-        return awaitingDetection ? QStringLiteral("Any (autodetect)") : QStringLiteral("Any (mixed values)");
-    }
-    return logapp::ColumnTypeName(type);
-}
-
-QString BuildHeaderTooltip(
-    const loglib::Column &column,
-    bool awaitingDetection,
-    std::optional<loglib::ColumnTypeHealth> health,
-    const QStringList &filterTitles
-)
-{
-    // Join only the parts there are, so that no empty lines appear.
-    QStringList lines;
-    if (!column.header.empty())
-    {
-        lines.append(QStringLiteral("<b>%1</b>").arg(QString::fromStdString(column.header).toHtmlEscaped()));
-    }
-    if (!column.keys.empty())
-    {
-        QStringList keys;
-        keys.reserve(static_cast<int>(column.keys.size()));
-        for (const auto &k : column.keys)
-        {
-            keys.append(QString::fromStdString(k).toHtmlEscaped());
-        }
-        lines.append(QStringLiteral("keys: %1").arg(keys.join(QStringLiteral(", "))));
-    }
-    lines.append(QStringLiteral("type: %1").arg(FormatTypeName(column.type, column.autoDetect, awaitingDetection)));
-    QString tooltip = lines.join(QStringLiteral("<br/>"));
-
-    // Filters section sits between metadata and the warning so the
-    // warning stays the visually dominant trailing block.
-    if (!filterTitles.isEmpty())
-    {
-        QStringList bullets;
-        bullets.reserve(filterTitles.size());
-        for (const auto &title : filterTitles)
-        {
-            bullets.append(QStringLiteral("&bull; %1").arg(title.toHtmlEscaped()));
-        }
-        tooltip += QStringLiteral("<br/><b>Filters:</b><br/>%1").arg(bullets.join(QStringLiteral("<br/>")));
-    }
-
-    if (health.has_value())
-    {
-        const size_t mismatched =
-            health->presentSlots > health->matchingSlots ? health->presentSlots - health->matchingSlots : 0;
-        if (mismatched > 0)
-        {
-            tooltip += QStringLiteral(
-                           "<br/><span style=\"color:%3;\"><b>"
-                           "%1 of %2 values do not match the configured type.</b></span>"
-                           "<br/>Open Configuration Diagnostics to inspect or change the type."
-            )
-                           .arg(static_cast<qulonglong>(mismatched))
-                           .arg(static_cast<qulonglong>(health->presentSlots))
-                           .arg(ThemeControl::ErrorTextColorHex(QToolTip::palette().color(QPalette::ToolTipBase)));
-        }
-    }
-    return tooltip;
-}
-} // namespace
-
 QVariant LogModel::headerData(int section, Qt::Orientation orientation, int role) const
 {
     if (orientation != Qt::Horizontal || section < 0 || section >= columnCount())
     {
         return {};
     }
-
-    if (role == Qt::DisplayRole)
-    {
-        // The theme decides what the header of an icon column shows. It can give a text, which may be empty, or an
-        // icon, which then stands alone. Without either, the header of the column is used.
-        if (IsLevelIconModeActive() && section == FirstLevelColumnIndex())
-        {
-            if (auto headerTextOverride = mTheme->LevelColumnHeaderTextOverride(); headerTextOverride.has_value())
-            {
-                return *headerTextOverride;
-            }
-            if (!mTheme->LevelColumnHeaderIcon().isNull())
-            {
-                return QString{};
-            }
-        }
-        return QString::fromStdString(mLogTable.ColumnHeader(static_cast<size_t>(section)));
-    }
-    if (role == Qt::TextAlignmentRole)
-    {
-        // Center the icon above the centered icons of the cells. With a text from the theme the header keeps its usual
-        // alignment.
-        if (IsLevelIconModeActive() && section == FirstLevelColumnIndex())
-        {
-            if (!mTheme->LevelColumnHeaderTextOverride().has_value() && !mTheme->LevelColumnHeaderIcon().isNull())
-            {
-                return static_cast<int>(Qt::AlignCenter);
-            }
-        }
-        return {};
-    }
-    if (role == Qt::ToolTipRole)
-    {
-        const auto &columns = mLogTable.Layout().Columns();
-        const QStringList titles = (static_cast<size_t>(section) < mColumnFilterDetails.size())
-                                       ? mColumnFilterDetails[static_cast<size_t>(section)]
-                                       : QStringList{};
-        return BuildHeaderTooltip(
-            columns[static_cast<size_t>(section)],
-            mLogTable.IsAwaitingDetection(static_cast<size_t>(section)),
-            ColumnHealth(section),
-            titles
-        );
-    }
-    if (role == Qt::DecorationRole)
-    {
-        // Warning wins over the funnel: only one decoration fits
-        // in a header cell and a type mismatch is more important.
-        if (auto health = ColumnHealth(section); health.has_value())
-        {
-            const size_t mismatched =
-                health->presentSlots > health->matchingSlots ? health->presentSlots - health->matchingSlots : 0;
-            if (mismatched > 0)
-            {
-                return QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning);
-            }
-        }
-        if (HasFilterForColumn(section))
-        {
-            if (!mFunnelIconAttempted)
-            {
-                // Draw the icon in the size of the header, so that it is not scaled at every paint. Remember that it
-                // was tried even if the resource is missing.
-                const QPalette appPalette = QApplication::palette();
-                const QColor tint = appPalette.color(QPalette::Active, QPalette::WindowText);
-                const qreal dpr = qApp->devicePixelRatio();
-                int smallIconPx = 0;
-                if (const QStyle *style = QApplication::style(); style != nullptr)
-                {
-                    smallIconPx = style->pixelMetric(QStyle::PM_SmallIconSize);
-                }
-                mFunnelIconCache =
-                    icon_loader::MakeThemedIcon(QStringLiteral(":/icons/funnel.svg"), tint, smallIconPx, dpr);
-                mFunnelIconAttempted = true;
-            }
-            return mFunnelIconCache;
-        }
-        // Theme identity icon: last in the priority chain, so
-        // warning + funnel keep winning when they're firing.
-        if (IsLevelIconModeActive() && section == FirstLevelColumnIndex())
-        {
-            const QIcon themed = mTheme->LevelColumnHeaderIcon();
-            if (!themed.isNull())
-            {
-                return themed;
-            }
-        }
-        return {};
-    }
-    return {};
+    return mHeaderAppearance.Value(section, role, ColumnHealth(section));
 }
 
 void LogModel::NotifyColumnEdited(int columnIndex)
@@ -928,7 +752,7 @@ void LogModel::NotifyColumnEdited(int columnIndex)
         return;
     }
     // The column may have become the level column or stopped being it.
-    mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
+    mLevelColumn.Forget();
     emit headerDataChanged(Qt::Horizontal, columnIndex, columnIndex);
     const int rows = rowCount();
     if (rows > 0)
@@ -960,7 +784,7 @@ void LogModel::ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, 
     const auto effectiveType = mLogTable.SetColumnType(static_cast<size_t>(columnIndex), newType, newAutoDetect);
 
     // Do it here too, because this can be called without NotifyColumnEdited.
-    mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
+    mLevelColumn.Forget();
 
     using Type = loglib::ColumnType;
     const bool wasEnumLike = previousType == Type::Enumeration || previousType == Type::Level;
@@ -995,84 +819,10 @@ std::optional<loglib::ColumnTypeHealth> LogModel::ColumnHealth(int section) cons
 
 void LogModel::SetColumnFilterDetails(std::vector<QStringList> perColumnTitles)
 {
-    const int cols = columnCount();
-    if (cols <= 0)
+    if (const auto changed = mHeaderAppearance.SetFilterTitles(std::move(perColumnTitles)); changed.has_value())
     {
-        // The model is being reset, which updates the header anyway.
-        if (mColumnFilterDetails.empty())
-        {
-            return;
-        }
-        mColumnFilterDetails.clear();
-        return;
+        emit headerDataChanged(Qt::Horizontal, changed->first, changed->second);
     }
-
-    // Normalize input length to current column count: trim extras,
-    // pad with empty lists so cleared columns get reset.
-    perColumnTitles.resize(static_cast<size_t>(cols));
-    if (mColumnFilterDetails.size() != perColumnTitles.size())
-    {
-        mColumnFilterDetails.resize(perColumnTitles.size());
-    }
-
-    int firstChanged = -1;
-    int lastChanged = -1;
-    for (int i = 0; i < cols; ++i)
-    {
-        if (mColumnFilterDetails[static_cast<size_t>(i)] != perColumnTitles[static_cast<size_t>(i)])
-        {
-            if (firstChanged < 0)
-            {
-                firstChanged = i;
-            }
-            lastChanged = i;
-        }
-    }
-    if (firstChanged < 0)
-    {
-        // Idempotent no-op: suppress the emit so row-storm signals
-        // don't trigger redundant header repaints.
-        return;
-    }
-    mColumnFilterDetails = std::move(perColumnTitles);
-    emit headerDataChanged(Qt::Horizontal, firstChanged, lastChanged);
-}
-
-bool LogModel::HasFilterForColumn(int section) const noexcept
-{
-    if (section < 0 || static_cast<size_t>(section) >= mColumnFilterDetails.size())
-    {
-        return false;
-    }
-    return !mColumnFilterDetails[static_cast<size_t>(section)].isEmpty();
-}
-
-void LogModel::RefreshHeaderIcons()
-{
-    mFunnelIconCache = QIcon{};
-    // Reset the latch so the next decoration query re-renders the
-    // funnel against the new palette / DPR.
-    mFunnelIconAttempted = false;
-    // Re-emit only the contiguous range of filtered columns; the
-    // rest don't show the funnel and need no repaint.
-    int firstWith = -1;
-    int lastWith = -1;
-    for (size_t i = 0; i < mColumnFilterDetails.size(); ++i)
-    {
-        if (!mColumnFilterDetails[i].isEmpty())
-        {
-            if (firstWith < 0)
-            {
-                firstWith = static_cast<int>(i);
-            }
-            lastWith = static_cast<int>(i);
-        }
-    }
-    if (firstWith < 0)
-    {
-        return;
-    }
-    emit headerDataChanged(Qt::Horizontal, firstWith, lastWith);
 }
 
 void LogModel::RefreshColumnHealth()
@@ -1091,224 +841,39 @@ void LogModel::RefreshColumnHealth()
     emit columnHealthChanged();
 }
 
-int LogModel::ComputeFirstLevelColumnIndex() const noexcept
+const RowAnchors &LogModel::Anchors() const noexcept
 {
-    const auto &columns = Layout().Columns();
-    for (size_t i = 0; i < columns.size(); ++i)
-    {
-        if (columns[i].type == loglib::ColumnType::Level)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return LEVEL_COLUMN_NONE;
+    return mRowAnchors;
 }
 
-std::optional<AnchorManager::KeyView> LogModel::AnchorKeyViewForRow(int row) const noexcept
+const LevelColumn &LogModel::LevelColumnInfo() const noexcept
 {
-    const std::span<const loglib::LogLine> lines = mLogTable.Data().Lines();
-    if (row < 0 || static_cast<std::size_t>(row) >= lines.size())
-    {
-        return std::nullopt;
-    }
-    const loglib::LogLine &line = lines[static_cast<std::size_t>(row)];
-    // Only looks up: PrewarmCanonicalLocatorCache fills the cache whenever the sources change. A source without a path
-    // is not in it and gets an empty locator.
-    const auto it = mCanonicalLocatorCache.find(line.Source());
-    const std::string_view locator = it != mCanonicalLocatorCache.end() ? std::string_view(it->second) : "";
-    return AnchorManager::KeyView{.locator = locator, .lineId = static_cast<uint64_t>(line.LineId())};
+    return mLevelColumn;
 }
 
-std::optional<AnchorManager::Key> LogModel::AnchorKeyForRow(int row) const noexcept
+void LogModel::AnnounceRowsOf(const AnchorManager::Key &key, const QList<int> &roles)
 {
-    const auto view = AnchorKeyViewForRow(row);
-    if (!view.has_value())
-    {
-        return std::nullopt;
-    }
-    // Qt calls this while it paints and cannot unwind through a failed allocation, so that counts as no anchor.
-    try
-    {
-        return AnchorManager::Key{.locator = std::string(view->locator), .lineId = view->lineId};
-    }
-    catch (...)
-    {
-        return std::nullopt;
-    }
-}
-
-int LogModel::SourceRowForAnchorKey(const AnchorManager::Key &key) const noexcept
-{
-    const std::span<const loglib::LogLine> lines = mLogTable.Data().Lines();
-    for (std::size_t i = 0; i < lines.size(); ++i)
-    {
-        // Compare the line id first, because it is cheap. Rows of other files can have the same id, so compare the
-        // whole key next.
-        if (static_cast<uint64_t>(lines[i].LineId()) != key.lineId)
-        {
-            continue;
-        }
-        const auto rowKey = AnchorKeyForRow(static_cast<int>(i));
-        if (rowKey.has_value() && *rowKey == key)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
-}
-
-uint64_t LogModel::LineNumberForAnchor(std::string_view locator, uint64_t lineId) const noexcept
-{
-    // The line ids of a file start at zero, those of a stream at one.
-    return IsStreamLocator(locator) ? lineId : lineId + 1;
-}
-
-bool LogModel::IsStreamLocator(std::string_view locator) const noexcept
-{
-    return std::ranges::any_of(mLogTable.Data().StreamSources(), [&](const loglib::LineSource *source) {
-        const auto it = mCanonicalLocatorCache.find(source);
-        return (it != mCanonicalLocatorCache.end() ? std::string_view(it->second) : std::string_view{}) == locator;
-    });
-}
-
-std::optional<uint8_t> LogModel::AnchorSlotForRow(int row) const noexcept
-{
-    // Fast path: skip the key resolution + hashmap lookup entirely
-    // when there are no anchors to look up.
-    if (mAnchors == nullptr || mAnchors->Empty())
-    {
-        return std::nullopt;
-    }
-    const auto key = AnchorKeyViewForRow(row);
-    return key.has_value() ? mAnchors->ColorFor(*key) : std::nullopt;
-}
-
-std::optional<QString> LogModel::AnchorNoteForRow(int row) const noexcept
-{
-    // Painting calls this for tooltips, and Qt cannot handle an exception there. Treat a lack of memory as no note.
-    if (mAnchors == nullptr || mAnchors->Empty())
-    {
-        return std::nullopt;
-    }
-    try
-    {
-        const auto key = AnchorKeyForRow(row);
-        if (!key.has_value())
-        {
-            return std::nullopt;
-        }
-        const auto note = mAnchors->NoteFor(*key);
-        if (!note.has_value())
-        {
-            return std::nullopt;
-        }
-        return QString::fromStdString(*note);
-    }
-    catch (...)
-    {
-        return std::nullopt;
-    }
-}
-
-void LogModel::PrewarmCanonicalLocatorCache()
-{
-    // Sources that are known already are skipped. A source never moves in memory, so its address can be the key.
-    for (const auto &sourcePtr : mLogTable.Data().Sources())
-    {
-        const loglib::LineSource *source = sourcePtr.get();
-        if (source == nullptr || source->Path().empty())
-        {
-            continue;
-        }
-        if (mCanonicalLocatorCache.contains(source))
-        {
-            continue;
-        }
-        // Preserve non-ASCII paths in Windows anchor keys.
-        std::string canonical = loglib::MakePathKey(source->Path());
-        mCanonicalLocatorCache.emplace(source, std::move(canonical));
-    }
-}
-
-void LogModel::RefreshRowsForAnchor(const AnchorManager::Key &key)
-{
-    EmitRolesForAnchorKey(key, {Qt::BackgroundRole, Qt::ForegroundRole, Qt::ToolTipRole});
-}
-
-void LogModel::RefreshTooltipRowsForAnchor(const AnchorManager::Key &key)
-{
-    // Only the tooltip changes, so listeners that care about values can ignore this.
-    EmitRolesForAnchorKey(key, {Qt::ToolTipRole});
-}
-
-void LogModel::EmitRolesForAnchorKey(const AnchorManager::Key &key, const QList<int> &roles)
-{
-    const int cols = columnCount();
-    if (cols <= 0)
+    if (columnCount() <= 0)
     {
         return;
     }
-    // Look at every row. Users set anchors one at a time, and an index from keys to rows would have to follow every
-    // append. Compare the line id first, because it is cheap.
-    const std::span<const loglib::LogLine> lines = mLogTable.Data().Lines();
-    for (size_t i = 0; i < lines.size(); ++i)
+    for (const int row : mRowAnchors.RowsOf(key))
     {
-        if (static_cast<uint64_t>(lines[i].LineId()) != key.lineId)
-        {
-            continue;
-        }
-        const auto rowKey = AnchorKeyForRow(static_cast<int>(i));
-        if (!rowKey.has_value() || *rowKey != key)
-        {
-            continue;
-        }
-        const QModelIndex topLeft = index(static_cast<int>(i), 0);
-        const QModelIndex bottomRight = index(static_cast<int>(i), cols - 1);
-        emit dataChanged(topLeft, bottomRight, roles);
+        emit dataChanged(index(row, 0), index(row, columnCount() - 1), roles);
     }
 }
 
-void LogModel::RefreshAllAnchorRows()
+void LogModel::AnnounceAllRows(const QList<int> &roles)
 {
-    const int rows = rowCount();
-    const int cols = columnCount();
-    if (rows <= 0 || cols <= 0)
+    if (rowCount() > 0 && columnCount() > 0)
     {
-        return;
+        emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1), roles);
     }
-    emit dataChanged(index(0, 0), index(rows - 1, cols - 1), {Qt::BackgroundRole, Qt::ForegroundRole, Qt::ToolTipRole});
-}
-
-void LogModel::RefreshAllHighlightRows()
-{
-    const int rows = rowCount();
-    const int cols = columnCount();
-    if (rows <= 0 || cols <= 0)
-    {
-        return;
-    }
-    // Include FontRole: rules can bold / italicize, so a rule
-    // change needs to repaint the font layer too. Anchor-only
-    // refreshes stick to Background + Foreground.
-    emit dataChanged(index(0, 0), index(rows - 1, cols - 1), {Qt::BackgroundRole, Qt::ForegroundRole, Qt::FontRole});
 }
 
 void LogModel::RefreshAllRowStyles()
 {
-    const int rows = rowCount();
-    const int cols = columnCount();
-    if (rows <= 0 || cols <= 0)
-    {
-        return;
-    }
-    // FontRole rides along: themes can bold/italicize per level.
-    // DecorationRole too: a theme flip can swap or add/remove
-    // level-cell icons.
-    emit dataChanged(
-        index(0, 0),
-        index(rows - 1, cols - 1),
-        {Qt::BackgroundRole, Qt::ForegroundRole, Qt::FontRole, Qt::DecorationRole}
-    );
+    AnnounceAllRows({Qt::BackgroundRole, Qt::ForegroundRole, Qt::FontRole, Qt::DecorationRole});
 }
 
 bool LogModel::IsStyleOnlyRoleChange(const QList<int> &roles) noexcept
@@ -1324,81 +889,66 @@ bool LogModel::IsStyleOnlyRoleChange(const QList<int> &roles) noexcept
     });
 }
 
-std::vector<AnchorManager::Key> LogModel::CollectAnchorKeysInPrefix(int dropCount) const
-{
-    std::vector<AnchorManager::Key> keys;
-    if (mAnchors == nullptr || dropCount <= 0 || mAnchors->Empty())
-    {
-        return keys;
-    }
-    keys.reserve(static_cast<std::size_t>(dropCount));
-    for (int row = 0; row < dropCount; ++row)
-    {
-        if (auto key = AnchorKeyForRow(row); key.has_value())
-        {
-            keys.push_back(std::move(*key));
-        }
-    }
-    return keys;
-}
-
-std::optional<loglib::LogLevel> LogModel::LevelForRow(int row) const noexcept
-{
-    const int levelCol = FirstLevelColumnIndex();
-    if (levelCol < 0 || row < 0)
-    {
-        return std::nullopt;
-    }
-    return mLogTable.LevelAt(static_cast<size_t>(row), static_cast<size_t>(levelCol));
-}
-
-std::optional<loglib::LogLevel> LogModel::DisplayLevelForRow(int row) const noexcept
-{
-    const int levelCol = FirstLevelColumnIndex();
-    if (levelCol < 0 || row < 0)
-    {
-        return std::nullopt;
-    }
-    return mLogTable.LevelOrUnknownAt(static_cast<size_t>(row), static_cast<size_t>(levelCol));
-}
-
-int LogModel::FirstLevelColumnIndex() const noexcept
-{
-    if (mFirstLevelColumnCache == LEVEL_COLUMN_UNCACHED)
-    {
-        mFirstLevelColumnCache = ComputeFirstLevelColumnIndex();
-    }
-    // This is LEVEL_COLUMN_NONE if there is none, and never LEVEL_COLUMN_UNCACHED.
-    return mFirstLevelColumnCache;
-}
-
 void LogModel::SetShowLevelIcons(bool show)
 {
-    if (mShowLevelIcons == show)
+    if (mLevelColumn.WantsIcons() == show)
     {
         return;
     }
-    mShowLevelIcons = show;
-    // Nudge the view: an icon-mode-only header text override may
-    // need to pop in/out, and cell decoration / tooltip flip with
-    // the mode. Both roles are style-only so value listeners
-    // (find cache, record-detail) correctly skip this emit.
-    const int levelCol = FirstLevelColumnIndex();
-    if (levelCol >= 0)
+    mLevelColumn.SetWantsIcons(show);
+    // The header may show other text above icons. These roles tell listeners that no value changed.
+    const int column = mLevelColumn.Index();
+    if (column < 0)
     {
-        emit headerDataChanged(Qt::Horizontal, levelCol, levelCol);
-        const int rows = rowCount();
-        if (rows > 0)
-        {
-            emit dataChanged(index(0, levelCol), index(rows - 1, levelCol), {Qt::DecorationRole, Qt::ToolTipRole});
-        }
+        return;
+    }
+    emit headerDataChanged(Qt::Horizontal, column, column);
+    if (rowCount() > 0)
+    {
+        emit dataChanged(index(0, column), index(rowCount() - 1, column), {Qt::DecorationRole, Qt::ToolTipRole});
     }
 }
 
-bool LogModel::IsLevelIconModeActive() const noexcept
+namespace
 {
-    return mShowLevelIcons && mTheme != nullptr && mTheme->HasLevelColumnOverride();
+
+/** Returns a value in a form that Qt can compare. Text is copied, because the value may point into the mapped file. */
+QVariant ToSortValue(const loglib::LogValue &value)
+{
+    return std::visit(
+        [](const auto &content) -> QVariant {
+            using T = std::decay_t<decltype(content)>;
+            if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, std::string_view>)
+            {
+                return LogModel::ConvertToSingleLineCompactQString(content);
+            }
+            else if constexpr (std::is_same_v<T, int64_t>)
+            {
+                return QVariant::fromValue<qlonglong>(content);
+            }
+            else if constexpr (std::is_same_v<T, uint64_t>)
+            {
+                return QVariant::fromValue<qulonglong>(content);
+            }
+            else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, bool>)
+            {
+                return {content};
+            }
+            else if constexpr (std::is_same_v<T, loglib::TimeStamp>)
+            {
+                return QVariant::fromValue<qint64>(content.time_since_epoch().count());
+            }
+            else
+            {
+                static_assert(std::is_same_v<T, std::monostate>, "non-exhaustive visitor!");
+                return {};
+            }
+        },
+        value
+    );
 }
+
+} // namespace
 
 QVariant LogModel::data(const QModelIndex &index, int role) const
 {
@@ -1407,7 +957,6 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
         return {};
     }
 
-    // Each of these roles looks up the level of the row. The font role is skipped if the theme has no special fonts.
     switch (role)
     {
     case Qt::DisplayRole:
@@ -1415,277 +964,8 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
             mLogTable.FormattedValueAt(static_cast<size_t>(index.row()), static_cast<size_t>(index.column()))
         );
 
-    case Qt::BackgroundRole:
-    {
-        if (mTheme == nullptr)
-        {
-            return {};
-        }
-        // An anchor wins over the level color. The check for no anchors keeps the usual case fast.
-        if (mAnchors != nullptr && !mAnchors->Empty())
-        {
-            const auto key = AnchorKeyForRow(index.row());
-            if (key.has_value())
-            {
-                if (const auto colorIndex = mAnchors->ColorFor(*key); colorIndex.has_value())
-                {
-                    const QBrush brush = mTheme->AnchorBrushFor(*colorIndex, Qt::BackgroundRole);
-                    if (brush.style() != Qt::NoBrush)
-                    {
-                        return QVariant(brush);
-                    }
-                }
-            }
-        }
-        // Highlight overlay: sits between anchors and the level
-        // brush. Rules can override the level tint but anchors win.
-        if (mHighlights != nullptr && mHighlights->HasActiveRules())
-        {
-            if (const auto ruleIndex = mHighlights->LastMatchFor(static_cast<std::size_t>(index.row())))
-            {
-                const auto &rule = mHighlights->Rules()[*ruleIndex];
-                if (rule.style.backgroundIndex != 0)
-                {
-                    const QBrush brush = mTheme->HighlightBrushFor(rule.style.backgroundIndex, Qt::BackgroundRole);
-                    if (brush.style() != Qt::NoBrush)
-                    {
-                        return QVariant(brush);
-                    }
-                }
-            }
-        }
-        const std::optional<loglib::LogLevel> level = LevelForRow(index.row());
-        if (!level.has_value())
-        {
-            return {};
-        }
-        const QBrush brush = mTheme->BackgroundFor(*level);
-        return brush.style() != Qt::NoBrush ? QVariant(brush) : QVariant{};
-    }
-
-    case Qt::ForegroundRole:
-    {
-        if (mTheme == nullptr)
-        {
-            return {};
-        }
-        // Mirrors the BackgroundRole anchor overlay.
-        if (mAnchors != nullptr && !mAnchors->Empty())
-        {
-            const auto key = AnchorKeyForRow(index.row());
-            if (key.has_value())
-            {
-                if (const auto colorIndex = mAnchors->ColorFor(*key); colorIndex.has_value())
-                {
-                    const QBrush brush = mTheme->AnchorBrushFor(*colorIndex, Qt::ForegroundRole);
-                    if (brush.style() != Qt::NoBrush)
-                    {
-                        return QVariant(brush);
-                    }
-                }
-            }
-        }
-        // Highlight overlay -- mirrors the Background branch.
-        if (mHighlights != nullptr && mHighlights->HasActiveRules())
-        {
-            if (const auto ruleIndex = mHighlights->LastMatchFor(static_cast<std::size_t>(index.row())))
-            {
-                const auto &rule = mHighlights->Rules()[*ruleIndex];
-                if (rule.style.foregroundIndex != 0)
-                {
-                    const QBrush brush = mTheme->HighlightBrushFor(rule.style.foregroundIndex, Qt::ForegroundRole);
-                    if (brush.style() != Qt::NoBrush)
-                    {
-                        return QVariant(brush);
-                    }
-                }
-            }
-        }
-        const std::optional<loglib::LogLevel> level = LevelForRow(index.row());
-        if (!level.has_value())
-        {
-            return {};
-        }
-        const QBrush brush = mTheme->ForegroundFor(*level);
-        return brush.style() != Qt::NoBrush ? QVariant(brush) : QVariant{};
-    }
-
-    case Qt::FontRole:
-    {
-        // Highlight bold/italic applies even when no level is
-        // styled, so check highlights first (skipped entirely on
-        // rule-free sessions).
-        if (mHighlights != nullptr && mHighlights->HasActiveRules())
-        {
-            if (const auto ruleIndex = mHighlights->LastMatchFor(static_cast<std::size_t>(index.row())))
-            {
-                const auto &rule = mHighlights->Rules()[*ruleIndex];
-                if (rule.style.bold || rule.style.italic)
-                {
-                    QFont font = qApp->font();
-                    // Compose on top of the level font so the
-                    // level's serif/weight survives the rule.
-                    if (mTheme != nullptr)
-                    {
-                        if (const auto level = LevelForRow(index.row()); level.has_value())
-                        {
-                            font = mTheme->FontFor(*level);
-                        }
-                    }
-                    if (rule.style.bold)
-                    {
-                        font.setBold(true);
-                    }
-                    if (rule.style.italic)
-                    {
-                        font.setItalic(true);
-                    }
-                    return font;
-                }
-            }
-        }
-        // Skip the per-cell resolve when no level is styled.
-        // Per-level check is still needed below for themes that
-        // style only some levels.
-        if (mTheme == nullptr || !mTheme->HasAnyFontStyle())
-        {
-            return {};
-        }
-        const std::optional<loglib::LogLevel> level = LevelForRow(index.row());
-        if (!level.has_value() || !mTheme->HasFontStyle(*level))
-        {
-            return {};
-        }
-        return mTheme->FontFor(*level);
-    }
-
-    case Qt::DecorationRole:
-    {
-        // Cheap gate first so non-level cells skip the level
-        // resolve entirely.
-        if (!IsLevelIconModeActive())
-        {
-            return {};
-        }
-        const int levelCol = FirstLevelColumnIndex();
-        if (levelCol < 0 || index.column() != levelCol)
-        {
-            return {};
-        }
-        // An unknown level gets an icon of its own. A missing one stays blank.
-        const auto level = DisplayLevelForRow(index.row());
-        if (!level.has_value())
-        {
-            return {};
-        }
-        const QIcon icon = mTheme->IconFor(*level);
-        return icon.isNull() ? QVariant{} : QVariant(icon);
-    }
-
-    case Qt::ToolTipRole:
-    {
-        // Build the tooltip as rich text. Qt guesses from the text whether it is, and guesses wrong for a note with an
-        // ampersand. All text from the user therefore has to be escaped.
-        QString anchorTooltip;
-        if (mAnchors != nullptr && !mAnchors->Empty())
-        {
-            // Painting calls this for tooltips, and Qt cannot handle an exception there. Show no tooltip if memory runs
-            // out.
-            try
-            {
-                if (const auto key = AnchorKeyForRow(index.row()); key.has_value())
-                {
-                    if (const auto note = mAnchors->NoteFor(*key); note.has_value() && !note->empty())
-                    {
-                        anchorTooltip = tr("Anchor: %1").arg(QString::fromStdString(*note).toHtmlEscaped());
-                    }
-                }
-            }
-            catch (...)
-            {
-                anchorTooltip.clear();
-            }
-        }
-
-        // Level tooltip: only in icon mode (in text mode the cell
-        // already shows the raw value; a canonical name would just
-        // shadow it with different casing).
-        QString levelTooltip;
-        if (IsLevelIconModeActive())
-        {
-            const int levelCol = FirstLevelColumnIndex();
-            if (levelCol >= 0 && index.column() == levelCol)
-            {
-                // The cell shows only an icon, so the tooltip names the level, also an unknown one.
-                if (const auto level = DisplayLevelForRow(index.row()); level.has_value())
-                {
-                    // Canonical level names are ASCII today; escape
-                    // defensively so future additions stay safe.
-                    levelTooltip = QString::fromUtf8(loglib::CanonicalLevelName(*level).data()).toHtmlEscaped();
-                }
-            }
-        }
-
-        if (!anchorTooltip.isEmpty() && !levelTooltip.isEmpty())
-        {
-            // The note of the anchor comes first, then the level.
-            return QStringLiteral("<qt>%1<br/>%2</qt>").arg(anchorTooltip, levelTooltip);
-        }
-        if (!anchorTooltip.isEmpty())
-        {
-            return QStringLiteral("<qt>%1</qt>").arg(anchorTooltip);
-        }
-        if (!levelTooltip.isEmpty())
-        {
-            return QStringLiteral("<qt>%1</qt>").arg(levelTooltip);
-        }
-        return {};
-    }
-
     case LogModelItemDataRole::SortRole:
-    {
-        loglib::LogValue value =
-            mLogTable.ValueAt(static_cast<size_t>(index.row()), static_cast<size_t>(index.column()));
-        return std::visit(
-            [](auto &&arg) -> QVariant {
-                using T = std::decay_t<decltype(arg)>;
-                if constexpr (std::is_same_v<T, std::string>)
-                {
-                    return QVariant(ConvertToSingleLineCompactQString(arg));
-                }
-                else if constexpr (std::is_same_v<T, std::string_view>)
-                {
-                    // Materialize: view aliases mmap and may outlive it.
-                    return QVariant(ConvertToSingleLineCompactQString(std::string(arg)));
-                }
-                else if constexpr (std::is_same_v<T, int64_t>)
-                {
-                    return QVariant::fromValue<qlonglong>(arg);
-                }
-                else if constexpr (std::is_same_v<T, uint64_t>)
-                {
-                    return QVariant::fromValue<qulonglong>(arg);
-                }
-                else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, bool>)
-                {
-                    return {arg};
-                }
-                else if constexpr (std::is_same_v<T, loglib::TimeStamp>)
-                {
-                    return QVariant::fromValue<qint64>(arg.time_since_epoch().count());
-                }
-                else if constexpr (std::is_same_v<T, std::monostate>)
-                {
-                    return {};
-                }
-                else
-                {
-                    static_assert(std::is_same_v<T, void>, "non-exhaustive visitor!");
-                }
-            },
-            value
-        );
-    }
+        return ToSortValue(mLogTable.ValueAt(static_cast<size_t>(index.row()), static_cast<size_t>(index.column())));
 
     case LogModelItemDataRole::InsertionOrderRole:
         return {index.row()};
@@ -1713,7 +993,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
     }
 
     default:
-        return {};
+        return mRowAppearance.Value(index.row(), index.column(), role);
     }
 }
 
@@ -1837,11 +1117,12 @@ void LogModel::SetRetentionCap(size_t cap)
         {
             const size_t dropCount = visible - cap;
             // Collect the anchors before the rows go and remove them afterwards, as in AppendBatch.
-            std::vector<AnchorManager::Key> evictedAnchorKeys = CollectAnchorKeysInPrefix(static_cast<int>(dropCount));
+            std::vector<AnchorManager::Key> evictedAnchorKeys =
+                mRowAnchors.AnchoredKeysBefore(static_cast<int>(dropCount));
             beginRemoveRows(QModelIndex(), 0, static_cast<int>(dropCount) - 1);
             mLogTable.EvictPrefixRows(dropCount);
             endRemoveRows();
-            if (!evictedAnchorKeys.empty() && mAnchors != nullptr)
+            if (!evictedAnchorKeys.empty())
             {
                 mAnchors->RemoveAnchors(evictedAnchorKeys);
             }
@@ -1992,7 +1273,7 @@ void LogModel::ReplaceLayout(loglib::ColumnLayout layout)
     // The row store is unchanged here.
     beginResetModel();
     mLogTable.SetLayout(std::move(layout));
-    mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
+    mLevelColumn.Forget();
     endResetModel();
 }
 
@@ -2017,7 +1298,7 @@ bool LogModel::MoveColumn(int srcIndex, int destIndex)
     }
     // Filters name their column by keys, so they need no change.
     mLogTable.MoveColumn(static_cast<size_t>(srcIndex), static_cast<size_t>(destIndex));
-    mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
+    mLevelColumn.Forget();
     endMoveColumns();
     return true;
 }
