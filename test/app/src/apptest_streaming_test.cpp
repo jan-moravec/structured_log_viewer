@@ -2217,8 +2217,8 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 4);
 
-        const auto key0 = model->AnchorKeyForRow(0);
-        const auto key2 = model->AnchorKeyForRow(2);
+        const auto key0 = model->Anchors().KeyOf(0);
+        const auto key2 = model->Anchors().KeyOf(2);
         QVERIFY(key0.has_value());
         QVERIFY(key2.has_value());
         anchors->SetAnchor(*key0, 0);
@@ -2716,15 +2716,15 @@ private slots:
         };
 
         model->AppendBatch(makeBatch(1, false));
-        QCOMPARE(model->FirstLevelColumnIndex(), ColumnByHeader(*model, QStringLiteral("level")));
+        QCOMPARE(model->LevelColumnInfo().Index(), ColumnByHeader(*model, QStringLiteral("level")));
 
         model->AppendBatch(makeBatch(3, true));
         QCOMPARE(ColumnByHeader(*model, QStringLiteral("timestamp")), 0);
         const int levelCol = ColumnByHeader(*model, QStringLiteral("level"));
         QCOMPARE(levelCol, 2);
         // Level icons and level styling read the row levels through this column.
-        QCOMPARE(model->FirstLevelColumnIndex(), levelCol);
-        const auto cachedCol = static_cast<size_t>(model->FirstLevelColumnIndex());
+        QCOMPARE(model->LevelColumnInfo().Index(), levelCol);
+        const auto cachedCol = static_cast<size_t>(model->LevelColumnInfo().Index());
         QVERIFY(model->Table().LevelAt(0, cachedCol) == std::optional{loglib::LogLevel::Error});
         QVERIFY(model->Table().LevelAt(3, cachedCol) == std::optional{loglib::LogLevel::Info});
 
@@ -2981,7 +2981,7 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
-        QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter installed on msg column");
+        QVERIFY2(HeaderShowsFilter(*model, msgCol), "precondition: filter installed on msg column");
 
         // Move `msg` past `category` (or vice versa). The filter
         // follows the column by its keys.
@@ -2995,9 +2995,9 @@ private slots:
         QVERIFY2(msgColAfter != src, "fixture sanity: msg must have actually moved sections");
 
         QVERIFY2(
-            model->HasFilterForColumn(msgColAfter), "funnel cache must follow the moved column to its new section index"
+            HeaderShowsFilter(*model, msgColAfter), "funnel cache must follow the moved column to its new section index"
         );
-        QVERIFY2(!model->HasFilterForColumn(src), "funnel must not be left stranded at the pre-move section");
+        QVERIFY2(!HeaderShowsFilter(*model, src), "funnel must not be left stranded at the pre-move section");
 
         const QVariant decoration = model->headerData(msgColAfter, Qt::Horizontal, Qt::DecorationRole);
         QVERIFY(decoration.canConvert<QIcon>());

@@ -106,7 +106,7 @@ void SeedAnchors(LogSession *session, int count)
     keys.reserve(static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i)
     {
-        const auto key = model->AnchorKeyForRow(i);
+        const auto key = model->Anchors().KeyOf(i);
         QVERIFY2(key.has_value(), "each seeded row must resolve an anchor key");
         keys.push_back(*key);
     }

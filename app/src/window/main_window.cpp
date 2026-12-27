@@ -188,7 +188,7 @@ void MainWindow::ConnectParts()
     {
         connect(mServices.theme, &ThemeControl::themeChanged, this, [this] {
             ApplyApplicationIcon(mServices.theme);
-            RefreshIcons();
+            mIcons->Refresh();
         });
     }
 }
@@ -298,7 +298,7 @@ void MainWindow::CreateToolbar()
 
     mIcons->Add(mUi->menuRecentSessions->menuAction(), this, QStringLiteral(":/icons/file-clock.svg"));
     mIcons->FollowDocks();
-    RefreshIcons();
+    mIcons->Refresh();
 }
 
 void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
@@ -499,15 +499,6 @@ void MainWindow::ShowShortcuts()
     ShowDialog(*mShortcutsDialog);
 }
 
-void MainWindow::RefreshIcons()
-{
-    for (const LogSession *const session : mTabs->Sessions())
-    {
-        session->Model()->RefreshHeaderIcons();
-    }
-    mIcons->Refresh();
-}
-
 void MainWindow::RestoreWindowChrome()
 {
     const auto [geometry, dockState] = remembered::LoadWindowChrome();
@@ -622,7 +613,7 @@ void MainWindow::changeEvent(QEvent *event)
         // These can arrive before the constructor has created the parts.
         if (mIcons != nullptr)
         {
-            RefreshIcons();
+            mIcons->Refresh();
         }
         break;
     default:

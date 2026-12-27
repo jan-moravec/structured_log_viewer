@@ -180,8 +180,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QCOMPARE(model->rowCount(), 3);
 
-        const auto key0 = model->AnchorKeyForRow(0);
-        const auto key2 = model->AnchorKeyForRow(2);
+        const auto key0 = model->Anchors().KeyOf(0);
+        const auto key2 = model->Anchors().KeyOf(2);
         QVERIFY(key0.has_value());
         QVERIFY(key2.has_value());
         anchors->SetAnchor(*key0, 2);
@@ -2291,7 +2291,7 @@ private slots:
         // return nullopt because the stored key didn't match the row.
         QVERIFY(wired->activeSession()->Anchors() != nullptr);
         QVERIFY(wired->activeSession()->Anchors()->Count() == 1);
-        const std::optional<std::uint8_t> slot = wired->activeSession()->Model()->AnchorSlotForRow(1);
+        const std::optional<std::uint8_t> slot = wired->activeSession()->Model()->Anchors().ColorOf(1);
         QVERIFY(slot.has_value());
         QCOMPARE(*slot, static_cast<std::uint8_t>(0));
 

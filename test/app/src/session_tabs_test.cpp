@@ -67,6 +67,8 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QHeaderView>
+#include <QIcon>
+#include <QImage>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -748,8 +750,8 @@ private slots:
         QCOMPARE(second->styleSheet(), first->styleSheet());
     }
 
-    /** The filter icon in a column header is cached per tab, so a palette change must reach background tabs too. */
-    static void TestPaletteChangeRefreshesHeaderIconsOfBackgroundTabs()
+    /** Each tab keeps the filter icon that it drew last, so it has to notice a new color, also in the background. */
+    static void TestPaletteChangeReachesHeaderIconsOfBackgroundTabs()
     {
         const QTemporaryDir temp;
         const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
@@ -764,12 +766,16 @@ private slots:
 
         const QPalette original = QApplication::palette();
         const QScopeGuard restore([&original] { QApplication::setPalette(original); });
-        const QSignalSpy spy(background, &QAbstractItemModel::headerDataChanged);
+        const auto icon = [background] {
+            return background->headerData(0, Qt::Horizontal, Qt::DecorationRole).value<QIcon>().pixmap(16).toImage();
+        };
+        const QImage before = icon();
+        QVERIFY(!before.isNull());
         QPalette palette = original;
         palette.setColor(QPalette::WindowText, QColor(255, 0, 0));
         QApplication::setPalette(palette);
         QCoreApplication::processEvents();
-        QVERIFY(spy.count() > 0);
+        QVERIFY(icon() != before);
     }
 
     static void TestAddNewTabInBackgroundKeepsActiveTab()
@@ -4008,7 +4014,7 @@ private slots:
             QVERIFY(!file->RowOrderProxy()->IsReversed());
             for (const int tab : {0, 1})
             {
-                QVERIFY(!window->Tabs()->SessionAt(tab)->Model()->ShowLevelIcons());
+                QVERIFY(!window->Tabs()->SessionAt(tab)->Model()->LevelColumnInfo().WantsIcons());
                 QCOMPARE(window->Tabs()->ViewAt(tab)->OverviewRail()->WidthMode(), OverviewRailWidthMode::Wide);
             }
         }
@@ -4025,7 +4031,10 @@ private slots:
         }
 
         windowA.Tabs()->AddTab();
-        QVERIFY2(!windowA.activeSession()->Model()->ShowLevelIcons(), "a new tab must start with the saved setting");
+        QVERIFY2(
+            !windowA.activeSession()->Model()->LevelColumnInfo().WantsIcons(),
+            "a new tab must start with the saved setting"
+        );
     }
 
     static void TestRetentionDoesNotTrimFiles()
@@ -4749,7 +4758,7 @@ private slots:
         auto *dock = window.findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         const auto anchorThirdRow = [&window, dock] {
-            const std::optional<AnchorManager::Key> key = window.activeSession()->Model()->AnchorKeyForRow(2);
+            const std::optional<AnchorManager::Key> key = window.activeSession()->Model()->Anchors().KeyOf(2);
             QVERIFY(key.has_value());
             window.activeSession()->Anchors()->SetAnchor(*key, 0);
             dock->RefreshForTest();
@@ -4780,7 +4789,7 @@ private slots:
         window.activeSession()->Loader()->OpenLiveTail(log);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
-        const std::optional<AnchorManager::Key> key = session->Model()->AnchorKeyForRow(2);
+        const std::optional<AnchorManager::Key> key = session->Model()->Anchors().KeyOf(2);
         QVERIFY(key.has_value());
         session->Anchors()->SetAnchor(*key, 0);
 

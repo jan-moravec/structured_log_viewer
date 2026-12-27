@@ -696,6 +696,11 @@ int ColumnByHeader(const LogModel &model, const QString &header)
     return -1;
 }
 
+bool HeaderShowsFilter(const LogModel &model, int column)
+{
+    return model.headerData(column, Qt::Horizontal, Qt::ToolTipRole).toString().contains(QStringLiteral("Filters:"));
+}
+
 loglib::StreamLineSource &BeginSyntheticStreamSession(LogModel &model)
 {
     auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("synthetic"));

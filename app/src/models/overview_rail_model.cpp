@@ -361,7 +361,7 @@ void OverviewRailModel::MarkAnchors(std::span<const std::size_t> logRows)
 {
     for (std::size_t proxyRow = 0; proxyRow < logRows.size(); ++proxyRow)
     {
-        const std::optional<uint8_t> slot = mSourceModel->AnchorSlotForRow(static_cast<int>(logRows[proxyRow]));
+        const std::optional<uint8_t> slot = mSourceModel->Anchors().ColorOf(static_cast<int>(logRows[proxyRow]));
         if (!slot.has_value())
         {
             continue;

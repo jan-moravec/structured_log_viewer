@@ -215,7 +215,7 @@ int HistogramModel::FirstAnchoredRowInBucketRange(std::size_t bucketBegin, std::
     for (const auto &entry : mAnchors->EntriesIncludingRuntimeOnly())
     {
         const AnchorManager::Key key{.locator = entry.pathKey, .lineId = entry.lineId};
-        const int row = mLogModel->SourceRowForAnchorKey(key);
+        const int row = mLogModel->Anchors().RowOf(key);
         if (row < 0)
         {
             continue;
@@ -439,7 +439,7 @@ void HistogramModel::AppendRange(int first, int last)
         // so the extra hashmap lookup is dwarfed by parse throughput.
         if (trackAnchors)
         {
-            const auto slot = mLogModel->AnchorSlotForRow(row);
+            const auto slot = mLogModel->Anchors().ColorOf(row);
             if (slot.has_value())
             {
                 const auto bucketOpt = mIndex.BucketOf(*ts);
@@ -657,7 +657,7 @@ std::optional<std::size_t> HistogramModel::UpdateAnchorSlotForKey(const AnchorMa
     {
         return std::nullopt;
     }
-    const int row = mLogModel->SourceRowForAnchorKey(key);
+    const int row = mLogModel->Anchors().RowOf(key);
     if (row < 0)
     {
         return std::nullopt;
@@ -709,7 +709,7 @@ void HistogramModel::OnAnchorChanged(const AnchorManager::Key &key)
     std::optional<std::size_t> targetBucket;
     if (mLogModel != nullptr && mTimeColumnIndex >= 0)
     {
-        const int row = mLogModel->SourceRowForAnchorKey(key);
+        const int row = mLogModel->Anchors().RowOf(key);
         if (row >= 0)
         {
             const auto ts = TimeStampForRow(row);
@@ -741,7 +741,7 @@ void HistogramModel::OnAnchorChanged(const AnchorManager::Key &key)
     for (const auto &entry : mAnchors->EntriesIncludingRuntimeOnly())
     {
         const AnchorManager::Key entryKey{.locator = entry.pathKey, .lineId = entry.lineId};
-        const int row = mLogModel->SourceRowForAnchorKey(entryKey);
+        const int row = mLogModel->Anchors().RowOf(entryKey);
         if (row < 0)
         {
             continue;

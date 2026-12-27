@@ -257,12 +257,12 @@ RecordDetailContent BuildRecordDetailContent(const LogModel &model, int sourceRo
     // Anchor snapshot captured on the content so a frozen copy
     // (snapshot window) keeps rendering after the source anchor is
     // edited or the row is evicted.
-    content.anchorColorIndex = model.AnchorSlotForRow(sourceRow);
+    content.anchorColorIndex = model.Anchors().ColorOf(sourceRow);
     if (content.anchorColorIndex.has_value())
     {
         // Present-but-empty optional == "anchored, no note" -- the
         // widget renders that as a plain "Anchored" subline.
-        content.anchorNote = model.AnchorNoteForRow(sourceRow).value_or(QString{});
+        content.anchorNote = model.Anchors().NoteOf(sourceRow).value_or(QString{});
     }
 
     content.valid = true;

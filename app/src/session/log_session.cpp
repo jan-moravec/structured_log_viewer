@@ -924,7 +924,7 @@ void LogSession::UpdateView()
     // again, its anchors would mark other lines.
     mView.anchors = mAnchors->Entries();
     std::erase_if(mView.anchors, [this](const loglib::AnchorEntry &entry) {
-        return mModel->IsStreamLocator(entry.pathKey);
+        return mModel->Anchors().IsStream(entry.pathKey);
     });
 }
 

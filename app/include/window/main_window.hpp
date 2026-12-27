@@ -155,7 +155,6 @@ private:
     void FillViewMenu();
     void ShowRegexTemplates();
     void ShowShortcuts();
-    void RefreshIcons();
     void ApplyWindowChrome(const QByteArray &geometry, const QByteArray &dockState);
 
     std::unique_ptr<Ui::MainWindow> mUi;

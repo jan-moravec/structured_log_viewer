@@ -150,13 +150,13 @@ void RecordDetailDock::InstallSourceSubscriptions()
                     return;
                 }
                 const int pinnedRow = mCurrentSourceIndex.row();
-                const auto pinnedKey = mModel->AnchorKeyForRow(pinnedRow);
+                const auto pinnedKey = mModel->Anchors().KeyOf(pinnedRow);
                 if (!pinnedKey.has_value() || *pinnedKey != changedKey)
                 {
                     return;
                 }
                 const bool wasAnchored = mWidget->Content().anchorColorIndex.has_value();
-                const bool nowAnchored = mModel->AnchorSlotForRow(pinnedRow).has_value();
+                const bool nowAnchored = mModel->Anchors().ColorOf(pinnedRow).has_value();
                 if (wasAnchored == nowAnchored)
                 {
                     return;
@@ -171,7 +171,7 @@ void RecordDetailDock::InstallSourceSubscriptions()
                     return;
                 }
                 const int pinnedRow = mCurrentSourceIndex.row();
-                const auto pinnedKey = mModel->AnchorKeyForRow(pinnedRow);
+                const auto pinnedKey = mModel->Anchors().KeyOf(pinnedRow);
                 if (pinnedKey.has_value() && *pinnedKey == changedKey)
                 {
                     RefreshFromModel();
@@ -244,7 +244,7 @@ void RecordDetailDock::SaveStateIntoBoundSession()
     // the saved numeric row to a different record.
     if (currentRow >= 0 && mModel != nullptr)
     {
-        if (const auto key = mModel->AnchorKeyForRow(currentRow); key.has_value())
+        if (const auto key = mModel->Anchors().KeyOf(currentRow); key.has_value())
         {
             pin.keyLocator = key->locator;
             pin.keyLineId = key->lineId;
@@ -273,7 +273,7 @@ void RecordDetailDock::RestoreStateFromSession(LogSession *session)
         AnchorManager::Key key;
         key.locator = pin.keyLocator;
         key.lineId = pin.keyLineId;
-        const int resolvedRow = mModel->SourceRowForAnchorKey(key);
+        const int resolvedRow = mModel->Anchors().RowOf(key);
         if (resolvedRow >= 0)
         {
             ShowSourceRow(resolvedRow);

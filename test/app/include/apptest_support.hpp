@@ -396,6 +396,9 @@ bool WaitForLineCount(LogModel &model, qsizetype target, std::chrono::millisecon
 // it survives theme overrides that suppress the header text.
 int ColumnByHeader(const LogModel &model, const QString &header);
 
+/** @brief Whether the tooltip of a column header lists filters. */
+bool HeaderShowsFilter(const LogModel &model, int column);
+
 // Arms @p model for a live-tail-style synthetic-batch session by
 // installing a no-producer `StreamLineSource` so subsequent
 // `LogLine`s constructed for synthetic batches have a valid

@@ -304,6 +304,21 @@ foreach(part IN LISTS WINDOW_PARTS)
     )
 endforeach()
 
+# The icons and the built-in themes, for the tests that look at them.
+qt_add_resources(ICON_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
+
+qt_add_executable(apptest_log_appearance src/log_appearance_test.cpp ${ICON_RESOURCES})
+target_link_libraries(
+    apptest_log_appearance
+    PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support
+)
+target_include_directories(apptest_log_appearance PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_log_appearance
+    COMMAND apptest_log_appearance
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_appearance>
+)
+
 qt_add_executable(apptest_dock_binding src/dock_binding_test.cpp)
 target_link_libraries(apptest_dock_binding PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_dock_binding PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
@@ -313,7 +328,7 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_dock_binding>
 )
 
-qt_add_executable(apptest_session_tabs src/session_tabs_test.cpp)
+qt_add_executable(apptest_session_tabs src/session_tabs_test.cpp ${ICON_RESOURCES})
 target_link_libraries(
     apptest_session_tabs
     PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support ZLIB::ZLIB

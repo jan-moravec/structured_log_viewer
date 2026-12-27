@@ -338,7 +338,7 @@ private slots:
 
         // Fixture's canonical `level` values promote the column to
         // `Type::Level`; cached mirror must agree.
-        const int expected = model.FirstLevelColumnIndex();
+        const int expected = model.LevelColumnInfo().Index();
         QVERIFY2(expected >= 0, "fixture must produce a Type::Level column");
         QCOMPARE(hm.LevelColumnIndex(), expected);
 
@@ -822,7 +822,7 @@ private slots:
 
         constexpr int TARGET_ROW = 5;
         constexpr std::uint8_t TARGET_SLOT = 3;
-        const auto key = model.AnchorKeyForRow(TARGET_ROW);
+        const auto key = model.Anchors().KeyOf(TARGET_ROW);
         QVERIFY2(key.has_value(), "AnchorKeyForRow(5) must resolve after streaming");
         QSignalSpy anchorSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
@@ -862,7 +862,7 @@ private slots:
 
         constexpr int TARGET_ROW = 5;
         constexpr std::uint8_t TARGET_SLOT = 3;
-        const auto key = model.AnchorKeyForRow(TARGET_ROW);
+        const auto key = model.Anchors().KeyOf(TARGET_ROW);
         QVERIFY(key.has_value());
         QSignalSpy addSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
@@ -906,7 +906,7 @@ private slots:
         // interior visual column.
         constexpr int TARGET_ROW = 60;
         constexpr std::uint8_t TARGET_SLOT = 2;
-        const auto key = model.AnchorKeyForRow(TARGET_ROW);
+        const auto key = model.Anchors().KeyOf(TARGET_ROW);
         QVERIFY(key.has_value());
         QSignalSpy anchorSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
@@ -955,7 +955,7 @@ private slots:
 
         constexpr int TARGET_ROW = 5;
         constexpr std::uint8_t TARGET_SLOT = 3;
-        const auto key = model.AnchorKeyForRow(TARGET_ROW);
+        const auto key = model.Anchors().KeyOf(TARGET_ROW);
         QVERIFY(key.has_value());
         QSignalSpy anchorBucketsSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
@@ -1013,7 +1013,7 @@ private slots:
         WaitForBucketsChanged(hm);
         hm.SetBucketSize(loglib::HistogramBucketSize::OneSecond);
 
-        const auto key = model.AnchorKeyForRow(5);
+        const auto key = model.Anchors().KeyOf(5);
         QVERIFY(key.has_value());
         QSignalSpy anchorBucketsSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, 0);
@@ -1059,7 +1059,7 @@ private slots:
         const QRect plotBefore = widget.PlotRectForTest();
         QVERIFY(plotBefore.height() > 0);
 
-        const auto key = model.AnchorKeyForRow(3);
+        const auto key = model.Anchors().KeyOf(3);
         QVERIFY(key.has_value());
         QSignalSpy anchorSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, 1);

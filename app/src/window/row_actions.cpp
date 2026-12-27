@@ -213,7 +213,7 @@ void RowActions::AppendAnchorEntries(QMenu *menu, int sourceRow)
     }
     QMenu *const anchorMenu = menu->addMenu(tr("Anchor"));
     LogTableView *const table = mView->TableView();
-    const std::optional<AnchorManager::Key> key = mSession->Model()->AnchorKeyForRow(sourceRow);
+    const std::optional<AnchorManager::Key> key = mSession->Model()->Anchors().KeyOf(sourceRow);
     const auto current = key.has_value() ? mSession->Anchors()->ColorFor(*key) : std::nullopt;
 
     // The shortcuts are not shown here, because Qt would then find two actions with the same shortcut.
@@ -259,7 +259,7 @@ void RowActions::EditCurrentNote()
         mSession->ShowStatus(tr("No row is currently selected."));
         return;
     }
-    if (const auto key = mSession->Model()->AnchorKeyForRow(sourceRow); key.has_value())
+    if (const auto key = mSession->Model()->Anchors().KeyOf(sourceRow); key.has_value())
     {
         EditNote(*key);
     }
@@ -308,7 +308,7 @@ void RowActions::EditNote(const AnchorManager::Key &key)
         }
         return;
     }
-    if ((key.locator.empty() || session->Model()->IsStreamLocator(key.locator)) && !note.trimmed().isEmpty())
+    if ((key.locator.empty() || session->Model()->Anchors().IsStream(key.locator)) && !note.trimmed().isEmpty())
     {
         session->ShowStatus(tr("Note stored for this session -- streaming anchors are not persisted across sessions."));
         return;

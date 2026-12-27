@@ -380,8 +380,8 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 3);
 
-        const auto key0 = model->AnchorKeyForRow(0);
-        const auto key1 = model->AnchorKeyForRow(1);
+        const auto key0 = model->Anchors().KeyOf(0);
+        const auto key1 = model->Anchors().KeyOf(1);
         QVERIFY(key0.has_value());
         QVERIFY(key1.has_value());
         anchors->SetAnchor(*key0, 0);
@@ -517,7 +517,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 1);
 
-        const auto key0 = model->AnchorKeyForRow(0);
+        const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 3);
         dock->RefreshForTest();
@@ -788,7 +788,7 @@ private slots:
         QCOMPARE(run.cancelled, false);
         QVERIFY(run.model != nullptr);
         run.model->SetShowLevelIcons(true);
-        QVERIFY(run.model->IsLevelIconModeActive());
+        QVERIFY(run.model->LevelColumnInfo().ShowsIcons());
 
         const int levelCol = ColumnByHeader(*run.model, QStringLiteral("level"));
         QVERIFY2(levelCol >= 0, "fixture must resolve a level column");
@@ -873,7 +873,7 @@ private slots:
         // centre sample"; the exact fallback colour is palette-
         // dependent so we don't pin it.
         run.model->SetShowLevelIcons(false);
-        QVERIFY(!run.model->IsLevelIconModeActive());
+        QVERIFY(!run.model->LevelColumnInfo().ShowsIcons());
         pix.fill(sentinel);
         {
             QPainter painter(&pix);
@@ -3293,14 +3293,14 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = needle.toStdString()}
         );
         QCoreApplication::processEvents();
-        QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter recorded on msg column");
+        QVERIFY2(HeaderShowsFilter(*model, msgCol), "precondition: filter recorded on msg column");
 
         model->Table().SetColumnHeader(static_cast<size_t>(msgCol), std::string("message"));
         model->NotifyColumnEdited(msgCol);
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            model->HasFilterForColumn(msgCol),
+            HeaderShowsFilter(*model, msgCol),
             "rename must not clear the per-column filter cache (keyed by section, not label)"
         );
 
@@ -3333,16 +3333,16 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m4"}
         );
         QCoreApplication::processEvents();
-        QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter installed on msg column");
+        QVERIFY2(HeaderShowsFilter(*model, msgCol), "precondition: filter installed on msg column");
 
         mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
         QCoreApplication::processEvents();
         // Hiding is a header-view concern; the filter cache stays.
-        QVERIFY2(model->HasFilterForColumn(msgCol), "hiding a column must not drop the per-column filter cache entry");
+        QVERIFY2(HeaderShowsFilter(*model, msgCol), "hiding a column must not drop the per-column filter cache entry");
 
         mWindow->activeSessionView()->SetColumnVisible(msgCol, true);
         QCoreApplication::processEvents();
-        QVERIFY2(model->HasFilterForColumn(msgCol), "re-showing the column must surface the same cache entry");
+        QVERIFY2(HeaderShowsFilter(*model, msgCol), "re-showing the column must surface the same cache entry");
 
         const QVariant decoration = model->headerData(msgCol, Qt::Horizontal, Qt::DecorationRole);
         QVERIFY(decoration.canConvert<QIcon>());
@@ -3787,7 +3787,7 @@ private slots:
         QVERIFY(mTheme->HasLevelColumnOverride());
         auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
-        QVERIFY(model->IsLevelIconModeActive());
+        QVERIFY(model->LevelColumnInfo().ShowsIcons());
 
         auto *editor = mWindow->findChild<PreferencesEditor *>();
         QVERIFY2(editor != nullptr, "MainWindow must own a PreferencesEditor");
@@ -3814,14 +3814,14 @@ private slots:
 
         checkbox->setChecked(false);
         QCoreApplication::processEvents();
-        QVERIFY2(!model->IsLevelIconModeActive(), "Untoggling the checkbox must live-preview icon mode OFF");
+        QVERIFY2(!model->LevelColumnInfo().ShowsIcons(), "Untoggling the checkbox must live-preview icon mode OFF");
 
         // X-close triggers `closeEvent` revert.
         editor->close();
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            model->IsLevelIconModeActive(),
+            model->LevelColumnInfo().ShowsIcons(),
             "Closing the dialog without Ok must revert the level-icons live preview to the initial state"
         );
         QVERIFY(TestSettings().ShowLevelIcons());

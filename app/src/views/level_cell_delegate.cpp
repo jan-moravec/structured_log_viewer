@@ -122,7 +122,7 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     // delegate, so install/detach order is just an optimisation.
     const LogModel *logModel = nullptr;
     const QModelIndex sourceIndex = MapToLogModelSource(index, &logModel);
-    if (logModel == nullptr || mTheme == nullptr || !sourceIndex.isValid() || !logModel->IsLevelIconModeActive())
+    if (logModel == nullptr || mTheme == nullptr || !sourceIndex.isValid() || !logModel->LevelColumnInfo().ShowsIcons())
     {
         LogCellDelegate::paint(painter, option, index);
         return;
@@ -221,7 +221,7 @@ QSize LevelCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QMod
     const QSize baseHint = LogCellDelegate::sizeHint(option, index);
 
     const LogModel *logModel = ResolveLogModel(index.model());
-    if (logModel == nullptr || !logModel->IsLevelIconModeActive())
+    if (logModel == nullptr || !logModel->LevelColumnInfo().ShowsIcons())
     {
         return baseHint;
     }

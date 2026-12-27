@@ -142,8 +142,12 @@ set(PROJECT_SOURCES
     include/models/bounded_batch_queue.hpp
     src/models/highlight_rule_set.cpp
     include/models/highlight_rule_set.hpp
+    src/models/header_appearance.cpp
+    include/models/header_appearance.hpp
     src/models/histogram_model.cpp
     include/models/histogram_model.hpp
+    src/models/level_column.cpp
+    include/models/level_column.hpp
     src/models/log_filter_model.cpp
     include/models/log_filter_model.hpp
     src/models/log_model.cpp
@@ -152,6 +156,10 @@ set(PROJECT_SOURCES
     include/models/overview_rail_model.hpp
     src/models/qt_streaming_log_sink.cpp
     include/models/qt_streaming_log_sink.hpp
+    src/models/row_anchors.cpp
+    include/models/row_anchors.hpp
+    src/models/row_appearance.cpp
+    include/models/row_appearance.hpp
     include/models/row_batch_receiver.hpp
     src/models/row_order_proxy_model.cpp
     include/models/row_order_proxy_model.hpp

@@ -29,8 +29,14 @@ public:
     /** @brief How long a test waits for something that happens on another thread. */
     static constexpr int TIMEOUT_MS = 60000;
 
-    LogSession session{TestSettings()};
-    LogSessionView view{&session};
+    /** @param theme Colors and icons for the rows. It must outlive the tab. */
+    explicit TestTab(ThemeControl *theme = nullptr)
+        : session(TestSettings(), theme), view(&session)
+    {
+    }
+
+    LogSession session;
+    LogSessionView view;
 
     /** @brief Writes lines of JSON to a file, opens it and waits for the rows. Returns whether that worked. */
     [[nodiscard]] bool Open(const QByteArray &lines, const QString &name = QStringLiteral("a.jsonl"))

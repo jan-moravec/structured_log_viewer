@@ -2733,15 +2733,13 @@ private slots:
         );
         QCoreApplication::processEvents();
         QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
-        QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter recorded on msg column");
+        QVERIFY2(HeaderShowsFilter(*model, msgCol), "precondition: filter recorded on msg column");
 
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
 
         QVERIFY2(mWindow->activeSession()->SimpleLeaves().empty(), "ClearAllFilters must drain mFilters");
-        QVERIFY2(
-            !model->HasFilterForColumn(msgCol), "ClearAllFilters must propagate into LogModel::HasFilterForColumn"
-        );
+        QVERIFY2(!HeaderShowsFilter(*model, msgCol), "ClearAllFilters must remove the filter from the header");
 
         const QVariant decoration = model->headerData(msgCol, Qt::Horizontal, Qt::DecorationRole);
         if (decoration.canConvert<QIcon>())
@@ -2807,9 +2805,8 @@ private slots:
     }
 
     // A palette flip must re-tint the funnel decoration. Pins
-    // the `RefreshHeaderIcons` call inside `RefreshThemedIcons`:
-    // without it, the cached pixmap would stay pinned to the
-    // pre-flip `WindowText` colour.
+    // that the header notices the new color, because it keeps
+    // the icon that it drew last.
     void TestHeaderFilterFunnelRetintsAfterPaletteChange()
     {
         const int levelCol = StreamFixtureForColumnTests();
@@ -2879,8 +2876,7 @@ private slots:
         const int redPixels = opaquePixelCount(redIcon, qRgb(255, 0, 0));
         QVERIFY2(redPixels > 0, "funnel must paint in the red WindowText colour after the first palette flip");
 
-        // Flip to blue. Without `RefreshHeaderIcons` the cached
-        // red pixmap would stay pinned and bluePixels would be 0.
+        // Flip to blue. The header must not show the red icon again.
         QPalette bluePalette = QApplication::palette();
         bluePalette.setColor(QPalette::Active, QPalette::WindowText, QColor(0, 0, 255));
         bluePalette.setColor(QPalette::Inactive, QPalette::WindowText, QColor(0, 0, 255));

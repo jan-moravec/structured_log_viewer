@@ -1315,7 +1315,7 @@ private slots:
 
         // Resolve through the model's helper to exercise the same
         // canonicalisation path production uses.
-        const auto key = model.AnchorKeyForRow(0);
+        const auto key = model.Anchors().KeyOf(0);
         QVERIFY(key.has_value());
         QCOMPARE(key->lineId, uint64_t{1});
 
@@ -1393,10 +1393,10 @@ private slots:
         view->AnchorSelection(/*colorIndex=*/3);
         QCoreApplication::processEvents();
 
-        const auto key0 = model->AnchorKeyForRow(0);
-        const auto key1 = model->AnchorKeyForRow(1);
-        const auto key2 = model->AnchorKeyForRow(2);
-        const auto key3 = model->AnchorKeyForRow(3);
+        const auto key0 = model->Anchors().KeyOf(0);
+        const auto key1 = model->Anchors().KeyOf(1);
+        const auto key2 = model->Anchors().KeyOf(2);
+        const auto key3 = model->Anchors().KeyOf(3);
         QVERIFY(key0.has_value());
         QVERIFY(key1.has_value());
         QVERIFY(key2.has_value());
@@ -1433,7 +1433,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 3);
 
-        const auto key1 = model->AnchorKeyForRow(1);
+        const auto key1 = model->Anchors().KeyOf(1);
         QVERIFY(key1.has_value());
         anchors->SetAnchor(*key1, 4);
         QCoreApplication::processEvents();
@@ -1587,8 +1587,8 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 4);
 
-        const auto key0 = model->AnchorKeyForRow(0);
-        const auto key2 = model->AnchorKeyForRow(2);
+        const auto key0 = model->Anchors().KeyOf(0);
+        const auto key2 = model->Anchors().KeyOf(2);
         QVERIFY(key0.has_value());
         QVERIFY(key2.has_value());
         anchors->SetAnchor(*key0, 0);
@@ -2013,7 +2013,7 @@ private slots:
         QCoreApplication::processEvents();
         model->EndStreaming(false);
 
-        const auto key0 = model->AnchorKeyForRow(0);
+        const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 1);
         QVERIFY(!anchors->Empty());
@@ -2042,7 +2042,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model.rowCount(), 4);
 
-        const auto key0 = model.AnchorKeyForRow(0);
+        const auto key0 = model.Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors.SetAnchor(*key0, 1);
         QCoreApplication::processEvents();
@@ -2093,9 +2093,9 @@ private slots:
         QCOMPARE(model.rowCount(), 4);
 
         // Anchor lineIds 1 (evicted), 3 (evicted), 4 (survives).
-        const auto keyL1 = model.AnchorKeyForRow(0);
-        const auto keyL3 = model.AnchorKeyForRow(2);
-        const auto keyL4 = model.AnchorKeyForRow(3);
+        const auto keyL1 = model.Anchors().KeyOf(0);
+        const auto keyL3 = model.Anchors().KeyOf(2);
+        const auto keyL4 = model.Anchors().KeyOf(3);
         QVERIFY(keyL1.has_value());
         QVERIFY(keyL3.has_value());
         QVERIFY(keyL4.has_value());
@@ -2142,9 +2142,9 @@ private slots:
 
         // Three anchors so the surviving-selection check is
         // non-trivial.
-        const auto key0 = model->AnchorKeyForRow(0);
-        const auto key1 = model->AnchorKeyForRow(1);
-        const auto key2 = model->AnchorKeyForRow(2);
+        const auto key0 = model->Anchors().KeyOf(0);
+        const auto key1 = model->Anchors().KeyOf(1);
+        const auto key2 = model->Anchors().KeyOf(2);
         QVERIFY(key0.has_value());
         QVERIFY(key1.has_value());
         QVERIFY(key2.has_value());
@@ -2205,7 +2205,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 3);
 
-        const auto key0 = model->AnchorKeyForRow(0);
+        const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 2);
         dock->RefreshForTest();
@@ -2255,7 +2255,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 2);
 
-        const auto key0 = model->AnchorKeyForRow(0);
+        const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 4);
         anchors->SetAnchorNote(*key0, std::string{"customer 12345"});
@@ -2318,7 +2318,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 2);
 
-        const auto key0 = model->AnchorKeyForRow(0);
+        const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 2);
         anchors->SetAnchorNote(*key0, std::string{"anchor-tag-42"});
@@ -2399,7 +2399,7 @@ private slots:
         dock->show();
         emit dock->visibilityChanged(true);
 
-        const auto key0 = model->AnchorKeyForRow(0);
+        const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 2);
         dock->RefreshForTest();
@@ -2999,7 +2999,7 @@ private slots:
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 1, true));
         QCoreApplication::processEvents();
 
-        const auto key0 = model->AnchorKeyForRow(0);
+        const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 1);
         // Anchor note deliberately carries markup-shaped characters
@@ -3072,7 +3072,7 @@ private slots:
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 1, true));
         QCoreApplication::processEvents();
 
-        const auto key0 = model->AnchorKeyForRow(0);
+        const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 1);
         // No `<` in this note: pre-fix, Qt's `mightBeRichText`
@@ -3187,7 +3187,7 @@ private slots:
         // `IsVisibleForRefresh()` gate passes on offscreen QPA.
         emit dock->visibilityChanged(true);
 
-        const auto key0 = model->AnchorKeyForRow(0);
+        const auto key0 = model->Anchors().KeyOf(0);
         QVERIFY(key0.has_value());
         anchors->SetAnchor(*key0, 3);
         // Pin the anchored row and verify the initial "anchored,

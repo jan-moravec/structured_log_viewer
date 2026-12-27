@@ -7,6 +7,10 @@
 #pragma once
 
 #include "models/anchor_manager.hpp"
+#include "models/header_appearance.hpp"
+#include "models/level_column.hpp"
+#include "models/row_anchors.hpp"
+#include "models/row_appearance.hpp"
 #include "models/row_batch_receiver.hpp"
 
 #include <loglib/config/format_spec.hpp>
@@ -23,7 +27,6 @@
 
 #include <QAbstractTableModel>
 #include <QFuture>
-#include <QIcon>
 #include <QStringList>
 
 #include <cstddef>
@@ -129,44 +132,11 @@ public:
     /** @brief The zone the model shows times in. */
     [[nodiscard]] const loglib::TimeZoneContext &TimeZone() const noexcept;
 
-    /**
-     * @brief The key of a row for AnchorManager, or nullopt if the row does not exist.
-     *
-     * The locator is empty for a source without a path. Painting calls this, so it does not throw. It gives nullopt if
-     * memory runs out. The locators are worked out when a source is added.
-     */
-    [[nodiscard]] std::optional<AnchorManager::Key> AnchorKeyForRow(int row) const noexcept;
+    /** @brief Translates between the rows of the model and the keys of anchors. */
+    [[nodiscard]] const RowAnchors &Anchors() const noexcept;
 
-    /** @brief The first row with this key, or -1 if it is not loaded. It looks at every row. */
-    [[nodiscard]] int SourceRowForAnchorKey(const AnchorManager::Key &key) const noexcept;
-
-    /**
-     * @brief The number of the anchored line as people count it, from one.
-     *
-     * It works for a line that is not loaded, or not loaded yet, and then takes it for a line of a file.
-     */
-    [[nodiscard]] uint64_t LineNumberForAnchor(std::string_view locator, uint64_t lineId) const noexcept;
-
-    /**
-     * @brief Whether the rows of this locator come from a stream, such as a live tail.
-     *
-     * The line ids of a stream count from where it started, so they mean nothing once the stream is closed.
-     */
-    [[nodiscard]] bool IsStreamLocator(std::string_view locator) const noexcept;
-
-    /**
-     * @brief The palette slot of the anchor on a row, or nullopt if the row has none. It costs almost nothing while
-     * there are no anchors.
-     */
-    [[nodiscard]] std::optional<uint8_t> AnchorSlotForRow(int row) const noexcept;
-
-    /**
-     * @brief The note of the anchor on a row, or nullopt if the row has no anchor.
-     *
-     * An anchor without a note gives an empty string. Painting calls this for tooltips, so it does not throw. It gives
-     * nullopt if memory runs out.
-     */
-    [[nodiscard]] std::optional<QString> AnchorNoteForRow(int row) const noexcept;
+    /** @brief Tells which column has the level, and whether it shows icons. */
+    [[nodiscard]] const LevelColumn &LevelColumnInfo() const noexcept;
 
     /**
      * @brief Stops the parse and empties the model.
@@ -363,12 +333,6 @@ public:
      */
     void SetColumnFilterDetails(std::vector<QStringList> perColumnTitles);
 
-    /** @brief Whether the column has an active filter. */
-    [[nodiscard]] bool HasFilterForColumn(int section) const noexcept;
-
-    /** @brief Draws the filter icons again. Call it after the theme changed. */
-    void RefreshHeaderIcons();
-
     /**
      * @brief Works out again how well the values of every column fit its type.
      *
@@ -403,25 +367,11 @@ public:
      */
     [[nodiscard]] static bool IsStyleOnlyRoleChange(const QList<int> &roles) noexcept;
 
-    /** @brief The first Level column, or -1 if there is none. */
-    [[nodiscard]] int FirstLevelColumnIndex() const noexcept;
-
     /**
      * @brief Sets whether the level column shows icons instead of text. It has an effect only if the theme has such
      * icons.
      */
     void SetShowLevelIcons(bool show);
-
-    /** @brief The user preference alone. IsLevelIconModeActive tells whether the theme supports it as well. */
-    [[nodiscard]] bool ShowLevelIcons() const noexcept
-    {
-        return mShowLevelIcons;
-    }
-
-    /**
-     * @brief Whether the level column is shown as icons now, which takes both the preference and a theme with icons.
-     */
-    [[nodiscard]] bool IsLevelIconModeActive() const noexcept;
 
 signals:
     /** @brief A batch brought parse errors. The count is that of all errors so far. */
@@ -466,21 +416,6 @@ private:
      * @brief Checks whether the rows from firstNewRow to before endNewRow continue in the order of their timestamps.
      */
     void UpdateTimestampMonotonicity(int firstNewRow, int endNewRow);
-
-    /** @brief The level of a row, or nullopt if there is no Level column or the value is not a known level. */
-    [[nodiscard]] std::optional<loglib::LogLevel> LevelForRow(int row) const noexcept;
-
-    /**
-     * @brief Like LevelForRow, but a value that is not a known level gives Unknown, so that it gets an icon. A missing
-     * value still gives nullopt.
-     */
-    [[nodiscard]] std::optional<loglib::LogLevel> DisplayLevelForRow(int row) const noexcept;
-
-    /** @brief Looks for the first Level column. Gives LEVEL_COLUMN_NONE if there is none. */
-    [[nodiscard]] int ComputeFirstLevelColumnIndex() const noexcept;
-
-    static constexpr int LEVEL_COLUMN_UNCACHED = -2;
-    static constexpr int LEVEL_COLUMN_NONE = -1;
 
     loglib::LogTable mLogTable;
     QtStreamingLogSink *mSink = nullptr;
@@ -556,74 +491,20 @@ private:
     /** @brief The health of each column. Empty until RefreshColumnHealth runs. */
     std::vector<loglib::ColumnTypeHealth> mColumnHealth;
 
-    /** @brief The titles of the active filters of each column. */
-    std::vector<QStringList> mColumnFilterDetails;
-
-    /** @brief The filter icon, drawn when it is first needed. */
-    mutable QIcon mFunnelIconCache;
-
-    /** @brief Whether drawing the filter icon was tried, so a missing resource is not looked up for every paint. */
-    mutable bool mFunnelIconAttempted = false;
-
-    /**
-     * @brief The first Level column, or LEVEL_COLUMN_UNCACHED if it has to be looked up. Every change of the columns
-     * sets it back.
-     */
-    mutable int mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
-
-    /** @brief The preference to show level icons. */
-    bool mShowLevelIcons = true;
-
-    /** @brief The colors and icons, or null for a model without them. */
-    ThemeControl *mTheme = nullptr;
-
     /** @brief The marked rows, or null for a model without them. */
     AnchorManager *mAnchors = nullptr;
 
-    /** @brief The highlight rules, or null for a model without them. */
-    HighlightRuleSet *mHighlights = nullptr;
-
-    /** @brief Announces new colors and fonts for all rows, after the highlights changed. */
-    void RefreshAllHighlightRows();
-
-    /** @brief Announces new colors and a new tooltip for the rows with this key. */
-    void RefreshRowsForAnchor(const AnchorManager::Key &key);
-
-    /** @brief Announces a new tooltip for the rows with this key, after a note changed. */
-    void RefreshTooltipRowsForAnchor(const AnchorManager::Key &key);
+    // These read the table, so they come after it.
+    RowAnchors mRowAnchors;
+    LevelColumn mLevelColumn;
+    RowAppearance mRowAppearance;
+    HeaderAppearance mHeaderAppearance;
 
     /** @brief Announces the given roles for the rows with this key. */
-    void EmitRolesForAnchorKey(const AnchorManager::Key &key, const QList<int> &roles);
+    void AnnounceRowsOf(const AnchorManager::Key &key, const QList<int> &roles);
 
-    /**
-     * @brief The anchors on the first dropCount rows.
-     *
-     * Collect them before the rows are removed, but remove the anchors afterwards. Their signal makes listeners read
-     * the model, which must not still have the rows then.
-     */
-    [[nodiscard]] std::vector<AnchorManager::Key> CollectAnchorKeysInPrefix(int dropCount) const;
-
-    /** @brief Announces new colors for all rows, after many anchors changed. */
-    void RefreshAllAnchorRows();
-
-    /**
-     * @brief Works out the locator of every source that is new. Call it after a source was added, so that painting does
-     * not have to.
-     */
-    void PrewarmCanonicalLocatorCache();
-
-    /**
-     * @brief Like AnchorKeyForRow, but without copying the locator, for scans over many rows.
-     *
-     * The locator points into the cache, so use the key before the sources of the model change.
-     */
-    [[nodiscard]] std::optional<AnchorManager::KeyView> AnchorKeyViewForRow(int row) const noexcept;
-
-    /**
-     * @brief The locator of each source. It is emptied when the table is, because a new source could get the address of
-     * an old one.
-     */
-    mutable std::unordered_map<const loglib::LineSource *, std::string> mCanonicalLocatorCache;
+    /** @brief Announces the given roles for all cells. */
+    void AnnounceAllRows(const QList<int> &roles);
 };
 
 Q_DECLARE_METATYPE(StreamingResult)

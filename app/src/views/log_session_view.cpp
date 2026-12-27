@@ -562,8 +562,8 @@ void LogSessionView::UpdateLevelColumn()
     // Detach in text mode (don't just rely on the delegate's
     // self-gate) so text-mode paints skip the proxy-chain walk
     // inside the delegate.
-    const bool iconMode = model->IsLevelIconModeActive();
-    const int newColumn = iconMode ? model->FirstLevelColumnIndex() : -1;
+    const bool iconMode = model->LevelColumnInfo().ShowsIcons();
+    const int newColumn = iconMode ? model->LevelColumnInfo().Index() : -1;
 
     // Detach from the previous column when the level column has
     // moved -- otherwise the delegate would suppress text on the
@@ -988,7 +988,7 @@ void LogSessionView::JumpToAnchor(bool forward)
     for (const auto &entry : anchorEntries)
     {
         const AnchorManager::Key key{.locator = entry.pathKey, .lineId = entry.lineId};
-        const int sourceRow = model->SourceRowForAnchorKey(key);
+        const int sourceRow = model->Anchors().RowOf(key);
         if (sourceRow < 0)
         {
             // Anchor outlived its row.

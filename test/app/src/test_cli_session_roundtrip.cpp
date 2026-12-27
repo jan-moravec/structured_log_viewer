@@ -394,7 +394,7 @@ private slots:
         QCOMPARE(loaded.view.anchors.size(), static_cast<std::size_t>(1));
         QVERIFY(mWindow->activeSession()->Anchors() != nullptr);
         QCOMPARE(mWindow->activeSession()->Anchors()->Count(), 1);
-        QVERIFY(model->AnchorSlotForRow(1).has_value());
+        QVERIFY(model->Anchors().ColorOf(1).has_value());
     }
 
 private:

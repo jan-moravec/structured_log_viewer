@@ -96,7 +96,7 @@ QString NameOf(const SessionPresentationSnapshot &snapshot)
 QString TabTitle(const LogSession &session, const SessionPresentationSnapshot &snapshot)
 {
     QString title = NameOf(snapshot);
-    const auto *const mark = std::ranges::find_if(OPERATION_MARKS, [&snapshot](const OperationMark &candidate) {
+    const auto mark = std::ranges::find_if(OPERATION_MARKS, [&snapshot](const OperationMark &candidate) {
         return (snapshot.operations & static_cast<std::uint32_t>(candidate.state)) != 0;
     });
     if (mark != OPERATION_MARKS.end())

@@ -521,7 +521,7 @@ private slots:
         // Anchor row 8; the source model's canonical locator is
         // the temp file path. The proxy chain preserves row 8 as
         // proxy row 8 (no sort / filter installed).
-        const auto keyOpt = model.AnchorKeyForRow(8);
+        const auto keyOpt = model.Anchors().KeyOf(8);
         QVERIFY2(keyOpt.has_value(), "row 8 must have an anchor key after streaming");
         if (!keyOpt.has_value())
         {

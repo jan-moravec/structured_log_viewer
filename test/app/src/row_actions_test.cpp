@@ -70,7 +70,7 @@ private:
 
     [[nodiscard]] AnchorManager::Key Key(int row) const
     {
-        return mTab->Model()->AnchorKeyForRow(row).value();
+        return mTab->Model()->Anchors().KeyOf(row).value();
     }
 
     [[nodiscard]] std::string Note(int row) const

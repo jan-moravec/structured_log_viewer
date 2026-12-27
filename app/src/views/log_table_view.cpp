@@ -945,7 +945,7 @@ std::vector<AnchorManager::Key> LogTableView::AnchorKeysForSelection() const
         {
             continue;
         }
-        if (auto key = logModel->AnchorKeyForRow(sourceIndex.row()); key.has_value())
+        if (auto key = logModel->Anchors().KeyOf(sourceIndex.row()); key.has_value())
         {
             out.push_back(std::move(*key));
         }
