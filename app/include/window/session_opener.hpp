@@ -89,7 +89,7 @@ public:
     /** @brief Listens on a port that the user enters. */
     void ChooseNetworkStream();
 
-    /** @param maxQueueBytes The size of the buffer for lines that were not read yet. Has a default. */
+    /** @brief Listens on a port. The size of the buffer for lines that were not read yet has a default. */
     void OpenNetworkStream(
         const NetworkStreamDialog::Config &stream, std::optional<std::size_t> maxQueueBytes = std::nullopt
     );

@@ -1,47 +1,35 @@
 # Session tabs
 
-This note describes how multi-tab windows own sessions, bind shared docks, load
-and export logs, and close tabs. `MainWindow` is the `QMainWindow` host for
-chrome, dialogs, and menus. The models and the workers of a tab belong to its
-`LogSession`.
+This note describes how a window with several tabs owns its sessions, connects
+its docks and menus to the selected one, loads and exports logs, and closes tabs.
+`MainWindow` creates the parts of a window and connects them. The models and the
+workers of a tab belong to its `LogSession`.
 
 ## Tab ownership
 
-Each window holds an ordered `WindowTab` record per page of the central tab
-widget. A record stores:
+`SessionTabs` is the tab widget of a window. Each page is a `LogSessionView`, and
+each view shows the `LogSession` of its tab. `SessionTabs` owns both. A session
+has a `SessionInstanceId`, which names it while the program runs. It is not the
+id under which the session is saved.
 
-- a stable `SessionInstanceId` (process-local, independent of persistence UUID)
-- non-owning pointers to that tab's `LogSession` and `LogSessionView`
-- last-focus widget
-- persistent signal connections for that tab
+No other class keeps a list of the tabs or a pointer to the selected session for
+longer than it is selected. `ActiveSession` and `ActiveView` give the selected
+tab, and `Sessions` gives all of them.
 
-Sessions are parented to the window. Views are parented to the tab widget.
-`MainWindow::mSession` / `mSessionView` and the model aliases (`mModel`,
-`mAnchors`, and so on) always name the **selected** tab. They are display
-aliases, not operation ownership.
+A window always has at least one tab. The tab bar is hidden while the only tab is
+empty.
 
-A window always has at least one record, so the aliases stay valid.
-`UpdateTabStripVisibility` hides the tab bar while the only tab is blank; the
-session and view behind it exist as usual.
-
-`HostedSession(id)` finds the session of a tab, or nothing once the tab is
-closed.
+`tabAdded` is emitted for a new tab before it is selected, and `tabRemoving`
+before a session is destroyed.
 
 ## Tab-switch ordering
 
-`OnActiveTabChanged` runs this sequence:
-
-1. Ignore suppressed, invalid, or same-session notifications.
-1. Record the outgoing view's last-focus widget when focus still lives in that
-   view.
-1. Drop selected-tab scoped connections.
-1. Point aliases at the incoming session and view.
-1. Reinstall selected-tab scoped connections.
-1. Bind shared docks to the incoming `SessionBindContext` (each dock saves
-   outgoing widget state during `Bind`).
-1. Refresh window chrome from the incoming session (title, status, menus,
-   toolbar, column visibility).
-1. Restore focus and apply any queued presentation for the incoming tab.
+1. `SessionTabs` restores the focus of the new tab and emits `activeTabChanged`.
+1. `MainWindow::BindParts` calls `Bind` on every part that shows the selected
+   tab: the status bar, the docks, the menus and the dialogs. Each part drops its
+   connections to the old session and shows the state of the new one.
+1. The window updates its title and actions.
+1. It shows the messages that arrived while the tab was in the background.
 
 Tab switching does not reset models, reload sources, or rebuild
 `LogFilterModel` accepted-row maps. Hidden docks subscribe to the new sources
@@ -83,15 +71,16 @@ A file that fails or is cancelled does not stop the ones after it.
 source. It stops both workers first, because they use the rows.
 
 Status messages, errors and warnings of a tab that is not selected are kept in
-its session. `ApplyPendingPresentation` shows them when the tab is selected.
+its session. `MainWindow::ShowPendingMessages` shows them when the tab is
+selected.
 
 `ProgressPresenter` follows all loaders and exporters of the window. A tab with
 a running operation shows a strip with a Cancel button and its rows are
 disabled. The selected tab also gets a dialog if the operation takes longer than
 a moment.
 
-`SaveSessionsForRestart` saves all sessions of the window without selecting
-their tabs. A session that is still loading is saved with all of its files.
+`SessionArchive::SaveForRestart` saves all sessions of the window without
+selecting their tabs. A session that is still loading is saved with all of its files.
 
 ## Session state and shell controls
 
@@ -99,33 +88,31 @@ their tabs. A session that is still loading is saved with all of its files.
 source status and a rotation, and it adapts the filter when a column arrives or
 moves. This works the same in every tab, selected or not.
 
-The window changes a session only through its functions, and never because of a
-model signal. It follows the signals of the session and shows the new state:
+The parts of a window change a session only through its functions, and never
+because of a model signal. They follow the signals of the session and show the
+new state:
 
 - `presentationChanged` for the title of the tab, the toolbar and the status bar
 - `errorsReported` for the parse errors dock
 - `statusMessage` for the status bar
-- `configurationApplied` for the column widths and a warning about filters that
-  do not fit the columns
-- `filtersDirtyChanged` for the mark of unsaved changes
-- `filtersChanged` for the Filters menu
+- `failed` for a message box
+- `configurationApplied` for the column widths and the highlight rules dialog
+- `filtersChanged` for the Filters menu and the filter icons in the header
 - `findMatchesOutdated` for the find bar
 - `rotationFlashChanged` for the status bar
 - `firstLiveRowsArrived` for the column widths
 
-`filtersChanged`, `findMatchesOutdated` and `rotationFlashChanged` matter only
-for the selected tab, so `InstallActiveSessionConnections` connects them. The
-others are connected for every tab, together with the signals of the loader and
-the exporter.
+A part of the selected tab connects them in `Bind`. What every tab needs, such as
+messages and column widths, is connected when the tab is added.
 
 Pause, Follow newest and the configuration actions exist once per window.
-`UpdateStreamToolbarVisibility` and `SyncConfigurationUi` derive them from the
-selected session. No code switches them on or off directly.
+`StreamControls` and `MainWindow::UpdateActions` derive them from the selected
+session. No code switches them on or off directly.
 
 ## Close ordering
 
-`PrepareSessionClose` is the single close-decision entry for Close Tab, Close
-Window, quit, New Session, and destructive open:
+`SessionArchive::PrepareClose` decides what happens to a session for Close Tab,
+Close Window, quit, New Session, and an open that replaces the log:
 
 1. If the Highlight Rules editor is bound to the closing session, capture its
    buffer into that session's draft.
@@ -134,9 +121,9 @@ Window, quit, New Session, and destructive open:
 1. `Silent` proceeds. `Autosave` writes that session's snapshot without
    activating it; failure vetoes close. `Prompt` offers Save / Discard / Cancel
    (no Session Bundle export). Cancel leaves workers running.
-1. Save or Discard then cancels that session's workers and waits for them.
-1. Persistent connections disconnect and the tab leaves `mTabs` before models
-   are destroyed. Sibling tabs keep their workers, views, and connections.
+1. After Save or Discard, `SessionTabs::RemoveTab` announces the tab with
+   `tabRemoving` and takes it out. Then it cancels the workers of the session,
+   waits for them and destroys the models. The other tabs are not affected.
 1. Closing the last tab uses the same decision model and then resets the tab in
    place, as New Session does. The window stays open.
 

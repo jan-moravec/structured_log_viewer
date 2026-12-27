@@ -17,7 +17,7 @@ class RecentSessionsMenu : public QObject
     Q_OBJECT
 
 public:
-    /** @param history Null if the program keeps no history. The menu says so. */
+    /** @brief The history is null if the program keeps none. The menu then says so. */
     RecentSessionsMenu(QMenu *menu, SessionHistoryManager *history);
 
 signals:
