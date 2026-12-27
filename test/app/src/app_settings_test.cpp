@@ -46,6 +46,7 @@ private slots:
         QVERIFY(!settings.HighContrastLevels());
         QVERIFY(settings.ShowOverviewRail());
         QCOMPARE(settings.OverviewRailWidth(), OverviewRailWidthMode::Medium);
+        QCOMPARE(settings.LogFont(), LogFontChoice{});
         QVERIFY(settings.AutoDetectRotatedHistory());
         QVERIFY(settings.RestoreLastSession());
         QVERIFY(settings.ListenAgainAtStart());
@@ -63,6 +64,8 @@ private slots:
         before.SetHighContrastLevels(true);
         before.SetShowOverviewRail(false);
         before.SetOverviewRailWidth(OverviewRailWidthMode::Wide);
+        const LogFontChoice font{.kind = LogFontKind::Custom, .family = QStringLiteral("Fira Code"), .pointSize = 14};
+        before.SetLogFont(font);
         before.SetAutoDetectRotatedHistory(false);
         before.SetRestoreLastSession(false);
         before.SetListenAgainAtStart(false);
@@ -77,6 +80,7 @@ private slots:
         QVERIFY(after.HighContrastLevels());
         QVERIFY(!after.ShowOverviewRail());
         QCOMPARE(after.OverviewRailWidth(), OverviewRailWidthMode::Wide);
+        QCOMPARE(after.LogFont(), font);
         QVERIFY(!after.AutoDetectRotatedHistory());
         QVERIFY(!after.RestoreLastSession());
         QVERIFY(!after.ListenAgainAtStart());
@@ -119,11 +123,15 @@ private slots:
         saved.setValue(QStringLiteral("streaming/retentionLines"), QStringLiteral("many"));
         saved.setValue(QStringLiteral("ui/overviewRailWidth"), QStringLiteral("huge"));
         saved.setValue(QStringLiteral("recentSessions/maxEntries"), QStringLiteral("some"));
+        // A custom font without a name.
+        saved.setValue(QStringLiteral("ui/logFont"), QStringLiteral("custom"));
+        saved.setValue(QStringLiteral("ui/logFontSize"), 500);
 
         const AppSettings settings;
         QCOMPARE(settings.RetentionLines(), loglib::DEFAULT_RETENTION_LINES);
         QCOMPARE(settings.OverviewRailWidth(), OverviewRailWidthMode::Medium);
         QCOMPARE(settings.MaxRecentSessions(), AppSettings::DEFAULT_MAX_RECENT_SESSIONS);
+        QCOMPARE(settings.LogFont(), LogFontChoice{});
     }
 
     static void TestNumbersStayInTheirRange()
@@ -137,6 +145,13 @@ private slots:
         QCOMPARE(settings.MaxRecentSessions(), AppSettings::LOWEST_MAX_RECENT_SESSIONS);
         settings.SetMaxRecentSessions(AppSettings::HIGHEST_MAX_RECENT_SESSIONS + 1);
         QCOMPARE(settings.MaxRecentSessions(), AppSettings::HIGHEST_MAX_RECENT_SESSIONS);
+        LogFontChoice font;
+        font.pointSize = AppSettings::LOWEST_LOG_FONT_SIZE - 1;
+        settings.SetLogFont(font);
+        QCOMPARE(settings.LogFont().pointSize, AppSettings::LOWEST_LOG_FONT_SIZE);
+        font.pointSize = AppSettings::HIGHEST_LOG_FONT_SIZE + 1;
+        settings.SetLogFont(font);
+        QCOMPARE(settings.LogFont().pointSize, AppSettings::HIGHEST_LOG_FONT_SIZE);
     }
 
     static void TestOnlyAChangeIsReported()

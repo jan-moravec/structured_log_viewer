@@ -15,6 +15,9 @@ constexpr char KEY_FILE_NEWEST_FIRST[] = "static/newestFirst";
 constexpr char KEY_THEME[] = "theme/active";
 constexpr char KEY_SHOW_LEVEL_ICONS[] = "ui/showLevelIcons";
 constexpr char KEY_HIGH_CONTRAST_LEVELS[] = "ui/highContrastLevels";
+constexpr char KEY_LOG_FONT[] = "ui/logFont";
+constexpr char KEY_LOG_FONT_FAMILY[] = "ui/logFontFamily";
+constexpr char KEY_LOG_FONT_SIZE[] = "ui/logFontSize";
 constexpr char KEY_SHOW_OVERVIEW_RAIL[] = "ui/showOverviewRail";
 constexpr char KEY_OVERVIEW_RAIL_WIDTH[] = "ui/overviewRailWidth";
 constexpr char KEY_AUTO_DETECT_ROTATED_HISTORY[] = "ui/autoDetectRotatedHistory";
@@ -28,6 +31,15 @@ constexpr std::array<std::pair<OverviewRailWidthMode, const char *>, 3> RAIL_WID
         {OverviewRailWidthMode::Narrow, "narrow"},
         {OverviewRailWidthMode::Medium, "medium"},
         {OverviewRailWidthMode::Wide, "wide"},
+    },
+};
+
+/** The saved names of the kinds of log font. */
+constexpr std::array<std::pair<LogFontKind, const char *>, 3> LOG_FONT_NAMES{
+    {
+        {LogFontKind::Default, "default"},
+        {LogFontKind::Interface, "interface"},
+        {LogFontKind::Custom, "custom"},
     },
 };
 
@@ -149,6 +161,61 @@ void AppSettings::SetHighContrastLevels(bool highContrast)
     }
     Write(KEY_HIGH_CONTRAST_LEVELS, highContrast);
     emit highContrastLevelsChanged(highContrast);
+}
+
+LogFontChoice AppSettings::LogFont() const
+{
+    const QSettings settings;
+    LogFontChoice choice;
+    const QString saved = settings.value(QLatin1String(KEY_LOG_FONT)).toString();
+    for (const auto &[kind, name] : LOG_FONT_NAMES)
+    {
+        if (saved.compare(QLatin1String(name), Qt::CaseInsensitive) == 0)
+        {
+            choice.kind = kind;
+        }
+    }
+    if (choice.kind == LogFontKind::Custom)
+    {
+        choice.family = settings.value(QLatin1String(KEY_LOG_FONT_FAMILY)).toString();
+        if (choice.family.isEmpty())
+        {
+            choice.kind = LogFontKind::Default;
+        }
+    }
+    const int size = settings.value(QLatin1String(KEY_LOG_FONT_SIZE)).toInt();
+    if (size >= LOWEST_LOG_FONT_SIZE && size <= HIGHEST_LOG_FONT_SIZE)
+    {
+        choice.pointSize = size;
+    }
+    return choice;
+}
+
+void AppSettings::SetLogFont(const LogFontChoice &choice)
+{
+    LogFontChoice allowed = choice;
+    if (allowed.kind != LogFontKind::Custom)
+    {
+        allowed.family.clear();
+    }
+    if (allowed.pointSize != 0)
+    {
+        allowed.pointSize = std::clamp(allowed.pointSize, LOWEST_LOG_FONT_SIZE, HIGHEST_LOG_FONT_SIZE);
+    }
+    if (allowed == LogFont())
+    {
+        return;
+    }
+    for (const auto &[kind, name] : LOG_FONT_NAMES)
+    {
+        if (kind == allowed.kind)
+        {
+            Write(KEY_LOG_FONT, QLatin1String(name));
+        }
+    }
+    Write(KEY_LOG_FONT_FAMILY, allowed.family);
+    Write(KEY_LOG_FONT_SIZE, allowed.pointSize);
+    emit logFontChanged(allowed);
 }
 
 bool AppSettings::ShowOverviewRail() const

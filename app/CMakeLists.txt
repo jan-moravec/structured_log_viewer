@@ -86,6 +86,8 @@ set(PROJECT_SOURCES
     include/dialogs/highlight_rules_editor.hpp
     src/dialogs/network_stream_dialog.cpp
     include/dialogs/network_stream_dialog.hpp
+    src/dialogs/log_font_picker.cpp
+    include/dialogs/log_font_picker.hpp
     src/dialogs/preferences_editor.cpp
     include/dialogs/preferences_editor.hpp
     src/dialogs/record_detail_window.cpp

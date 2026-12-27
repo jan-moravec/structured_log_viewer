@@ -862,6 +862,8 @@ Three buttons next to the combo manage user themes:
 - **Duplicate active theme…** copies the currently resolved theme into `<AppData>/themes/<name>-copy.json` and opens the folder so you can edit it.
 - **Reload themes from disk** re-scans the built-in catalogue and the user folder, then re-applies the active selection. Use after editing a JSON file outside the app.
 
+A theme can name a font for the whole program (`fontFamily` and `fontSize` in its `app` block). Logs use that font too, as long as **Log font** in [Preferences](#preferences) is on **Default**. The built-in themes name no font, so with them logs are shown in Roboto Mono, which comes with the program.
+
 Two adjacent toggles tune how the active theme is rendered:
 
 - **Show level icons** — when on (default) the [level column](#automatic-column-detection) renders a themed glyph inside a coloured pill instead of the raw level text. The raw text is preserved for **Copy** and **Find** searches. Disabled if the active theme omits the optional `levelColumnOverride` block; every built-in supplies it.
@@ -874,6 +876,11 @@ Open **Settings → Preferences…** to change application-wide settings. The di
 **Theme** — previewed live; reverted on Cancel.
 
 - **Active theme** — see [Themes](#themes) above.
+- **Log font** — the font of the log table, of the values and the raw record in Record Details, and of the fields for expressions and queries. Menus and dialogs keep the font of the system.
+  - **Default** is Roboto Mono, or the font of the theme if it names one. The entry says which.
+  - **Same as Menus** uses the font of the menus. Messages take less room in it, but letters such as `l`, `I` and `1` can look alike.
+  - The fixed-width fonts of your system follow. **Show all fonts** adds the others. If a font that you chose is not installed any more, logs use Roboto Mono until it is back.
+- **Size** — 6 to 32 pt. **Automatic** is the size of the menus. Rows and columns grow with the font.
 - **Show level icons** — render themed glyphs in the level column instead of the raw level text.
 - **High contrast levels** — use the theme's loud row tints for Warn / Error / Fatal.
 - **Overview rail width** — pick the width preset for the [Overview Rail](#match-overview-rail): *Narrow*, *Medium* (default), or *Wide*. All three scale with the system scrollbar / DPI.

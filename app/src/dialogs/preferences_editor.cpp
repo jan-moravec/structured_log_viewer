@@ -1,5 +1,6 @@
 #include "dialogs/preferences_editor.hpp"
 
+#include "dialogs/log_font_picker.hpp"
 #include "settings/app_settings.hpp"
 #include "support/close_on_escape.hpp"
 #include "support/user_prompts.hpp"
@@ -192,6 +193,12 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         });
     }
 
+    mLogFontPicker = new LogFontPicker(mTheme, this);
+    connect(mLogFontPicker, &LogFontPicker::chosen, this, [this](const LogFontChoice &choice) {
+        RememberLook();
+        mSettings.SetLogFont(choice);
+    });
+
     mStreamRetentionSpinBox = new QSpinBox(this);
     mStreamNewestFirstCheckBox = new QCheckBox("Show newest lines first", this);
     mStaticNewestFirstCheckBox = new QCheckBox("Show newest lines first", this);
@@ -312,6 +319,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     themeButtonLayout->addWidget(duplicateThemeButton);
     themeButtonLayout->addWidget(reloadThemesButton);
     appearanceLayout->addLayout(themeButtonLayout);
+    appearanceLayout->addWidget(mLogFontPicker);
     appearanceLayout->addWidget(mShowLevelIconsCheckBox);
     appearanceLayout->addWidget(mHighContrastLevelsCheckBox);
     appearanceLayout->addWidget(new QLabel(tr("Overview rail width:")));
@@ -376,6 +384,7 @@ void PreferencesEditor::RememberLook()
     {
         mLookBefore = Look{
             .theme = mSettings.Theme(),
+            .logFont = mSettings.LogFont(),
             .showLevelIcons = mSettings.ShowLevelIcons(),
             .highContrastLevels = mSettings.HighContrastLevels(),
             .railWidth = mSettings.OverviewRailWidth(),
@@ -392,6 +401,7 @@ void PreferencesEditor::RestoreLook()
     const Look look = *mLookBefore;
     mLookBefore.reset();
     mSettings.SetTheme(look.theme);
+    mSettings.SetLogFont(look.logFont);
     mSettings.SetShowLevelIcons(look.showLevelIcons);
     mSettings.SetHighContrastLevels(look.highContrastLevels);
     mSettings.SetOverviewRailWidth(look.railWidth);
@@ -427,6 +437,7 @@ void PreferencesEditor::UpdateFields()
     mOverviewRailWidthComboBox->setCurrentIndex(
         mOverviewRailWidthComboBox->findData(static_cast<int>(mSettings.OverviewRailWidth()))
     );
+    mLogFontPicker->SetChoice(mSettings.LogFont());
     RepopulateThemeCombo();
     RefreshThemePreview();
     RefreshLevelIconsCheckboxAvailability();

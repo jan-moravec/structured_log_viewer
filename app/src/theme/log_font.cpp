@@ -1,11 +1,15 @@
 #include "theme/log_font.hpp"
 
+#include "settings/app_settings.hpp"
+
 #include <loglib/support/theme.hpp>
 
 #include <QFontDatabase>
 #include <QLatin1String>
 #include <QStringList>
 #include <QtGlobal>
+
+#include <string>
 
 namespace
 {
@@ -61,14 +65,31 @@ QString log_font::IncludedFamily()
     return !FAMILY.isEmpty() ? FAMILY : QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
 }
 
-QFont log_font::Resolve(const loglib::Theme &theme, const QFont &appFont)
+QString log_font::FamilyOf(const loglib::Theme &theme)
 {
-    const bool themeHasFont = theme.app.fontFamily.has_value() && !theme.app.fontFamily->empty();
-    QFont font = themeHasFont ? appFont : WithSizeOf(IncludedFamily(), appFont);
-    if (!themeHasFont)
+    return QString::fromStdString(theme.app.fontFamily.value_or(std::string()));
+}
+
+bool log_font::IsInstalled(const QString &family)
+{
+    return family == IncludedFamily() || QFontDatabase::hasFamily(family);
+}
+
+QFont log_font::Resolve(const LogFontChoice &choice, const loglib::Theme &theme, const QFont &appFont)
+{
+    const bool useAppFont =
+        choice.kind == LogFontKind::Interface || (choice.kind == LogFontKind::Default && !FamilyOf(theme).isEmpty());
+    QFont font = appFont;
+    if (!useAppFont)
     {
+        const bool useChosen = choice.kind == LogFontKind::Custom && IsInstalled(choice.family);
+        font = WithSizeOf(useChosen ? choice.family : IncludedFamily(), appFont);
         // Letters that the font lacks come from another one, which should be a fixed-width font too.
         font.setStyleHint(QFont::Monospace);
+    }
+    if (choice.pointSize > 0)
+    {
+        font.setPointSize(choice.pointSize);
     }
     TurnLigaturesOff(font);
     return font;

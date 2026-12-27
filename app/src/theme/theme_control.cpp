@@ -392,6 +392,7 @@ ThemeControl::ThemeControl(
     LoadConfiguration();
     connect(&mSettings, &AppSettings::themeChanged, this, &ThemeControl::SetActiveSelection);
     connect(&mSettings, &AppSettings::highContrastLevelsChanged, this, &ThemeControl::SetHighContrast);
+    connect(&mSettings, &AppSettings::logFontChanged, this, &ThemeControl::UpdateLogFont);
 }
 
 void ThemeControl::Reevaluate()
@@ -494,7 +495,7 @@ void ThemeControl::FollowApplicationFont()
 
 void ThemeControl::UpdateLogFont()
 {
-    const QFont font = log_font::Resolve(mActive, qApp->font());
+    const QFont font = log_font::Resolve(mSettings.LogFont(), mActive, qApp->font());
     if (font == mLogFont)
     {
         return;

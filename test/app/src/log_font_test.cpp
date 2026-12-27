@@ -1,8 +1,10 @@
 /** Tests for the font of the log text: which one is used, and that everything that shows log text follows it. */
 
 #include "dialogs/advanced_filter_editor.hpp"
+#include "dialogs/preferences_editor.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
@@ -21,22 +23,29 @@
 #include <loglib/support/theme.hpp>
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFont>
+#include <QFontDatabase>
 #include <QFontMetrics>
 #include <QHash>
 #include <QHeaderView>
+#include <QLabel>
 #include <QList>
 #include <QProxyStyle>
+#include <QPushButton>
 #include <QRawFont>
 #include <QScrollBar>
+#include <QSpinBox>
 #include <QStyleOptionViewItem>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
 
+#include <array>
 #include <optional>
 #include <utility>
 
@@ -53,6 +62,32 @@ constexpr const char *LOG = R"({"level": "info", "msg": "start", "id": "O0l1I"}
 {"level": "fatal", "msg": "failed", "id": "O0l1I"}
 {"level": "info", "msg": "marked", "id": "O0l1I"}
 )";
+
+/** The family of the font that comes with the program. */
+QString Included()
+{
+    return QStringLiteral("Roboto Mono");
+}
+
+LogFontChoice Custom(const QString &family, int pointSize = 0)
+{
+    return {.kind = LogFontKind::Custom, .family = family, .pointSize = pointSize};
+}
+
+QComboBox *FontList(const PreferencesEditor &editor)
+{
+    return editor.findChild<QComboBox *>(QStringLiteral("logFontCombo"));
+}
+
+/** Picks an entry of the font list, as a click does. */
+void Choose(const PreferencesEditor &editor, const QString &entry)
+{
+    QComboBox *const list = FontList(editor);
+    const int index = list->findText(entry);
+    QVERIFY2(index >= 0, qPrintable(entry));
+    list->setCurrentIndex(index);
+    emit list->activated(index);
+}
 
 /** Draws like the style of the program, and remembers the font of each cell. */
 class RecordingStyle : public QProxyStyle
@@ -168,6 +203,7 @@ private slots:
         }
         mAppFont = QApplication::font();
         TestSettings().SetTheme(QStringLiteral("Light"));
+        TestSettings().SetLogFont({});
         mTheme.emplace(TestSettings());
         mTab.emplace(&*mTheme);
         QVERIFY(mTab->Open(LOG));
@@ -188,7 +224,7 @@ private slots:
         Table()->setStyle(&mRecorder);
         Table()->viewport()->grab();
         const QFont font = mRecorder.FontOf(INFO_ROW);
-        QCOMPARE(PaintedFamily(font), QStringLiteral("Roboto Mono"));
+        QCOMPARE(PaintedFamily(font), Included());
         QCOMPARE(font.pointSizeF(), mAppFont.pointSizeF());
         const QFontMetricsF metrics(font);
         QCOMPARE(metrics.horizontalAdvance(QLatin1Char('i')), metrics.horizontalAdvance(QLatin1Char('W')));
@@ -209,7 +245,7 @@ private slots:
         {
             const QFont font = mRecorder.FontOf(row);
             QVERIFY(font.bold());
-            QCOMPARE(PaintedFamily(font), QStringLiteral("Roboto Mono"));
+            QCOMPARE(PaintedFamily(font), Included());
             QCOMPARE(font.pointSizeF(), mAppFont.pointSizeF());
         }
         QVERIFY(mRecorder.FontOf(HIGHLIGHTED_ROW).italic());
@@ -377,11 +413,13 @@ private slots:
                 }
             }
             QCOMPARE(window.findChildren<QWidget *>(QStringLiteral("rawJsonEdit")).size(), 2);
-            for (const char *const name :
-                 {"rawJsonEdit",
-                  "regexTemplatePatternEdit",
-                  "regexTemplateSampleLinesEdit",
-                  "regexTemplateHeaderAnchorEdit"})
+            constexpr std::array<const char *, 4> EDITS{
+                "rawJsonEdit",
+                "regexTemplatePatternEdit",
+                "regexTemplateSampleLinesEdit",
+                "regexTemplateHeaderAnchorEdit",
+            };
+            for (const char *const name : EDITS)
             {
                 const auto edits = window.findChildren<QWidget *>(QLatin1String(name));
                 QVERIFY(!edits.isEmpty());
@@ -435,7 +473,7 @@ private slots:
         }
     }
 
-    void TestThemeFontWinsOverRobotoMono()
+    void TestThemeFontIsUsedUntilTheUserChoosesOne()
     {
         const int size = mAppFont.pointSize() + 3;
         const QString family = mAppFont.family();
@@ -444,16 +482,161 @@ private slots:
         );
         WriteTheme(QStringLiteral("Own Size"), QStringLiteral(R"({"fontSize": %1})").arg(size));
         mTheme->ReloadAll();
+        const auto check = [this](const QString &expectedFamily, int expectedSize) {
+            QCOMPARE(mTheme->LogFont().family(), expectedFamily);
+            QCOMPARE(mTheme->LogFont().pointSize(), expectedSize);
+        };
 
-        TestSettings().SetTheme(QStringLiteral("Own Font"));
-        QCOMPARE(mTheme->LogFont().family(), family);
-        QCOMPARE(mTheme->LogFont().pointSize(), size);
+        check(Included(), mAppFont.pointSize());
         TestSettings().SetTheme(QStringLiteral("Own Size"));
-        QCOMPARE(mTheme->LogFont().family(), QStringLiteral("Roboto Mono"));
-        QCOMPARE(mTheme->LogFont().pointSize(), size);
+        check(Included(), size);
+        TestSettings().SetTheme(QStringLiteral("Own Font"));
+        check(family, size);
+        TestSettings().SetLogFont({.kind = LogFontKind::Default, .family = {}, .pointSize = 20});
+        check(family, 20);
+        TestSettings().SetLogFont(Custom(Included()));
+        check(Included(), size);
+        TestSettings().SetLogFont(Custom(Included(), 20));
+        check(Included(), 20);
+
         TestSettings().SetTheme(QStringLiteral("Light"));
-        QCOMPARE(mTheme->LogFont().family(), QStringLiteral("Roboto Mono"));
-        QCOMPARE(mTheme->LogFont().pointSize(), mAppFont.pointSize());
+        check(Included(), 20);
+        TestSettings().SetLogFont({.kind = LogFontKind::Interface, .family = {}, .pointSize = 0});
+        check(family, mAppFont.pointSize());
+        TestSettings().SetLogFont({});
+        check(Included(), mAppFont.pointSize());
+    }
+
+    void TestMissingFontFallsBackToRobotoMono()
+    {
+        const LogFontChoice missing = Custom(QStringLiteral("No Such Font"), 14);
+        TestSettings().SetLogFont(missing);
+        QCOMPARE(mTheme->LogFont().family(), Included());
+        QCOMPARE(mTheme->LogFont().pointSize(), 14);
+        QCOMPARE(TestSettings().LogFont(), missing);
+
+        const PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        QCOMPARE(FontList(editor)->currentText(), QStringLiteral("No Such Font (not installed)"));
+        FontList(editor)->showPopup();
+        FontList(editor)->hidePopup();
+        QCOMPARE(FontList(editor)->currentText(), QStringLiteral("No Such Font (not installed)"));
+    }
+
+    void TestPreferencesCancelRestoresTheLogFont()
+    {
+        const LogFontChoice before = Custom(Included(), 11);
+        TestSettings().SetLogFont(before);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        editor.show();
+        auto *const size = editor.findChild<QSpinBox *>(QStringLiteral("logFontSizeSpin"));
+        QCOMPARE(size->value(), 11);
+        const auto change = [&] {
+            Choose(editor, QStringLiteral("Same as Menus"));
+            size->setValue(20);
+        };
+
+        change();
+        // The open logs and the sample change at once.
+        QCOMPARE(mTheme->LogFont().family(), mAppFont.family());
+        QCOMPARE(mTheme->LogFont().pointSize(), 20);
+        const auto *const sample = editor.findChild<QLabel *>(QStringLiteral("logFontSample"));
+        QCOMPARE(sample->font().family(), mAppFont.family());
+        QCOMPARE(sample->font().pointSize(), 20);
+        editor.close();
+        QCOMPARE(TestSettings().LogFont(), before);
+        QCOMPARE(mTheme->LogFont().family(), Included());
+
+        editor.UpdateFields();
+        QCOMPARE(size->value(), 11);
+        QCOMPARE(FontList(editor)->currentText(), Included());
+        editor.show();
+        change();
+        // The lowest step is the size of the menus.
+        size->setValue(size->minimum());
+        QCOMPARE(size->text(), QStringLiteral("Automatic"));
+        for (QPushButton *const button : editor.findChildren<QPushButton *>())
+        {
+            if (button->text() == QStringLiteral("Ok"))
+            {
+                button->click();
+            }
+        }
+        const LogFontChoice sameAsMenus{.kind = LogFontKind::Interface, .family = {}, .pointSize = 0};
+        QCOMPARE(TestSettings().LogFont(), sameAsMenus);
+    }
+
+    void TestFontListHasTheIncludedFont()
+    {
+        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        QComboBox *const list = FontList(editor);
+        // Measuring all fonts takes a while, so that waits until the user opens the list.
+        QCOMPARE(list->count(), 2);
+        QCOMPARE(list->itemText(0), QStringLiteral("Default (Roboto Mono)"));
+        QCOMPARE(list->itemText(1), QStringLiteral("Same as Menus"));
+        QCOMPARE(list->currentIndex(), 0);
+        list->showPopup();
+        list->hidePopup();
+        QCOMPARE(list->itemText(0), QStringLiteral("Default (Roboto Mono)"));
+        QCOMPARE(list->currentIndex(), 0);
+        QVERIFY(list->findText(Included()) >= 2);
+        QCOMPARE(TestSettings().LogFont(), LogFontChoice{});
+
+        const int fixedWidth = list->count();
+        for (int i = 2; i < fixedWidth; ++i)
+        {
+            QVERIFY2(
+                QFontDatabase::writingSystems(list->itemText(i)).contains(QFontDatabase::Latin),
+                qPrintable(list->itemText(i))
+            );
+        }
+        editor.findChild<QCheckBox *>(QStringLiteral("logFontShowAllCheck"))->click();
+        QVERIFY(list->count() >= fixedWidth);
+        QVERIFY(list->findText(Included()) >= 2);
+    }
+
+    void TestDefaultEntryNamesTheFontOfTheTheme()
+    {
+        WriteTheme(QStringLiteral("Own Font"), QStringLiteral(R"({"fontFamily": "Courier New"})"));
+        mTheme->ReloadAll();
+        const PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        QCOMPARE(FontList(editor)->itemText(0), QStringLiteral("Default (Roboto Mono)"));
+        TestSettings().SetTheme(QStringLiteral("Own Font"));
+        QCOMPARE(FontList(editor)->itemText(0), QStringLiteral("Default (Courier New, from the theme)"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
+        QCOMPARE(FontList(editor)->itemText(0), QStringLiteral("Default (Roboto Mono)"));
+    }
+
+    void TestChosenFontStaysInTheList()
+    {
+        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        auto *const showAll = editor.findChild<QCheckBox *>(QStringLiteral("logFontShowAllCheck"));
+        QComboBox *const list = FontList(editor);
+        list->showPopup();
+        list->hidePopup();
+        QStringList fixedWidth;
+        for (int i = 0; i < list->count(); ++i)
+        {
+            fixedWidth.append(list->itemText(i));
+        }
+        showAll->click();
+        QString other;
+        for (int i = 2; i < list->count() && other.isEmpty(); ++i)
+        {
+            if (!fixedWidth.contains(list->itemText(i)))
+            {
+                other = list->itemText(i);
+            }
+        }
+        if (other.isEmpty())
+        {
+            QSKIP("All fonts of this system are fixed-width");
+        }
+        Choose(editor, other);
+        QCOMPARE(mTheme->LogFont().family(), other);
+        showAll->click();
+        QCOMPARE(list->currentText(), other);
+        QCOMPARE(list->count(), fixedWidth.size() + 1);
+        QCOMPARE(TestSettings().LogFont(), Custom(other));
     }
 
     void TestAutomaticSizeFollowsTheDesktopFont()

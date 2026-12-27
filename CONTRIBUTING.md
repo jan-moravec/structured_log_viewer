@@ -209,7 +209,7 @@ The Qt-side classes that wrap `loglib` are:
 
 - `PreferencesEditor` (`app/include/dialogs/preferences_editor.hpp`) — shows and changes `AppSettings` and nothing else. The theme group applies while the dialog is open, and Cancel puts the old values back. The other groups apply on Ok.
 
-- `ThemeControl` (`app/include/theme/theme_control.hpp`) — owns the active theme and the brushes, fonts and icons for each `LogLevel`. It follows the theme preferences and the light or dark mode of the system. User themes live under `<AppDataLocation>/themes/*.json` and shadow built-ins by `name`; built-ins ship under `resources/themes/*.json`.
+- `ThemeControl` (`app/include/theme/theme_control.hpp`) — owns the active theme and the brushes, fonts and icons for each `LogLevel`. It follows the theme preferences and the light or dark mode of the system. `LogFont()` is the font of all log text, worked out in `log_font.hpp` from the preference, the theme and the font of the system. A widget that shows log text uses it and follows `logFontChanged`. User themes live under `<AppDataLocation>/themes/*.json` and shadow built-ins by `name`; built-ins ship under `resources/themes/*.json`.
 
 - `UserPrompts` (`app/include/support/user_prompts.hpp`) — how a window shows a message, asks a question or lets the user choose a file. The program uses `DialogPrompts`, which opens the usual dialogs. Tests use `RecordingPrompts` (`test/app/include/test_window.hpp`), which records what was shown and gives prepared answers. Do not open a `QMessageBox` or a `QFileDialog` from the `window` folder, because a test cannot answer it.
 
