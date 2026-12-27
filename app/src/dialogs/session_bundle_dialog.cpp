@@ -200,10 +200,12 @@ void SessionBundleDialog::OnBrowseClicked()
     // `OnAccept` handles overwrite confirmation for all paths.
     const QString chosen = mPrompts.ChooseFileToSave(
         this,
-        {.title = tr("Export Session Bundle"),
-         .folder = startPath,
-         .filter = BundleFileFilter(),
-         .confirmOverwrite = false}
+        {
+            .title = tr("Export Session Bundle"),
+            .folder = startPath,
+            .filter = BundleFileFilter(),
+            .confirmOverwrite = false,
+        }
     );
     if (chosen.isEmpty())
     {

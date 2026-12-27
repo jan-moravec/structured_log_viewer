@@ -295,10 +295,12 @@ void ExportDialog::OnBrowseClicked()
     // OnAccept asks before it overwrites a file, because the user can also type the name.
     const QString chosen = mPrompts.ChooseFileToSave(
         this,
-        {.title = tr("Choose Export Destination"),
-         .folder = start,
-         .filter = entry.fileFilter,
-         .confirmOverwrite = false}
+        {
+            .title = tr("Choose Export Destination"),
+            .folder = start,
+            .filter = entry.fileFilter,
+            .confirmOverwrite = false,
+        }
     );
     if (chosen.isEmpty())
     {
