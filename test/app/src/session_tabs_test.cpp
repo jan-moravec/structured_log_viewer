@@ -315,6 +315,14 @@ void AddContainsFilter(MainWindow &window, const QString &token)
     window.activeSession()->SetFilter(QUuid::createUuid().toString().toStdString(), rule);
 }
 
+/** Leaves a change in the editor of the highlight rules. It is not saved without a question. */
+void AddHighlightDraft(LogSession &session)
+{
+    HighlightRulesEditorDraft draft;
+    draft.localRules.push_back({.name = "draft"});
+    session.SetHighlightEditorDraft(draft);
+}
+
 [[nodiscard]] QStringList SimpleLeafFilterStrings(const LogSession &session)
 {
     QStringList values;
@@ -875,7 +883,7 @@ private slots:
     }
 
     /** Loading a saved session names its source without opening it, so no log is open yet. */
-    static void TestConfigurationWithUnopenedSourceShowsStartCard()
+    static void TestConfigurationWithUnopenedStreamOffersToListen()
     {
         const QTemporaryDir temp;
         const QString path = temp.filePath(QStringLiteral("network_session.json"));
@@ -894,7 +902,9 @@ private slots:
         );
         QVERIFY(window.activeSession()->CurrentSource().has_value());
         QVERIFY(window.Tabs()->tabBar()->isVisible());
-        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard());
+        QVERIFY2(
+            !window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard(), "the tab offers to listen instead of to open logs"
+        );
 
         window.CloseTab(0);
         QVERIFY(!window.activeSession()->CurrentSource().has_value());
@@ -974,7 +984,9 @@ private slots:
             }
         );
         const QString networkText = SessionArchive::CloseExplanation(network);
-        QVERIFY2(networkText.contains(QStringLiteral("columns, filters, and highlights")), qPrintable(networkText));
+        QVERIFY2(networkText.contains(QStringLiteral("where to listen")), qPrintable(networkText));
+
+        QVERIFY2(networkText.contains(QStringLiteral("export the session as a bundle")), qPrintable(networkText));
 
         // Saving a stdin session writes the columns and nothing else.
         LogSession standardInput(TestSettings());
@@ -3219,13 +3231,13 @@ private slots:
 
         source.Tabs()->AddTab();
         LoadFileIntoActiveTab(source, tailPath);
-        source.activeSession()->SetMode(LogSession::Mode::LiveTail);
+        source.activeSession()->SetFollowsFile(true);
         source.activeSession()->DetachAutoSaveUuid();
 
         source.Tabs()->AddTab();
         loglib::SourceDescriptor network;
         network.kind = loglib::SourceDescriptor::Kind::NetworkStream;
-        network.locators = {{.path = std::string{"tcp://127.0.0.1:5514"}, .key = std::string{"tcp://127.0.0.1:5514"}}};
+        network.locators = {{.path = std::string{"tcp://127.0.0.1:0"}, .key = std::string{"tcp://127.0.0.1:0"}}};
         source.activeSession()->SetCurrentSource(network);
 
         source.Tabs()->AddTab();
@@ -3301,7 +3313,9 @@ private slots:
 
         LogSession *restoredNetwork = restored.Tabs()->SessionAt(3);
         QVERIFY(restoredNetwork != nullptr);
-        QVERIFY(!restoredNetwork->CurrentSource().has_value() || restoredNetwork->Model()->rowCount() == 0);
+        QVERIFY(restoredNetwork->IsNetworkStream());
+        QVERIFY(restoredNetwork->Model()->IsStreamingActive());
+        QCOMPARE(restoredNetwork->Model()->rowCount(), 0);
 
         LogSession *restoredStdin = restored.Tabs()->SessionAt(4);
         QVERIFY(restoredStdin != nullptr);
@@ -3400,12 +3414,8 @@ private slots:
         QCOMPARE(workspace.windows.size(), std::size_t{1});
         QCOMPARE(workspace.windows[0].tabs[0].sourceMode, SessionSourceMode::LiveTailFile);
         QVERIFY(state.workspace.Publish(workspace));
-        QVERIFY2(manager.List().isEmpty(), "a live tail must not appear in Recent Sessions");
-        // The next start deletes the file that the history does not list.
-        const QString unlisted = manager.PathForUuid(workspace.windows[0].tabs[0].sessionUuid);
-        QVERIFY(QFileInfo::exists(unlisted));
-        QVERIFY(manager.CleanupOrphanFiles().deletedCount >= 1);
-        QVERIFY(!QFileInfo::exists(unlisted));
+        QCOMPARE(manager.List().size(), 1);
+        QCOMPARE(manager.List().front().uuid, workspace.windows[0].tabs[0].sessionUuid);
 
         const logapp::persistence::Workspace published = state.workspace.Read();
         const QString snapshots = state.workspace.GenerationDirPath(published.generation);
@@ -3418,7 +3428,7 @@ private slots:
 
         QVERIFY(AppendText(path, "{\"n\":5}\n"));
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
-        QVERIFY(manager.List().isEmpty());
+        QCOMPARE(manager.List().size(), 1);
     }
 
     static void TestWorkspaceRestoreRotationFamilyAndSiblingTab()
@@ -4078,7 +4088,7 @@ private slots:
         window.activeSession()->Loader()->OpenLiveTail(current);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
-        AddContainsFilter(window, QStringLiteral("1"));
+        AddHighlightDraft(*session);
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Prompt);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
@@ -4114,10 +4124,11 @@ private slots:
 
         TestWindow window;
         window.activeSession()->Loader()->OpenLiveTail(tail);
-        const LogSession *session = window.activeSession();
+        LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
         window.activeSession()->SaveToFile(configuration, loglib::SaveScope::Full);
         AddContainsFilter(window, QStringLiteral("1"));
+        AddHighlightDraft(*session);
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Prompt);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);

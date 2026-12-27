@@ -10,6 +10,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QHash>
 #include <QList>
 #include <QMutex>
 #include <QObject>
@@ -33,13 +34,30 @@ class QSettings;
  */
 struct RecentSessionEntry
 {
+    /** @brief What happens when the entry is opened. The settings store the numbers. */
+    enum class Kind : int
+    {
+        /** @brief The files are read once. */
+        Files = 0,
+        /** @brief A file is read as it is then, and followed. */
+        FollowedFile = 1,
+        /** @brief The program listens on the address, and the table starts empty. */
+        NetworkStream = 2,
+    };
+
     /** @brief The id of the session, which is also the name of its file. */
     QString uuid;
     QString label;
-    /** @brief The path of the first file, for the tooltip. */
+    /** @brief The path of the main file or the address, for the tooltip. */
     QString primaryLocator;
     int fileCount = 0;
     qint64 timestampMsEpoch = 0;
+    Kind kind = Kind::Files;
+    /**
+     * @brief Identifies the followed file or the address, because each of them has one entry. Empty for files that are
+     * read once, and for a listener that the user has not allowed yet.
+     */
+    QString liveKey;
 };
 
 /**
@@ -100,18 +118,10 @@ public:
     QString WriteSnapshot(const loglib::LogConfiguration &configuration, const QString &reuseUuid = QString());
 
     /**
-     * @brief Saves a session that must not appear in the list, only to restore it after a quit.
-     *
-     * The workspace copies the file when it is published. CleanupOrphanFiles deletes the original at the next start.
-     *
-     * @return The new id of the session, or an empty string if saving failed.
-     */
-    [[nodiscard]] QString WriteUnlistedSnapshot(const loglib::LogConfiguration &configuration);
-
-    /**
      * @brief Saves a session and moves it to the top of the list.
      *
-     * @param reuseUuid The id of a session that was saved before and is saved again. Empty for a new one.
+     * @param reuseUuid The id of a session that was saved before and is saved again. If it is empty, a live source
+     * updates the entry that it has already, unless an open session uses that one. Everything else gets a new entry.
      * @param publishOpenWindow Whether to mark the session as open, as AddOpenSession does. Doing both at once takes
      * the lock only once.
      * @param publishedOut Receives whether the session is marked as open now.
@@ -130,6 +140,21 @@ public:
      * @return False if the session is not in the list or the lock was not free. Do not mark it as open then.
      */
     [[nodiscard]] bool Touch(const QString &uuid);
+
+    /**
+     * @brief Tells that an open session is saved under this id, so that no other session takes the entry over.
+     *
+     * Several sessions can use the same id. Each of them has to release it.
+     */
+    void Hold(const QString &uuid);
+    void Release(const QString &uuid);
+    [[nodiscard]] bool IsHeld(const QString &uuid) const;
+
+    /** @brief Whether the list has a session with this id. */
+    [[nodiscard]] bool Contains(const QString &uuid) const;
+
+    /** @brief The key of a live source, which is empty for anything else. See RecentSessionEntry::liveKey. */
+    [[nodiscard]] static QString LiveKeyOf(const std::optional<loglib::SourceDescriptor> &source);
 
     /** @brief Removes a session from the list and deletes its file. */
     void Remove(const QString &uuid);
@@ -162,7 +187,8 @@ public:
     /**
      * @brief The automatic name of a session, for the Recent Sessions menu and the tabs.
      *
-     * It is the file name, with the number of further files if there are any. A stream is named by its address.
+     * It is the file name, with the number of further files if there are any. A followed file is named without its
+     * rotated files, and a stream by its address.
      */
     [[nodiscard]] static QString BuildLabel(const loglib::LogConfiguration &configuration);
 
@@ -224,6 +250,9 @@ private:
     /** @brief Everything of an entry except its id and time. */
     [[nodiscard]] static RecentSessionEntry MakeEntryMetadata(const loglib::LogConfiguration &configuration);
 
+    /** @brief The entry that a live source has already and that no open session uses. Empty if there is none. */
+    [[nodiscard]] QString FreeEntryOf(const std::optional<loglib::SourceDescriptor> &source) const;
+
     /** @brief Deletes the file of a session. The caller holds the mutex. */
     void RemoveUuidFileLocked(const QString &uuid) const;
 
@@ -248,6 +277,8 @@ private:
     std::unique_ptr<IRecentsIndexStorage> mIndexStorage;
     mutable QMutex mMutex;
     bool mPublishingEnabled = true;
+    /** @brief How many open sessions are saved under an id. Only the thread of the windows uses it. */
+    QHash<QString, int> mHeldUuids;
     /** @brief Set after the first warning about the lock file, so that a lasting problem does not fill the log. */
     std::atomic<bool> mHasWarnedAboutLock{false};
 };

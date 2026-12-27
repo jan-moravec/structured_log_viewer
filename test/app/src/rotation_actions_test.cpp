@@ -75,7 +75,7 @@ private slots:
         QVERIFY(!mUndo->isEnabled());
     }
 
-    void TestUndoKeepsALiveTailOutOfTheRecentSessions()
+    void TestUndoKeepsTheEntryOfALiveTail()
     {
         LogSession *const session = mTest->tabs->ActiveSession();
         const QString log = mTest->WriteLog(QStringLiteral("app.log"), 3);
@@ -85,13 +85,16 @@ private slots:
         mUndo->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 3, TestSessionTabs::TIMEOUT_MS);
         QVERIFY(session->IsLiveTailSession());
-        QVERIFY(mTest->history.List().isEmpty());
+        QCOMPARE(mTest->history.List().size(), 1);
+        QCOMPARE(mTest->history.List().front().kind, RecentSessionEntry::Kind::FollowedFile);
+        const QString uuid = mTest->history.List().front().uuid;
 
-        // The same holds when the tab leaves the tail while its rotated files still load.
+        // The entry also stays the same when the tab leaves the tail while its rotated files still load.
         session->Loader()->OpenLiveTail(log);
         session->Loader()->OpenLiveTail(mTest->WriteLog(QStringLiteral("other.log"), 2));
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 2, TestSessionTabs::TIMEOUT_MS);
-        QVERIFY(mTest->history.List().isEmpty());
+        QCOMPARE(mTest->history.List().size(), 2);
+        QCOMPARE(mTest->history.List().back().uuid, uuid);
     }
 };
 

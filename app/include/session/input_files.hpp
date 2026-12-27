@@ -64,6 +64,13 @@ struct RotatedFiles
 /** @brief Returns the source if it names files that can be opened, and null otherwise. */
 [[nodiscard]] const loglib::SourceDescriptor *FileSourceOf(const std::optional<loglib::SourceDescriptor> &source);
 
+/**
+ * @brief The locator that names a source for the user. The source needs at least one.
+ *
+ * It is the first one, except that a followed file comes after its rotated files.
+ */
+[[nodiscard]] const loglib::SourceLocator &MainLocatorOf(const loglib::SourceDescriptor &source);
+
 /** @brief The paths of all files of the source. */
 [[nodiscard]] QStringList FilesOf(const loglib::SourceDescriptor &source);
 

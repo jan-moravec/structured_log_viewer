@@ -125,6 +125,11 @@ const loglib::SourceDescriptor *FileSourceOf(const std::optional<loglib::SourceD
     return &*source;
 }
 
+const loglib::SourceLocator &MainLocatorOf(const loglib::SourceDescriptor &source)
+{
+    return source.follow ? source.locators.back() : source.locators.front();
+}
+
 QStringList FilesOf(const loglib::SourceDescriptor &source)
 {
     QStringList files;

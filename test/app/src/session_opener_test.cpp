@@ -131,7 +131,10 @@ private slots:
     {
         Session()->Loader()->OpenLiveTail(mTest->WriteLog(QStringLiteral("tail.jsonl"), 3));
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 3, TestSessionTabs::TIMEOUT_MS);
-        Session()->MarkFiltersDirty();
+        // Only the drafts of the highlight rules are not saved without a question.
+        HighlightRulesEditorDraft draft;
+        draft.localRules.push_back({.name = "draft"});
+        Session()->SetHighlightEditorDraft(draft);
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         QCOMPARE(mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 5)}), Outcome::Cancelled);
         QVERIFY(Session()->IsLiveTailSession());

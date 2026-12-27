@@ -4687,7 +4687,7 @@ private slots:
     }
 
     // `RestorableActiveSessionUuid` returns empty for sessions that
-    // can't be fan-restored (NetworkStream, no source). The plain
+    // can't be fan-restored (standard input, no source). The plain
     // `ActiveSessionUuid` still returns the pin so Touch / AutoSave
     // bookkeeping stays consistent.
     void TestRestorableActiveSessionUuidFiltersNonRestorableSessions()
@@ -4699,8 +4699,8 @@ private slots:
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
 
-        // Case A: NetworkStream. The uuid is pinned (manual rebind
-        // can still rewrite in place) but fan-restore must skip it.
+        // Case A: standard input. The uuid is pinned, but the other
+        // end of the pipe is gone, so fan-restore must skip it.
         {
             const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
             const QString jsonPath = manager.PathForUuid(uuid);
@@ -4713,8 +4713,8 @@ private slots:
                 builder.columns = builderLayout.Columns();
             }
             builder.source = (loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::NetworkStream,
-                .locators = {{.path = "tcp://127.0.0.1:5170", .key = "tcp://127.0.0.1:5170"}},
+                .kind = loglib::SourceDescriptor::Kind::Stdin,
+                .locators = {{.path = "<stdin>", .key = "<stdin>"}},
             });
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
@@ -4725,7 +4725,7 @@ private slots:
             QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
             QVERIFY2(
                 wired->activeSession()->RestorableSessionUuid().isEmpty(),
-                "fan-restore must skip NetworkStream sessions"
+                "fan-restore must skip the sessions of standard input"
             );
         }
 

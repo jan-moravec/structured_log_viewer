@@ -544,9 +544,8 @@ private slots:
     {
         // An explicit
         // `SetMode(Idle)` snapshots the previous non-`Idle` mode
-        // into `LastTerminalMode()` so a `closeEvent` firing after
-        // a live-tail finished still routes through the live-tail
-        // gate in `ShouldAutoSaveSession`.
+        // into `LastTerminalMode()`, which still says that a live
+        // tail ran after it has ended.
         LogSession session(TestSettings());
 
         QCOMPARE(session.SessionMode(), LogSession::Mode::Idle);
@@ -886,12 +885,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!session.Loader()->IsOpeningFile(), 60000);
 
         // Live-tail on a file source: LiveTail mode, Ingesting flag
-        // set (no source-waiting latch), ephemeralUnreproducible
-        // because reopening the locator would silently downgrade to
-        // a static open.
+        // set (no source-waiting latch).
         // A fresh live-tail open with no data
         // yet must NOT project `Parsing` alongside `Ingesting`;
         // `Parsing` is static-only. Assert both bits explicitly.
+        session.SetFollowsFile(true);
         session.SetMode(LogSession::Mode::LiveTail);
         session.SetSourceWaiting(false);
         session.SetFirstStreamingBatchSeen(false);
@@ -1001,7 +999,7 @@ private slots:
         QCOMPARE(session.SourceMode(), SessionSourceMode::Compressed);
 
         // Following a file and the streams say more than how the file was opened.
-        session.SetMode(LogSession::Mode::LiveTail);
+        session.SetFollowsFile(true);
         QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
         files.kind = loglib::SourceDescriptor::Kind::Stdin;
         session.SetCurrentSource(files);
@@ -1084,24 +1082,6 @@ private slots:
         QCOMPARE(restored.shortLabel, QStringLiteral("app.log"));
     }
 
-    static void TestShouldAutoSaveAfterStreamingWithoutHistoryManager()
-    {
-        // Close-decision uses this gate even when persist cannot write.
-        // A missing history service must not force a Save prompt.
-        LogSession session(TestSettings());
-        QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::Static));
-        QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::LiveTail));
-        QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::Idle));
-
-        loglib::SourceDescriptor fileSource;
-        fileSource.kind = loglib::SourceDescriptor::Kind::File;
-        fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
-        QVERIFY(session.ShouldAutoSaveAfterStreaming(LogSession::Mode::Static));
-        QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::LiveTail));
-        QVERIFY(!session.CanPersistRestorableSnapshot());
-    }
-
     static void TestCloseDecisionSilentWhenClean()
     {
         LogSession session(TestSettings());
@@ -1131,8 +1111,9 @@ private slots:
         session.SetMode(LogSession::Mode::Static);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
 
+        session.SetFollowsFile(true);
         session.SetMode(LogSession::Mode::LiveTail);
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
+        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
 
         loglib::SourceDescriptor stdinSource;
         stdinSource.kind = loglib::SourceDescriptor::Kind::Stdin;
@@ -1148,7 +1129,7 @@ private slots:
         };
         session.SetCurrentSource(networkSource);
         session.SetMode(LogSession::Mode::LiveTail);
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
+        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
     }
 
     static void TestCloseDecisionAutosavesWhenDirtyFileBackedWithHistoryManager()
@@ -1169,10 +1150,10 @@ private slots:
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
         QVERIFY(session.CanPersistRestorableSnapshot());
 
+        session.SetFollowsFile(true);
         session.SetMode(LogSession::Mode::LiveTail);
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
+        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
         QVERIFY(session.CanPersistRestorableSnapshot());
-        QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::LiveTail));
     }
 
     static void TestCloseDecisionPromptsWhenOnlyHighlightEditorDraftIsDirty()
@@ -1265,7 +1246,7 @@ private slots:
         //   (2) pinned uuid, no source             -> pinned uuid
         //                                            (columns-only)
         //   (3) pinned uuid, file source           -> pinned uuid
-        //   (4) pinned uuid, stream source         -> empty
+        //   (4) pinned uuid, stdin source          -> empty
         //   (5) pinned uuid, file + empty locators -> empty
         LogSession session(TestSettings());
         QVERIFY(session.RestorableSessionUuid().isEmpty());
@@ -1283,13 +1264,18 @@ private slots:
         session.SetCurrentSource(fileSource);
         QCOMPARE(session.RestorableSessionUuid(), pinned);
 
-        // (4) pinned uuid + Stream source -> empty (stream sources
-        // cannot be re-bound from a saved locator).
+        // (4) pinned uuid + stdin source -> empty, because the other
+        // end of the pipe is gone.
         loglib::SourceDescriptor streamSource;
         streamSource.kind = loglib::SourceDescriptor::Kind::Stdin;
         streamSource.locators = {{.path = std::string{"stdin"}, .key = std::string{"stdin"}}};
         session.SetCurrentSource(streamSource);
         QVERIFY(session.RestorableSessionUuid().isEmpty());
+
+        // A network stream can listen again.
+        streamSource.kind = loglib::SourceDescriptor::Kind::NetworkStream;
+        session.SetCurrentSource(streamSource);
+        QCOMPARE(session.RestorableSessionUuid(), pinned);
 
         // (5) pinned uuid + File source with empty locators -> empty.
         // A partially cancelled open can
@@ -1783,7 +1769,7 @@ private slots:
         session.SetAutoSaveUuid(QStringLiteral("11111111-2222-3333-4444-555555555555"));
 
         QVERIFY(session.RestorableSessionUuid().isEmpty());
-        QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::Static));
+        QVERIFY(!session.CanPersistRestorableSnapshot());
     }
 
     static void TestPresentationSnapshotCountsTheRowsOfTheModel()
@@ -1795,31 +1781,39 @@ private slots:
         QCOMPARE(session.PresentationSnapshot().rowCount, qsizetype{1});
     }
 
-    static void TestShouldAutoSaveAfterStreamingGatesOnSourceNotHistoryManager()
+    /** Saving needs the history, but its absence must not lead to a question that the user cannot make sense of. */
+    static void TestWithoutAHistoryNothingIsSavedAndNothingIsAsked()
     {
-        // Persist still needs a history manager. Close-decision autosave
-        // for a file locator does not, so Replace in tests without a
-        // recents store can no-op instead of prompting.
         LogSession session(TestSettings());
-        loglib::SourceDescriptor fileSource;
-        fileSource.kind = loglib::SourceDescriptor::Kind::File;
-        fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
-        QVERIFY(session.ShouldAutoSaveAfterStreaming(LogSession::Mode::Static));
-
-        QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::LiveTail));
+        session.MarkFiltersDirty();
+        session.SetCurrentSource(FileSource());
+        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
         QVERIFY(!session.CanPersistRestorableSnapshot());
+        QVERIFY(session.SaveSnapshot(/*publishOpenWindow=*/true));
+        QVERIFY(session.AutoSaveUuid().isEmpty());
+    }
 
-        loglib::SourceDescriptor stdinSource;
-        stdinSource.kind = loglib::SourceDescriptor::Kind::Stdin;
-        stdinSource.locators = {{.path = std::string{"<stdin>"}, .key = std::string{"<stdin>"}}};
-        session.SetCurrentSource(stdinSource);
-        QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::Static));
+    static void TestTheTitleOfAFollowedFileIsItsOwnName()
+    {
+        LogSession session(TestSettings());
+        loglib::SourceDescriptor source = FileSource();
+        source.locators.insert(source.locators.begin(), {.path = "C:/logs/app.log.1", .key = "C:/logs/app.log.1"});
+        session.SetCurrentSource(source);
+        QCOMPARE(session.PresentationSnapshot().shortLabel, QStringLiteral("app.log.1 + 1 more"));
 
-        loglib::SourceDescriptor emptyFileSource;
-        emptyFileSource.kind = loglib::SourceDescriptor::Kind::File;
-        session.SetCurrentSource(emptyFileSource);
-        QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::Static));
+        source.follow = true;
+        session.SetCurrentSource(source);
+        QCOMPARE(session.PresentationSnapshot().shortLabel, QStringLiteral("app.log"));
+        QCOMPARE(session.PresentationSnapshot().tooltip, QStringLiteral("C:/logs/app.log"));
+    }
+
+private:
+    [[nodiscard]] static loglib::SourceDescriptor FileSource()
+    {
+        return {
+            .kind = loglib::SourceDescriptor::Kind::File,
+            .locators = {{.path = "C:/logs/app.log", .key = "C:/logs/app.log"}},
+        };
     }
 };
 

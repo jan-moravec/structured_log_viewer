@@ -278,6 +278,7 @@ set(WINDOW_PARTS
     filter_controller
     find_controller
     highlight_rules_dialog
+    live_sessions
     recent_sessions_menu
     rotation_actions
     row_actions

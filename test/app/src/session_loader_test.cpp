@@ -538,7 +538,7 @@ private slots:
         QVERIFY(!Write(QStringLiteral("app.log"), Lines(2, 1)).isEmpty());
 
         LogSession session(TestSettings());
-        session.Loader()->ContinueLiveTail(saved, QStringLiteral("saved.json"));
+        session.Loader()->OpenSession(saved, QStringLiteral("saved.json"));
         QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 2, TIMEOUT_MS);
         QVERIFY(session.IsLiveTailSession());
@@ -570,7 +570,7 @@ private slots:
 
         LogSession session(TestSettings());
         const Reports reports(session);
-        session.Loader()->ContinueLiveTail(saved, QStringLiteral("saved.json"));
+        session.Loader()->OpenSession(saved, QStringLiteral("saved.json"));
         QVERIFY(IsDone(session));
         QCOMPARE(reports.titles, QStringList{QStringLiteral("Error Opening Log Stream")});
         QCOMPARE(session.Model()->rowCount(), 0);

@@ -1057,12 +1057,9 @@ private slots:
         QVERIFY2(QFileInfo::exists(manager.PathForUuid(seedUuid)), "indexed entry must still be present");
     }
 
-    // Regression: closeEvent used to write a phantom recents
-    // entry for a *finished* live-tail session because
-    // `streamingFinished` resets `mSessionMode` to `Idle`.
-    // `mLastTerminalSessionMode` retains the real mode so the
-    // auto-save gate bails.
-    void TestCloseAfterFinishedLiveTailDoesNotCreatePhantomRecentsEntry()
+    // A stream that has ended leaves the session idle, but the
+    // session still follows its file.
+    void TestClosingAfterAFinishedLiveTailKeepsItsEntry()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
@@ -1076,13 +1073,12 @@ private slots:
             loglib::SourceDescriptor{
                 .kind = loglib::SourceDescriptor::Kind::File,
                 .locators = {{.path = "/tmp/livetail-finished.log", .key = "/tmp/livetail-finished.log"}},
+                .follow = true,
             }
         );
         wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
 
-        // Drive a real `streamingFinished` so the MainWindow lambda
-        // captures `mLastTerminalSessionMode = LiveTail` before
-        // resetting `mSessionMode = Idle`.
+        // Drive a real `streamingFinished`.
         auto *model = wired->activeSession()->Model();
         QVERIFY(model != nullptr);
         const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
@@ -1093,15 +1089,11 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(finishedSpy.count() >= 1, "StopAndKeepRows must emit streamingFinished");
 
-        QVERIFY2(manager.List().isEmpty(), "preconditions: no recents entries before close");
-
         wired->close();
         QCoreApplication::processEvents();
 
-        QVERIFY2(
-            manager.List().isEmpty(),
-            "closeEvent must not write a Recent Sessions entry for a finished live-tail session"
-        );
+        QCOMPARE(manager.List().size(), 1);
+        QCOMPARE(manager.List().front().kind, RecentSessionEntry::Kind::FollowedFile);
     }
 
     void TestLoadFromStringParsesValidConfiguration()
