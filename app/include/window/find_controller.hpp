@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "session/log_session.hpp"
 #include "support/scoped_connections.hpp"
 
 #include <QObject>
@@ -14,7 +15,6 @@
 #include <QString>
 
 class FindDock;
-class LogSession;
 class LogSessionView;
 
 /** @brief The search of one window. */
@@ -54,11 +54,14 @@ private:
     /** @brief Shows the number of matches and the position of the current row, and searches if that is not known. */
     void ShowMatchCount(const Query &query);
 
-    /** @brief Goes through the shown rows and keeps the matches in the session. */
-    void CountMatches(const Query &query);
+    /** @brief Returns the matches that the session keeps, or null if a search is needed. */
+    [[nodiscard]] const LogSession::FindMatchCache *Matches() const;
+
+    /** @brief Goes through the shown rows, keeps the matches in the session and returns them. */
+    const LogSession::FindMatchCache &CountMatches(const Query &query);
 
     /** @brief Returns the position of the current row among the matches, starting with 1, or 0 if it is none. */
-    [[nodiscard]] int PositionOfCurrentRow() const;
+    [[nodiscard]] int PositionOfCurrentRow(const LogSession::FindMatchCache &matches) const;
 
     /** @brief Marks the known matches on the overview rail while the find bar is shown. */
     void MarkMatches();

@@ -3434,7 +3434,7 @@ private slots:
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
@@ -3501,7 +3501,7 @@ private slots:
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         const QList<QAction *> topActions = built->actions();
         QCOMPARE(topActions.size(), 9);
@@ -3657,7 +3657,7 @@ private slots:
         // Step 2: open the editor via the column-header sub-menu's Edit action.
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(timeCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard headerMenuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard headerMenuDeleter([&built] { built->deleteLater(); });
         const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         QAction *editAction = nullptr;

@@ -59,7 +59,7 @@ public:
         Cancelled,
     };
 
-    SessionOpener(SessionTabs *tabs, SessionArchive *archive, const WindowServices &services, QWidget *window);
+    SessionOpener(SessionTabs *tabs, SessionArchive *archive, WindowServices services, QWidget *window);
 
     /** @brief Whether a drop contains files. */
     [[nodiscard]] static bool AcceptsDrop(const QMimeData &data);

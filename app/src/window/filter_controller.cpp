@@ -162,8 +162,10 @@ void FilterController::ShowTimeRange(int column, qint64 fromMicros, qint64 toMic
     const auto [begin, end] = std::minmax(fromMicros, toMicros);
     mSession->SetFilter(
         "histogram-time-range",
-        {.columnKeys = columns[static_cast<std::size_t>(column)].keys,
-         .test = loglib::TimeCondition{.begin = begin, .end = end}}
+        {
+            .columnKeys = columns[static_cast<std::size_t>(column)].keys,
+            .test = loglib::TimeCondition{.begin = begin, .end = end},
+        }
     );
 }
 

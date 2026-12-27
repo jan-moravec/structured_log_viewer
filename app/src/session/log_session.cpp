@@ -1309,9 +1309,9 @@ void LogSession::SetFindQuery(SessionFindQueryState query) noexcept
     mFindQuery = std::move(query);
 }
 
-void LogSession::SetFindMatchCache(FindMatchCache cache) noexcept
+const LogSession::FindMatchCache &LogSession::SetFindMatchCache(FindMatchCache cache) noexcept
 {
-    mFindMatchCache = std::move(cache);
+    return mFindMatchCache.emplace(std::move(cache));
 }
 
 void LogSession::InvalidateFindMatches()

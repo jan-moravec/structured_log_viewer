@@ -2444,7 +2444,7 @@ private slots:
         );
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
-        auto restore = qScopeGuard([&wired]() { wired->activeSession()->SetMode(LogSession::Mode::Idle); });
+        auto restore = qScopeGuard([&wired] { wired->activeSession()->SetMode(LogSession::Mode::Idle); });
         wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
 
         LogModel *const model = wired->activeSession()->Model();

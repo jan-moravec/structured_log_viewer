@@ -2267,7 +2267,7 @@ private slots:
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         const QList<QAction *> topActions = built->actions();
         QVERIFY2(!topActions.isEmpty(), "visible-column menu must contain at least the Hide entry");
@@ -2301,7 +2301,7 @@ private slots:
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         for (const QAction *act : built->actions())
         {
@@ -2324,7 +2324,7 @@ private slots:
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         QAction *addFilterAction = nullptr;
         for (QAction *act : built->actions())
@@ -2388,7 +2388,7 @@ private slots:
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         const QList<QMenu *> subMenus = built->findChildren<QMenu *>();
         QCOMPARE(subMenus.size(), 2);
@@ -2433,7 +2433,7 @@ private slots:
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         QAction *addFilterAction = nullptr;
         for (QAction *act : built->actions())

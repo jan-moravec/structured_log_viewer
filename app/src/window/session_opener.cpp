@@ -66,10 +66,8 @@ bool HasNothingLoaded(const LogSession &session)
 
 } // namespace
 
-SessionOpener::SessionOpener(
-    SessionTabs *tabs, SessionArchive *archive, const WindowServices &services, QWidget *window
-)
-    : QObject(window), mTabs(tabs), mArchive(archive), mServices(services), mWindow(window)
+SessionOpener::SessionOpener(SessionTabs *tabs, SessionArchive *archive, WindowServices services, QWidget *window)
+    : QObject(window), mTabs(tabs), mArchive(archive), mServices(std::move(services)), mWindow(window)
 {
 }
 

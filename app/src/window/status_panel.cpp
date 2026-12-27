@@ -159,8 +159,8 @@ void StatusPanel::Bind(LogSession *session)
         return;
     }
 
-    LogModel *const model = session->Model();
-    LogFilterModel *const shownRows = session->FilterProxy();
+    const LogModel *const model = session->Model();
+    const LogFilterModel *const shownRows = session->FilterProxy();
 
     // The session follows its model first, so its values are up to date here.
     mConnections += connect(session, &LogSession::presentationChanged, this, &StatusPanel::RefreshSource);

@@ -206,7 +206,7 @@ void MainWindow::ConnectFileMenu()
     connect(mUi->actionOpenNetworkStream, &QAction::triggered, mOpener, &SessionOpener::ChooseNetworkStream);
     connect(mUi->actionLoadConfiguration, &QAction::triggered, mOpener, &SessionOpener::ChooseConfiguration);
 
-    auto *const recentSessions = new RecentSessionsMenu(mUi->menuRecentSessions, mServices.history);
+    const auto *const recentSessions = new RecentSessionsMenu(mUi->menuRecentSessions, mServices.history);
     connect(recentSessions, &RecentSessionsMenu::sessionChosen, mOpener, &SessionOpener::OpenRecent);
     connect(recentSessions, &RecentSessionsMenu::cleared, this, [this] { activeSession()->DetachAutoSaveUuid(); });
 
@@ -274,19 +274,21 @@ void MainWindow::ConnectSettingsMenu()
 void MainWindow::CreateToolbar()
 {
     auto *const toolbar = new MainToolbar(
-        {.open = mUi->actionOpen,
-         .openLogStream = mUi->actionOpenLogStream,
-         .openNetworkStream = mUi->actionOpenNetworkStream,
-         .addFilter = mUi->actionAddFilter,
-         .clearFilters = mUi->actionClearAllFilters,
-         .sortBy = mUi->actionSortBy,
-         .clearSort = mUi->actionClearSort,
-         .find = mDocks->ToggleFind(),
-         .recordDetails = mUi->actionToggleRecordDetails,
-         .anchors = mDocks->ToggleAnchors(),
-         .histogram = mDocks->ToggleHistogram(),
-         .overviewRail = mDocks->ToggleOverviewRail(),
-         .preferences = mUi->actionPreferences},
+        {
+            .open = mUi->actionOpen,
+            .openLogStream = mUi->actionOpenLogStream,
+            .openNetworkStream = mUi->actionOpenNetworkStream,
+            .addFilter = mUi->actionAddFilter,
+            .clearFilters = mUi->actionClearAllFilters,
+            .sortBy = mUi->actionSortBy,
+            .clearSort = mUi->actionClearSort,
+            .find = mDocks->ToggleFind(),
+            .recordDetails = mUi->actionToggleRecordDetails,
+            .anchors = mDocks->ToggleAnchors(),
+            .histogram = mDocks->ToggleHistogram(),
+            .overviewRail = mDocks->ToggleOverviewRail(),
+            .preferences = mUi->actionPreferences,
+        },
         *mIcons,
         this
     );

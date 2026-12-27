@@ -172,7 +172,7 @@ QString HeaderAppearance::ToolTip(int column, const std::optional<loglib::Column
             text += QStringLiteral("<br/>&bull; %1").arg(title.toHtmlEscaped());
         }
     }
-    if (const std::size_t mismatches = CountMismatches(health); mismatches > 0)
+    if (const std::size_t mismatches = CountMismatches(health); health.has_value() && mismatches > 0)
     {
         text += QStringLiteral(
                     "<br/><span style=\"color:%3;\"><b>"

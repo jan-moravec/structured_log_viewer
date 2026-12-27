@@ -72,7 +72,7 @@ private:
     void AppendSortEntry(QMenu *menu, std::size_t column, Qt::SortOrder order, const QString &text);
 
     /** @brief Runs an action on a column when the user picks an entry, wherever the column is by then. */
-    template <class Action> void OnTriggered(QAction *entry, const loglib::Column &column, Action action);
+    template <class Action> void OnTriggered(QAction *entry, const loglib::Column &column, const Action &action);
 
     QAction *mClearSort;
     FilterController *mFilters;

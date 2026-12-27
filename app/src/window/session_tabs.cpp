@@ -96,6 +96,8 @@ QString NameOf(const SessionPresentationSnapshot &snapshot)
 QString TabTitle(const LogSession &session, const SessionPresentationSnapshot &snapshot)
 {
     QString title = NameOf(snapshot);
+    // The iterator of an array is a pointer only in some standard libraries.
+    // NOLINTNEXTLINE(readability-qualified-auto)
     const auto mark = std::ranges::find_if(OPERATION_MARKS, [&snapshot](const OperationMark &candidate) {
         return (snapshot.operations & static_cast<std::uint32_t>(candidate.state)) != 0;
     });
@@ -141,8 +143,8 @@ QString TabToolTip(const LogSession &session, const SessionPresentationSnapshot 
 
 } // namespace
 
-SessionTabs::SessionTabs(const WindowServices &services, QWidget *parent)
-    : QTabWidget(parent), mServices(services), mTimeZone(logapp::LoadSystemTimeZone())
+SessionTabs::SessionTabs(WindowServices services, QWidget *parent)
+    : QTabWidget(parent), mServices(std::move(services)), mTimeZone(logapp::LoadSystemTimeZone())
 {
     setTabsClosable(true);
     setMovable(true);
@@ -167,7 +169,7 @@ SessionTabs::~SessionTabs()
 {
     // Nothing may react to the sessions and tabs that go away one after another.
     disconnect();
-    for (LogSession *const session : Sessions())
+    for (const LogSession *const session : Sessions())
     {
         session->disconnect(this);
         session->Loader()->ResetForNewSource();

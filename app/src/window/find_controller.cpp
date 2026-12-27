@@ -143,27 +143,34 @@ void FindController::ShowMatchCount(const Query &query)
         bar->SetMatchInfo(0, 0);
         return;
     }
-    const auto &matches = mSession->FindMatchCacheState();
-    const bool isKnown = matches.has_value() && matches->needle == query.text &&
-                         matches->wildcards == query.wildcards &&
+    const LogSession::FindMatchCache *matches = Matches();
+    const bool isKnown = matches != nullptr && matches->needle == query.text && matches->wildcards == query.wildcards &&
                          matches->regularExpressions == query.regularExpressions;
     if (!isKnown)
     {
-        CountMatches(query);
+        matches = &CountMatches(query);
+        MarkMatches();
     }
-    bar->SetMatchInfo(PositionOfCurrentRow(), static_cast<int>(matches->totalMatches), matches->overflowed);
+    bar->SetMatchInfo(PositionOfCurrentRow(*matches), static_cast<int>(matches->totalMatches), matches->overflowed);
 }
 
-void FindController::CountMatches(const Query &query)
+const LogSession::FindMatchCache *FindController::Matches() const
+{
+    const auto &matches = mSession->FindMatchCacheState();
+    return matches.has_value() ? &*matches : nullptr;
+}
+
+const LogSession::FindMatchCache &FindController::CountMatches(const Query &query)
 {
     const LogFilterModel *const rows = mSession->FilterProxy();
     const auto rowCount = static_cast<std::size_t>(rows->rowCount());
-    OverviewRailModel *const rail = mView->OverviewRailModelPtr();
-    const std::size_t bucketCount = rail->BucketCount();
+    const std::size_t bucketCount = mView->OverviewRailModelPtr()->BucketCount();
     constexpr std::size_t MAX_ROWS = LogSession::MAX_FIND_MATCH_COUNT;
 
     LogSession::FindMatchCache matches{
-        .needle = query.text, .wildcards = query.wildcards, .regularExpressions = query.regularExpressions
+        .needle = query.text,
+        .wildcards = query.wildcards,
+        .regularExpressions = query.regularExpressions,
     };
     matches.sortedRows.reserve(std::min(rowCount, MAX_ROWS));
     matches.bucketCounts.resize(bucketCount);
@@ -197,14 +204,13 @@ void FindController::CountMatches(const Query &query)
     );
     // PositionOfCurrentRow searches the rows.
     Q_ASSERT(std::ranges::is_sorted(matches.sortedRows));
-    mSession->SetFindMatchCache(std::move(matches));
-    MarkMatches();
+    return mSession->SetFindMatchCache(std::move(matches));
 }
 
-int FindController::PositionOfCurrentRow() const
+int FindController::PositionOfCurrentRow(const LogSession::FindMatchCache &matches) const
 {
     const QModelIndex current = mView->TableView()->currentIndex();
-    const std::vector<int> &rows = mSession->FindMatchCacheState()->sortedRows;
+    const std::vector<int> &rows = matches.sortedRows;
     const auto found = std::ranges::lower_bound(rows, current.row());
     const bool isMatch = current.isValid() && found != rows.end() && *found == current.row();
     return isMatch ? static_cast<int>(found - rows.begin()) + 1 : 0;
@@ -212,32 +218,35 @@ int FindController::PositionOfCurrentRow() const
 
 void FindController::MarkMatches()
 {
-    if (mSession.isNull() || mView.isNull() || !mDock->isVisible() || !mSession->FindMatchCacheState().has_value())
+    if (mSession.isNull() || mView.isNull() || !mDock->isVisible())
     {
         return;
     }
     OverviewRailModel *const rail = mView->OverviewRailModelPtr();
-    const LogSession::FindMatchCache &matches = *mSession->FindMatchCacheState();
-    if (matches.bucketCounts.size() == rail->BucketCount())
-    {
-        if (matches.bucketCounts.empty())
-        {
-            // The rail is hidden. It shows these rows when it appears, until the matches are counted for its height.
-            rail->SetMatchProxyRows(matches.sortedRows);
-            return;
-        }
-        rail->SetMatchBucketCounts(matches.bucketCounts, matches.totalMatches);
-        return;
-    }
-    if (rail->BucketCount() == 0)
+    const LogSession::FindMatchCache *matches = Matches();
+    if (matches == nullptr)
     {
         return;
     }
-    // The rail has another height now. The kept rows may only be the first ones, so count again.
-    const Query query{
-        .text = matches.needle, .wildcards = matches.wildcards, .regularExpressions = matches.regularExpressions
-    };
-    CountMatches(query);
+    if (rail->BucketCount() > 0 && matches->bucketCounts.size() != rail->BucketCount())
+    {
+        // The rail has another height now. The kept rows may only be the first ones, so count again.
+        const Query query{
+            .text = matches->needle,
+            .wildcards = matches->wildcards,
+            .regularExpressions = matches->regularExpressions,
+        };
+        matches = &CountMatches(query);
+    }
+    if (rail->BucketCount() > 0)
+    {
+        rail->SetMatchBucketCounts(matches->bucketCounts, matches->totalMatches);
+    }
+    else if (matches->bucketCounts.empty())
+    {
+        // The rail is hidden. It shows these rows when it appears, until the matches are counted for its height.
+        rail->SetMatchProxyRows(matches->sortedRows);
+    }
 }
 
 void FindController::ClearMatches()

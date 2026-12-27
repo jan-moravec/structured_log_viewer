@@ -723,7 +723,8 @@ public:
         return mFindMatchCache;
     }
 
-    void SetFindMatchCache(FindMatchCache cache) noexcept;
+    /** @brief Keeps the result of a search and returns the kept one. */
+    const FindMatchCache &SetFindMatchCache(FindMatchCache cache) noexcept;
 
     /**
      * @brief Drops the find matches because the rows changed, and asks for a new search.

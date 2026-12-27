@@ -32,7 +32,7 @@ class SessionTabs : public QTabWidget
 
 public:
     /** @brief Creates the widget with one empty tab. */
-    SessionTabs(const WindowServices &services, QWidget *parent);
+    SessionTabs(WindowServices services, QWidget *parent);
 
     /** @brief Stops everything that the sessions are doing and deletes them. */
     ~SessionTabs() override;

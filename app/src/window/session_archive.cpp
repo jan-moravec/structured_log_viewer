@@ -47,9 +47,9 @@ void RestoreNames(LogSession &session, const logapp::persistence::WorkspaceTab &
 } // namespace
 
 SessionArchive::SessionArchive(
-    SessionTabs *tabs, const HighlightRulesDialog *highlightRules, const WindowServices &services, QWidget *window
+    SessionTabs *tabs, const HighlightRulesDialog *highlightRules, WindowServices services, QWidget *window
 )
-    : QObject(window), mTabs(tabs), mHighlightRules(highlightRules), mServices(services), mWindow(window)
+    : QObject(window), mTabs(tabs), mHighlightRules(highlightRules), mServices(std::move(services)), mWindow(window)
 {
 }
 

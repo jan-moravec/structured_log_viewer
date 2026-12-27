@@ -91,7 +91,8 @@ void ColumnMenus::Bind(LogSession *session, LogSessionView *view)
     );
 }
 
-template <class Action> void ColumnMenus::OnTriggered(QAction *entry, const loglib::Column &column, Action action)
+template <class Action>
+void ColumnMenus::OnTriggered(QAction *entry, const loglib::Column &column, const Action &action)
 {
     connect(entry, &QAction::triggered, mView.data(), [session = mSession, keys = column.keys, action] {
         if (const int index = session->FindColumnIndexByKeys(keys); index >= 0)
@@ -238,8 +239,8 @@ void ColumnMenus::ShowManager()
     if (mManager.isNull())
     {
         mManager = new ColumnsManagerDialog(mSession->Model(), mWindow);
-        ColumnsManagerDialog *const manager = mManager;
-        LogSessionView *const view = mView;
+        const ColumnsManagerDialog *const manager = mManager;
+        const LogSessionView *const view = mView;
         connect(
             manager, &ColumnsManagerDialog::columnVisibilityChangeRequested, view, &LogSessionView::SetColumnVisible
         );

@@ -29,7 +29,7 @@ class SessionArchive : public QObject
 public:
     /** @brief The rules dialog can hold edits of the session that is closed, and they count as changes. */
     SessionArchive(
-        SessionTabs *tabs, const HighlightRulesDialog *highlightRules, const WindowServices &services, QWidget *window
+        SessionTabs *tabs, const HighlightRulesDialog *highlightRules, WindowServices services, QWidget *window
     );
 
     /**

@@ -89,7 +89,7 @@ private slots:
         QTest::newRow("minute") << qint64{70} << QStringLiteral("1 minute ago");
         QTest::newRow("minutes") << qint64{130} << QStringLiteral("2 minutes ago");
         QTest::newRow("hour") << qint64{3700} << QStringLiteral("1 hour ago");
-        QTest::newRow("hours") << qint64{5 * 3600 + 60} << QStringLiteral("5 hours ago");
+        QTest::newRow("hours") << qint64{(5 * 3600) + 60} << QStringLiteral("5 hours ago");
         QTest::newRow("day") << qint64{25 * 3600} << QStringLiteral("1 day ago");
         QTest::newRow("days") << qint64{73 * 3600} << QStringLiteral("3 days ago");
         const qint64 longAgo = qint64{40} * 24 * 3600;

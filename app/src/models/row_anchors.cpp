@@ -46,7 +46,8 @@ std::optional<AnchorManager::KeyView> RowAnchors::KeyViewOf(int row) const noexc
     }
     const loglib::LogLine &line = lines[static_cast<std::size_t>(row)];
     return AnchorManager::KeyView{
-        .locator = LocatorOf(line.Source()), .lineId = static_cast<std::uint64_t>(line.LineId())
+        .locator = LocatorOf(line.Source()),
+        .lineId = static_cast<std::uint64_t>(line.LineId()),
     };
 }
 

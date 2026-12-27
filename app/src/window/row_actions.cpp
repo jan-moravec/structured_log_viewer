@@ -173,7 +173,7 @@ void RowActions::ShowRowMenu(const QPoint &position)
     {
         return;
     }
-    LogTableView *const table = mView->TableView();
+    const LogTableView *const table = mView->TableView();
     const QModelIndex row = table->indexAt(position);
     const int sourceRow = mView->SourceRowOf(row);
     if (sourceRow < 0)

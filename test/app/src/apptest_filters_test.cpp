@@ -1580,7 +1580,7 @@ private slots:
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         const QAction *addFilterAction = nullptr;
         for (const QAction *act : built->actions())
@@ -1616,7 +1616,7 @@ private slots:
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed via the struct");
@@ -1679,7 +1679,7 @@ private slots:
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(reloadedLevelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard menuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard menuDeleter([&built] { built->deleteLater(); });
 
         const QAction *addFilterAction = nullptr;
         for (const QAction *act : built->actions())
@@ -1881,7 +1881,7 @@ private slots:
         // Step 2: trigger Edit from the column-header sub-menu.
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(timeCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard headerMenuDeleter([&built]() { built->deleteLater(); });
+        const QScopeGuard headerMenuDeleter([&built] { built->deleteLater(); });
         const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         QAction *editAction = nullptr;
@@ -4188,7 +4188,7 @@ private slots:
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
         // `QScopeGuard` covers any QVERIFY2-driven early
         // return; reset before building a second menu.
-        const QScopeGuard freeMenu1([&built]() { built->deleteLater(); });
+        const QScopeGuard freeMenu1([&built] { built->deleteLater(); });
 
         const auto findSortBlock = [](QMenu *menu) -> std::tuple<QAction *, QAction *, QAction *> {
             QAction *clearSort = nullptr;
@@ -4230,7 +4230,7 @@ private slots:
         QCoreApplication::processEvents();
         QMenu *const built2 = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(categoryCol);
         QVERIFY2(built2 != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard freeMenu2([&built2]() { built2->deleteLater(); });
+        const QScopeGuard freeMenu2([&built2] { built2->deleteLater(); });
 
         auto [clearSortActive, ascActive, descActive] = findSortBlock(built2);
         QVERIFY2(
@@ -4393,7 +4393,7 @@ private slots:
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(msgCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
-        const QScopeGuard freeMenu([&built]() { built->deleteLater(); });
+        const QScopeGuard freeMenu([&built] { built->deleteLater(); });
 
         const QAction *asc = nullptr;
         const QAction *desc = nullptr;
@@ -4429,7 +4429,7 @@ private slots:
         // on the same right-click path.
         QMenu *const controlBuilt = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(categoryCol);
         QVERIFY2(controlBuilt != nullptr, "CreateHeaderMenu must return a menu");
-        const QScopeGuard freeControl([&controlBuilt]() { controlBuilt->deleteLater(); });
+        const QScopeGuard freeControl([&controlBuilt] { controlBuilt->deleteLater(); });
 
         const QAction *controlAsc = nullptr;
         const QAction *controlDesc = nullptr;
@@ -4682,7 +4682,8 @@ private slots:
             *mWindow->activeSession()->Model(),
             valueCol,
             loglib::NumberCondition{
-                .min = std::numeric_limits<double>::infinity(), .max = -std::numeric_limits<double>::infinity()
+                .min = std::numeric_limits<double>::infinity(),
+                .max = -std::numeric_limits<double>::infinity(),
             }
         ));
 

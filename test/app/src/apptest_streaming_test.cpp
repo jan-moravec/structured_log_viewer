@@ -1544,7 +1544,7 @@ private slots:
         // The host slot gates the Follow re-engage on
         // `IsLiveTailSession()`; production sets the mode in
         // `OpenLogStream`, so tests must opt in explicitly.
-        auto restore = qScopeGuard([this]() { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
+        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
         mWindow->activeSession()->SetMode(LogSession::Mode::LiveTail);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -1866,7 +1866,7 @@ private slots:
         const JumpToTailPill *pill = tableView->TailPillForTest();
         QVERIFY(pill != nullptr);
 
-        auto restore = qScopeGuard([this]() { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
+        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
         mWindow->activeSession()->SetMode(LogSession::Mode::LiveTail);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -1918,7 +1918,7 @@ private slots:
         const JumpToTailPill *pill = tableView->TailPillForTest();
         QVERIFY(pill != nullptr);
 
-        auto restore = qScopeGuard([this]() { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
+        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
         mWindow->activeSession()->SetMode(LogSession::Mode::LiveTail);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -1984,7 +1984,7 @@ private slots:
         // Static session keeps Follow newest out of the picture:
         // live-tail's auto re-engage would drain the tally as a
         // side effect and mask the regression.
-        auto restore = qScopeGuard([this]() { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
+        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
         mWindow->activeSession()->SetMode(LogSession::Mode::Static);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStaticSession(*model);
@@ -2372,7 +2372,7 @@ private slots:
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
 
-        auto restore = qScopeGuard([this]() { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
+        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
 
         // Static session, with `actionFollowTail` left in its startup
         // baseline (checked). Production users never see this toggle
@@ -2466,7 +2466,7 @@ private slots:
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
 
-        auto restore = qScopeGuard([this]() { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
+        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
 
         BeginSyntheticStaticSession(*model);
         mWindow->activeSession()->SetMode(LogSession::Mode::Static);

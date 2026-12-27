@@ -29,7 +29,7 @@ constexpr int ERROR_ROW = 1;
 constexpr int ODD_ROW = 2;
 
 /** Three rows: one with a level that the theme leaves alone, one with an error, and one with an unknown level. */
-const QByteArray LOG = R"({"level": "info", "msg": "start"}
+constexpr const char *LOG = R"({"level": "info", "msg": "start"}
 {"level": "error", "msg": "failed"}
 {"level": "odd", "msg": "end"}
 )";

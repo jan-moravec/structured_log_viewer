@@ -806,7 +806,8 @@ std::optional<FilterEditor::Test> FilterEditor::ReadNumbers()
 std::optional<FilterEditor::Test> FilterEditor::ReadBooleans()
 {
     const BooleanCondition condition{
-        .includeTrue = mBoolIncludeTrue->isChecked(), .includeFalse = mBoolIncludeFalse->isChecked()
+        .includeTrue = mBoolIncludeTrue->isChecked(),
+        .includeFalse = mBoolIncludeFalse->isChecked(),
     };
     if (!condition.includeTrue && !condition.includeFalse)
     {
@@ -822,8 +823,9 @@ std::optional<FilterEditor::Test> FilterEditor::ReadBooleans()
 
 std::optional<FilterEditor::Test> FilterEditor::ReadText()
 {
-    const TextCondition condition{
-        .match = static_cast<TextMatch>(GetMatchType()), .pattern = GetStringToFilter().toStdString()
+    TextCondition condition{
+        .match = static_cast<TextMatch>(GetMatchType()),
+        .pattern = GetStringToFilter().toStdString(),
     };
     QString problem;
     if (condition.match == TextMatch::RegularExpression)
