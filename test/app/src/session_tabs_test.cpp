@@ -26,6 +26,7 @@
 #include "session/session_loader.hpp"
 #include "session/workspace_persistence.hpp"
 #include "settings/app_settings.hpp"
+#include "settings/remembered_state.hpp"
 #include "settings/shortcut_catalog.hpp"
 #include "support/qstring_path.hpp"
 #include "test_window.hpp"
@@ -45,6 +46,7 @@
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/input/file_loading.hpp>
+#include <loglib/output/exports/row_exporter.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/table/log_table.hpp>
@@ -2219,6 +2221,107 @@ private slots:
         QTRY_COMPARE(window.Tabs()->tabText(0), QStringLiteral("Renamed"));
         QVERIFY(window.activeSession() != nullptr);
         QCOMPARE(window.activeSession()->CustomTabLabel(), QStringLiteral("Renamed"));
+    }
+
+    static void TestOnlyOneTabIsRenamedAtATime()
+    {
+        TestWindow window;
+        window.Tabs()->AddTab();
+        QTabBar *const bar = window.Tabs()->tabBar();
+        const auto editor = [bar] {
+            const QList<QLineEdit *> editors = bar->findChildren<QLineEdit *>(QStringLiteral("tabRenameEditor"));
+            return editors.isEmpty() ? nullptr : editors.back();
+        };
+        QTest::keyClick(bar, Qt::Key_F2);
+        QLineEdit *const first = editor();
+        QVERIFY(first != nullptr);
+        first->setText(QStringLiteral("Unfinished"));
+        // The same tab keeps its editor, and the text is selected again.
+        window.Tabs()->StartRename(1);
+        QCOMPARE(editor(), first);
+        QCOMPARE(first->selectedText(), QStringLiteral("Unfinished"));
+
+        window.Tabs()->StartRename(0);
+        QVERIFY(editor() != first);
+        QVERIFY(window.Tabs()->SessionAt(1)->CustomTabLabel().isEmpty());
+        window.CloseTab(0);
+        QCOMPARE(window.Tabs()->count(), 1);
+        QTRY_VERIFY(editor() == nullptr);
+    }
+
+    static void TestTabMenuRenamesTheTabUnderThePointer()
+    {
+        TestWindow window;
+        window.Tabs()->AddTab();
+        QTabBar *const bar = window.Tabs()->tabBar();
+        QTimer::singleShot(0, qApp, [] {
+            auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu != nullptr);
+            menu->setActiveAction(menu->actions().constFirst());
+            QTest::keyClick(menu, Qt::Key_Return);
+        });
+        emit bar->customContextMenuRequested(bar->tabRect(0).center());
+        auto *const editor = bar->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
+        QVERIFY(editor != nullptr);
+        editor->setText(QStringLiteral("First"));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QCOMPARE(window.Tabs()->SessionAt(0)->CustomTabLabel(), QStringLiteral("First"));
+        QVERIFY(window.Tabs()->SessionAt(1)->CustomTabLabel().isEmpty());
+    }
+
+    static void TestMessagesOfABackgroundTabWaitForIt()
+    {
+        TestWindow window;
+        LogSession *const background = window.activeSession();
+        window.Tabs()->AddTab();
+        background->ShowFailure(QStringLiteral("Export Failed"), QStringLiteral("The disk is full."));
+        background->ShowStatus(QStringLiteral("Something happened."));
+        QVERIFY(TestPrompts().Messages().isEmpty());
+
+        window.Tabs()->setCurrentIndex(0);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QCOMPARE(TestPrompts().Messages().first().title, QStringLiteral("Export Failed"));
+        QCOMPARE(TestPrompts().Messages().first().text, QStringLiteral("The disk is full."));
+        QCOMPARE(window.statusBar()->currentMessage(), QStringLiteral("Something happened."));
+
+        // They are shown once.
+        window.Tabs()->setCurrentIndex(1);
+        window.Tabs()->setCurrentIndex(0);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+    }
+
+    static void TestTabsThatCannotComeBackAreReported()
+    {
+        const QTemporaryDir logs;
+        const QTemporaryDir sessions;
+        QVERIFY(logs.isValid() && sessions.isValid());
+        SessionHistoryManager history(
+            TestSettings(), QDir(sessions.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        logapp::persistence::WorkspaceWindow saved;
+        {
+            TestWindow window(nullptr, &history);
+            LoadFileIntoActiveTab(window, WriteJsonlFixture(logs.filePath(QStringLiteral("log.jsonl")), 5));
+            window.Archive()->SaveForRestart();
+            saved = window.CaptureWorkspaceWindow();
+        }
+        QCOMPARE(saved.tabs.size(), std::size_t{1});
+        const QString damaged = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QVERIFY(AppendText(history.PathForUuid(damaged), "{\"columns\": ["));
+        saved.tabs.insert(saved.tabs.begin(), {.sessionUuid = damaged, .sourceMode = SessionSourceMode::File});
+        saved.tabs.push_back({.sessionUuid = QStringLiteral("gone"), .sourceMode = SessionSourceMode::File});
+
+        TestWindow window(nullptr, &history);
+        window.ApplyWorkspaceWindow(saved, /*generation=*/0);
+        QCOMPARE(window.Tabs()->count(), 3);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        const RecordingPrompts::Message &message = TestPrompts().Messages().first();
+        QCOMPARE(message.title, QStringLiteral("Could Not Restore All Tabs"));
+        QVERIFY(message.text.contains(QStringLiteral("Tab 1:")));
+        QVERIFY(!message.text.contains(QStringLiteral("Tab 2:")));
+        QVERIFY(message.text.contains(QStringLiteral("Tab 3:")));
+        // The tab in between is not affected.
+        QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(1)->Model()->rowCount(), 5, 60000);
     }
 
     // Autosave walks hosted sessions in place. It must not activate
@@ -4576,6 +4679,37 @@ private slots:
         window.Trigger("actionNewSession");
         LoadFileIntoActiveTab(window, bundle);
         QCOMPARE(window.activeSession()->Model()->rowCount(), 5);
+    }
+
+    static void TestHiddenColumnsAreExportedOnRequest()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const QString log = folder.filePath(QStringLiteral("log.jsonl"));
+        QVERIFY(AppendText(log, "{\"n\":0,\"msg\":\"a\"}\n"));
+        TestWindow window;
+        LoadFileIntoActiveTab(window, log);
+        const LogSession *const session = window.activeSession();
+        window.activeSessionView()->SetColumnVisible(session->FindColumnIndexByKeys({"msg"}), false);
+
+        for (const bool includeHidden : {false, true})
+        {
+            // The dialog starts with the choices of the last export.
+            remembered::SaveExportChoices(
+                {.format = static_cast<int>(loglib::ExportFormat::Csv), .includeHidden = includeHidden}
+            );
+            const QString path =
+                folder.filePath(includeHidden ? QStringLiteral("all.csv") : QStringLiteral("some.csv"));
+            AcceptNextDialogWith(path);
+            Trigger(window, "actionExportFilteredRows");
+            QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(path) && !session->Exporter()->IsRunning(), 60000);
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArrayList header = file.readLine().trimmed().split(',');
+            QVERIFY(header.contains("n"));
+            QCOMPARE(header.contains("msg"), includeHidden);
+        }
+        remembered::SaveExportChoices({.format = static_cast<int>(loglib::ExportFormat::JsonLines)});
     }
 
     static void TestAnExportThatCannotStartSaysWhy()

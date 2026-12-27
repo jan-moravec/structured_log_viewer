@@ -189,6 +189,21 @@ private slots:
         QVERIFY(mTab->session.Anchors()->Empty());
     }
 
+    void TestNoteOfALiveTailIsOnlyForThisSession()
+    {
+        TestTab tail;
+        QVERIFY(tail.Follow(LINES));
+        mActions->Bind(&tail.session, &tail.view);
+        tail.Table()->selectRow(0);
+        Action(QStringLiteral("Ctrl+1"))->trigger();
+        const QSignalSpy status(&tail.session, &LogSession::statusMessage);
+        AnswerNoteDialog(QStringLiteral("seen"));
+        Action(QStringLiteral("F4"))->trigger();
+        QVERIFY(status.last().first().toString().contains(QStringLiteral("not persisted")));
+        QCOMPARE(tail.session.Anchors()->NoteFor(tail.Model()->Anchors().KeyOf(0).value()), std::string("seen"));
+        mActions->Bind(nullptr, nullptr);
+    }
+
     void TestF4StaysWithATextField()
     {
         Select(0);

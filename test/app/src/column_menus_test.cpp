@@ -8,16 +8,21 @@
 #include "window/filter_controller.hpp"
 
 #include <QAction>
+#include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPoint>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTest>
 #include <QTimer>
 #include <QWidget>
 
+#include <cstddef>
 #include <memory>
 #include <optional>
+#include <string>
 
 using namespace apptest_support;
 
@@ -164,6 +169,28 @@ private slots:
 
         QVERIFY(mMenus->CreateHeaderMenu(-1) == nullptr);
         QVERIFY(mMenus->CreateHeaderMenu(2) == nullptr);
+    }
+
+    void TestARightClickOnAHeaderShowsItsMenu()
+    {
+        QHeaderView *const header = mTab->Table()->horizontalHeader();
+        emit header->customContextMenuRequested(
+            QPoint(header->sectionViewportPosition(Column("msg")) + 1, header->height() / 2)
+        );
+        const auto *const menu = mTab->Table()->findChild<QMenu *>();
+        QVERIFY(menu != nullptr);
+        QVERIFY(Entry(*menu, QStringLiteral("Hide \"msg\"")) != nullptr);
+
+        QTimer::singleShot(0, this, [this] {
+            auto *const editor = mWindow->findChild<ColumnEditor *>();
+            QVERIFY(editor != nullptr);
+            editor->findChild<QLineEdit *>()->setText(QStringLiteral("Message"));
+            editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        });
+        Entry(*menu, QStringLiteral("Edit column \"msg\"…"))->trigger();
+        QCOMPARE(
+            mTab->Model()->Layout().Columns().at(static_cast<std::size_t>(Column("msg"))).header, std::string("Message")
+        );
     }
 
     void TestEditorChangesTheColumnAndReportsIt()

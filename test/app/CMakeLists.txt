@@ -284,6 +284,7 @@ set(WINDOW_PARTS
     export_actions
     filter_controller
     find_controller
+    highlight_rules_dialog
     recent_sessions_menu
     rotation_actions
     row_actions

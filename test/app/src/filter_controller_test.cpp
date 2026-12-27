@@ -1,5 +1,6 @@
 /** Tests for the menus and dialogs that change the filters of the selected tab. */
 
+#include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/filter_editor.hpp"
 #include "filter_conditions.hpp"
 #include "models/log_filter_model.hpp"
@@ -16,6 +17,7 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTest>
+#include <QTimer>
 #include <QWidget>
 
 #include <optional>
@@ -272,6 +274,50 @@ private slots:
         QVERIFY(field->toolTip().isEmpty());
         ok->click();
         QCOMPARE(ShownRows(), 2);
+    }
+
+    void TestEditorFiltersByTickedLevels()
+    {
+        TestTab levels;
+        QVERIFY(levels.Open("{\"level\":\"info\"}\n{\"level\":\"error\"}\n{\"level\":\"INFO\"}\n"));
+        mFilters->Bind(&levels.session);
+        const int column = levels.session.FindColumnIndexByKeys({"level"});
+        mFilters->AddFilter(column);
+        const QPointer<FilterEditor> editor = Editor();
+        QVERIFY(!editor.isNull());
+        auto *const ok = editor->findChild<QPushButton *>(QStringLiteral("okButton"));
+        // Without a value the filter would hide every row.
+        ok->click();
+        QVERIFY(editor->isVisible());
+        QVERIFY(levels.session.SimpleLeaves().empty());
+
+        editor->Load(FilterOn(*levels.Model(), column, Values({QStringLiteral("Info")})));
+        ok->click();
+        QCOMPARE(levels.session.SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(levels.session.FilterProxy()->rowCount(), 2);
+        mFilters->Bind(nullptr);
+    }
+
+    void TestAdvancedEditorReplacesTheExpression()
+    {
+        const auto answer = [this](const QString &query, bool accept) {
+            QTimer::singleShot(0, this, [this, query, accept] {
+                auto *const editor = mWindow->findChild<AdvancedFilterEditor *>();
+                QVERIFY(editor != nullptr);
+                editor->SetQueryText(query);
+                editor->done(accept ? QDialog::Accepted : QDialog::Rejected);
+            });
+            mFilters->OpenAdvancedEditor();
+        };
+        answer(QStringLiteral("n >= 2"), /*accept=*/false);
+        QCOMPARE(ShownRows(), 3);
+        answer(QStringLiteral("n >= 2"), /*accept=*/true);
+        QCOMPARE(ShownRows(), 2);
+        QVERIFY(mClearAll->isEnabled());
+        answer(QString(), /*accept=*/true);
+        QCOMPARE(ShownRows(), 3);
+        mFilters->Bind(nullptr);
+        mFilters->OpenAdvancedEditor();
     }
 
     void TestNoEditorWithoutRows()

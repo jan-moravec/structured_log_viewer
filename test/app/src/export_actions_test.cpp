@@ -2,11 +2,17 @@
 
 #include "dialogs/export_dialog.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
+#include "filter_conditions.hpp"
 #include "session/session_exporter.hpp"
 #include "test_tab.hpp"
 #include "window/export_actions.hpp"
 
 #include <QApplication>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
 #include <QWidget>
@@ -28,6 +34,17 @@ template <class Dialog> void CancelDialog(int &shown)
         QVERIFY(dialog != nullptr);
         ++shown;
         dialog->reject();
+    });
+}
+
+/** Accepts the export dialog with a destination as soon as it opens. */
+void AcceptExport(const QString &destination)
+{
+    QTimer::singleShot(0, qApp, [destination] {
+        auto *const dialog = qobject_cast<ExportDialog *>(QApplication::activeModalWidget());
+        QVERIFY(dialog != nullptr);
+        dialog->findChild<QLineEdit *>(QString(), Qt::FindDirectChildrenOnly)->setText(destination);
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
     });
 }
 
@@ -87,6 +104,20 @@ private slots:
         QCOMPARE(shown, 2);
         QVERIFY(!mTab->session.Exporter()->IsRunning());
         QVERIFY(TestPrompts().Messages().isEmpty());
+    }
+
+    void TestAFilterThatHidesEveryRowLeavesNothingToExport()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QVERIFY(mTab->Open(LINES));
+        SetFilter(&mTab->session, QStringLiteral("a"), 0, loglib::NumberCondition{.min = 9});
+        const QString path = folder.filePath(QStringLiteral("none.csv"));
+        AcceptExport(path);
+        mActions->ExportRows();
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QVERIFY(TestPrompts().Messages().first().text.contains(QStringLiteral("No rows match")));
+        QVERIFY(!QFile::exists(path));
     }
 
     void TestALiveTailIsStoppedOnlyForABundle()

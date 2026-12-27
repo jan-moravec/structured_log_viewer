@@ -4,6 +4,8 @@
 #include "test_session_tabs.hpp"
 #include "window/session_opener.hpp"
 
+#include <loglib/config/log_configuration.hpp>
+
 #include <QMimeData>
 #include <QTest>
 #include <QUrl>
@@ -145,6 +147,39 @@ private slots:
         mOpener->SelectEmptyTab();
         QCOMPARE(mTest->tabs->count(), 2);
         QCOMPARE(Session()->Model()->rowCount(), 0);
+    }
+
+    void TestChosenFilesOpenInANewTab()
+    {
+        mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        // Without a choice there is no new tab.
+        mOpener->ChooseFilesForNewTab();
+        QCOMPARE(TestPrompts().FileChoices().size(), 1);
+        QCOMPARE(mTest->tabs->count(), 1);
+
+        TestPrompts().ChooseNext({mTest->WriteLog(QStringLiteral("b.jsonl"), 5)});
+        mOpener->ChooseFilesForNewTab();
+        QCOMPARE(mTest->tabs->count(), 2);
+        QCOMPARE(mTest->tabs->currentIndex(), 1);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 5));
+        QCOMPARE(mTest->tabs->SessionAt(0)->Model()->rowCount(), 3);
+    }
+
+    void TestASessionOfAPipeOpensWithoutRows()
+    {
+        const QString path = SaveSessionOf(mTest->WriteLog(QStringLiteral("a.jsonl"), 3), 3);
+        loglib::LogConfiguration session = loglib::LoadConfiguration(path.toStdString());
+        session.source.emplace();
+        session.source->kind = loglib::SourceDescriptor::Kind::Stdin;
+        session.source->locators = {{.path = "<stdin>", .key = "<stdin>"}};
+        loglib::SaveConfiguration(session, path.toStdString(), loglib::SaveScope::Full);
+
+        mOpener->LoadConfiguration(path);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QCOMPARE(TestPrompts().Messages().first().title, QStringLiteral("Standard Input Session"));
+        QCOMPARE(Session()->Model()->rowCount(), 0);
+        QVERIFY(Session()->FindColumnIndexByKeys({"n"}) >= 0);
     }
 
     void TestAPortThatIsTakenAddsNoTab()
