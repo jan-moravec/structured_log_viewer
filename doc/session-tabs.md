@@ -132,9 +132,10 @@ Close Window, quit, New Session, and an open that replaces the log:
 `Application` creates every main window and owns what the windows share. It has
 one function for each way that a program begins or ends:
 
-- `Start` opens what the command line names, or brings the last windows back. If
-  the program ended without saving its windows, the sessions that were open come
-  back, each in a window of its own.
+- `Start` opens what the command line names, or brings the saved windows back. If
+  no windows were ever saved, for example because the first run crashed, the
+  sessions that were open come back, each in a window of its own. After a later
+  crash, the windows from the last normal quit come back.
 - `OpenFiles` opens files from another launch or from the operating system. They
   go to the active window, or else to any open one, in an empty tab.
 - `SaveAndCloseWindows` saves all windows for the next start. An instance that

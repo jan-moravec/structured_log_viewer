@@ -115,7 +115,8 @@ private:
     /**
      * @brief Brings the sessions back that were open last, each in a window of its own.
      *
-     * This is for a program that ended without saving its windows. If no session was open, the last one comes back.
+     * This is for a start without saved windows, for example after a first run that crashed. If a workspace was saved
+     * before, it comes back instead. If no session was open, the last one comes back.
      */
     void RestoreOpenSessions(MainWindow &first);
 

@@ -1,8 +1,8 @@
 /**
  * @brief Saves the open windows and tabs, so that the next start can bring them back.
  *
- * Application saves the workspace when the program quits and restores it at the next start. The workspace names
- * the tabs, and SessionHistoryManager knows the sessions in them.
+ * Application saves the workspace when the program quits and restores it at the next start. The workspace names the
+ * tabs, and SessionHistoryManager knows the sessions in them.
  */
 #pragma once
 

@@ -159,8 +159,6 @@ void LoadLayoutForTest(LogModel &model, const std::string &path);
 // Tiny RAII helper that writes a JSONL fixture into a QTemporaryDir.
 // Kept in-TU to avoid pulling library-test fixtures (and their Catch2
 // dependency) into `apptest`.
-// In-memory storage backend for `SessionHistoryManager` tests so each
-// case stays isolated from `QSettings` and the user's profile.
 class TempJsonFile
 {
 public:

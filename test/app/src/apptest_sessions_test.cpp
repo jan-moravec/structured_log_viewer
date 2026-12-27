@@ -2995,7 +2995,7 @@ private slots:
 
     // `closeEvent` on a window that never published its uuid must
     // not leave a stale entry in `openWindowsAtQuit`. The fix
-    // skips the cross-process `RemoveOpenWindowUuid` when nothing
+    // skips the cross-process `RemoveOpenSession` when nothing
     // was published.
     //
     // Exercised via the path where `AutoSaveSessionSnapshot(false)`

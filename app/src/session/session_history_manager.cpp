@@ -82,7 +82,7 @@ bool TryLockWithinTimeout(QLockFile &lock, std::chrono::milliseconds timeout)
     }
     return true;
 #else
-    return lock.tryLock(timeout);
+    return lock.tryLock(static_cast<int>(timeout.count()));
 #endif
 }
 
@@ -120,8 +120,8 @@ std::unique_ptr<QLockFile> SessionHistoryManager::TakeLockFile(std::chrono::mill
     }
     auto lock = std::make_unique<QLockFile>(mSessionsDir.filePath(QStringLiteral("recents.lock")));
     // After this time the lock of a program that crashed may be taken over.
-    constexpr std::chrono::seconds STALE_LOCK_TIMEOUT{30};
-    lock->setStaleLockTime(STALE_LOCK_TIMEOUT);
+    constexpr int STALE_LOCK_TIMEOUT_MS = 30 * 1000;
+    lock->setStaleLockTime(STALE_LOCK_TIMEOUT_MS);
     if (TryLockWithinTimeout(*lock, timeout))
     {
         return lock;

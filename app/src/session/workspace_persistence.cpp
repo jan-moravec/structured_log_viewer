@@ -14,7 +14,6 @@
 #include <QJsonValue>
 #include <QSaveFile>
 #include <QSet>
-#include <QStandardPaths>
 #include <QStringConverter>
 #include <QThread>
 #include <QUuid>

@@ -1314,7 +1314,7 @@ private slots:
         // uuid is pinned the call must be a straight no-op so
         // `closeEvent` on an unnamed window does not incur a
         // cross-process lock. The other branch (published =>
-        // `RemoveOpenWindowUuid`) is covered by the integration
+        // `RemoveOpenSession`) is covered by the integration
         // `apptest` suite because it needs a live
         // `SessionHistoryManager` bound.
         LogSession session(TestSettings());
@@ -1327,7 +1327,7 @@ private slots:
         session.SetAutoSaveUuid(QStringLiteral("11112222-3333-4444-5555-666677778888"));
         QVERIFY(!session.AutoSaveUuid().isEmpty());
         QVERIFY(!session.IsAutoSaveUuidPublished());
-        // Unpublished detach skips `RemoveOpenWindowUuid` but still
+        // Unpublished detach skips `RemoveOpenSession` but still
         // clears the pinned uuid and latch.
         session.DetachAutoSaveUuid();
         QVERIFY(session.AutoSaveUuid().isEmpty());
