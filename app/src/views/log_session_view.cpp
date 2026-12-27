@@ -214,10 +214,10 @@ void LogSessionView::Initialise(ThemeControl *theme)
     {
         const auto setCellFont = [this, theme] {
             const bool follows = mSession != nullptr && mSession->IsLiveTailSession() && mSession->FollowsNewest();
-            mTableView->SetCellFont(theme->LogFont(), follows);
+            mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
         };
         setCellFont();
-        connect(theme, &ThemeControl::logFontChanged, this, setCellFont);
+        connect(theme, &ThemeControl::tableFontChanged, this, setCellFont);
         mLevelCellDelegate = new LevelCellDelegate(theme, this);
     }
     if (mSession != nullptr)

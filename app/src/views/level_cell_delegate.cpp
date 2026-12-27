@@ -86,6 +86,12 @@ QModelIndex MapToLogModelSource(const QModelIndex &index, const LogModel **outLo
     return {};
 }
 
+/** Returns how much larger than usual the table is. */
+qreal ZoomOf(const ThemeControl *theme)
+{
+    return theme != nullptr ? theme->TableZoom() : 1.0;
+}
+
 } // namespace
 
 LevelCellDelegate::LevelCellDelegate(ThemeControl *theme, QObject *parent)
@@ -195,7 +201,7 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     const QIcon icon = mTheme->IconFor(*level);
     if (!icon.isNull())
     {
-        const int smallIcon = style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget);
+        const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * ZoomOf(mTheme));
         const qreal availableWidth = pillRect.width() - (TWO * ICON_INSET_INSIDE_PILL_PX);
         const qreal availableHeight = pillRect.height() - (TWO * ICON_INSET_INSIDE_PILL_PX);
         const qreal iconEdge =
@@ -228,7 +234,7 @@ QSize LevelCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QMod
 
     const QWidget *widget = option.widget;
     const QStyle *style = (widget != nullptr) ? widget->style() : QApplication::style();
-    const int smallIcon = style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget);
+    const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * ZoomOf(mTheme));
     const int headerMark = style->pixelMetric(QStyle::PM_HeaderMarkSize, &option, widget);
 
     // Width = pill (icon + 2 insets + 2 paddings) + room for the

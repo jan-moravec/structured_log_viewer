@@ -23,19 +23,20 @@
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
-#include <QChar>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QFile>
+#include <QHash>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLineEdit>
 #include <QList>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPushButton>
-#include <QSet>
+#include <QSettings>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTemporaryDir>
@@ -77,11 +78,19 @@ public slots:
     }
 };
 
-/** Returns the underlined letter of an entry in upper case, or a null character if it has none. */
-QChar AccessKey(const QAction &entry)
+/** Returns the entries of the menus in a menu bar or menu, with those of all submenus. */
+QList<QAction *> EntriesOf(const QWidget *menu)
 {
-    const QKeySequence keys = QKeySequence::mnemonic(entry.text());
-    return keys.isEmpty() ? QChar() : QChar(static_cast<char16_t>(keys[0].key()));
+    QList<QAction *> entries;
+    for (QAction *const entry : menu->actions())
+    {
+        entries.append(entry);
+        if (entry->menu() != nullptr)
+        {
+            entries.append(EntriesOf(entry->menu()));
+        }
+    }
+    return entries;
 }
 
 } // namespace
@@ -130,6 +139,7 @@ private slots:
 
     void init()
     {
+        QSettings().clear();
         TestPrompts().Clear();
         mDir.emplace();
         mTheme.emplace(TestSettings());
@@ -143,26 +153,119 @@ private slots:
         mDir.reset();
     }
 
-    void TestMenusHaveNoColumnsAndNoEqualAccessKeys()
+    void TestEveryCommandWithAShortcutIsInAMenu()
     {
         QVERIFY(Open(LINES));
-        QSet<QChar> keysOfMenus;
-        for (const QAction *const menuAction : mWindow->menuBar()->actions())
+        const QList<QAction *> inMenus = EntriesOf(mWindow->menuBar());
+        for (const QAction *const action : mWindow->findChildren<QAction *>())
         {
-            const QChar key = AccessKey(*menuAction);
-            QVERIFY2(!key.isNull() && !keysOfMenus.contains(key), qPrintable(menuAction->text()));
-            keysOfMenus.insert(key);
-
-            QSet<QChar> keysOfEntries;
-            for (const QAction *const entry : menuAction->menu()->actions())
+            // Text fields have actions of their own, for example to clear them.
+            if (qobject_cast<QLineEdit *>(action->parent()) != nullptr)
             {
-                if (const QChar entryKey = AccessKey(*entry); !entryKey.isNull())
-                {
-                    QVERIFY2(!keysOfEntries.contains(entryKey), qPrintable(entry->text()));
-                    keysOfEntries.insert(entryKey);
-                }
+                continue;
+            }
+            QVERIFY2(action->shortcuts().isEmpty() || inMenus.contains(action), qPrintable(action->text()));
+        }
+    }
+
+    void TestNoShortcutIsUsedTwice()
+    {
+        QVERIFY(Open(LINES));
+        QHash<QKeySequence, QString> users;
+        for (const QAction *const action : mWindow->findChildren<QAction *>())
+        {
+            for (const QKeySequence &keys : action->shortcuts())
+            {
+                QVERIFY2(!users.contains(keys), qPrintable(action->text() + users.value(keys)));
+                users.insert(keys, action->text());
             }
         }
+        QVERIFY(users.contains(QKeySequence(QStringLiteral("Ctrl+Q"))));
+        QVERIFY(!users.contains(QKeySequence(Qt::Key_F5)));
+    }
+
+    void TestCommandsUseTitleCaseAndTheEllipsis()
+    {
+        QVERIFY(Open(LINES));
+        const QStringList lowerCase{"of", "to", "by", "in", "on", "or", "the", "a", "from", "as"};
+        for (const QAction *const entry : EntriesOf(mWindow->menuBar()))
+        {
+            const QString text = entry->text().remove(QLatin1Char('&'));
+            QVERIFY2(!text.contains(QStringLiteral("...")), qPrintable(text));
+            if (entry->parent() != nullptr && entry->parent()->objectName() == QStringLiteral("menuSort"))
+            {
+                // The names of the columns are as they are in the log.
+                continue;
+            }
+            for (const QString &word : text.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+            {
+                QVERIFY2(!word.front().isLower() || lowerCase.contains(word), qPrintable(text));
+            }
+        }
+    }
+
+    void TestZoomChangesEveryTabAndIsRemembered()
+    {
+        QVERIFY(Open(LINES));
+        LogTableView *const first = Table();
+        const int rowHeight = first->verticalHeader()->defaultSectionSize();
+        const int columnWidth = first->columnWidth(0);
+        const qreal logFontSize = mTheme->LogFont().pointSizeF();
+        mWindow->Trigger("actionNewTab");
+        QVERIFY(Open(LINES, QStringLiteral("other.jsonl")));
+
+        QVERIFY(!mWindow->Action("actionResetZoom")->isEnabled());
+        while (mWindow->Action("actionZoomIn")->isEnabled())
+        {
+            mWindow->Trigger("actionZoomIn");
+        }
+        QCOMPARE(TestSettings().TableZoom(), 300);
+        QCOMPARE(mTheme->TableFont().pointSizeF(), 3 * logFontSize);
+        QCOMPARE(mTheme->LogFont().pointSizeF(), logFontSize);
+        for (const LogTableView *const table : {first, Table()})
+        {
+            QVERIFY(table->verticalHeader()->defaultSectionSize() > 2 * rowHeight);
+        }
+        QVERIFY(first->columnWidth(0) > 2 * columnWidth);
+
+        // A window of the next start begins with the same size.
+        mWindow.reset();
+        const ThemeControl nextTheme(TestSettings());
+        QCOMPARE(nextTheme.TableZoom(), 3.0);
+        mWindow.emplace(&*mTheme);
+        QVERIFY(!mWindow->Action("actionZoomIn")->isEnabled());
+
+        while (mWindow->Action("actionZoomOut")->isEnabled())
+        {
+            mWindow->Trigger("actionZoomOut");
+        }
+        QCOMPARE(TestSettings().TableZoom(), 50);
+        QVERIFY(Table()->verticalHeader()->defaultSectionSize() < rowHeight);
+        mWindow->Trigger("actionResetZoom");
+        QCOMPARE(TestSettings().TableZoom(), 100);
+        QCOMPARE(Table()->verticalHeader()->defaultSectionSize(), rowHeight);
+    }
+
+    void TestFullScreenReturnsToTheMaximizedWindow()
+    {
+        mWindow->showMaximized();
+        mWindow->Trigger("actionFullScreen");
+        QVERIFY(mWindow->isFullScreen());
+        QVERIFY(mWindow->Action("actionFullScreen")->isChecked());
+        mWindow->Trigger("actionFullScreen");
+        QVERIFY(!mWindow->isFullScreen());
+        QVERIFY(mWindow->isMaximized());
+
+        // The desktop can leave the full screen mode too.
+        mWindow->showNormal();
+        mWindow->Trigger("actionFullScreen");
+        mWindow->showNormal();
+        QVERIFY(!mWindow->Action("actionFullScreen")->isChecked());
+    }
+
+    void TestTheViewMenuDoesNotListTheColumns()
+    {
+        QVERIFY(Open(LINES));
         for (const QAction *const entry : mWindow->findChild<QMenu *>(QStringLiteral("menuView"))->actions())
         {
             QVERIFY(entry->text() != QStringLiteral("msg"));

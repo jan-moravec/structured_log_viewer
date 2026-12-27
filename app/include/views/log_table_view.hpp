@@ -92,8 +92,10 @@ public:
      *
      * @param followsTail Whether the newest row stays in view even if all rows fit into the table so far. Otherwise
      * such a table stays at its first row.
+     * @param zoom How much larger than usual the rows are. It is only needed for small letters, because large ones make
+     * the rows higher anyway.
      */
-    void SetCellFont(const QFont &cellFont, bool followsTail);
+    void SetCellFont(const QFont &cellFont, bool followsTail, qreal zoom = 1.0);
 
     /**
      * @brief Returns whether the start card is drawn in place of rows.
@@ -345,6 +347,9 @@ private:
 
     /** @brief The font of the cells. Empty as long as they use the font of the table. */
     std::optional<QFont> mCellFont;
+
+    /** @brief How much larger than usual the rows are. */
+    qreal mZoom = 1.0;
 
     ColumnWidthScaler mColumnWidths{this};
 

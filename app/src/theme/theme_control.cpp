@@ -405,6 +405,7 @@ ThemeControl::ThemeControl(
     connect(&mSettings, &AppSettings::themeChanged, this, &ThemeControl::SetActiveSelection);
     connect(&mSettings, &AppSettings::highContrastLevelsChanged, this, &ThemeControl::SetHighContrast);
     connect(&mSettings, &AppSettings::logFontChanged, this, &ThemeControl::UpdateLogFont);
+    connect(&mSettings, &AppSettings::tableZoomChanged, this, &ThemeControl::UpdateTableFont);
 }
 
 void ThemeControl::Reevaluate()
@@ -514,6 +515,39 @@ void ThemeControl::UpdateLogFont()
     }
     mLogFont = font;
     emit logFontChanged();
+    UpdateTableFont();
+}
+
+const QFont &ThemeControl::TableFont() const noexcept
+{
+    return mTableFont;
+}
+
+qreal ThemeControl::TableZoom() const noexcept
+{
+    return mTableZoom;
+}
+
+void ThemeControl::UpdateTableFont()
+{
+    constexpr qreal PERCENT = 100.0;
+    mTableZoom = mSettings.TableZoom() / PERCENT;
+    QFont font = mLogFont;
+    // A font has its size in points or in pixels, and gives a negative value for the other one.
+    if (font.pointSizeF() > 0)
+    {
+        font.setPointSizeF(font.pointSizeF() * mTableZoom);
+    }
+    else
+    {
+        font.setPixelSize(std::max(1, qRound(font.pixelSize() * mTableZoom)));
+    }
+    if (font == mTableFont)
+    {
+        return;
+    }
+    mTableFont = font;
+    emit tableFontChanged();
 }
 
 QBrush ThemeControl::AnchorBrushFor(std::uint8_t colorIndex, int role) const noexcept
@@ -1404,6 +1438,11 @@ void ThemeControl::BuildStyleCache(const loglib::Theme &theme)
             if (!resolved.isEmpty())
             {
                 mLevelIcons[idx] = icon_loader::MakeThemedIcon(resolved, pillFgColor, sizePx, dpr);
+                // The table can be zoomed in, and the small picture would look blurred there.
+                constexpr int LARGEST_ZOOM = AppSettings::HIGHEST_TABLE_ZOOM / 100;
+                const int largePx = sizePx * LARGEST_ZOOM;
+                const QIcon large = icon_loader::MakeThemedIcon(resolved, pillFgColor, largePx, dpr);
+                mLevelIcons[idx].addPixmap(large.pixmap(QSize(largePx, largePx), dpr));
             }
         }
     }

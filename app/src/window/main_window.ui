@@ -152,9 +152,6 @@
    <property name="toolTip">
     <string>Close the log of the current tab, with its columns, filters and sorting, and leave the tab empty.</string>
    </property>
-   <property name="shortcut">
-    <string>Ctrl+N</string>
-   </property>
   </action>
   <action name="actionOpen">
    <property name="text">
@@ -170,6 +167,9 @@
   <action name="actionExit">
    <property name="text">
     <string>E&amp;xit</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Q</string>
    </property>
   </action>
   <action name="actionLoadConfiguration">
@@ -190,9 +190,6 @@
    <property name="toolTip">
     <string>Save only the column layout. Portable across data sources.</string>
    </property>
-   <property name="shortcut">
-    <string>Ctrl+S</string>
-   </property>
   </action>
   <action name="actionSaveSession">
    <property name="text">
@@ -200,9 +197,6 @@
    </property>
    <property name="toolTip">
     <string>Save the full view state: columns plus filters, sort, and source.</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Shift+S</string>
    </property>
   </action>
   <action name="actionExportFilteredRows">
@@ -319,6 +313,9 @@
    <property name="toolTip">
     <string>Add a new filter rule. Click the arrow for a per-column shortcut that preselects the filter type.</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+L</string>
+   </property>
   </action>
   <action name="actionAdvancedFilter">
    <property name="text">
@@ -375,12 +372,53 @@
     <string>Show, hide, move and edit the columns.</string>
    </property>
   </action>
+  <action name="actionZoomIn">
+   <property name="text">
+    <string>Zoom &amp;In</string>
+   </property>
+   <property name="toolTip">
+    <string>Show the log in larger text.</string>
+   </property>
+  </action>
+  <action name="actionZoomOut">
+   <property name="text">
+    <string>Zoom O&amp;ut</string>
+   </property>
+   <property name="toolTip">
+    <string>Show the log in smaller text.</string>
+   </property>
+  </action>
+  <action name="actionResetZoom">
+   <property name="text">
+    <string>Reset &amp;Zoom</string>
+   </property>
+   <property name="toolTip">
+    <string>Show the log in its usual size again.</string>
+   </property>
+  </action>
+  <action name="actionFullScreen">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>&amp;Full Screen</string>
+   </property>
+   <property name="toolTip">
+    <string>Use the whole screen for the window, or leave that again.</string>
+   </property>
+   <property name="shortcut">
+    <string>F11</string>
+   </property>
+  </action>
   <action name="actionPreferences">
    <property name="text">
     <string>&amp;Preferences…</string>
    </property>
    <property name="toolTip">
     <string>Open the Preferences dialog (theme, streaming retention, display order).</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+,</string>
    </property>
   </action>
   <action name="actionRegexTemplates">
@@ -503,9 +541,6 @@
    <property name="toolTip">
     <string>Open a new empty tab in this window.</string>
    </property>
-   <property name="shortcut">
-    <string>Ctrl+T</string>
-   </property>
   </action>
   <action name="actionOpenInNewTab">
    <property name="text">
@@ -573,6 +608,9 @@
    <property name="text">
     <string>&amp;Documentation</string>
    </property>
+   <property name="shortcut">
+    <string>F1</string>
+   </property>
   </action>
   <action name="actionReportProblem">
    <property name="text">
@@ -593,9 +631,6 @@
    </property>
    <property name="toolTip">
     <string>Show every keyboard shortcut available in this window.</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+/</string>
    </property>
   </action>
  </widget>

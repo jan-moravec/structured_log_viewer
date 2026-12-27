@@ -1293,7 +1293,8 @@ private slots:
         const auto shortcuts = [&window](const char *name) {
             return QKeySequence::listToString(window.Action(name)->shortcuts(), QKeySequence::PortableText);
         };
-        QCOMPARE(shortcuts("actionNewTab"), QStringLiteral("Ctrl+T"));
+        QCOMPARE(shortcuts("actionNewTab"), QStringLiteral("Ctrl+T; Ctrl+N"));
+        QCOMPARE(shortcuts("actionNewSession"), QString());
         QCOMPARE(shortcuts("actionCloseTab"), QStringLiteral("Ctrl+W"));
         QCOMPARE(shortcuts("actionNextTab"), QStringLiteral("Ctrl+Tab; Ctrl+PgDown"));
         QCOMPARE(shortcuts("actionPreviousTab"), QStringLiteral("Ctrl+Shift+Tab; Ctrl+PgUp"));

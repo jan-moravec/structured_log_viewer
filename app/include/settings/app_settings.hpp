@@ -70,6 +70,9 @@ public:
     static constexpr int LOWEST_LOG_FONT_SIZE = 6;
     static constexpr int HIGHEST_LOG_FONT_SIZE = 32;
 
+    static constexpr int LOWEST_TABLE_ZOOM = 50;
+    static constexpr int HIGHEST_TABLE_ZOOM = 300;
+
     explicit AppSettings(QObject *parent = nullptr);
 
     /** @brief How many rows a live tail keeps. The setter limits it to the range that loglib allows. */
@@ -99,6 +102,14 @@ public:
     /** @brief The font of the log text. The setter limits a size that is not 0 to the allowed range. */
     [[nodiscard]] LogFontChoice LogFont() const;
     void SetLogFont(const LogFontChoice &choice);
+
+    /**
+     * @brief The size of the text in the log tables, in percent of the size of the log font.
+     *
+     * The setter limits it to the allowed range.
+     */
+    [[nodiscard]] int TableZoom() const;
+    void SetTableZoom(int percent);
 
     [[nodiscard]] bool ShowOverviewRail() const;
     void SetShowOverviewRail(bool show);
@@ -134,6 +145,7 @@ signals:
     void showLevelIconsChanged(bool show);
     void highContrastLevelsChanged(bool highContrast);
     void logFontChanged(const LogFontChoice &choice);
+    void tableZoomChanged(int percent);
     void showOverviewRailChanged(bool show);
     void overviewRailWidthChanged(OverviewRailWidthMode width);
     void autoDetectRotatedHistoryChanged(bool detect);

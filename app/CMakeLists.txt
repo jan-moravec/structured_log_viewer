@@ -64,6 +64,8 @@ set(PROJECT_SOURCES
     include/window/stream_controls.hpp
     src/window/themed_icons.cpp
     include/window/themed_icons.hpp
+    src/window/view_actions.cpp
+    include/window/view_actions.hpp
     src/window/window_docks.cpp
     include/window/window_docks.hpp
     include/window/window_services.hpp

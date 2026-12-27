@@ -36,6 +36,7 @@
 #include "window/status_panel.hpp"
 #include "window/stream_controls.hpp"
 #include "window/themed_icons.hpp"
+#include "window/view_actions.hpp"
 #include "window/window_docks.hpp"
 #include "window/window_title.hpp"
 
@@ -224,6 +225,9 @@ void MainWindow::ConnectFileMenu()
         mArchive->SaveColumns(activeSession());
     });
     connect(mUi->actionSaveSession, &QAction::triggered, this, [this] { mArchive->SaveSession(activeSession()); });
+    mUi->actionSaveSession->setShortcuts(
+        {QKeySequence(QStringLiteral("Ctrl+S")), QKeySequence(QStringLiteral("Ctrl+Shift+S"))}
+    );
     connect(mUi->actionExportFilteredRows, &QAction::triggered, mExportActions, &ExportActions::ExportRows);
     connect(mUi->actionExportSessionBundle, &QAction::triggered, mExportActions, &ExportActions::ExportBundle);
     connect(mUi->actionExit, &QAction::triggered, this, [] { QApplication::closeAllWindows(); });
@@ -231,6 +235,7 @@ void MainWindow::ConnectFileMenu()
 
 void MainWindow::ConnectTabActions()
 {
+    mUi->actionNewTab->setShortcuts({QKeySequence(QStringLiteral("Ctrl+T")), QKeySequence(QStringLiteral("Ctrl+N"))});
     connect(mUi->actionNewTab, &QAction::triggered, this, [this] { mTabs->AddTab(); });
     connect(mUi->actionRenameTab, &QAction::triggered, this, [this] { mTabs->StartRename(mTabs->currentIndex()); });
     connect(mUi->actionCloseTab, &QAction::triggered, this, [this] { CloseTab(mTabs->currentIndex()); });
@@ -263,12 +268,26 @@ void MainWindow::ConnectOtherMenus()
         activeSessionView()->PromptGotoTimestamp();
     });
 
+    new ViewActions(
+        {
+            .zoomIn = mUi->actionZoomIn,
+            .zoomOut = mUi->actionZoomOut,
+            .resetZoom = mUi->actionResetZoom,
+            .fullScreen = mUi->actionFullScreen,
+        },
+        mServices.settings,
+        this
+    );
     connect(mUi->actionManageColumns, &QAction::triggered, mColumnMenus, &ColumnMenus::ShowManager);
     mFilterController->ListFiltersBefore(mUi->menuFilters->insertSeparator(mUi->actionHighlightRules));
 
     connect(mUi->actionAddFilter, &QAction::triggered, mFilterController, [this] { mFilterController->AddFilter(); });
     connect(mUi->actionAdvancedFilter, &QAction::triggered, mFilterController, &FilterController::OpenAdvancedEditor);
 
+    // Depending on the keyboard, the slash needs Shift, and then the keys give a question mark.
+    mUi->actionShowShortcuts->setShortcuts(
+        {QKeySequence(QStringLiteral("Ctrl+/")), QKeySequence(QStringLiteral("Ctrl+?"))}
+    );
     connect(mUi->actionShowShortcuts, &QAction::triggered, this, &MainWindow::ShowShortcuts);
     const auto *const help = new HelpActions(
         {
@@ -500,6 +519,10 @@ void MainWindow::FillViewMenu()
     menu->addAction(mToggleToolbar);
     menu->addSeparator();
     menu->addAction(mUi->actionManageColumns);
+    menu->addSeparator();
+    menu->addActions({mUi->actionZoomIn, mUi->actionZoomOut, mUi->actionResetZoom});
+    menu->addSeparator();
+    menu->addAction(mUi->actionFullScreen);
     menu->addSeparator();
     menu->addActions({mUi->actionNextTab, mUi->actionPreviousTab});
     menu->addSeparator();
