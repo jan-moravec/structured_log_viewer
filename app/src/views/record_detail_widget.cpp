@@ -12,7 +12,6 @@
 #include <QClipboard>
 #include <QDebug>
 #include <QFont>
-#include <QFontDatabase>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -143,11 +142,12 @@ void ConfigureKeyItem(QTableWidgetItem *item, const QString &text)
 /// Configure @p item as a read-only value cell. Empty input yields
 /// the muted em-dash placeholder; non-empty resets every placeholder
 /// property so a recycled cell doesn't keep the italic/muted look.
-void ConfigureValueItem(QTableWidgetItem *item, const QString &text, const QPalette &palette)
+/// The value is log text, so it gets @p logFont.
+void ConfigureValueItem(QTableWidgetItem *item, const QString &text, const QPalette &palette, const QFont &logFont)
 {
     // Selectable for Ctrl+C copy via the widget's `QShortcut`.
     item->setFlags(item->flags() & ~Qt::ItemIsEditable);
-    QFont font = item->font();
+    QFont font = logFont;
     font.setBold(false);
     if (text.isEmpty())
     {
@@ -359,7 +359,6 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
     // Wrap at widget width; the `RAW_MAX_HEIGHT` cap keeps long
     // payloads from pushing the buttons row off-screen.
     mRawEdit->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-    mRawEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     mRawEdit->setMinimumHeight(RAW_MIN_HEIGHT);
     mRawEdit->setMaximumHeight(RAW_MAX_HEIGHT);
     rawLayout->addWidget(mRawEdit);
@@ -504,7 +503,7 @@ void RecordDetailWidget::PopulateUi()
             valueItem = new QTableWidgetItem();
             mFieldsTable->setItem(i, FIELDS_VALUE_COLUMN, valueItem);
         }
-        ConfigureValueItem(valueItem, pair.second, tablePalette);
+        ConfigureValueItem(valueItem, pair.second, tablePalette, mLogFont);
     }
     // Wraps + explicit newlines drive row height; rerun on resize so
     // a column-width change reflows.
@@ -547,6 +546,14 @@ void RecordDetailWidget::resizeEvent(QResizeEvent *event)
     {
         mResizeReflowTimer->start();
     }
+}
+
+void RecordDetailWidget::SetLogFont(const QFont &font)
+{
+    mLogFont = font;
+    mRawEdit->setFont(font);
+    // The values have the font in their cells, and the rows may need another height.
+    PopulateUi();
 }
 
 void RecordDetailWidget::RefreshPalette()

@@ -3,6 +3,7 @@
 #include "settings/app_settings.hpp"
 #include "theme/dark_outline_style.hpp"
 #include "theme/icon_loader.hpp"
+#include "theme/log_font.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/highlight_rule.hpp>
@@ -378,6 +379,18 @@ std::optional<loglib::Theme> ParseFileToTheme(const QString &path)
     }
 }
 
+/** An empty name counts as none. */
+bool NamesFontFamily(const loglib::Theme &theme)
+{
+    return !log_font::FamilyOf(theme).isEmpty();
+}
+
+/** A size that cannot be used counts as none. */
+bool NamesFontSize(const loglib::Theme &theme)
+{
+    return theme.app.fontSize.value_or(0) > 0;
+}
+
 } // namespace
 
 ThemeControl::ThemeControl(
@@ -391,6 +404,7 @@ ThemeControl::ThemeControl(
     LoadConfiguration();
     connect(&mSettings, &AppSettings::themeChanged, this, &ThemeControl::SetActiveSelection);
     connect(&mSettings, &AppSettings::highContrastLevelsChanged, this, &ThemeControl::SetHighContrast);
+    connect(&mSettings, &AppSettings::logFontChanged, this, &ThemeControl::UpdateLogFont);
 }
 
 void ThemeControl::Reevaluate()
@@ -452,7 +466,7 @@ QFont ThemeControl::FontFor(loglib::LogLevel level) const noexcept
     const size_t idx = LevelIndex(level);
     if (idx >= mFonts.size())
     {
-        return qApp->font();
+        return {};
     }
     return mFonts[idx];
 }
@@ -470,6 +484,36 @@ bool ThemeControl::HasFontStyle(loglib::LogLevel level) const noexcept
 bool ThemeControl::HasAnyFontStyle() const noexcept
 {
     return mHasAnyFontStyle;
+}
+
+const QFont &ThemeControl::LogFont() const noexcept
+{
+    return mLogFont;
+}
+
+void ThemeControl::FollowApplicationFont()
+{
+    if (mApplyingTheme)
+    {
+        return;
+    }
+    // Without a font in the theme, this is the font of the desktop. The next theme must not bring back the old one.
+    if (!NamesFontFamily(mActive) && !NamesFontSize(mActive))
+    {
+        mStartupFont = qApp->font();
+    }
+    UpdateLogFont();
+}
+
+void ThemeControl::UpdateLogFont()
+{
+    const QFont font = log_font::Resolve(mSettings.LogFont(), mActive, qApp->font());
+    if (font == mLogFont)
+    {
+        return;
+    }
+    mLogFont = font;
+    emit logFontChanged();
 }
 
 QBrush ThemeControl::AnchorBrushFor(std::uint8_t colorIndex, int role) const noexcept
@@ -960,6 +1004,7 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     mActiveFromUser = chosenFromUser;
     mAppliedSelection = mActiveSelection;
     ApplyTheme(mActive);
+    UpdateLogFont();
     if (!unchanged || emitWhenUnchanged)
     {
         emit themeChanged();
@@ -1018,8 +1063,8 @@ void ThemeControl::ApplyTheme(const loglib::Theme &theme)
     // Font: revert to the startup font when the theme omits the
     // overrides; overlay family/size onto the startup font
     // otherwise.
-    const bool hasFamily = theme.app.fontFamily.has_value() && !theme.app.fontFamily->empty();
-    const bool hasSize = theme.app.fontSize.has_value() && *theme.app.fontSize > 0;
+    const bool hasFamily = NamesFontFamily(theme);
+    const bool hasSize = NamesFontSize(theme);
     if (hasFamily || hasSize)
     {
         QFont font = mStartupFont;
@@ -1041,7 +1086,6 @@ void ThemeControl::ApplyTheme(const loglib::Theme &theme)
         qApp->setFont(mStartupFont);
     }
 
-    // Build the cache last so it picks up the just-pushed font.
     BuildStyleCache(theme);
 
     mApplyingTheme = false;
@@ -1175,10 +1219,8 @@ void ThemeControl::BuildStyleCache(const loglib::Theme &theme)
     mItalic.fill(false);
     mHasAnyFontStyle = false;
 
-    // Snapshot the app font once; per-level entries overlay
-    // bold/italic on top.
-    const QFont appFont = qApp->font();
-    mFonts.fill(appFont);
+    // Only bold and italic are set. The table of the logs gives the family and the size.
+    mFonts.fill(QFont());
 
     // Refresh the high-contrast mirror before the loop so
     // Preferences sees the correct enable state.

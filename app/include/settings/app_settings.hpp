@@ -26,6 +26,33 @@ enum class OverviewRailWidthMode
     Wide,
 };
 
+/** @brief Where the font of the log text comes from. */
+enum class LogFontKind
+{
+    /** @brief The font of the theme if it names one, and the included font otherwise. */
+    Default,
+
+    /** @brief The font of the menus. */
+    Interface,
+
+    /** @brief A font that the user picked. */
+    Custom,
+};
+
+/** @brief The font of the log text, as the user chose it. log_font.hpp turns it into a font. */
+struct LogFontChoice
+{
+    LogFontKind kind = LogFontKind::Default;
+
+    /** @brief The name of a custom font, and empty for the other kinds. The font may not be installed any more. */
+    QString family;
+
+    /** @brief The size in points. 0 is the size of the menus. */
+    int pointSize = 0;
+
+    bool operator==(const LogFontChoice &) const = default;
+};
+
 /**
  * @brief Reads and writes the preferences.
  *
@@ -40,6 +67,8 @@ public:
     static constexpr int DEFAULT_MAX_RECENT_SESSIONS = 25;
     static constexpr int LOWEST_MAX_RECENT_SESSIONS = 1;
     static constexpr int HIGHEST_MAX_RECENT_SESSIONS = 200;
+    static constexpr int LOWEST_LOG_FONT_SIZE = 6;
+    static constexpr int HIGHEST_LOG_FONT_SIZE = 32;
 
     explicit AppSettings(QObject *parent = nullptr);
 
@@ -66,6 +95,10 @@ public:
     /** @brief Whether rows use the strong level colors, if the theme has some. */
     [[nodiscard]] bool HighContrastLevels() const;
     void SetHighContrastLevels(bool highContrast);
+
+    /** @brief The font of the log text. The setter limits a size that is not 0 to the allowed range. */
+    [[nodiscard]] LogFontChoice LogFont() const;
+    void SetLogFont(const LogFontChoice &choice);
 
     [[nodiscard]] bool ShowOverviewRail() const;
     void SetShowOverviewRail(bool show);
@@ -100,6 +133,7 @@ signals:
     void themeChanged(const QString &name);
     void showLevelIconsChanged(bool show);
     void highContrastLevelsChanged(bool highContrast);
+    void logFontChanged(const LogFontChoice &choice);
     void showOverviewRailChanged(bool show);
     void overviewRailWidthChanged(OverviewRailWidthMode width);
     void autoDetectRotatedHistoryChanged(bool detect);

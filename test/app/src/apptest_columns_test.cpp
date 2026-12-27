@@ -1025,62 +1025,27 @@ private slots:
         );
     }
 
-    // Regression: a theme switch must re-apply the table view's
-    // stylesheet so `QStyleSheetStyle` drops its palette cache.
-    // Otherwise rows with no explicit Background brush (Info /
-    // Trace) keep the previous theme's default, even when the
-    // rule text is unchanged.
-    void TestThemeSwitchRepolishesTableStylesheet()
+    /** A row without a color of its own takes the background of the new theme. */
+    void TestThemeSwitchRepaintsPlainRows()
     {
-        QVERIFY(mTheme != nullptr);
-
-        // Prime the stylesheet via the normal app path.
-        const QStringList lines{
-            QStringLiteral(R"({"level": "info"})"),
-            QStringLiteral(R"({"level": "error"})"),
-        };
-        const TempJsonFile fixture(lines);
+        const TempJsonFile fixture({QStringLiteral(R"({"level": "info"})"), QStringLiteral(R"({"level": "error"})")});
         TestSettings().SetTheme(QStringLiteral("Light"));
+        mWindow->show();
         mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        if (finishedSpy.count() == 0)
-        {
-            finishedSpy.wait(60000);
-        }
+        auto *const table = mWindow->findChild<QTableView *>();
+        QVERIFY(table != nullptr);
+        QTRY_COMPARE_WITH_TIMEOUT(table->model()->rowCount(), 2, 60000);
 
-        auto *tableView = mWindow->findChild<QTableView *>();
-        QVERIFY2(tableView != nullptr, "MainWindow must own a table view");
-        const QString initialStyleSheet = tableView->styleSheet();
-        QVERIFY2(
-            !initialStyleSheet.isEmpty(), "After a normal load the body stylesheet must include the monospace cell rule"
-        );
-
-        // Mirror the post-optimisation state where
-        // `mLastBodyStyleSheet` claims the rule is applied but the
-        // widget's stylesheet is stale. Fix must re-apply anyway.
-        tableView->setStyleSheet(QString{});
-        QCOMPARE(tableView->styleSheet(), QString{});
-
-        // `OnThemeChanged` resets the tracker and forces a re-write.
+        const auto background = [table] {
+            const QRect cell = table->visualRect(table->model()->index(0, 0));
+            const QPixmap picture = table->viewport()->grab(QRect(cell.topLeft() + QPoint(1, 1), QSize(1, 1)));
+            return picture.toImage().pixelColor(0, 0).rgb();
+        };
+        const QRgb light = background();
+        QCOMPARE(light, QApplication::palette().color(QPalette::Base).rgb());
         TestSettings().SetTheme(QStringLiteral("Dark"));
-        QCoreApplication::processEvents();
-
-        QVERIFY2(
-            !tableView->styleSheet().isEmpty(),
-            qPrintable(QStringLiteral(
-                           "Theme switch must re-apply the body stylesheet so "
-                           "`QStyleSheetStyle` re-resolves the new palette; got: '%1'"
-            )
-                           .arg(tableView->styleSheet()))
-        );
-        // Re-applied stylesheet must still carry the monospace rule.
-        QVERIFY2(
-            tableView->styleSheet().contains(QStringLiteral("QTableView::item")),
-            qPrintable(QStringLiteral("Re-applied stylesheet must carry the monospace cell rule; got: '%1'")
-                           .arg(tableView->styleSheet()))
-        );
+        QTRY_COMPARE(background(), QApplication::palette().color(QPalette::Base).rgb());
+        QVERIFY(background() != light);
     }
 
     // End-to-end round-trip for `Column::levelMapping`. Saved config

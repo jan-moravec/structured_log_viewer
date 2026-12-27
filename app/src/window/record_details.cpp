@@ -14,6 +14,18 @@
 #include <QModelIndex>
 #include <QWidget>
 
+namespace
+{
+
+/** Gives the dock or a window the font of the log text, now and whenever it changes. */
+template <class View> void FollowLogFont(View *view, const ThemeControl *theme)
+{
+    view->SetLogFont(theme->LogFont());
+    QObject::connect(theme, &ThemeControl::logFontChanged, view, [view, theme] { view->SetLogFont(theme->LogFont()); });
+}
+
+} // namespace
+
 RecordDetails::RecordDetails(RecordDetailDock *dock, ThemeControl *theme, QWidget *window)
     : QObject(window), mDock(dock), mTheme(theme), mWindow(window)
 {
@@ -21,6 +33,7 @@ RecordDetails::RecordDetails(RecordDetailDock *dock, ThemeControl *theme, QWidge
     if (theme != nullptr)
     {
         connect(theme, &ThemeControl::themeChanged, dock->Widget(), &RecordDetailWidget::RefreshPalette);
+        FollowLogFont(dock->Widget(), theme);
     }
 }
 
@@ -88,6 +101,7 @@ void RecordDetails::OpenWindow(int sourceRow)
     if (mTheme != nullptr)
     {
         connect(mTheme, &ThemeControl::themeChanged, window, &RecordDetailWindow::RefreshPalette);
+        FollowLogFont(window, mTheme);
     }
     window->show();
     window->raise();

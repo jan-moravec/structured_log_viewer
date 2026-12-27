@@ -11,7 +11,6 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
-#include <QFontDatabase>
 #include <QFontMetrics>
 #include <QFormLayout>
 #include <QFrame>
@@ -146,8 +145,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
 
     // Right-pane form. `QFormLayout` keeps the label column tight;
     // multi-line fields use `QPlainTextEdit` so they scroll on
-    // tall patterns. A monospace font is pinned on regex / samples
-    // — character classes are unreadable in a proportional face.
+    // tall patterns. SetLogFont sets the font of regex / samples.
     auto *formContainer = new QWidget(splitter);
     auto *formLayout = new QFormLayout(formContainer);
 
@@ -166,6 +164,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     formLayout->addRow(tr("Source:"), mSourceLabel);
 
     mPatternEdit = new QPlainTextEdit(formContainer);
+    mPatternEdit->setObjectName(QStringLiteral("regexTemplatePatternEdit"));
     mPatternEdit->setPlaceholderText(
         tr(R"(PCRE2 pattern with named capture groups, e.g. ^(?<Level>\w+) (?<Message>.*)$)")
     );
@@ -175,18 +174,17 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
            "PCRE2 won't compile them.")
     );
     mPatternEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
-    mPatternEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     mPatternEdit->setTabChangesFocus(true);
     formLayout->addRow(tr("Pattern:"), mPatternEdit);
 
     mSampleLinesEdit = new QPlainTextEdit(formContainer);
+    mSampleLinesEdit->setObjectName(QStringLiteral("regexTemplateSampleLinesEdit"));
     mSampleLinesEdit->setPlaceholderText(tr("One sample log line per row. Used by Validate to self-test the pattern."));
     mSampleLinesEdit->setToolTip(
         tr("One sample line per row. Validate will compile the pattern and check that "
            "every sample matches. Empty rows are skipped.")
     );
     mSampleLinesEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
-    mSampleLinesEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     mSampleLinesEdit->setTabChangesFocus(true);
     formLayout->addRow(tr("Sample lines:"), mSampleLinesEdit);
 
@@ -229,8 +227,8 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     formLayout->addRow(tr("Continuation:"), mContinuationModeCombo);
 
     mHeaderAnchorEdit = new QLineEdit(formContainer);
+    mHeaderAnchorEdit->setObjectName(QStringLiteral("regexTemplateHeaderAnchorEdit"));
     mHeaderAnchorEdit->setPlaceholderText(tr("Optional (Until-next-header only). Leave blank to reuse the pattern."));
-    mHeaderAnchorEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     mHeaderAnchorEdit->setToolTip(
         tr("Regex probed against each line to decide whether it starts a new record. "
            "Only used when Continuation mode is 'Until next header'. Leave blank to reuse "
@@ -375,6 +373,13 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     {
         OnNewClicked();
     }
+}
+
+void RegexTemplatesEditor::SetLogFont(const QFont &font)
+{
+    mPatternEdit->setFont(font);
+    mSampleLinesEdit->setFont(font);
+    mHeaderAnchorEdit->setFont(font);
 }
 
 void RegexTemplatesEditor::RefreshList()

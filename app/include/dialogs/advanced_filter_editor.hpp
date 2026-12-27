@@ -4,6 +4,7 @@
 #include <loglib/time/time_zone_context.hpp>
 
 #include <QDialog>
+#include <QFont>
 #include <QString>
 
 #include <cstddef>
@@ -38,6 +39,9 @@ public:
     AdvancedFilterEditor &operator=(const AdvancedFilterEditor &) = delete;
     AdvancedFilterEditor(AdvancedFilterEditor &&) = delete;
     AdvancedFilterEditor &operator=(AdvancedFilterEditor &&) = delete;
+
+    /** @brief Sets the font of the query. The field keeps room for a few lines of it. */
+    void SetLogFont(const QFont &font);
 
     /// Seed the field from @p expression via `FormatExpression`.
     /// Match-all renders as the empty string.

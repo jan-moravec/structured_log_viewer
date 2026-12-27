@@ -148,6 +148,11 @@ function(bundle_third_party_licenses target_name)
         "Lucide icons (ISC + MIT)" "${_BUNDLE_LICENSES_DIR}/license_snippets/lucide.txt" LICENSE_ENTRIES
     )
 
+    # Roboto Mono is the default font of the logs (`resources/fonts/*.ttf`).
+    _bundle_collect_entry(
+        "Roboto Mono (OFL-1.1)" "${_BUNDLE_LICENSES_DIR}/license_snippets/roboto_mono.txt" LICENSE_ENTRIES
+    )
+
     # lnav (BSD-2-Clause) and logstash-patterns-core (Apache-2.0) are
     # NOT linked into the binary; we only adopt several regex patterns
     # from their log-format definitions / grok library (see

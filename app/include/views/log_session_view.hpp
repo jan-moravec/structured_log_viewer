@@ -315,8 +315,8 @@ private:
     /** @brief Draws the icons of the level column if they are on, and only there. */
     void UpdateLevelColumn();
 
-    /** @brief Applies the fonts and header colors of the theme. */
-    void ApplyTableStyle(const ThemeControl *theme);
+    /** @brief Applies the header colors of the theme. */
+    void ApplyHeaderStyle(const ThemeControl *theme);
 
     /** @brief Keeps the columns of the table in line with those of the model. */
     void ConnectColumns();

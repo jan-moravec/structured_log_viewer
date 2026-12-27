@@ -140,13 +140,7 @@ void AdvancedFilterEditor::SetupLayout()
 
     mQueryEdit = new QPlainTextEdit(this);
     mQueryEdit->setObjectName(QStringLiteral("advancedFilterQueryEdit"));
-    // Monospace: operators / brackets line up predictably.
-    QFont mono(QStringLiteral("Consolas"));
-    mono.setStyleHint(QFont::Monospace);
-    mQueryEdit->setFont(mono);
-    // Four visible lines so long queries wrap into a readable block.
-    const int approxRowHeight = QFontMetrics(mQueryEdit->font()).lineSpacing();
-    mQueryEdit->setMinimumHeight(approxRowHeight * 4);
+    SetLogFont(mQueryEdit->font());
     // Live syntax highlighting; parented to the document, Qt owns it.
     new AdvancedFilterHighlighter(mQueryEdit->document());
     layout->addWidget(mQueryEdit);
@@ -200,6 +194,14 @@ void AdvancedFilterEditor::SetupLayout()
     connect(mQueryEdit, &QPlainTextEdit::textChanged, this, &AdvancedFilterEditor::ReparseAndUpdate);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+}
+
+void AdvancedFilterEditor::SetLogFont(const QFont &font)
+{
+    mQueryEdit->setFont(font);
+    // Four visible lines, so that a long query wraps into a readable block.
+    constexpr int VISIBLE_LINES = 4;
+    mQueryEdit->setMinimumHeight(QFontMetrics(mQueryEdit->font()).lineSpacing() * VISIBLE_LINES);
 }
 
 void AdvancedFilterEditor::LoadFromExpression(const loglib::FilterExpression &expression)

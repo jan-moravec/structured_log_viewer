@@ -19,23 +19,28 @@
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QMainWindow>
+#include <QMetaObject>
 #include <QObject>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPalette>
 #include <QPen>
+#include <QPersistentModelIndex>
 #include <QPoint>
 #include <QRect>
 #include <QResizeEvent>
 #include <QScrollBar>
 #include <QString>
+#include <QStyle>
 #include <QStyleOptionHeader>
+#include <QStyleOptionViewItem>
 #include <QWheelEvent>
 #include <QWidget>
 #include <QtMath>
 
 #include <algorithm>
 #include <numeric>
+#include <optional>
 #include <utility>
 
 namespace
@@ -43,6 +48,16 @@ namespace
 /// Logical-pixel gap between the pill and the tail-side viewport
 /// edge. Leaves room for the scrollbar's thumb / arrow indicator.
 constexpr int PILL_VIEWPORT_MARGIN_PX = 12;
+
+/** The space above and below the text of a row together. */
+constexpr int ROW_PADDING_PX = 8;
+
+/** Returns how wide a letter of the font is. The letters of some fonts differ, so it is the mean of common ones. */
+qreal LetterWidth(const QFont &font)
+{
+    const QString letters = QStringLiteral("abcdefghijklmnopqrstuvwxyz0123456789");
+    return QFontMetricsF(font).horizontalAdvance(letters) / static_cast<qreal>(letters.size());
+}
 } // namespace
 
 LogHeaderView::LogHeaderView(Qt::Orientation orientation, QWidget *parent)
@@ -201,6 +216,13 @@ void LogTableView::setModel(QAbstractItemModel *model)
     // stale. Also covers the `clearAllFilters` -> proxy reset path,
     // which never emits `rowsRemoved`.
     mModelConnections.append(connect(model, &QAbstractItemModel::modelReset, this, &LogTableView::ResetPendingNewRows));
+
+    const auto forgetColumns = [this] { mColumnWidths.Forget(); };
+    forgetColumns();
+    mModelConnections.append(connect(model, &QAbstractItemModel::modelReset, this, forgetColumns));
+    mModelConnections.append(connect(model, &QAbstractItemModel::columnsInserted, this, forgetColumns));
+    mModelConnections.append(connect(model, &QAbstractItemModel::columnsRemoved, this, forgetColumns));
+    mModelConnections.append(connect(model, &QAbstractItemModel::columnsMoved, this, forgetColumns));
 }
 
 void LogTableView::keyPressEvent(QKeyEvent *event)
@@ -252,6 +274,63 @@ void LogTableView::SetFindMatcher(const FindMatcher &matcher)
 {
     mCellDelegate->SetFindMatcher(matcher);
     viewport()->update();
+}
+
+void LogTableView::SetCellFont(const QFont &cellFont, bool followsTail)
+{
+    if (mCellFont == cellFont)
+    {
+        return;
+    }
+    // Higher rows would otherwise move other rows into view, and a live tail away from its newest row.
+    // If all rows fit, the table is at both edges, which says nothing about what the user wants to see.
+    const bool canScroll = verticalScrollBar()->maximum() > verticalScrollBar()->minimum();
+    const bool staysAtTail = mAtTailEdge && (canScroll || followsTail);
+    const QPersistentModelIndex top = indexAt(QPoint(0, 0));
+
+    mColumnWidths.Scale(LetterWidth(mCellFont.value_or(font())), LetterWidth(cellFont));
+    mCellFont = cellFont;
+    UpdateRowHeight();
+    updateGeometries();
+
+    if (staysAtTail)
+    {
+        const auto goToTail = [this] {
+            QScrollBar *const bar = verticalScrollBar();
+            bar->setValue(mTailEdge == TailEdge::Top ? bar->minimum() : bar->maximum());
+        };
+        goToTail();
+        // Wider columns can bring up the horizontal scroll bar a moment later, and it would cover the last row.
+        QMetaObject::invokeMethod(this, goToTail, Qt::QueuedConnection);
+    }
+    else if (top.isValid())
+    {
+        verticalScrollBar()->setValue(verticalHeader()->sectionPosition(top.row()));
+    }
+    viewport()->update();
+}
+
+void LogTableView::UpdateRowHeight()
+{
+    if (!mCellFont.has_value())
+    {
+        return;
+    }
+    QHeaderView *const rows = verticalHeader();
+    const int usual = style()->pixelMetric(QStyle::PM_HeaderDefaultSectionSizeVertical, nullptr, rows);
+    const int needed = QFontMetrics(*mCellFont).height() + ROW_PADDING_PX;
+    // From now on Qt keeps this height, even if the style changes. So changeEvent calls this again.
+    rows->setDefaultSectionSize(std::max(usual, needed));
+}
+
+void LogTableView::initViewItemOption(QStyleOptionViewItem *option) const
+{
+    QTableView::initViewItemOption(option);
+    if (mCellFont.has_value())
+    {
+        option->font = *mCellFont;
+        option->fontMetrics = QFontMetrics(*mCellFont);
+    }
 }
 
 bool LogTableView::ShowsStartCard() const
@@ -807,6 +886,10 @@ bool LogTableView::viewportEvent(QEvent *event)
 void LogTableView::changeEvent(QEvent *event)
 {
     QTableView::changeEvent(event);
+    if (event != nullptr && event->type() == QEvent::StyleChange)
+    {
+        UpdateRowHeight();
+    }
     if (event == nullptr || mOverviewRail == nullptr)
     {
         return;

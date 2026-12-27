@@ -25,7 +25,6 @@
 #include <QDialog>
 #include <QEvent>
 #include <QFont>
-#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -41,7 +40,6 @@
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QString>
-#include <QStringList>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -69,29 +67,6 @@ constexpr int PROGRESS_STRIP_SPACING = 6;
 QString TextOf(const std::optional<std::string> &text)
 {
     return QString::fromStdString(text.value_or(std::string()));
-}
-
-/**
- * Returns the style sheet of the cells. They use a fixed-width font unless the theme names a font. The rule applies to
- * the cells only, so that the rows, the header and the scroll bars keep the size of the normal font.
- */
-QString CellStyle(const loglib::Theme *theme)
-{
-    if (theme != nullptr && !TextOf(theme->app.fontFamily).isEmpty())
-    {
-        return {};
-    }
-    QStringList families = QFontDatabase::systemFont(QFontDatabase::FixedFont).families();
-    if (families.isEmpty())
-    {
-        return {};
-    }
-    // A family name can contain spaces.
-    for (QString &family : families)
-    {
-        family = QStringLiteral("\"%1\"").arg(family);
-    }
-    return QStringLiteral("QTableView::item { font-family: %1; }").arg(families.join(QStringLiteral(", ")));
 }
 
 /** Returns the style sheet of the header, with the colors that the theme names. */
@@ -218,7 +193,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
     mTableView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTableView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTableView->setContextMenuPolicy(Qt::CustomContextMenu);
-    ApplyTableStyle(theme);
+    ApplyHeaderStyle(theme);
 
     if (auto *header = mTableView->horizontalHeader())
     {
@@ -235,6 +210,12 @@ void LogSessionView::Initialise(ThemeControl *theme)
 
     if (theme != nullptr)
     {
+        const auto setCellFont = [this, theme] {
+            const bool follows = mSession != nullptr && mSession->IsLiveTailSession() && mSession->FollowsNewest();
+            mTableView->SetCellFont(theme->LogFont(), follows);
+        };
+        setCellFont();
+        connect(theme, &ThemeControl::logFontChanged, this, setCellFont);
         mLevelCellDelegate = new LevelCellDelegate(theme, this);
     }
     if (mSession != nullptr)
@@ -265,7 +246,7 @@ void LogSessionView::ConnectAppearance(const ThemeControl *theme)
     {
         connect(theme, &ThemeControl::themeChanged, this, [this, theme] {
             UpdateLevelColumn();
-            ApplyTableStyle(theme);
+            ApplyHeaderStyle(theme);
             // The cells with a color of their own take it from the model.
             mSession->Model()->RefreshAllRowStyles();
             // This also removes what a dialog in front of the table may have left behind.
@@ -552,19 +533,17 @@ void LogSessionView::changeEvent(QEvent *event)
     QWidget::changeEvent(event);
     if (event->type() == QEvent::FontChange)
     {
-        // A widget with a style sheet does not take the font of its parent.
+        // The header has a style sheet, and such a widget does not take the font of its parent.
         QFont headerFont = font();
-        mTableView->setFont(headerFont);
         headerFont.setBold(true);
         mTableView->horizontalHeader()->setFont(headerFont);
     }
 }
 
-void LogSessionView::ApplyTableStyle(const ThemeControl *theme)
+void LogSessionView::ApplyHeaderStyle(const ThemeControl *theme)
 {
     // Setting a style sheet also makes Qt read the colors of the palette again, so set it even if the text is the same.
     const loglib::Theme *const active = theme != nullptr ? &theme->Active() : nullptr;
-    mTableView->setStyleSheet(CellStyle(active));
     mTableView->horizontalHeader()->setStyleSheet(HeaderStyle(active));
 }
 

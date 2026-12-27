@@ -17,6 +17,7 @@
 
 #include <optional>
 
+class LogFontPicker;
 class QCloseEvent;
 class UserPrompts;
 class QScrollArea;
@@ -26,9 +27,10 @@ class ThemeControl;
 /**
  * @brief Edits the preferences.
  *
- * The look of the table changes while the user tries it out: the theme, the level icons, the high contrast and the
- * width of the overview rail. Unless the user accepts with Ok, the old look comes back when the dialog closes. All
- * other values are saved with Ok only, because for example a smaller limit of a live tail removes rows for good.
+ * The look of the table changes while the user tries it out: the theme, the log font, the level icons, the high
+ * contrast and the width of the overview rail. Unless the user accepts with Ok, the old look comes back when the dialog
+ * closes. All other values are saved with Ok only, because for example a smaller limit of a live tail removes rows for
+ * good.
  */
 class PreferencesEditor : public QWidget
 {
@@ -71,6 +73,7 @@ private:
     struct Look
     {
         QString theme;
+        LogFontChoice logFont;
         bool showLevelIcons = true;
         bool highContrastLevels = false;
         OverviewRailWidthMode railWidth = OverviewRailWidthMode::Medium;
@@ -108,6 +111,7 @@ private:
 
     QComboBox *mThemeComboBox;
     QLabel *mThemePreviewLabel;
+    LogFontPicker *mLogFontPicker;
     QLabel *mThemeStatusLabel;
     QTimer *mThemeStatusClearTimer;
     QSpinBox *mStreamRetentionSpinBox;
