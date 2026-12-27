@@ -904,7 +904,7 @@ void HistogramWidget::keyPressEvent(QKeyEvent *event)
 void HistogramWidget::contextMenuEvent(QContextMenuEvent *event)
 {
     QMenu menu(this);
-    QAction *resetAction = menu.addAction(tr("Reset zoom (auto)"));
+    QAction *resetAction = menu.addAction(tr("Reset Zoom (Auto)"));
     if (mModel != nullptr)
     {
         connect(resetAction, &QAction::triggered, this, [this]() {

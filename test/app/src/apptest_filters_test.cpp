@@ -1565,7 +1565,7 @@ private slots:
         const QAction *addFilterAction = nullptr;
         for (const QAction *act : built->actions())
         {
-            if (act->text().startsWith(QStringLiteral("Add filter on")))
+            if (act->text().startsWith(QStringLiteral("Add Filter on")))
             {
                 addFilterAction = act;
                 break;
@@ -1664,7 +1664,7 @@ private slots:
         const QAction *addFilterAction = nullptr;
         for (const QAction *act : built->actions())
         {
-            if (act->text().startsWith(QStringLiteral("Add filter on")))
+            if (act->text().startsWith(QStringLiteral("Add Filter on")))
             {
                 addFilterAction = act;
                 break;
@@ -1676,7 +1676,7 @@ private slots:
 
         const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
-        const QString editLabel = MainWindow::tr("Edit");
+        const QString editLabel = MainWindow::tr("Edit\u2026");
         const QString removeLabel = MainWindow::tr("Remove");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         for (const QAction *act : subMenu->actions())
@@ -1734,8 +1734,7 @@ private slots:
         QVERIFY2(first != nullptr, "row 0 has a timestamp slot, menu must be offered");
         const QScopeGuard firstDeleter([&first]() { first->deleteLater(); });
         QVERIFY2(
-            FindMenuActionByText(first, MainWindow::tr("Show only newer logs (%1)").arg(QStringLiteral("timestamp"))) !=
-                nullptr,
+            FindMenuActionByText(first, MainWindow::tr("Show Only Newer")) != nullptr,
             "row 0's populated time slot must keep the time-range action"
         );
 
@@ -1749,7 +1748,7 @@ private slots:
         for (const QAction *action : middle->actions())
         {
             QVERIFY2(
-                !action->text().startsWith(MainWindow::tr("Show only")),
+                !action->text().startsWith(MainWindow::tr("Show Only")),
                 "row 1's monostate time slot must suppress time-range actions"
             );
         }
@@ -1772,8 +1771,7 @@ private slots:
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
-        QAction *newerAction =
-            FindMenuActionByText(menu, MainWindow::tr("Show only newer logs (%1)").arg(QStringLiteral("timestamp")));
+        QAction *newerAction = FindMenuActionByText(menu, MainWindow::tr("Show Only Newer"));
         QVERIFY2(newerAction != nullptr, "menu must carry the newer-logs action");
         QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(0));
 
@@ -1808,8 +1806,7 @@ private slots:
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
-        QAction *olderAction =
-            FindMenuActionByText(menu, MainWindow::tr("Show only older logs (%1)").arg(QStringLiteral("timestamp")));
+        QAction *olderAction = FindMenuActionByText(menu, MainWindow::tr("Show Only Older"));
         QVERIFY2(olderAction != nullptr, "menu must carry the older-logs action");
 
         olderAction->trigger();
@@ -1844,8 +1841,7 @@ private slots:
         QMenu *rowMenu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(rowMenu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard rowMenuDeleter([&rowMenu]() { rowMenu->deleteLater(); });
-        QAction *newerAction =
-            FindMenuActionByText(rowMenu, MainWindow::tr("Show only newer logs (%1)").arg(QStringLiteral("timestamp")));
+        QAction *newerAction = FindMenuActionByText(rowMenu, MainWindow::tr("Show Only Newer"));
         QVERIFY2(newerAction != nullptr, "row menu must carry the newer-logs action");
         newerAction->trigger();
         QCoreApplication::processEvents();
@@ -1865,7 +1861,7 @@ private slots:
         const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         QAction *editAction = nullptr;
-        const QString editLabel = MainWindow::tr("Edit");
+        const QString editLabel = MainWindow::tr("Edit\u2026");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         for (QAction *act : subMenu->actions())
         {
@@ -4106,11 +4102,11 @@ private slots:
                 {
                     clearSort = act;
                 }
-                else if (act->text().startsWith(QStringLiteral("Sort ascending")))
+                else if (act->text().startsWith(QStringLiteral("Sort Ascending")))
                 {
                     asc = act;
                 }
-                else if (act->text().startsWith(QStringLiteral("Sort descending")))
+                else if (act->text().startsWith(QStringLiteral("Sort Descending")))
                 {
                     desc = act;
                 }
@@ -4305,25 +4301,25 @@ private slots:
             {
                 continue;
             }
-            if (act->text().startsWith(QStringLiteral("Sort ascending")))
+            if (act->text().startsWith(QStringLiteral("Sort Ascending")))
             {
                 asc = act;
             }
-            else if (act->text().startsWith(QStringLiteral("Sort descending")))
+            else if (act->text().startsWith(QStringLiteral("Sort Descending")))
             {
                 desc = act;
             }
         }
         QVERIFY2(asc != nullptr && desc != nullptr, "header menu must include Sort asc/desc entries");
-        QVERIFY2(!asc->isEnabled(), "header right-click Sort ascending must be disabled on a type-mismatched column");
-        QVERIFY2(!desc->isEnabled(), "header right-click Sort descending must be disabled on a type-mismatched column");
+        QVERIFY2(!asc->isEnabled(), "header right-click Sort Ascending must be disabled on a type-mismatched column");
+        QVERIFY2(!desc->isEnabled(), "header right-click Sort Descending must be disabled on a type-mismatched column");
         QVERIFY2(
             asc->toolTip().contains(QStringLiteral("does not match")),
-            "disabled header Sort ascending must explain the type-mismatch cause via tooltip"
+            "disabled header Sort Ascending must explain the type-mismatch cause via tooltip"
         );
         QVERIFY2(
             desc->toolTip().contains(QStringLiteral("does not match")),
-            "disabled header Sort descending must explain the type-mismatch cause via tooltip"
+            "disabled header Sort Descending must explain the type-mismatch cause via tooltip"
         );
         QVERIFY2(built->toolTipsVisible(), "header menu must opt into per-action tooltips");
 
@@ -4341,11 +4337,11 @@ private slots:
             {
                 continue;
             }
-            if (act->text().startsWith(QStringLiteral("Sort ascending")))
+            if (act->text().startsWith(QStringLiteral("Sort Ascending")))
             {
                 controlAsc = act;
             }
-            else if (act->text().startsWith(QStringLiteral("Sort descending")))
+            else if (act->text().startsWith(QStringLiteral("Sort Descending")))
             {
                 controlDesc = act;
             }
@@ -4354,8 +4350,8 @@ private slots:
             controlAsc != nullptr && controlDesc != nullptr,
             "header menu on a type-clean column must include Sort asc/desc entries"
         );
-        QVERIFY2(controlAsc->isEnabled(), "Sort ascending must stay enabled on a type-clean column");
-        QVERIFY2(controlDesc->isEnabled(), "Sort descending must stay enabled on a type-clean column");
+        QVERIFY2(controlAsc->isEnabled(), "Sort Ascending must stay enabled on a type-clean column");
+        QVERIFY2(controlDesc->isEnabled(), "Sort Descending must stay enabled on a type-clean column");
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
 

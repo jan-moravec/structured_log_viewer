@@ -184,7 +184,7 @@ ExportDialog::ExportDialog(
     mDestinationEdit->setText(QDir::toNativeSeparators(initialPath));
     mDestinationEdit->setMinimumWidth(DESTINATION_MIN_WIDTH_PX);
     destRow->addWidget(mDestinationEdit);
-    mBrowseButton = new QPushButton(tr("&Browse..."), this);
+    mBrowseButton = new QPushButton(tr("&Browse\u2026"), this);
     destRow->addWidget(mBrowseButton);
     // A layout field gives the form no buddy, so the label needs one to turn & into a mnemonic.
     auto *destinationLabel = new QLabel(tr("&Destination:"), this);

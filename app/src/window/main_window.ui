@@ -129,7 +129,7 @@
     <string>New &amp;Session</string>
    </property>
    <property name="toolTip">
-    <string>Discard the current session (rows, filters, sort, source) and return to an empty view. Shift on drop / Open... is the in-place equivalent for static sessions.</string>
+    <string>Discard the current session (rows, filters, sort, source) and return to an empty view. Shift on drop / Open… is the in-place equivalent for static sessions.</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+N</string>
@@ -137,7 +137,7 @@
   </action>
   <action name="actionOpen">
    <property name="text">
-    <string>&amp;Open...</string>
+    <string>&amp;Open…</string>
    </property>
    <property name="toolTip">
     <string>Open log file(s). Files are appended to the current static session by default; hold Shift to replace it instead.</string>
@@ -153,10 +153,10 @@
   </action>
   <action name="actionLoadConfiguration">
    <property name="text">
-    <string>Lo&amp;ad Configuration or Session...</string>
+    <string>Lo&amp;ad Configuration or Session…</string>
    </property>
    <property name="iconText">
-    <string>Load Configuration or Session...</string>
+    <string>Load Configuration or Session…</string>
    </property>
    <property name="toolTip">
     <string>Load a saved configuration (columns only) or session (columns + filters + sort + source).</string>
@@ -164,7 +164,7 @@
   </action>
   <action name="actionSaveConfiguration">
    <property name="text">
-    <string>Save Confi&amp;guration...</string>
+    <string>Save Confi&amp;guration…</string>
    </property>
    <property name="toolTip">
     <string>Save only the column layout. Portable across data sources.</string>
@@ -175,7 +175,7 @@
   </action>
   <action name="actionSaveSession">
    <property name="text">
-    <string>Sa&amp;ve Session...</string>
+    <string>Sa&amp;ve Session…</string>
    </property>
    <property name="toolTip">
     <string>Save the full view state: columns plus filters, sort, and source.</string>
@@ -186,7 +186,7 @@
   </action>
   <action name="actionExportFilteredRows">
    <property name="text">
-    <string>Export &amp;Filtered Rows...</string>
+    <string>Export &amp;Filtered Rows…</string>
    </property>
    <property name="toolTip">
     <string>Export the currently visible (filtered + sorted) rows to JSON Lines, CSV, Source snapshot, or Markdown. Runs on a background thread with a cancel button.</string>
@@ -197,7 +197,7 @@
   </action>
   <action name="actionExportSessionBundle">
    <property name="text">
-    <string>Export Session B&amp;undle...</string>
+    <string>Export Session B&amp;undle…</string>
    </property>
    <property name="toolTip">
     <string>Save the full session (all retained rows plus columns, filters, sort, anchors, and highlight rules) into a single portable .slvbundle archive suitable for sharing. Runs on a background thread with a cancel button.</string>
@@ -249,7 +249,7 @@
   </action>
   <action name="actionGotoLine">
    <property name="text">
-    <string>&amp;Go to Line...</string>
+    <string>&amp;Go to Line…</string>
    </property>
    <property name="toolTip">
     <string>Jump to a row by number. Line 1 is always the earliest row currently in the model (bottom-of-screen in newest-first mode); streaming eviction may have dropped older rows so numbers need not match the source file.</string>
@@ -260,7 +260,7 @@
   </action>
   <action name="actionGotoTimestamp">
    <property name="text">
-    <string>Go to &amp;Timestamp...</string>
+    <string>Go to &amp;Timestamp…</string>
    </property>
    <property name="toolTip">
     <string>Jump to the first row at or after a given timestamp. Naive timestamps (no offset / no &quot;Z&quot;) are interpreted in the display time zone (local time). Accepts formats the timestamp column already parses, plus ISO 8601 and relative shortcuts like &quot;-1h&quot; or &quot;-30m&quot;.</string>
@@ -271,7 +271,7 @@
   </action>
   <action name="actionAddFilter">
    <property name="text">
-    <string>&amp;Add Filter...</string>
+    <string>&amp;Add Filter…</string>
    </property>
    <property name="iconText">
     <string>Add Filter</string>
@@ -282,7 +282,7 @@
   </action>
   <action name="actionAdvancedFilter">
    <property name="text">
-    <string>Ad&amp;vanced Filter...</string>
+    <string>Ad&amp;vanced Filter…</string>
    </property>
    <property name="iconText">
     <string>Advanced Filter</string>
@@ -292,16 +292,6 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+F</string>
-   </property>
-  </action>
-  <action name="actionShow">
-   <property name="text">
-    <string>Show</string>
-   </property>
-  </action>
-  <action name="actionDisable">
-   <property name="text">
-    <string>Disable</string>
    </property>
   </action>
   <action name="actionClearAllFilters">
@@ -317,7 +307,7 @@
   </action>
   <action name="actionSortBy">
    <property name="text">
-    <string>Sort By</string>
+    <string>Sort by</string>
    </property>
    <property name="iconText">
     <string>Sort</string>
@@ -339,7 +329,7 @@
   </action>
   <action name="actionPreferences">
    <property name="text">
-    <string>&amp;Preferences...</string>
+    <string>&amp;Preferences…</string>
    </property>
    <property name="toolTip">
     <string>Open the Preferences dialog (theme, streaming retention, display order).</string>
@@ -347,7 +337,7 @@
   </action>
   <action name="actionRegexTemplates">
    <property name="text">
-    <string>&amp;Regex templates...</string>
+    <string>&amp;Regex Templates…</string>
    </property>
    <property name="toolTip">
     <string>Open the regex templates editor: browse the built-in catalog, duplicate built-ins to user templates, and create / edit / delete user templates stored under &lt;AppData&gt;/regex_templates/.</string>
@@ -355,7 +345,7 @@
   </action>
   <action name="actionHighlightRules">
    <property name="text">
-    <string>&amp;Highlight rules...</string>
+    <string>&amp;Highlight Rules…</string>
    </property>
    <property name="toolTip">
     <string>Open the highlight-rules editor: define per-column rules that paint matching rows with a custom foreground / background from the theme palette. Rules ride along with the configuration and take effect immediately when saved.</string>
@@ -377,7 +367,7 @@
   </action>
   <action name="actionOpenLogStream">
    <property name="text">
-    <string>Open &amp;Log Stream...</string>
+    <string>Open &amp;Log Stream…</string>
    </property>
    <property name="toolTip">
     <string>Open a log file in live-tailing mode (Ctrl+Shift+O)</string>
@@ -388,7 +378,7 @@
   </action>
   <action name="actionOpenNetworkStream">
    <property name="text">
-    <string>Open Net&amp;work Stream...</string>
+    <string>Open Net&amp;work Stream…</string>
    </property>
    <property name="toolTip">
     <string>Listen on a TCP/UDP port for live log lines (Ctrl+Shift+L)</string>
@@ -430,7 +420,7 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>&amp;Follow newest</string>
+    <string>&amp;Follow Newest</string>
    </property>
    <property name="toolTip">
     <string>Auto-scroll to newest line (Ctrl+Shift+T)</string>
@@ -452,7 +442,7 @@
   </action>
   <action name="actionChangeAddress">
    <property name="text">
-    <string>Change &amp;Address...</string>
+    <string>Change &amp;Address…</string>
    </property>
    <property name="toolTip">
     <string>Listen on another address in this tab. The filters stay and the table starts empty.</string>
@@ -471,7 +461,7 @@
   </action>
   <action name="actionOpenInNewTab">
    <property name="text">
-    <string>Open in New Ta&amp;b...</string>
+    <string>Open in New Ta&amp;b…</string>
    </property>
    <property name="toolTip">
     <string>Open one or more log files in a new tab, without touching the current tab.</string>
@@ -514,7 +504,7 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>&amp;Auto-detect rotated log history</string>
+    <string>&amp;Auto-Detect Rotated Log History</string>
    </property>
    <property name="toolTip">
     <string>When opening a log file, also load its rotated companions (`app.log.1`, `app.log-2025-04-28.gz`, ...) as the older prefix of the merged view.</string>
@@ -525,7 +515,7 @@
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>&amp;Undo rotated history expansion</string>
+    <string>&amp;Undo Rotated History</string>
    </property>
    <property name="toolTip">
     <string>Revert to opening just the primary file; drops the auto-loaded rotated companions.</string>

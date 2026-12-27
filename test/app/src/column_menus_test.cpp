@@ -161,7 +161,7 @@ private slots:
     {
         const std::unique_ptr<QMenu> menu(mMenus->CreateHeaderMenu(Column("n")));
         QVERIFY(menu != nullptr);
-        Entry(*menu, QStringLiteral("Sort ascending by \"n\""))->trigger();
+        Entry(*menu, QStringLiteral("Sort Ascending by \"n\""))->trigger();
         QCOMPARE(mTab->session.FilterProxy()->SortColumn(), Column("n"));
         // Hiding the column also ends the sorting, which nothing would show any more.
         Entry(*menu, QStringLiteral("Hide \"n\""))->trigger();
@@ -187,7 +187,7 @@ private slots:
             editor->findChild<QLineEdit *>()->setText(QStringLiteral("Message"));
             editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
         });
-        Entry(*menu, QStringLiteral("Edit column \"msg\"…"))->trigger();
+        Entry(*menu, QStringLiteral("Edit Column \"msg\"…"))->trigger();
         QCOMPARE(
             mTab->Model()->Layout().Columns().at(static_cast<std::size_t>(Column("msg"))).header, std::string("Message")
         );

@@ -143,9 +143,9 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
 
     auto *buttons = new QVBoxLayout();
     buttons->setSpacing(BUTTON_SPACING);
-    mMoveUpButton = new QPushButton(tr("Move up"), this);
+    mMoveUpButton = new QPushButton(tr("Move Up"), this);
     mMoveUpButton->setObjectName(QStringLiteral("moveUpButton"));
-    mMoveDownButton = new QPushButton(tr("Move down"), this);
+    mMoveDownButton = new QPushButton(tr("Move Down"), this);
     mMoveDownButton->setObjectName(QStringLiteral("moveDownButton"));
     mEditButton = new QPushButton(tr("Edit\u2026"), this);
     mEditButton->setObjectName(QStringLiteral("editButton"));

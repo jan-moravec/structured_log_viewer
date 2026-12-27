@@ -479,7 +479,7 @@ void MainWindow::FillViewMenu()
     QMenu *const menu = mUi->menuView;
     menu->clear();
     QAction *const manageColumns =
-        menu->addAction(tr("&Manage columns\u2026"), mColumnMenus, &ColumnMenus::ShowManager);
+        menu->addAction(tr("&Manage Columns\u2026"), mColumnMenus, &ColumnMenus::ShowManager);
     manageColumns->setObjectName(QStringLiteral("actionManageColumns"));
     menu->addAction(mFindController->ToggleAction());
     mDocks->AppendToggles(menu);

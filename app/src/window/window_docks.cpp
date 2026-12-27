@@ -174,7 +174,7 @@ void WindowDocks::CreateHistogram(FilterController *filters)
 void WindowDocks::CreateOverviewRailToggle(AppSettings &settings)
 {
     mToggleOverviewRail = CreateToggle(
-        tr("&Overview rail"), QStringLiteral("actionToggleOverviewRail"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R)
+        tr("&Overview Rail"), QStringLiteral("actionToggleOverviewRail"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R)
     );
     mToggleOverviewRail->setChecked(settings.ShowOverviewRail());
     connect(mToggleOverviewRail, &QAction::toggled, &settings, &AppSettings::SetShowOverviewRail);

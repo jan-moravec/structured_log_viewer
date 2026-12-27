@@ -406,7 +406,7 @@ private slots:
         });
         emit AnchorList()
             -> customContextMenuRequested(AnchorList()->visualItemRect(AnchorList()->topLevelItem(1)).center());
-        QCOMPARE(chosen, QStringLiteral("Remove 2 anchors"));
+        QCOMPARE(chosen, QStringLiteral("Remove 2 Anchors"));
         QCOMPARE(Anchors()->Count(), 3);
         mWindow->Trigger("actionUndoRemoveAnchors");
         QCOMPARE(Anchors()->Count(), 5);

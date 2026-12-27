@@ -253,7 +253,7 @@ void SessionOpener::OpenFromOutside(const QStringList &files)
     switch (Open(files))
     {
     case Outcome::AppliedConfiguration:
-        message = tr("Loaded '%1' as a configuration. Open log files (File -> Open...) to populate the view.");
+        message = tr("Loaded '%1' as a configuration. Open log files (File \u25B8 Open\u2026) to populate the view.");
         break;
     case Outcome::AppliedConfigurationToLogs:
         message = tr("Loaded '%1' as a configuration; streaming queued log files into it.");
@@ -300,7 +300,7 @@ void SessionOpener::ChooseFileToFollow()
     const QString file = mServices.prompts.ChooseFileToOpen(
         mWindow,
         {
-            .title = tr("Open Log Stream..."),
+            .title = tr("Open Log Stream"),
             .folder = remembered::OpenFolder(),
             .filter = tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt);;All Files (*.*)"),
         }

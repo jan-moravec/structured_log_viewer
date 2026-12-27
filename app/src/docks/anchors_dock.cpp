@@ -276,7 +276,7 @@ AnchorsDock::AnchorsDock(ThemeControl *theme, QWidget *parent)
     layout->setSpacing(4);
 
     auto *header = new QHBoxLayout();
-    mClearAllButton = new QPushButton(tr("Clear all"), host);
+    mClearAllButton = new QPushButton(tr("Clear All"), host);
     mClearAllButton->setObjectName(QStringLiteral("anchorsClearAll"));
     // `Refresh()` enables this once there is something to clear.
     mClearAllButton->setEnabled(false);
@@ -751,14 +751,14 @@ void AnchorsDock::OnContextMenuRequested(const QPoint &pos)
     const bool multiRemove = selectedKeys.size() > 1;
 
     QMenu menu(this);
-    const QAction *jumpAction = menu.addAction(tr("Jump to anchor"));
+    const QAction *jumpAction = menu.addAction(tr("Jump to Anchor"));
     // Edit note is always per-anchor (no "bulk edit note"); the
     // label refers to the right-clicked row regardless of selection.
-    const QAction *editNoteAction = menu.addAction(tr("Edit note"));
+    const QAction *editNoteAction = menu.addAction(tr("Edit Note"));
     // Retitle for a multi-select bulk-remove so the fan-out is
     // visible up front.
     const QAction *removeAction =
-        menu.addAction(multiRemove ? tr("Remove %1 anchors").arg(selectedKeys.size()) : tr("Remove anchor"));
+        menu.addAction(multiRemove ? tr("Remove %1 Anchors").arg(selectedKeys.size()) : tr("Remove Anchor"));
     const QAction *picked = menu.exec(mTree->viewport()->mapToGlobal(pos));
     if (picked == nullptr)
     {
@@ -892,7 +892,7 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
 
     // Runtime-only anchors are filtered out of the tree by
     // `Entries()`; mirror the filter here. Still refresh the
-    // "Clear all" enable state -- `Empty()` counts runtime-only
+    // "Clear All" enable state -- `Empty()` counts runtime-only
     // anchors, and the button drives `ClearAll` (which wipes them).
     if (key.locator.empty())
     {
@@ -1043,7 +1043,7 @@ void AnchorsDock::BeginEditingCurrentNote()
         return;
     }
     // Force focus onto the tree so the editor actually grabs the
-    // keyboard: F4 can reach here from "Clear all" or the tree
+    // keyboard: F4 can reach here from "Clear All" or the tree
     // header, in which case some styles open the editor without
     // routing keystrokes to it.
     mTree->setFocus(Qt::ShortcutFocusReason);

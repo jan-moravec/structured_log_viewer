@@ -60,15 +60,15 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     : QWidget{parent}, mSettings(settings), mPrompts(prompts), mTheme(theme)
 {
     setWindowFlags(Qt::Window);
-    setWindowTitle("Preferences");
+    setWindowTitle(tr("Preferences"));
     setMinimumWidth(PREFERENCES_MIN_WIDTH_PX);
 
     mThemeComboBox = new QComboBox(this);
     mThemeComboBox->setObjectName(QStringLiteral("themeCombo"));
     mThemeComboBox->setToolTip(
-        "Active theme. `Auto (follow system)` picks Light or Dark based on the OS "
-        "palette. User themes live in <AppData>/themes/*.json and shadow built-ins "
-        "with the same name."
+        tr("Active theme. `Auto (follow system)` picks Light or Dark based on the OS "
+           "palette. User themes live in <AppData>/themes/*.json and shadow built-ins "
+           "with the same name.")
     );
 
     mThemePreviewLabel = new QLabel(this);
@@ -84,8 +84,8 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     mThemeStatusClearTimer->setSingleShot(true);
     connect(mThemeStatusClearTimer, &QTimer::timeout, this, [this]() { mThemeStatusLabel->clear(); });
 
-    auto *openThemesButton = new QPushButton("Open themes folder", this);
-    openThemesButton->setToolTip("Reveal the user themes folder in the OS file manager.");
+    auto *openThemesButton = new QPushButton(tr("Open Themes Folder"), this);
+    openThemesButton->setToolTip(tr("Reveal the user themes folder in the OS file manager."));
     connect(openThemesButton, &QPushButton::clicked, this, [this]() {
         // Surface failure (unwritable AppData, no file manager
         // registered for file:// URLs, etc.) instead of silently
@@ -97,10 +97,10 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         }
     });
 
-    auto *duplicateThemeButton = new QPushButton("Duplicate active theme...", this);
+    auto *duplicateThemeButton = new QPushButton(tr("Duplicate Active Theme"), this);
     duplicateThemeButton->setToolTip(
-        "Copy the currently resolved theme into a new file under <AppData>/themes/ "
-        "as `<active>-copy.json`, then open the user themes folder so it can be edited."
+        tr("Copy the currently resolved theme into a new file under <AppData>/themes/ "
+           "as `<active>-copy.json`, then open the user themes folder so it can be edited.")
     );
     connect(duplicateThemeButton, &QPushButton::clicked, this, [this]() {
         if (mTheme == nullptr)
@@ -130,7 +130,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
             RepopulateThemeCombo();
             ThemeControl::RevealUserThemesDir();
             ShowThemeStatus(tr("Saved as \"%1\". Edit the file in your themes folder, then "
-                               "click \"Reload themes from disk\" to apply.")
+                               "click \"Reload Themes from Disk\" to apply.")
                                 .arg(candidate));
         }
         catch (const std::exception &ex)
@@ -139,10 +139,10 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         }
     });
 
-    auto *reloadThemesButton = new QPushButton("Reload themes from disk", this);
+    auto *reloadThemesButton = new QPushButton(tr("Reload Themes from Disk"), this);
     reloadThemesButton->setToolTip(
-        "Re-scan the user themes folder and the built-in themes, then re-apply the "
-        "active theme. Use after editing a theme JSON file outside the app."
+        tr("Re-scan the user themes folder and the built-in themes, then re-apply the "
+           "active theme. Use after editing a theme JSON file outside the app.")
     );
     connect(reloadThemesButton, &QPushButton::clicked, this, [this]() {
         if (mTheme == nullptr)
@@ -200,30 +200,30 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     });
 
     mStreamRetentionSpinBox = new QSpinBox(this);
-    mStreamNewestFirstCheckBox = new QCheckBox("Show newest lines first", this);
-    mStaticNewestFirstCheckBox = new QCheckBox("Show newest lines first", this);
-    mShowLevelIconsCheckBox = new QCheckBox("Show level icons", this);
+    mStreamNewestFirstCheckBox = new QCheckBox(tr("Show newest lines first"), this);
+    mStaticNewestFirstCheckBox = new QCheckBox(tr("Show newest lines first"), this);
+    mShowLevelIconsCheckBox = new QCheckBox(tr("Show level icons"), this);
     // Default tooltip; `RefreshLevelIconsCheckboxAvailability`
     // swaps in a disabled-state explanation when the theme has no
     // `levelColumnOverride`.
     mShowLevelIconsCheckBox->setToolTip(
-        "When enabled, the level column renders themed glyphs inside a coloured pill instead of "
-        "the plain level text. Themes opt in by shipping a `levelColumnOverride` block; every "
-        "built-in theme does. The raw level text is still available for copy and Find searches."
+        tr("When enabled, the level column renders themed glyphs inside a colored pill instead of "
+           "the plain level text. Themes opt in by shipping a `levelColumnOverride` block; every "
+           "built-in theme does. The raw level text is still available for copy and Find searches.")
     );
     connect(mShowLevelIconsCheckBox, &QCheckBox::toggled, this, [this](bool on) {
         RememberLook();
         mSettings.SetShowLevelIcons(on);
     });
 
-    mHighContrastLevelsCheckBox = new QCheckBox("High contrast levels", this);
+    mHighContrastLevelsCheckBox = new QCheckBox(tr("High contrast levels"), this);
     // Default tooltip; `RefreshHighContrastCheckboxAvailability`
     // swaps in the disabled-state variant when the theme has no
     // `levelsHighContrast` block.
     mHighContrastLevelsCheckBox->setToolTip(
-        "When enabled, the level row backgrounds use the theme's loud `levelsHighContrast` colours "
-        "instead of the subtle defaults. Useful for triage screens where Warn/Error/Fatal rows need "
-        "to jump out. Themes opt in by shipping a `levelsHighContrast` block; every built-in does."
+        tr("When enabled, the level row backgrounds use the theme's loud `levelsHighContrast` colors "
+           "instead of the subtle defaults. Useful for triage screens where Warn/Error/Fatal rows need "
+           "to jump out. Themes opt in by shipping a `levelsHighContrast` block; every built-in does.")
     );
     connect(mHighContrastLevelsCheckBox, &QCheckBox::toggled, this, [this](bool on) {
         RememberLook();
@@ -233,9 +233,9 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     mOverviewRailWidthComboBox = new QComboBox(this);
     mOverviewRailWidthComboBox->setObjectName(QStringLiteral("overviewRailWidthCombo"));
     mOverviewRailWidthComboBox->setToolTip(
-        "Width of the overview rail next to the log table. All sizes scale with the system "
-        "scrollbar / DPI; Narrow is the compact strip, Medium is the default, Wide maximises "
-        "severity-band readability."
+        tr("Width of the overview rail next to the log table. All sizes scale with the system "
+           "scrollbar / DPI; Narrow is the compact strip, Medium is the default, Wide maximizes "
+           "severity-band readability.")
     );
     mOverviewRailWidthComboBox->addItem(tr("Narrow"), static_cast<int>(OverviewRailWidthMode::Narrow));
     mOverviewRailWidthComboBox->addItem(tr("Medium"), static_cast<int>(OverviewRailWidthMode::Medium));
@@ -251,17 +251,17 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         );
     });
 
-    mRestoreLastSessionCheckBox = new QCheckBox("Restore last session on launch", this);
+    mRestoreLastSessionCheckBox = new QCheckBox(tr("Restore last session on launch"), this);
     mRestoreLastSessionCheckBox->setToolTip(
-        "When enabled, the most recent auto-saved session is reopened automatically on startup. "
-        "Only applies to the primary instance on first launch with no command-line files."
+        tr("When enabled, the most recent auto-saved session is reopened automatically on startup. "
+           "Only applies to the primary instance on first launch with no command-line files.")
     );
 
-    mListenAgainCheckBox = new QCheckBox("Listen again at start", this);
+    mListenAgainCheckBox = new QCheckBox(tr("Listen again at start"), this);
     mListenAgainCheckBox->setObjectName(QStringLiteral("listenAgainAtStart"));
     mListenAgainCheckBox->setToolTip(
-        "When enabled, the restored tabs of network streams listen on their addresses again at once. "
-        "Otherwise, they come back with their filters and a Start Listening button."
+        tr("When enabled, the restored tabs of network streams listen on their addresses again at once. "
+           "Otherwise, they come back with their filters and a Start Listening button.")
     );
     // Without a restored session there is no tab that could listen.
     connect(mRestoreLastSessionCheckBox, &QCheckBox::toggled, mListenAgainCheckBox, &QWidget::setEnabled);
@@ -271,8 +271,8 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         AppSettings::LOWEST_MAX_RECENT_SESSIONS, AppSettings::HIGHEST_MAX_RECENT_SESSIONS
     );
     mRecentSessionsMaxSpinBox->setToolTip(
-        "Maximum number of entries kept in the Recent Sessions submenu. Older entries are evicted "
-        "automatically as new sessions are saved."
+        tr("Maximum number of entries kept in the Recent Sessions submenu. Older entries are evicted "
+           "automatically as new sessions are saved.")
     );
 
     mStreamRetentionSpinBox->setRange(
@@ -280,16 +280,16 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     );
     mStreamRetentionSpinBox->setSingleStep(RETENTION_LINES_SPIN_SINGLE_STEP);
     mStreamRetentionSpinBox->setToolTip(
-        "Maximum number of streamed lines kept in memory. Oldest lines are dropped when the cap "
-        "is reached. Higher values use more memory."
+        tr("Maximum number of streamed lines kept in memory. Oldest lines are dropped when the cap "
+           "is reached. Higher values use more memory.")
     );
     mStreamNewestFirstCheckBox->setToolTip(
-        "When enabled, new lines appear at the top of the stream view (oldest at the bottom). "
-        "Follow newest then keeps the top of the view pinned to the most recent line."
+        tr("When enabled, new lines appear at the top of the stream view (oldest at the bottom). "
+           "Follow Newest then keeps the top of the view pinned to the most recent line.")
     );
     mStaticNewestFirstCheckBox->setToolTip(
-        "When enabled, files opened in static (file) mode are displayed with the last line "
-        "at the top and the first line at the bottom."
+        tr("When enabled, files opened in static (file) mode are displayed with the last line "
+           "at the top and the first line at the bottom.")
     );
 
     // Stream retention is applied transactionally on Ok: the spinbox
@@ -309,9 +309,9 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     auto *contentLayout = new QVBoxLayout(content);
     contentLayout->setContentsMargins(0, 0, 0, 0);
 
-    auto *appearanceGroup = new QGroupBox("Theme", this);
+    auto *appearanceGroup = new QGroupBox(tr("Theme"), this);
     auto *appearanceLayout = new QVBoxLayout(appearanceGroup);
-    appearanceLayout->addWidget(new QLabel("Active theme:"));
+    appearanceLayout->addWidget(new QLabel(tr("Active theme:")));
     appearanceLayout->addWidget(mThemeComboBox);
     appearanceLayout->addWidget(mThemePreviewLabel);
     auto *themeButtonLayout = new QHBoxLayout();
@@ -326,21 +326,21 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     appearanceLayout->addWidget(mOverviewRailWidthComboBox);
     appearanceLayout->addWidget(mThemeStatusLabel);
 
-    auto *streamingGroup = new QGroupBox("Streaming", this);
+    auto *streamingGroup = new QGroupBox(tr("Streaming"), this);
     auto *streamingLayout = new QVBoxLayout(streamingGroup);
-    streamingLayout->addWidget(new QLabel("Stream retention (lines):"));
+    streamingLayout->addWidget(new QLabel(tr("Stream retention (lines):")));
     streamingLayout->addWidget(mStreamRetentionSpinBox);
     streamingLayout->addWidget(mStreamNewestFirstCheckBox);
 
-    auto *staticGroup = new QGroupBox("Static (file mode)", this);
+    auto *staticGroup = new QGroupBox(tr("Static (file mode)"), this);
     auto *staticLayout = new QVBoxLayout(staticGroup);
     staticLayout->addWidget(mStaticNewestFirstCheckBox);
 
-    auto *sessionGroup = new QGroupBox("Session History", this);
+    auto *sessionGroup = new QGroupBox(tr("Session History"), this);
     auto *sessionLayout = new QVBoxLayout(sessionGroup);
     sessionLayout->addWidget(mRestoreLastSessionCheckBox);
     sessionLayout->addWidget(mListenAgainCheckBox);
-    sessionLayout->addWidget(new QLabel("Maximum Recent Sessions entries:"));
+    sessionLayout->addWidget(new QLabel(tr("Maximum Recent Sessions entries:")));
     sessionLayout->addWidget(mRecentSessionsMaxSpinBox);
 
     // Regex template CRUD lives in `RegexTemplatesEditor`
@@ -356,8 +356,8 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
 
     logapp::CloseOnEscape(this);
 
-    auto *okButton = new QPushButton("Ok", this);
-    auto *cancelButton = new QPushButton("Cancel", this);
+    auto *okButton = new QPushButton(tr("OK"), this);
+    auto *cancelButton = new QPushButton(tr("Cancel"), this);
 
     connect(okButton, &QPushButton::clicked, this, [this]() {
         Accept();
@@ -456,17 +456,17 @@ void PreferencesEditor::RefreshLevelIconsCheckboxAvailability()
     if (hasOverride)
     {
         mShowLevelIconsCheckBox->setToolTip(
-            "When enabled, the level column renders themed glyphs inside a coloured pill instead of "
-            "the plain level text. Themes opt in by shipping a `levelColumnOverride` block; every "
-            "built-in theme does. The raw level text is still available for copy and Find searches."
+            tr("When enabled, the level column renders themed glyphs inside a colored pill instead of "
+               "the plain level text. Themes opt in by shipping a `levelColumnOverride` block; every "
+               "built-in theme does. The raw level text is still available for copy and Find searches.")
         );
     }
     else
     {
         mShowLevelIconsCheckBox->setToolTip(
-            "The active theme does not ship a `levelColumnOverride` block, so there are no icons "
-            "to render for the level column. Pick a theme that supplies the block (every built-in "
-            "theme does) to enable this toggle."
+            tr("The active theme does not ship a `levelColumnOverride` block, so there are no icons "
+               "to render for the level column. Pick a theme that supplies the block (every built-in "
+               "theme does) to enable this toggle.")
         );
     }
 }
@@ -480,17 +480,17 @@ void PreferencesEditor::RefreshHighContrastCheckboxAvailability()
     if (hasOverride)
     {
         mHighContrastLevelsCheckBox->setToolTip(
-            "When enabled, the level row backgrounds use the theme's loud `levelsHighContrast` colours "
-            "instead of the subtle defaults. Useful for triage screens where Warn/Error/Fatal rows need "
-            "to jump out. Themes opt in by shipping a `levelsHighContrast` block; every built-in does."
+            tr("When enabled, the level row backgrounds use the theme's loud `levelsHighContrast` colors "
+               "instead of the subtle defaults. Useful for triage screens where Warn/Error/Fatal rows need "
+               "to jump out. Themes opt in by shipping a `levelsHighContrast` block; every built-in does.")
         );
     }
     else
     {
         mHighContrastLevelsCheckBox->setToolTip(
-            "The active theme does not ship a `levelsHighContrast` block, so the boosted colours "
-            "have nothing to swap in. Pick a theme that supplies the block (every built-in theme "
-            "does) to enable this toggle."
+            tr("The active theme does not ship a `levelsHighContrast` block, so the boosted colors "
+               "have nothing to swap in. Pick a theme that supplies the block (every built-in theme "
+               "does) to enable this toggle.")
         );
     }
 }

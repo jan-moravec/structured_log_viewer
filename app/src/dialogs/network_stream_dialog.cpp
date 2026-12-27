@@ -103,7 +103,7 @@ QHBoxLayout *PathRow(
     auto *row = new QHBoxLayout();
     row->setContentsMargins(0, 0, 0, 0);
     row->addWidget(edit, 1);
-    auto *button = new QPushButton(QObject::tr("Browse..."), parent);
+    auto *button = new QPushButton(QObject::tr("Browse\u2026"), parent);
     button->setAccessibleName(accessibleName);
     button->setToolTip(accessibleName);
     QObject::connect(button, &QPushButton::clicked, receiver, browseSlot);
@@ -167,7 +167,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     // `Format::Regex` is selected. Populated from the merged
     // registry (built-ins ∪ user templates) when available,
     // otherwise from the library's built-in catalog (test path).
-    // The trailing "Custom..." entry unlocks the line-edit for a
+    // The trailing "Custom\u2026" entry unlocks the line-edit for a
     // user-supplied pattern.
     mRegexGroup = new QGroupBox(tr("Regex template"), this);
     auto *regexLayout = new QFormLayout(mRegexGroup);
@@ -197,7 +197,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
             mRegexTemplate->addItem(name, QVariant(name));
         }
     }
-    mRegexTemplate->addItem(tr("Custom..."), QVariant(RegexTemplateCustomData()));
+    mRegexTemplate->addItem(tr("Custom\u2026"), QVariant(RegexTemplateCustomData()));
     mRegexTemplate->setToolTip(
         tr("Pick a built-in or user PCRE2 template, or 'Custom...' to write your own. "
            "User templates live in <AppData>/regex_templates/*.json and shadow built-ins "
@@ -242,11 +242,11 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     });
 
     // Signpost pointing at the dedicated editor. Template CRUD
-    // lives behind `Settings -> Regex templates...`; showing the
+    // lives behind `Settings -> Regex Templates\u2026`; showing the
     // hint here saves the user from hunting through menus when
     // they want to save a tweaked pattern.
     auto *templatesHint =
-        new QLabel(tr("Manage templates from <b>Settings &rarr; Regex templates...</b>"), mRegexGroup);
+        new QLabel(tr("Manage templates from <b>Settings &rarr; Regex Templates\u2026</b>"), mRegexGroup);
     templatesHint->setToolTip(
         tr("Use the dedicated editor (Settings menu) to create, edit, validate, or delete "
            "regex templates. This dialog only consumes the catalog.")
@@ -414,7 +414,7 @@ void NetworkStreamDialog::OnRegexTemplateChanged()
     const QString templateName = mRegexTemplate->currentData().toString();
     if (templateName.isEmpty())
     {
-        // "Custom..." sentinel: hand the field back to the user
+        // "Custom\u2026" sentinel: hand the field back to the user
         // without clobbering whatever they already typed (a prior
         // custom session may have persisted text worth keeping).
         mRegexPattern->setReadOnly(false);

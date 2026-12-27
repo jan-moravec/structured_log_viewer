@@ -254,7 +254,7 @@ void FilterController::MarkFilteredColumns()
 QAction *FilterController::AppendFilterEntries(QMenu *menu, const QString &id)
 {
     menu->setObjectName(id);
-    QAction *const edit = menu->addAction(tr("Edit"));
+    QAction *const edit = menu->addAction(tr("Edit\u2026"));
     connect(edit, &QAction::triggered, this, [this, id] { EditFilter(id); });
     connect(menu->addAction(tr("Remove")), &QAction::triggered, this, [this, id] {
         mSession->RemoveFilter(id.toStdString());
@@ -264,7 +264,7 @@ QAction *FilterController::AppendFilterEntries(QMenu *menu, const QString &id)
 
 void FilterController::AppendAddEntry(QMenu *menu, const std::vector<std::string> &columnKeys, const QString &label)
 {
-    QAction *const add = menu->addAction(tr("Add filter on \"%1\"…").arg(logapp::LiteralMenuText(label)));
+    QAction *const add = menu->addAction(tr("Add Filter on \"%1\"\u2026").arg(logapp::LiteralMenuText(label)));
     add->setEnabled(mSession->Model()->rowCount() > 0);
     // NOLINTNEXTLINE(bugprone-exception-escape): copying the keys only throws when memory runs out
     connect(add, &QAction::triggered, this, [this, columnKeys] {
@@ -352,14 +352,17 @@ void FilterController::AppendTimeEntries(QMenu *menu, int sourceRow)
         return;
     }
     menu->addSeparator();
-    const auto append = [&](const QString &text, const loglib::TimeCondition &times) {
+    const auto append = [&](const QString &text, const QString &tooltip, const loglib::TimeCondition &times) {
         const loglib::FilterCondition condition{.columnKeys = model.Layout().Columns()[*column].keys, .test = times};
+        QAction *const entry = menu->addAction(text);
+        entry->setToolTip(tooltip);
         // NOLINTNEXTLINE(bugprone-exception-escape): copying the filter only throws when memory runs out
-        connect(menu->addAction(text), &QAction::triggered, this, [this, condition] {
+        connect(entry, &QAction::triggered, this, [this, condition] {
             mSession->SetFilter(QUuid::createUuid().toString().toStdString(), condition);
         });
     };
-    const QString label = logapp::LiteralMenuText(logapp::ColumnLabel(model.Layout().Columns(), *column));
-    append(tr("Show only newer logs (%1)").arg(label), {.begin = micros});
-    append(tr("Show only older logs (%1)").arg(label), {.end = micros});
+    const QString label = logapp::ColumnLabel(model.Layout().Columns(), *column);
+    append(tr("Show Only Newer"), tr("Hide the rows with an earlier time in \"%1\".").arg(label), {.begin = micros});
+    append(tr("Show Only Older"), tr("Hide the rows with a later time in \"%1\".").arg(label), {.end = micros});
+    menu->setToolTipsVisible(true);
 }

@@ -157,10 +157,10 @@ private slots:
         QMenu menu;
         mFilters->FillAddMenu(&menu);
         QCOMPARE(menu.actions().size(), 3);
-        QVERIFY(Entry(menu, QStringLiteral("Add filter on \"flag\"")) == nullptr);
+        QVERIFY(Entry(menu, QStringLiteral("Add Filter on \"flag\"")) == nullptr);
 
         // The column moves while the menu is open.
-        QAction *const add = Entry(menu, QStringLiteral("Add filter on \"msg\""));
+        QAction *const add = Entry(menu, QStringLiteral("Add Filter on \"msg\""));
         QVERIFY(add != nullptr);
         mTab->Model()->MoveColumn(Column("msg"), 0);
         add->trigger();
@@ -191,9 +191,9 @@ private slots:
         QMenu menu;
         mFilters->AppendTimeEntries(&menu, 1);
         QCOMPARE(Texts(menu).size(), 2);
-        Entry(menu, QStringLiteral("Show only newer logs"))->trigger();
+        Entry(menu, QStringLiteral("Show Only Newer"))->trigger();
         QCOMPARE(ShownRows(), 2);
-        Entry(menu, QStringLiteral("Show only older logs"))->trigger();
+        Entry(menu, QStringLiteral("Show Only Older"))->trigger();
         QCOMPARE(ShownRows(), 1);
     }
 

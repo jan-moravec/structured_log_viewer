@@ -625,7 +625,7 @@ private slots:
         QCOMPARE(size->text(), QStringLiteral("Automatic"));
         for (QPushButton *const button : editor.findChildren<QPushButton *>())
         {
-            if (button->text() == QStringLiteral("Ok"))
+            if (button->text() == QStringLiteral("OK"))
             {
                 button->click();
             }

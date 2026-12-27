@@ -693,7 +693,7 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
     mAnchorRemovals->Forget();
     if (const std::size_t clamped = mAnchors->Replace(mView.anchors); clamped > 0)
     {
-        ShowStatus(tr("%1 anchor(s) from a newer schema had their colour clamped to slot %2.")
+        ShowStatus(tr("%1 anchor(s) from a newer schema had their color clamped to slot %2.")
                        .arg(static_cast<qulonglong>(clamped))
                        .arg(static_cast<qulonglong>(loglib::ANCHOR_PALETTE_SIZE)));
     }

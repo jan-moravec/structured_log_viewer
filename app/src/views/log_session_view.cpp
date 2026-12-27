@@ -1137,7 +1137,7 @@ void LogSessionView::EnsureListenStrip()
     mListenLabel->setWordWrap(true);
     auto *const start = new QPushButton(tr("Start Listening"), mListenStrip);
     start->setObjectName(QStringLiteral("startListeningButton"));
-    auto *const change = new QPushButton(tr("Change Address..."), mListenStrip);
+    auto *const change = new QPushButton(tr("Change Address\u2026"), mListenStrip);
     change->setObjectName(QStringLiteral("changeAddressButton"));
     connect(start, &QPushButton::clicked, this, &LogSessionView::startListeningRequested);
     connect(change, &QPushButton::clicked, this, &LogSessionView::changeAddressRequested);

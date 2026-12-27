@@ -2195,7 +2195,7 @@ private slots:
                 !act->text().startsWith("Hide"), "menu rooted at a hidden column must not advertise a Hide action"
             );
             QVERIFY2(
-                !act->text().startsWith("Add filter on"),
+                !act->text().startsWith("Add Filter on"),
                 "menu rooted at a hidden column must not advertise an Add-filter action"
             );
         }
@@ -2215,7 +2215,7 @@ private slots:
         QAction *addFilterAction = nullptr;
         for (QAction *act : built->actions())
         {
-            if (act->text().startsWith(QStringLiteral("Add filter on")))
+            if (act->text().startsWith(QStringLiteral("Add Filter on")))
             {
                 addFilterAction = act;
                 break;
@@ -2288,7 +2288,7 @@ private slots:
         // Use MainWindow's translation context so a future
         // translation of "Edit" / "Remove" cannot silently break
         // this assertion.
-        const QString editLabel = MainWindow::tr("Edit");
+        const QString editLabel = MainWindow::tr("Edit\u2026");
         const QString removeLabel = MainWindow::tr("Remove");
         for (const QMenu *subMenu : subMenus)
         {
@@ -2324,7 +2324,7 @@ private slots:
         QAction *addFilterAction = nullptr;
         for (QAction *act : built->actions())
         {
-            if (act->text().startsWith(QStringLiteral("Add filter on")))
+            if (act->text().startsWith(QStringLiteral("Add Filter on")))
             {
                 addFilterAction = act;
                 break;
@@ -2388,7 +2388,7 @@ private slots:
         for (const QAction *action : menu->actions())
         {
             QVERIFY2(
-                !action->text().startsWith(MainWindow::tr("Show only")),
+                !action->text().startsWith(MainWindow::tr("Show Only")),
                 "menu must not expose time-range actions without a Type::Time column"
             );
         }
@@ -2420,8 +2420,7 @@ private slots:
         const int timeColAfter = ColumnByHeader(*model, QStringLiteral("timestamp"));
         QCOMPARE(timeColAfter, dest);
 
-        QAction *newerAction =
-            FindMenuActionByText(menu, MainWindow::tr("Show only newer logs (%1)").arg(QStringLiteral("timestamp")));
+        QAction *newerAction = FindMenuActionByText(menu, MainWindow::tr("Show Only Newer"));
         QVERIFY2(newerAction != nullptr, "menu must carry the newer-logs action");
 
         newerAction->trigger();
@@ -2894,7 +2893,7 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         for (QAction *action : filterSubMenu->actions())
         {
-            if (action->text() == QStringLiteral("Edit"))
+            if (action->text() == QStringLiteral("Edit\u2026"))
             {
                 editAction = action;
                 break;
@@ -3668,7 +3667,7 @@ private slots:
         listenAgain->setChecked(false);
         for (QPushButton *const button : editor->findChildren<QPushButton *>())
         {
-            if (button->text() == QStringLiteral("Ok"))
+            if (button->text() == QStringLiteral("OK"))
             {
                 button->click();
             }
@@ -4815,7 +4814,7 @@ private slots:
         for (const QString &text : entryTexts)
         {
             QVERIFY2(
-                text.startsWith(QStringLiteral("Add filter on")),
+                text.startsWith(QStringLiteral("Add Filter on")),
                 "every dropdown entry must follow the `Add filter on \"<col>\"...` shape"
             );
         }

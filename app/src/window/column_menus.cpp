@@ -206,15 +206,15 @@ QMenu *ColumnMenus::CreateHeaderMenu(int column)
             view->SetColumnVisible(current, false);
         });
     }
-    OnTriggered(menu->addAction(tr("Edit column \"%1\"…").arg(name)), clicked, [this](int current) {
+    OnTriggered(menu->addAction(tr("Edit Column \"%1\"\u2026").arg(name)), clicked, [this](int current) {
         EditColumn(current);
     });
     mFilters->AppendColumnEntries(menu, column);
     if (clicked.visible)
     {
         menu->addSeparator();
-        AppendSortEntry(menu, index, Qt::AscendingOrder, tr("Sort ascending by \"%1\"").arg(name));
-        AppendSortEntry(menu, index, Qt::DescendingOrder, tr("Sort descending by \"%1\"").arg(name));
+        AppendSortEntry(menu, index, Qt::AscendingOrder, tr("Sort Ascending by \"%1\"").arg(name));
+        AppendSortEntry(menu, index, Qt::DescendingOrder, tr("Sort Descending by \"%1\"").arg(name));
         menu->addAction(mClearSort);
     }
     return menu;

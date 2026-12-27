@@ -59,7 +59,7 @@ JumpToTailPill::JumpToTailPill(QWidget *parent)
     // refreshes (Qt's AT bridge prefers `accessibleName` over the
     // visible `text`, so without the refresh the count never
     // reaches assistive tech).
-    setAccessibleDescription(tr("Jump to the newest row and re-engage Follow newest if streaming."));
+    setAccessibleDescription(tr("Jump to the newest row and re-engage Follow Newest if streaming."));
 
     mOpacity = new QGraphicsOpacityEffect(this);
     mOpacity->setOpacity(0.0);

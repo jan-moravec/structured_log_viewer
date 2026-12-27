@@ -85,7 +85,7 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
     {
         const QKeySequence shortcut(Qt::CTRL | static_cast<Qt::Key>(Qt::Key_1 + color));
         connect(
-            AddAction(tr("Anchor selection in colour %1").arg(color + 1), shortcut),
+            AddAction(tr("Anchor Selection in Color %1").arg(color + 1), shortcut),
             &QAction::triggered,
             this,
             [this, color] {
@@ -97,7 +97,7 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
         );
     }
     connect(
-        AddAction(tr("Remove anchor from selection"), QKeySequence(Qt::CTRL | Qt::Key_0)),
+        AddAction(tr("Remove Anchor from Selection"), QKeySequence(Qt::CTRL | Qt::Key_0)),
         &QAction::triggered,
         this,
         &RowActions::RemoveFromSelection
@@ -110,10 +110,10 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
             }
         });
     };
-    addJump(tr("Jump to next anchor"), QKeySequence(Qt::Key_F8), true);
-    addJump(tr("Jump to previous anchor"), QKeySequence(Qt::SHIFT | Qt::Key_F8), false);
+    addJump(tr("Next Anchor"), QKeySequence(Qt::Key_F8), true);
+    addJump(tr("Previous Anchor"), QKeySequence(Qt::SHIFT | Qt::Key_F8), false);
 
-    QAction *const editNote = AddAction(tr("Edit anchor note on current row"), QKeySequence(Qt::Key_F4));
+    QAction *const editNote = AddAction(tr("Edit Anchor Note\u2026"), QKeySequence(Qt::Key_F4));
     editNote->setObjectName(QStringLiteral("actionEditRowAnchorNote"));
     connect(editNote, &QAction::triggered, this, &RowActions::EditCurrentNote);
 
@@ -258,22 +258,21 @@ void RowActions::AppendAnchorEntries(QMenu *menu, int sourceRow)
     for (std::size_t color = 0; color < loglib::ANCHOR_PALETTE_SIZE; ++color)
     {
         const auto slot = static_cast<std::uint8_t>(color);
-        QAction *const entry =
-            anchorMenu->addAction(ColorIcon(*mTheme, slot, iconSize), tr("Colour %1").arg(color + 1));
+        QAction *const entry = anchorMenu->addAction(ColorIcon(*mTheme, slot, iconSize), tr("Color %1").arg(color + 1));
         entry->setCheckable(true);
         entry->setChecked(current == slot);
         connect(entry, &QAction::triggered, table, [table, color] { table->AnchorSelection(static_cast<int>(color)); });
     }
 
     anchorMenu->addSeparator();
-    QAction *const editNote = anchorMenu->addAction(tr("Edit note…"));
+    QAction *const editNote = anchorMenu->addAction(tr("Edit Note\u2026"));
     editNote->setEnabled(current.has_value());
     if (key.has_value())
     {
         // The key stays with the row. The position changes when a live tail drops old rows while the menu is open.
         connect(editNote, &QAction::triggered, this, [this, anchor = *key] { EditNote(anchor); });
     }
-    QAction *const remove = anchorMenu->addAction(tr("Remove anchor"));
+    QAction *const remove = anchorMenu->addAction(tr("Remove Anchor"));
     remove->setEnabled(current.has_value());
     connect(remove, &QAction::triggered, this, &RowActions::RemoveFromSelection);
 }
@@ -321,7 +320,7 @@ void RowActions::EditNote(const AnchorManager::Key &key)
     }
 
     QInputDialog dialog(mWindow);
-    dialog.setWindowTitle(tr("Anchor note"));
+    dialog.setWindowTitle(tr("Anchor Note"));
     dialog.setLabelText(tr("Note for this anchor:"));
     dialog.setInputMode(QInputDialog::TextInput);
     dialog.setTextValue(QString::fromStdString(anchors->NoteFor(key).value_or(std::string())));

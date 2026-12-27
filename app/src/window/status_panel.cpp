@@ -146,14 +146,14 @@ StatusPanel::StatusPanel(QStatusBar *bar)
     mClearFiltersButton = addButton(
         QStringLiteral("clearFiltersStatusButton"), QStyle::SP_LineEditClearButton, &StatusPanel::clearFiltersClicked
     );
-    mClearFiltersButton->setText(tr("Clear filters"));
+    mClearFiltersButton->setText(tr("Clear Filters"));
     mClearFiltersButton->setToolTip(tr("Clear all active filters and show every row."));
     mClearFiltersButton->setAccessibleName(tr("Clear all filters"));
 
     mClearSortButton = addButton(
         QStringLiteral("clearSortStatusButton"), QStyle::SP_LineEditClearButton, &StatusPanel::clearSortClicked
     );
-    mClearSortButton->setText(tr("Clear sort"));
+    mClearSortButton->setText(tr("Clear Sort"));
     mClearSortButton->setAccessibleName(tr("Clear column sort"));
 
     mMismatchedColumnsButton = addButton(
