@@ -10,10 +10,12 @@
 #include "models/histogram_model.hpp"
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
+#include "session/log_session.hpp"
 #include "support/time_zones.hpp"
 #include "test_window.hpp"
 #include "views/histogram_widget.hpp"
 #include "window/main_window.hpp"
+#include "window/session_opener.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/file_line_source.hpp>
@@ -221,7 +223,7 @@ void OpenFixtureInMainWindow(MainWindow &window, const HistogramFixture &fixture
     }
     QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
     QVERIFY(finishedSpy.isValid());
-    window.OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Replace);
+    window.Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
     if (finishedSpy.count() == 0)
     {
         QVERIFY2(finishedSpy.wait(60000), "streamingFinished must arrive");
@@ -745,12 +747,13 @@ private slots:
 
         emit dock->timeRangeSelected(from, to);
 
-        const auto &filters = window.Filters();
+        const auto &filters = window.activeSession()->SimpleLeaves();
         const auto it = filters.find("histogram-time-range");
         QVERIFY2(it != filters.end(), "sentinel filter ID must be installed");
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
         QCOMPARE(
-            it->second.columnKeys, window.Model()->Layout().Columns()[static_cast<size_t>(hm->TimeColumnIndex())].keys
+            it->second.columnKeys,
+            window.activeSession()->Model()->Layout().Columns()[static_cast<size_t>(hm->TimeColumnIndex())].keys
         );
         QVERIFY(std::get<loglib::TimeCondition>(it->second.test).begin.has_value());
         QVERIFY(std::get<loglib::TimeCondition>(it->second.test).end.has_value());
@@ -759,7 +762,7 @@ private slots:
 
         // A second drag must replace the filter, not stack a second.
         emit dock->timeRangeSelected(from, from);
-        const auto &filters2 = window.Filters();
+        const auto &filters2 = window.activeSession()->SimpleLeaves();
         QCOMPARE(filters2.count("histogram-time-range"), std::size_t{1});
         QCOMPARE(*std::get<loglib::TimeCondition>(filters2.at("histogram-time-range").test).end, from);
     }

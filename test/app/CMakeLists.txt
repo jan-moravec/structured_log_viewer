@@ -284,7 +284,11 @@ set(WINDOW_PARTS
     export_actions
     filter_controller
     find_controller
+    recent_sessions_menu
+    rotation_actions
     row_actions
+    session_archive
+    session_opener
     status_panel
     stream_controls
     window_docks

@@ -18,6 +18,16 @@ set(PROJECT_SOURCES
     include/application/window_registry.hpp
     src/window/main_window.cpp
     include/window/main_window.hpp
+    src/window/recent_sessions_menu.cpp
+    include/window/recent_sessions_menu.hpp
+    src/window/rotation_actions.cpp
+    include/window/rotation_actions.hpp
+    src/window/session_archive.cpp
+    include/window/session_archive.hpp
+    src/window/session_opener.cpp
+    include/window/session_opener.hpp
+    src/window/session_tabs.cpp
+    include/window/session_tabs.hpp
     include/window/window_services.hpp
     src/window/action_hints.cpp
     src/window/export_actions.cpp

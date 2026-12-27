@@ -6,6 +6,7 @@
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
 #include "models/histogram_model.hpp"
+#include "session/log_session.hpp"
 #include "test_tab.hpp"
 #include "window/filter_controller.hpp"
 #include "window/record_details.hpp"

@@ -31,6 +31,7 @@
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
+#include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
 #include "window/column_menus.hpp"
@@ -942,7 +943,7 @@ private slots:
     {
         auto *rowOrderProxy = mWindow->findChild<RowOrderProxyModel *>();
         auto *model = mWindow->findChild<LogModel *>();
-        auto *filterProxy = mWindow->FilterModel();
+        auto *filterProxy = mWindow->activeSession()->FilterProxy();
         QVERIFY(rowOrderProxy != nullptr);
         QVERIFY(model != nullptr);
         QVERIFY(filterProxy != nullptr);
@@ -992,7 +993,7 @@ private slots:
     void TestCollectExportSourceRowsSelectionKeepsDisplayOrder()
     {
         auto *model = mWindow->findChild<LogModel *>();
-        auto *filterProxy = mWindow->FilterModel();
+        auto *filterProxy = mWindow->activeSession()->FilterProxy();
         QVERIFY(model != nullptr);
         QVERIFY(filterProxy != nullptr);
 
@@ -1364,9 +1365,9 @@ private slots:
     // Ctrl+1..8 hotkey, both wired to this slot.
     void TestLogTableViewAnchorSelectionDrivesAnchorManager()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY2(anchors != nullptr, "MainWindow must own an AnchorManager after construction");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(view != nullptr);
 
@@ -1419,9 +1420,9 @@ private slots:
     // is enabled iff the row carries a colour.
     void TestRowContextMenuAnchorSubMenuReflectsRowState()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -1500,9 +1501,9 @@ private slots:
     // selection keeps the set intact for multi-row actions.
     void TestRowContextMenuAdoptsRightClickedRowOutsideSelection()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(view != nullptr);
 
@@ -1567,9 +1568,9 @@ private slots:
     // all" wipes everything.
     void TestAnchorsDockListsAndJumpsAndClearsAll()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY2(dock != nullptr, "MainWindow must own an AnchorsDock");
         auto *tree = dock->TreeForTest();
@@ -1646,7 +1647,7 @@ private slots:
     // no-op.
     void TestMainWindowSelectSourceRowScrollsAndSelects()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(view != nullptr);
 
@@ -1691,7 +1692,7 @@ private slots:
         QVERIFY(naiveParse->isNaive);
 
         const int64_t naiveMicros = naiveParse->micros;
-        const int64_t shiftedMicros = mWindow->TimeZone().LocalToUtc(naiveMicros);
+        const int64_t shiftedMicros = mWindow->activeSession()->Model()->TimeZone().LocalToUtc(naiveMicros);
 
         // Shift is exactly the UTC offset at that instant. Bound it
         // to +/-14 h (max real-world offset today) so the assertion
@@ -1999,9 +2000,9 @@ private slots:
     // NewSession drops every anchor (rows are gone).
     void TestNewSessionClearsAnchors()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -2122,9 +2123,9 @@ private slots:
     // entry the user is acting on.
     void TestAnchorsDockPreservesSelectionAcrossRefresh()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->TreeForTest();
@@ -2187,9 +2188,9 @@ private slots:
     // the item text.
     void TestAnchorsDockInlineEditCommitsNote()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->TreeForTest();
@@ -2240,9 +2241,9 @@ private slots:
     // the default tooltip would be (nothing on non-level cells).
     void TestLogModelToolTipRoleSurfacesAnchorNote()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -2303,9 +2304,9 @@ private slots:
     // synthetic `anchor.note` line.
     void TestRecordDetailCopyAsKeyValueIncludesAnchorNote()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -2374,9 +2375,9 @@ private slots:
     // `KeyPress` to the tree.
     void TestAnchorsDockF2ShortcutOverrideOpensEditor()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->TreeForTest();
@@ -2454,7 +2455,7 @@ private slots:
     // relocate every item and destroy any open editor.
     void TestAnchorsDockUnrelatedAnchorChangeDoesNotRebuildTree()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2517,7 +2518,7 @@ private slots:
     // already advertises.
     void TestF4WhileFocusInAnchorsDockOpensInlineEditor()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2689,7 +2690,7 @@ private slots:
     // introduced alongside the "Remove N anchors" menu retitle.
     void TestAnchorsDockContextMenuRemovesSelection()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2751,7 +2752,7 @@ private slots:
     // early return; this test pins the invariant.
     void TestAnchorsDockClearAllButtonEnablesForRuntimeOnlyAnchor()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2876,7 +2877,7 @@ private slots:
     // and recreate the item, invalidating the pre-edit pointer.
     void TestAnchorsDockNoteEditPreservesItemIdentity()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2982,9 +2983,9 @@ private slots:
     // must escape the note so it renders literally.
     void TestAnchorNotesEscapeHtmlInTooltips()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->TreeForTest();
@@ -3055,9 +3056,9 @@ private slots:
     //      form (so Qt decodes them when it renders).
     void TestAnchorNoteTooltipWrappedInQtEnvelope()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->TreeForTest();
@@ -3167,9 +3168,9 @@ private slots:
     // anchor mutations, all treated as style-only).
     void TestRecordDetailDockLiveUpdateOnAnchorNoteEdit()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         auto *dock = mWindow->findChild<RecordDetailDock *>();
         QVERIFY(dock != nullptr);
 
@@ -3467,7 +3468,7 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         QCOMPARE(editor->GetRowToFilter(), levelCol);
         QVERIFY2(
-            mWindow->Filters().contains(filterId.toStdString()),
+            mWindow->activeSession()->SimpleLeaves().contains(filterId.toStdString()),
             "Edit must not drop the filter; the lambda re-resolves mFilters[id] live"
         );
 
@@ -3485,7 +3486,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -3549,7 +3550,7 @@ private slots:
     // Empty model: nothing to bind to, menu must be null.
     void TestRowContextMenuReturnsNullWhenModelEmpty()
     {
-        QCOMPARE(mWindow->Model()->rowCount(), 0);
+        QCOMPARE(mWindow->activeSession()->Model()->rowCount(), 0);
 
         const QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
         QVERIFY2(menu == nullptr, "CreateRowMenu must return null when the model is empty");
@@ -3560,7 +3561,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        const int rowCount = mWindow->Model()->rowCount();
+        const int rowCount = mWindow->activeSession()->Model()->rowCount();
         QVERIFY2(rowCount > 0, "fixture must yield at least one row");
 
         QVERIFY2(
@@ -3592,7 +3593,7 @@ private slots:
             mWindow->activeSession(), preSeededId, timeCol, loglib::TimeCondition{.begin = preBegin, .end = preEnd}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
 
         QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
@@ -3605,10 +3606,12 @@ private slots:
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(2));
         // Pre-seeded filter survives unchanged; the menu added a sibling.
-        const auto it = mWindow->Filters().find(preSeededId.toStdString());
-        QVERIFY2(it != mWindow->Filters().end(), "pre-seeded filter must survive the menu trigger");
+        const auto it = mWindow->activeSession()->SimpleLeaves().find(preSeededId.toStdString());
+        QVERIFY2(
+            it != mWindow->activeSession()->SimpleLeaves().end(), "pre-seeded filter must survive the menu trigger"
+        );
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
         QVERIFY(std::get<loglib::TimeCondition>(it->second.test).begin.has_value());
@@ -3628,7 +3631,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const qint64 row2Micros = model->data(model->index(2, timeCol), LogModelItemDataRole::SortRole).toLongLong();
         QVERIFY2(row2Micros > 0, "row 2 must carry a positive epoch-microseconds timestamp");
 
@@ -3643,10 +3646,11 @@ private slots:
         olderAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
-        const QString filterId = QString::fromStdString(mWindow->Filters().begin()->first);
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        const QString filterId = QString::fromStdString(mWindow->activeSession()->SimpleLeaves().begin()->first);
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(mWindow->Filters().begin()->second.test).begin.has_value(),
+            !std::get<loglib::TimeCondition>(mWindow->activeSession()->SimpleLeaves().begin()->second.test)
+                 .begin.has_value(),
             "installed filter must carry an open lower bound (nullopt)"
         );
 
@@ -3731,9 +3735,9 @@ private slots:
         ok->click();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
-        const auto it = mWindow->Filters().find(filterId.toStdString());
-        QVERIFY2(it != mWindow->Filters().end(), "filter id must survive Edit -> OK");
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        const auto it = mWindow->activeSession()->SimpleLeaves().find(filterId.toStdString());
+        QVERIFY2(it != mWindow->activeSession()->SimpleLeaves().end(), "filter id must survive Edit -> OK");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
         QCOMPARE(it->second.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
@@ -3762,7 +3766,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
@@ -3802,7 +3806,9 @@ private slots:
         // The invariant this test pins: even with `mSimpleLeaves`
         // empty, the button follows the compiled expression like the
         // action does.
-        QVERIFY2(mWindow->Filters().empty(), "Advanced-only commit must not populate mSimpleLeaves");
+        QVERIFY2(
+            mWindow->activeSession()->SimpleLeaves().empty(), "Advanced-only commit must not populate mSimpleLeaves"
+        );
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
             "Advanced NOT tree must produce a non-match-all expression"
@@ -5042,7 +5048,7 @@ private slots:
                 QStringLiteral(R"({"k": "gamma"})"),
             }
         );
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);

@@ -306,6 +306,18 @@ public:
      */
     [[nodiscard]] bool SaveSnapshot(bool publishOpenWindow);
 
+    /** @brief Whether only the columns are worth saving, because standard input cannot be read again. */
+    [[nodiscard]] bool SavesColumnsOnly() const noexcept;
+
+    /**
+     * @brief Saves this session or its columns to a file.
+     *
+     * After the whole session was saved, it has no unsaved changes.
+     *
+     * @throws std::exception if the file cannot be written.
+     */
+    void SaveToFile(const QString &path, loglib::SaveScope scope);
+
     /**
      * @brief Saves this session when the program ends, so that the next start can restore it.
      *
@@ -605,7 +617,7 @@ public:
         return mDisableRotationHistoryOverride;
     }
 
-    void SetDisableRotationHistoryOverride(bool disable) noexcept;
+    void SetDisableRotationHistoryOverride(bool disable);
 
     /** @brief The id under which the history stores this session. Empty until it is saved for the first time. */
     [[nodiscard]] const QString &AutoSaveUuid() const noexcept

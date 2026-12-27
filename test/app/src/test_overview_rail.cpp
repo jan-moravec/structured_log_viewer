@@ -15,6 +15,7 @@
 #include "models/overview_rail_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
 #include "support/time_zones.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
@@ -23,6 +24,7 @@
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
 #include "window/main_window.hpp"
+#include "window/session_tabs.hpp"
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/log_level.hpp>
@@ -1877,31 +1879,37 @@ private slots:
             return table != nullptr && table->OverviewRail() == nullptr && table->ReservedRightMargin() == 0;
         };
 
-        QVERIFY2(railAttached(window.ViewAtTab(0)), "initial tab inherits default-on rail");
+        QVERIFY2(railAttached(window.Tabs()->ViewAt(0)), "initial tab inherits default-on rail");
 
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         QCoreApplication::processEvents();
-        QVERIFY2(railAttached(window.ViewAtTab(0)), "first tab keeps the rail after New Tab");
-        QVERIFY2(railAttached(window.ViewAtTab(1)), "new tab must attach the rail while the window toggle is on");
+        QVERIFY2(railAttached(window.Tabs()->ViewAt(0)), "first tab keeps the rail after New Tab");
+        QVERIFY2(railAttached(window.Tabs()->ViewAt(1)), "new tab must attach the rail while the window toggle is on");
 
         TestSettings().SetShowOverviewRail(false);
         QCoreApplication::processEvents();
-        QVERIFY2(railDetached(window.ViewAtTab(0)), "hiding the rail must detach the inactive tab");
-        QVERIFY2(railDetached(window.ViewAtTab(1)), "hiding the rail must detach the active tab");
+        QVERIFY2(railDetached(window.Tabs()->ViewAt(0)), "hiding the rail must detach the inactive tab");
+        QVERIFY2(railDetached(window.Tabs()->ViewAt(1)), "hiding the rail must detach the active tab");
 
-        window.AddNewTabForTest(/*makeActive=*/false);
+        window.Tabs()->AddTab(/*select=*/false);
         QCoreApplication::processEvents();
-        QVERIFY2(railDetached(window.ViewAtTab(2)), "a new tab must stay rail-less while the window toggle is off");
+        QVERIFY2(
+            railDetached(window.Tabs()->ViewAt(2)), "a new tab must stay rail-less while the window toggle is off"
+        );
 
         TestSettings().SetShowOverviewRail(true);
         QCoreApplication::processEvents();
-        QVERIFY2(railAttached(window.ViewAtTab(0)), "showing the rail must re-attach the first tab");
-        QVERIFY2(railAttached(window.ViewAtTab(1)), "showing the rail must re-attach the second tab");
-        QVERIFY2(railAttached(window.ViewAtTab(2)), "showing the rail must attach a tab that was opened while hidden");
+        QVERIFY2(railAttached(window.Tabs()->ViewAt(0)), "showing the rail must re-attach the first tab");
+        QVERIFY2(railAttached(window.Tabs()->ViewAt(1)), "showing the rail must re-attach the second tab");
+        QVERIFY2(
+            railAttached(window.Tabs()->ViewAt(2)), "showing the rail must attach a tab that was opened while hidden"
+        );
 
-        window.AddNewTabForTest(/*makeActive=*/false);
+        window.Tabs()->AddTab(/*select=*/false);
         QCoreApplication::processEvents();
-        QVERIFY2(railAttached(window.ViewAtTab(3)), "a background New Tab must attach the rail while the toggle is on");
+        QVERIFY2(
+            railAttached(window.Tabs()->ViewAt(3)), "a background New Tab must attach the rail while the toggle is on"
+        );
     }
 
     /// Closing and reopening the find dock must restore unbiased
@@ -1921,10 +1929,10 @@ private slots:
 
         constexpr int ROWS = 40;
         const RailFixture fixture(ROWS);
-        auto *model = window.Model();
+        auto *model = window.activeSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
-        QCOMPARE(window.FilterModel()->rowCount(), ROWS);
+        QCOMPARE(window.activeSession()->FilterProxy()->rowCount(), ROWS);
 
         auto *railModel = window.findChild<OverviewRailModel *>();
         QVERIFY(railModel != nullptr);
@@ -1996,10 +2004,10 @@ private slots:
 
         constexpr int ROWS = 40;
         const RailFixture fixture(ROWS);
-        auto *model = window.Model();
+        auto *model = window.activeSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
-        QCOMPARE(window.FilterModel()->rowCount(), ROWS);
+        QCOMPARE(window.activeSession()->FilterProxy()->rowCount(), ROWS);
 
         auto *railModel = window.findChild<OverviewRailModel *>();
         QVERIFY(railModel != nullptr);
@@ -2066,11 +2074,11 @@ private slots:
         // Populate the model so there are rows to select.
         constexpr int ROWS = 30;
         const RailFixture fixture(ROWS);
-        auto *model = window.Model();
+        auto *model = window.activeSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
 
-        auto *proxy = window.FilterModel();
+        auto *proxy = window.activeSession()->FilterProxy();
         QVERIFY(proxy != nullptr);
         QCOMPARE(proxy->rowCount(), ROWS);
 
@@ -3176,7 +3184,7 @@ private slots:
 
         constexpr int ROWS = 40;
         const RailFixture fixture(ROWS);
-        auto *model = window.Model();
+        auto *model = window.activeSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
 
@@ -3219,7 +3227,7 @@ private slots:
 
         constexpr int ROWS = 40;
         const RailFixture fixture(ROWS);
-        auto *model = window.Model();
+        auto *model = window.activeSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
 
@@ -3281,7 +3289,7 @@ private slots:
 
         constexpr int ROWS = 40;
         const RailFixture fixture(ROWS);
-        auto *model = window.Model();
+        auto *model = window.activeSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
 
@@ -3334,7 +3342,7 @@ private slots:
 
         constexpr int ROWS = 200;
         const RailFixture fixture(ROWS);
-        auto *model = window.Model();
+        auto *model = window.activeSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
         QCoreApplication::processEvents();

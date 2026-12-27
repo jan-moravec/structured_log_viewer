@@ -1,9 +1,17 @@
 #include "apptest_support.hpp"
+#include "models/log_model.hpp"
+#include "session/log_session.hpp"
 
 #include "models/qt_streaming_log_sink.hpp"
 #include "views/log_table_view.hpp"
 
+#include "session/session_loader.hpp"
+#include "support/qstring_path.hpp"
+#include "support/time_zones.hpp"
 #include "support/uuid_utils.hpp"
+#include "window/session_tabs.hpp"
+
+#include <loglib/config/log_configuration.hpp>
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/output/session_bundle.hpp>
@@ -12,12 +20,18 @@
 #include <loglib/time/time_zone_context.hpp>
 #include <test_common/wait.hpp>
 
+#include <QAction>
 #include <QCoreApplication>
+#include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFileInfo>
+#include <QMimeData>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QUrl>
 
 #include <zlib.h>
 
@@ -112,6 +126,20 @@ RecordingPrompts &TestPrompts()
     return prompts;
 }
 
+FolderBlocker::FolderBlocker(const QString &folder)
+    : mFile(folder)
+{
+    if (!QDir(folder).removeRecursively() || !mFile.open(QIODevice::WriteOnly))
+    {
+        qFatal("The folder could not be blocked");
+    }
+}
+
+FolderBlocker::~FolderBlocker()
+{
+    mFile.remove();
+}
+
 TestWindow::TestWindow(
     ThemeControl *theme, SessionHistoryManager *history, RegexTemplateRegistry *templates, ChromeRestore chromeRestore
 )
@@ -126,6 +154,47 @@ TestWindow::TestWindow(
           chromeRestore
       )
 {
+}
+
+QAction *TestWindow::Action(const char *name) const
+{
+    auto *const action = findChild<QAction *>(QLatin1StringView(name));
+    if (action == nullptr)
+    {
+        qFatal("The window has no action %s", name);
+    }
+    return action;
+}
+
+void TestWindow::Trigger(const char *name) const
+{
+    Action(name)->trigger();
+}
+
+void TestWindow::Drop(const QStringList &files, Qt::KeyboardModifiers modifiers)
+{
+    QMimeData data;
+    QList<QUrl> urls;
+    for (const QString &file : files)
+    {
+        urls.append(QUrl::fromLocalFile(file));
+    }
+    data.setUrls(urls);
+    // Qt only delivers a drop to a widget that has accepted the drag.
+    QDragEnterEvent enter(rect().center(), Qt::CopyAction, &data, Qt::LeftButton, modifiers);
+    QCoreApplication::sendEvent(this, &enter);
+    QDropEvent drop(rect().center(), Qt::CopyAction, &data, Qt::LeftButton, modifiers);
+    QCoreApplication::sendEvent(this, &drop);
+}
+
+void TestWindow::CloseTab(int index) const
+{
+    emit Tabs() -> tabCloseRequested(index);
+}
+
+void TestWindow::UseConfiguration(const QString &path) const
+{
+    activeSession()->Loader()->ReplaceWithFiles(loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path, {});
 }
 
 void AppTestBase::initTestCase()
@@ -160,7 +229,7 @@ void AppTestBase::init()
 
 int AppTestBase::StreamFixtureForColumnTests()
 {
-    auto *model = mWindow->Model();
+    auto *model = mWindow->activeSession()->Model();
     Q_ASSERT(model != nullptr);
 
     // 200 lines: above `ENUM_PROMOTION_MIN_ROWS`, so streaming
@@ -207,7 +276,7 @@ int AppTestBase::StreamFixtureForColumnTests()
 
 int AppTestBase::StreamFixtureWithTimeColumnForRowMenuTests()
 {
-    auto *model = mWindow->Model();
+    auto *model = mWindow->activeSession()->Model();
     Q_ASSERT(model != nullptr);
 
     // Use explicit `+00:00` offsets: streaming time-promotion picks

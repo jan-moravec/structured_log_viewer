@@ -1,0 +1,164 @@
+/** Tests for which tab a source goes to, and for what the user is told about it. */
+
+#include "session/session_loader.hpp"
+#include "test_session_tabs.hpp"
+#include "window/session_opener.hpp"
+
+#include <QMimeData>
+#include <QTest>
+#include <QUrl>
+
+#include <optional>
+
+using namespace apptest_support;
+using Mode = SessionOpener::Mode;
+using Outcome = SessionOpener::Outcome;
+
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
+class SessionOpenerTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    std::optional<TestSessionTabs> mTest;
+    SessionOpener *mOpener = nullptr;
+
+    [[nodiscard]] LogSession *Session() const
+    {
+        return mTest->tabs->ActiveSession();
+    }
+
+    /** Opens a log and saves the session of it to a file. Returns the path of that file. */
+    [[nodiscard]] QString SaveSessionOf(const QString &log, int rows) const
+    {
+        mOpener->Open({log}, Mode::Replace);
+        if (!TestSessionTabs::WaitForRows(Session(), rows))
+        {
+            return {};
+        }
+        const QString path = mTest->Path(QStringLiteral("session.json"));
+        Session()->SaveToFile(path, loglib::SaveScope::Full);
+        return path;
+    }
+
+private slots:
+    static void initTestCase()
+    {
+        UseTestProfile();
+    }
+
+    void init()
+    {
+        TestPrompts().Clear();
+        mTest.emplace();
+        mOpener = new SessionOpener(mTest->tabs, mTest->archive, mTest->services, &mTest->window);
+    }
+
+    void cleanup()
+    {
+        mTest.reset();
+    }
+
+    void TestLogsAreAddedOrReplaceTheOldOnes()
+    {
+        const QString first = mTest->WriteLog(QStringLiteral("a.jsonl"), 3);
+        const QString second = mTest->WriteLog(QStringLiteral("b.jsonl"), 5);
+        QCOMPARE(mOpener->Open({first}), Outcome::OpenedLogs);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        QCOMPARE(mOpener->Open({second}), Outcome::OpenedLogs);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 8));
+        QCOMPARE(mOpener->Open({second}, Mode::Replace), Outcome::OpenedLogs);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 5));
+        QCOMPARE(mTest->tabs->count(), 1);
+    }
+
+    void TestADropOpensLocalFilesOnly()
+    {
+        QMimeData data;
+        QVERIFY(!SessionOpener::AcceptsDrop(data));
+        data.setUrls({QUrl(QStringLiteral("https://example.com/a.jsonl"))});
+        QVERIFY(!SessionOpener::AcceptsDrop(data));
+        data.setUrls({QUrl::fromLocalFile(mTest->WriteLog(QStringLiteral("a.jsonl"), 3))});
+        QVERIFY(SessionOpener::AcceptsDrop(data));
+        mOpener->OpenDropped(data, Qt::NoModifier);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        mOpener->OpenDropped(data, Qt::ShiftModifier);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+    }
+
+    void TestASessionOpensItsLogsInAnEmptyTab()
+    {
+        const QString session = SaveSessionOf(mTest->WriteLog(QStringLiteral("a.jsonl"), 3), 3);
+        QVERIFY(!session.isEmpty());
+        // This tab shows the log already, so only the view is applied.
+        QCOMPARE(mOpener->Open({session}), Outcome::AppliedConfiguration);
+        QCOMPARE(mTest->tabs->count(), 1);
+
+        mOpener->Open({mTest->WriteLog(QStringLiteral("b.jsonl"), 5)}, Mode::Replace);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 5));
+        QCOMPARE(mOpener->Open({session}), Outcome::OpenedSession);
+        QCOMPARE(mTest->tabs->count(), 2);
+        QCOMPARE(mTest->tabs->currentIndex(), 1);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+    }
+
+    void TestAConfigurationIsUsedForTheLogsNextToIt()
+    {
+        const QString log = mTest->WriteLog(QStringLiteral("a.jsonl"), 3);
+        const QString session = SaveSessionOf(log, 3);
+        const QString other = mTest->WriteLog(QStringLiteral("b.jsonl"), 5);
+        QCOMPARE(mOpener->Open({session, other}), Outcome::AppliedConfigurationToLogs);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 5));
+
+        QCOMPARE(mOpener->Open({session, session, other}), Outcome::RejectedSeveralConfigurations);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QCOMPARE(Session()->Model()->rowCount(), 5);
+    }
+
+    void TestAConfigurationWaitsForALiveTail()
+    {
+        Session()->Loader()->OpenLiveTail(mTest->WriteLog(QStringLiteral("tail.jsonl"), 3));
+        QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 3, TestSessionTabs::TIMEOUT_MS);
+        const QString columns = mTest->Path(QStringLiteral("columns.json"));
+        Session()->SaveToFile(columns, loglib::SaveScope::Columns);
+        QCOMPARE(mOpener->Open({columns}), Outcome::RejectedWhileReading);
+        QVERIFY(Session()->IsLiveTailSession());
+    }
+
+    void TestCancellingKeepsTheTab()
+    {
+        Session()->Loader()->OpenLiveTail(mTest->WriteLog(QStringLiteral("tail.jsonl"), 3));
+        QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 3, TestSessionTabs::TIMEOUT_MS);
+        Session()->MarkFiltersDirty();
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        QCOMPARE(mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 5)}), Outcome::Cancelled);
+        QVERIFY(Session()->IsLiveTailSession());
+        QCOMPARE(Session()->Model()->rowCount(), 3);
+    }
+
+    void TestOnlyAnEmptyTabIsUsedAgain()
+    {
+        mOpener->SelectEmptyTab();
+        QCOMPARE(mTest->tabs->count(), 1);
+        mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        mOpener->SelectEmptyTab();
+        QCOMPARE(mTest->tabs->count(), 2);
+        QCOMPARE(Session()->Model()->rowCount(), 0);
+    }
+
+    void TestAPortThatIsTakenAddsNoTab()
+    {
+        mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        NetworkStreamDialog::Config stream;
+        stream.bindAddress = QStringLiteral("not an address");
+        mOpener->OpenNetworkStream(stream);
+        QCOMPARE(mTest->tabs->count(), 1);
+        QCOMPARE(Session()->Model()->rowCount(), 3);
+    }
+};
+
+QTEST_MAIN(SessionOpenerTest)
+
+#include "session_opener_test.moc"

@@ -31,9 +31,11 @@
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
+#include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
 #include "window/main_window.hpp"
+#include "window/session_opener.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -165,16 +167,16 @@ private slots:
     // and Replace plumbing.
     void TestAnchorPersistenceRoundTripsThroughSavedConfiguration()
     {
-        auto *anchors = mWindow->Anchors();
+        auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
 
         // A file, because the anchors of a stream are not saved.
         const TempJsonFile fixture(
             {QStringLiteral(R"({"value": 1})"), QStringLiteral(R"({"value": 2})"), QStringLiteral(R"({"value": 3})")}
         );
         const QSignalSpy finished(model, &LogModel::streamingFinished);
-        mWindow->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Replace);
+        mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QCOMPARE(model->rowCount(), 3);
 
@@ -194,7 +196,7 @@ private slots:
         const QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
         const QString cfgPath = tmp.filePath(QStringLiteral("anchors-roundtrip.json"));
-        mWindow->SaveConfigurationToPathForTest(cfgPath);
+        mWindow->activeSession()->SaveToFile(cfgPath, loglib::SaveScope::Full);
         QCoreApplication::processEvents();
 
         // On-disk JSON must contain an `anchors` key and the
@@ -238,7 +240,7 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
@@ -261,7 +263,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
 
         mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
 
@@ -300,7 +302,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
 
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
@@ -316,7 +318,7 @@ private slots:
         );
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
 
         // The eager mirror must have copied the filter into the
@@ -331,24 +333,24 @@ private slots:
         QVERIFY(savedDir.isValid());
         const QString savedPath = savedDir.filePath(QStringLiteral("filter-persistence.json"));
 
-        mWindow->SaveConfigurationToPathForTest(savedPath);
+        mWindow->activeSession()->SaveToFile(savedPath, loglib::SaveScope::Full);
 
         // Clear the active filter; the eager mirror empties the
         // wire-format expression too (match-all).
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(0));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(0));
         QVERIFY(loglib::AcceptsEverything(mWindow->activeSession()->View().expression));
 
         // Suppress the modal so the test thread does not block.
         // No drops are expected here, but the load path always
         // checks before showing.
-        mWindow->LoadConfigurationFromPathForTest(savedPath);
+        mWindow->UseConfiguration(savedPath);
         QCoreApplication::processEvents();
 
         QVERIFY(TestPrompts().Messages().isEmpty());
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
-        const auto &revived = mWindow->Filters().begin()->second;
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        const auto &revived = mWindow->activeSession()->SimpleLeaves().begin()->second;
         QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.test));
         QCOMPARE(revived.columnKeys, msgKeys);
         QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.test));
@@ -366,7 +368,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -386,23 +388,23 @@ private slots:
         SetFilter(mWindow->activeSession(), enumId, levelCol, Values(enumValues));
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(2));
         QCOMPARE(WireLeavesOf(mWindow->activeSession()->View().expression).size(), static_cast<size_t>(2));
 
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
         const QString savedPath = savedDir.filePath(QStringLiteral("multi-filter.json"));
-        mWindow->SaveConfigurationToPathForTest(savedPath);
+        mWindow->activeSession()->SaveToFile(savedPath, loglib::SaveScope::Full);
 
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(0));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(0));
 
-        mWindow->LoadConfigurationFromPathForTest(savedPath);
+        mWindow->UseConfiguration(savedPath);
         QCoreApplication::processEvents();
 
         QVERIFY(TestPrompts().Messages().isEmpty());
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(2));
 
         // Verify both types survived. UUIDs are regenerated on load
         // so look up by (type, columnKeys) rather than original IDs.
@@ -410,7 +412,7 @@ private slots:
         const std::vector<std::string> levelKeys = model->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
         bool sawString = false;
         bool sawEnum = false;
-        for (const auto &[id, f] : mWindow->Filters())
+        for (const auto &[id, f] : mWindow->activeSession()->SimpleLeaves())
         {
             if (std::holds_alternative<loglib::TextCondition>(f.test) && f.columnKeys == msgKeys)
             {
@@ -449,7 +451,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int columnCount = model->columnCount();
 
         // Build a config with two leaves: a valid enum on `level`
@@ -473,15 +475,15 @@ private slots:
         const QString path = tempDir.filePath(QStringLiteral("mixed-filters.json"));
         loglib::SaveConfiguration(configuration, path.toStdString(), loglib::SaveScope::Full);
 
-        mWindow->LoadConfigurationFromPathForTest(path);
+        mWindow->UseConfiguration(path);
         QCoreApplication::processEvents();
 
         QCOMPARE(TestPrompts().Messages().size(), 1);
         QVERIFY(
             TestPrompts().Messages().constFirst().text.startsWith(QStringLiteral("1 saved filter(s) were dropped"))
         );
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
-        const auto &surviving = mWindow->Filters().begin()->second;
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        const auto &surviving = mWindow->activeSession()->SimpleLeaves().begin()->second;
         QVERIFY(std::holds_alternative<loglib::EnumerationCondition>(surviving.test));
         const int levelColAfterLoad = ColumnByHeader(*model, QStringLiteral("category"));
         QVERIFY2(levelColAfterLoad >= 0, "level column must reload");
@@ -497,7 +499,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -525,8 +527,8 @@ private slots:
         const QString pathA = savedDir.filePath(QStringLiteral("save-a.json"));
         const QString pathB = savedDir.filePath(QStringLiteral("save-b.json"));
 
-        mWindow->SaveConfigurationToPathForTest(pathA);
-        mWindow->SaveConfigurationToPathForTest(pathB);
+        mWindow->activeSession()->SaveToFile(pathA, loglib::SaveScope::Full);
+        mWindow->activeSession()->SaveToFile(pathB, loglib::SaveScope::Full);
 
         QFile fileA(pathA);
         QFile fileB(pathB);
@@ -539,10 +541,10 @@ private slots:
         // Stronger pin: round-trip through Load and save again. The
         // load rebuilds `mFilters` with fresh UUIDs, so the iteration
         // order is guaranteed different -- yet the bytes must match.
-        mWindow->LoadConfigurationFromPathForTest(pathA);
+        mWindow->UseConfiguration(pathA);
         QCoreApplication::processEvents();
         const QString pathRoundTrip = savedDir.filePath(QStringLiteral("save-c.json"));
-        mWindow->SaveConfigurationToPathForTest(pathRoundTrip);
+        mWindow->activeSession()->SaveToFile(pathRoundTrip, loglib::SaveScope::Full);
 
         QFile fileC(pathRoundTrip);
         QVERIFY(fileC.open(QFile::ReadOnly));
@@ -561,7 +563,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -594,14 +596,14 @@ private slots:
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
         const QString savedPath = savedDir.filePath(QStringLiteral("advanced-root.json"));
-        mWindow->SaveConfigurationToPathForTest(savedPath);
+        mWindow->activeSession()->SaveToFile(savedPath, loglib::SaveScope::Full);
 
         // Remove the filter, so that only the load can bring it back.
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
         QVERIFY(loglib::AcceptsEverything(mWindow->activeSession()->View().expression));
 
-        mWindow->LoadConfigurationFromPathForTest(savedPath);
+        mWindow->UseConfiguration(savedPath);
         QCoreApplication::processEvents();
 
         // Locate the preserved Advanced subtree. The mirror wraps a
@@ -629,7 +631,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -646,12 +648,12 @@ private slots:
         tableView->sortByColumn(levelCol, Qt::DescendingOrder);
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
 
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
         const QString columnsOnlyPath = savedDir.filePath(QStringLiteral("columns-only.json"));
-        mWindow->SaveConfigurationToPathForTest(columnsOnlyPath, loglib::SaveScope::Columns);
+        mWindow->activeSession()->SaveToFile(columnsOnlyPath, loglib::SaveScope::Columns);
 
         // Reload into a fresh manager and confirm the on-disk file is
         // a configuration-shape file: columns present, session-only
@@ -687,14 +689,14 @@ private slots:
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
         const QString sessionPath = savedDir.filePath(QStringLiteral("with-sort.json"));
-        mWindow->SaveConfigurationToPathForTest(sessionPath, loglib::SaveScope::Full);
+        mWindow->activeSession()->SaveToFile(sessionPath, loglib::SaveScope::Full);
 
         // Drop the live sort so the load has to actually reapply it,
         // not just look like it did.
         tableView->sortByColumn(-1, Qt::AscendingOrder);
         QCoreApplication::processEvents();
 
-        mWindow->LoadConfigurationFromPathForTest(sessionPath);
+        mWindow->UseConfiguration(sessionPath);
         QCoreApplication::processEvents();
 
         QVERIFY2(header->isSortIndicatorShown(), "Load must restore the persisted sort indicator");
@@ -723,7 +725,7 @@ private slots:
         // -- before the fix the reset there would have wiped this
         // back to `nullopt` regardless.
         const std::string syntheticSource = "/test/source/path.log";
-        mWindow->SetCurrentSourceForTest(
+        mWindow->activeSession()->SetCurrentSource(
             loglib::SourceDescriptor{
                 .kind = loglib::SourceDescriptor::Kind::File,
                 .locators = {{.path = syntheticSource, .key = syntheticSource}},
@@ -733,7 +735,7 @@ private slots:
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
         const QString sessionPath = savedDir.filePath(QStringLiteral("with-source.json"));
-        mWindow->SaveConfigurationToPathForTest(sessionPath, loglib::SaveScope::Full);
+        mWindow->activeSession()->SaveToFile(sessionPath, loglib::SaveScope::Full);
 
         // Read back through a fresh manager so we don't accidentally
         // observe the still-live runtime mirror.
@@ -751,11 +753,11 @@ private slots:
         // too (regression for the symmetric bug where Load -> Save
         // dropped a loaded source because the runtime mirror was
         // never seeded from disk).
-        mWindow->LoadConfigurationFromPathForTest(sessionPath);
+        mWindow->UseConfiguration(sessionPath);
         QCoreApplication::processEvents();
 
         const QString resavePath = savedDir.filePath(QStringLiteral("with-source-resave.json"));
-        mWindow->SaveConfigurationToPathForTest(resavePath, loglib::SaveScope::Full);
+        mWindow->activeSession()->SaveToFile(resavePath, loglib::SaveScope::Full);
 
         const loglib::LogConfiguration resaveProbe = loglib::LoadConfiguration(resavePath.toStdString());
         QVERIFY2(resaveProbe.source.has_value(), "Load -> Save round trip must preserve a loaded source descriptor");
@@ -766,7 +768,7 @@ private slots:
     // Configuration-only refresh clears stale rotation Undo state.
     void TestTryLoadAsConfigurationClearsUndoRotationExpansion()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
         const QTemporaryDir dir;
@@ -791,19 +793,19 @@ private slots:
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        (void)mWindow->OpenMixedFilesForTest({primaryPath}, MainWindow::OpenMode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
         for (int i = 0; i < 2; ++i)
         {
             QVERIFY2(finishedSpy.wait(60000), "two per-file streamingFinished emits expected");
         }
         QCoreApplication::processEvents();
-        QVERIFY(mWindow->IsUndoRotationExpansionEnabledForTest());
+        QVERIFY(mWindow->Action("actionUndoRotationExpansion")->isEnabled());
 
         // Columns-only scope exercises the row-preserving refresh path.
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
         const QString columnsPath = savedDir.filePath(QStringLiteral("cols.json"));
-        mWindow->SaveConfigurationToPathForTest(columnsPath, loglib::SaveScope::Columns);
+        mWindow->activeSession()->SaveToFile(columnsPath, loglib::SaveScope::Columns);
 
         mWindow->activeSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(columnsPath)), columnsPath
@@ -811,7 +813,7 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            !mWindow->IsUndoRotationExpansionEnabledForTest(),
+            !mWindow->Action("actionUndoRotationExpansion")->isEnabled(),
             "TryLoadAsConfiguration must disable Undo Rotated History Expansion"
         );
         QVERIFY2(
@@ -883,7 +885,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -990,8 +992,8 @@ private slots:
         // Drive a real open through the primary; the shared
         // manager surfaces the entry to both windows.
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "shared"})")});
-        QSignalSpy primaryFinished(primary->Model(), &LogModel::streamingFinished);
-        primary->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        QSignalSpy primaryFinished(primary->activeSession()->Model(), &LogModel::streamingFinished);
+        primary->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(primaryFinished.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
@@ -1029,8 +1031,8 @@ private slots:
         };
         const TempJsonFile fixture(fixtureLines);
 
-        QSignalSpy finishedSpy(seeder->Model(), &LogModel::streamingFinished);
-        seeder->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        QSignalSpy finishedSpy(seeder->activeSession()->Model(), &LogModel::streamingFinished);
+        seeder->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
@@ -1043,12 +1045,12 @@ private slots:
 
         // Fresh window restores the snapshot.
         auto restored = std::make_unique<TestWindow>(mTheme.data(), &manager);
-        QSignalSpy restoredSpy(restored->Model(), &LogModel::streamingFinished);
-        restored->RestoreLastSessionFromPath(*lastPath);
+        QSignalSpy restoredSpy(restored->activeSession()->Model(), &LogModel::streamingFinished);
+        restored->Opener()->OpenLastSession(*lastPath);
         QVERIFY(restoredSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        QCOMPARE(restored->Model()->rowCount(), fixtureLines.size());
+        QCOMPARE(restored->activeSession()->Model()->rowCount(), fixtureLines.size());
     }
 
     // Regression: a saved sort must be deferred until streaming
@@ -1074,12 +1076,12 @@ private slots:
         };
         const TempJsonFile fixture(fixtureLines);
 
-        QSignalSpy seederFinishedSpy(seeder->Model(), &LogModel::streamingFinished);
-        seeder->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        QSignalSpy seederFinishedSpy(seeder->activeSession()->Model(), &LogModel::streamingFinished);
+        seeder->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(seederFinishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const int categoryCol = ColumnByHeader(*seeder->Model(), QStringLiteral("category"));
+        const int categoryCol = ColumnByHeader(*seeder->activeSession()->Model(), QStringLiteral("category"));
         QVERIFY2(categoryCol >= 0, "category column must exist after streaming");
         auto *seederTable = seeder->findChild<LogTableView *>();
         QVERIFY(seederTable != nullptr);
@@ -1107,11 +1109,11 @@ private slots:
 
         // Fresh window restores the snapshot.
         auto restored = std::make_unique<TestWindow>(mTheme.data(), &manager);
-        auto *restoredFilter = restored->FilterModel();
+        auto *restoredFilter = restored->activeSession()->FilterProxy();
         QVERIFY2(restoredFilter != nullptr, "restored window must own a LogFilterModel");
 
-        QSignalSpy restoredFinishedSpy(restored->Model(), &LogModel::streamingFinished);
-        restored->RestoreLastSessionFromPath(*lastPath);
+        QSignalSpy restoredFinishedSpy(restored->activeSession()->Model(), &LogModel::streamingFinished);
+        restored->Opener()->OpenLastSession(*lastPath);
         // Sort still deferred immediately after the call returns:
         // no batches have been processed yet.
         QCOMPARE(restoredFilter->SortColumn(), -1);
@@ -1123,7 +1125,7 @@ private slots:
         // when streaming finishes.
         QCOMPARE(restoredFilter->SortColumn(), categoryCol);
         QCOMPARE(restoredFilter->SortOrder(), Qt::DescendingOrder);
-        QCOMPARE(restored->Model()->rowCount(), fixtureLines.size());
+        QCOMPARE(restored->activeSession()->Model()->rowCount(), fixtureLines.size());
 
         // The deferred sort reaches `UpdateSortStatus` via
         // the `layoutChanged` it issues. Pin the status-bar
@@ -1160,8 +1162,8 @@ private slots:
         };
         const TempJsonFile fixture(fixtureLines);
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -1171,7 +1173,7 @@ private slots:
         // Tear the session down so the menu reopen has work to do.
         wired->findChild<QAction *>(QStringLiteral("actionNewSession"))->trigger();
         QCoreApplication::processEvents();
-        QCOMPARE(wired->Model()->rowCount(), 0);
+        QCOMPARE(wired->activeSession()->Model()->rowCount(), 0);
 
         // Force the submenu rebuild + drive the entry action.
         // Reach for the menu via the explicit accessor: the Qt 6.8 +
@@ -1191,7 +1193,7 @@ private slots:
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        QCOMPARE(wired->Model()->rowCount(), fixtureLines.size());
+        QCOMPARE(wired->activeSession()->Model()->rowCount(), fixtureLines.size());
 
         // Re-stream auto-save updates the same recents entry.
         QCOMPARE(manager.List().size(), 1);
@@ -1214,7 +1216,7 @@ private slots:
         // constructor that takes a manager.
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
-        auto *model = wired->Model();
+        auto *model = wired->activeSession()->Model();
         QVERIFY(model != nullptr);
 
         const QStringList fixtureLines{
@@ -1228,7 +1230,7 @@ private slots:
         const QSignalSpy changedSpy(&manager, &SessionHistoryManager::changed);
         QVERIFY(changedSpy.isValid());
 
-        wired->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -1239,7 +1241,7 @@ private slots:
         // Second open updates the existing entry, not appends.
         const TempJsonFile fixtureB(QStringList{QStringLiteral(R"({"msg": "b-0"})")});
         finishedSpy.clear();
-        wired->OpenFilesForTest({fixtureB.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -2041,14 +2043,14 @@ private slots:
 
         loglib::SaveConfiguration(builder, cfgPath.toStdString(), loglib::SaveScope::Full);
 
-        const MainWindow::MixedInputDispatch result =
-            wired->OpenMixedFilesForTest({cfgPath, fixtureA.Path(), fixtureB.Path()}, MainWindow::OpenMode::Append);
-        QCOMPARE(result, MainWindow::MixedInputDispatch::AppliedConfigThenLogs);
+        const SessionOpener::Outcome result =
+            wired->Opener()->Open({cfgPath, fixtureA.Path(), fixtureB.Path()}, SessionOpener::Mode::Append);
+        QCOMPARE(result, SessionOpener::Outcome::AppliedConfigurationToLogs);
 
         // Two log files chain: `BeginStreaming` then
         // `AppendStreaming`. Wait on the accumulated row count
         // rather than `streamingFinished` (it fires per-file).
-        auto *model = wired->Model();
+        auto *model = wired->activeSession()->Model();
         QVERIFY(model != nullptr);
         QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), expectedRows, 60000);
 
@@ -2056,8 +2058,8 @@ private slots:
         QCOMPARE(static_cast<int>(model->Layout().Columns().size()), 2);
 
         // Full-scope filter survived; proxy hides non-`alpha`.
-        QCOMPARE(wired->Filters().size(), static_cast<size_t>(1));
-        auto *proxy = wired->FilterModel();
+        QCOMPARE(wired->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        auto *proxy = wired->activeSession()->FilterProxy();
         QVERIFY(proxy != nullptr);
         QCOMPARE(proxy->rowCount(), 2);
 
@@ -2092,16 +2094,15 @@ private slots:
             loglib::SaveScope::Columns
         );
 
-        const QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        const MainWindow::MixedInputDispatch result =
-            wired->OpenMixedFilesForTest({cfgPath}, MainWindow::OpenMode::Append);
+        const SessionOpener::Outcome result = wired->Opener()->Open({cfgPath}, SessionOpener::Mode::Append);
         QCoreApplication::processEvents();
 
-        QCOMPARE(result, MainWindow::MixedInputDispatch::AppliedConfigOnly);
-        QCOMPARE(static_cast<int>(wired->Model()->Layout().Columns().size()), 2);
-        QCOMPARE(wired->Model()->rowCount(), 0);
+        QCOMPARE(result, SessionOpener::Outcome::AppliedConfiguration);
+        QCOMPARE(static_cast<int>(wired->activeSession()->Model()->Layout().Columns().size()), 2);
+        QCOMPARE(wired->activeSession()->Model()->rowCount(), 0);
         QCOMPARE(finishedSpy.count(), 0);
     }
 
@@ -2119,15 +2120,15 @@ private slots:
 
         // Pre-seed so we can later assert nothing mutated.
         const TempJsonFile prior({QStringLiteral(R"({"msg": "kept"})")});
-        QSignalSpy primingSpy(wired->Model(), &LogModel::streamingFinished);
+        QSignalSpy primingSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(primingSpy.isValid());
-        wired->OpenFilesForTest({prior.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({prior.Path()}, SessionOpener::Mode::Append);
         QVERIFY(primingSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const int rowsBefore = wired->Model()->rowCount();
-        const auto columnsBefore = wired->Model()->Layout().Columns().size();
-        const QString uuidBefore = wired->ActiveSessionUuid();
+        const int rowsBefore = wired->activeSession()->Model()->rowCount();
+        const auto columnsBefore = wired->activeSession()->Model()->Layout().Columns().size();
+        const QString uuidBefore = wired->activeSession()->AutoSaveUuid();
         QVERIFY2(rowsBefore > 0, "priming open must produce at least one row");
         QVERIFY2(columnsBefore > 0, "priming open must produce at least one column");
 
@@ -2154,17 +2155,17 @@ private slots:
         }
         const TempJsonFile log({QStringLiteral(R"({"msg": "ignored"})")});
 
-        const QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        const MainWindow::MixedInputDispatch result =
-            wired->OpenMixedFilesForTest({cfgPathA, cfgPathB, log.Path()}, MainWindow::OpenMode::Append);
+        const SessionOpener::Outcome result =
+            wired->Opener()->Open({cfgPathA, cfgPathB, log.Path()}, SessionOpener::Mode::Append);
         QCoreApplication::processEvents();
 
-        QCOMPARE(result, MainWindow::MixedInputDispatch::RejectedMultiConfig);
-        QCOMPARE(wired->Model()->rowCount(), rowsBefore);
-        QCOMPARE(wired->Model()->Layout().Columns().size(), columnsBefore);
-        QCOMPARE(wired->ActiveSessionUuid(), uuidBefore);
+        QCOMPARE(result, SessionOpener::Outcome::RejectedSeveralConfigurations);
+        QCOMPARE(wired->activeSession()->Model()->rowCount(), rowsBefore);
+        QCOMPARE(wired->activeSession()->Model()->Layout().Columns().size(), columnsBefore);
+        QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuidBefore);
         QCOMPARE(finishedSpy.count(), 0);
     }
 
@@ -2182,18 +2183,18 @@ private slots:
         const TempJsonFile logA({QStringLiteral(R"({"msg": "first"})")});
         const TempJsonFile logB({QStringLiteral(R"({"msg": "second"})")});
 
-        const QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        const MainWindow::MixedInputDispatch result =
-            wired->OpenMixedFilesForTest({logA.Path(), logB.Path()}, MainWindow::OpenMode::Append);
-        QCOMPARE(result, MainWindow::MixedInputDispatch::QueuedLogsOnly);
+        const SessionOpener::Outcome result =
+            wired->Opener()->Open({logA.Path(), logB.Path()}, SessionOpener::Mode::Append);
+        QCOMPARE(result, SessionOpener::Outcome::OpenedLogs);
 
         // Each chained file fires `streamingFinished`; wait both.
         QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 2, 60000);
         QCoreApplication::processEvents();
 
-        QCOMPARE(wired->Model()->rowCount(), 2);
+        QCOMPARE(wired->activeSession()->Model()->rowCount(), 2);
     }
 
     // `{}` must classify as a log (no `"columns"` key), not a
@@ -2221,18 +2222,18 @@ private slots:
 
         const TempJsonFile log({QStringLiteral(R"({"msg": "real"})")});
 
-        const QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        const MainWindow::MixedInputDispatch result =
-            wired->OpenMixedFilesForTest({emptyPath, log.Path()}, MainWindow::OpenMode::Append);
-        QCOMPARE(result, MainWindow::MixedInputDispatch::QueuedLogsOnly);
+        const SessionOpener::Outcome result =
+            wired->Opener()->Open({emptyPath, log.Path()}, SessionOpener::Mode::Append);
+        QCOMPARE(result, SessionOpener::Outcome::OpenedLogs);
         // Two emits: file 1 chains to file 2 via
         // `OnStreamingFinished -> StreamNextPendingFile`.
         QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 2, 60000);
         QCoreApplication::processEvents();
 
-        QCOMPARE(wired->Model()->rowCount(), 2);
+        QCOMPARE(wired->activeSession()->Model()->rowCount(), 2);
     }
 
     void TestSessionBundleUsesNormalCompressedFileOpen()
@@ -2258,21 +2259,21 @@ private slots:
         const QString moved = bundleDir.filePath(QStringLiteral("renamed.slvbundle"));
         QVERIFY(QFile::rename(original, moved));
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        QCOMPARE(
-            wired->OpenMixedFilesForTest({moved}, MainWindow::OpenMode::Replace),
-            MainWindow::MixedInputDispatch::QueuedLogsOnly
-        );
+        QCOMPARE(wired->Opener()->Open({moved}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedLogs);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        QCOMPARE(wired->Model()->rowCount(), 2);
-        QCOMPARE(QString::fromStdString(wired->Model()->Layout().Columns().at(0).header), QString("Embedded value"));
-        QCOMPARE(wired->FilterModel()->SortColumn(), 0);
-        QCOMPARE(wired->FilterModel()->SortOrder(), Qt::DescendingOrder);
+        QCOMPARE(wired->activeSession()->Model()->rowCount(), 2);
+        QCOMPARE(
+            QString::fromStdString(wired->activeSession()->Model()->Layout().Columns().at(0).header),
+            QString("Embedded value")
+        );
+        QCOMPARE(wired->activeSession()->FilterProxy()->SortColumn(), 0);
+        QCOMPARE(wired->activeSession()->FilterProxy()->SortOrder(), Qt::DescendingOrder);
 
-        const auto &source = wired->CurrentSourceForTest();
+        const auto &source = wired->activeSession()->CurrentSource();
         QVERIFY(source.has_value());
         QCOMPARE(source->kind, loglib::SourceDescriptor::Kind::File);
         QCOMPARE(source->locators.size(), static_cast<std::size_t>(1));
@@ -2288,15 +2289,15 @@ private slots:
         // reachable through `LogModel`. Guards a load-side
         // canonicalization regression where `AnchorSlotForRow` would
         // return nullopt because the stored key didn't match the row.
-        QVERIFY(wired->Anchors() != nullptr);
-        QVERIFY(wired->Anchors()->Count() == 1);
-        const std::optional<std::uint8_t> slot = wired->Model()->AnchorSlotForRow(1);
+        QVERIFY(wired->activeSession()->Anchors() != nullptr);
+        QVERIFY(wired->activeSession()->Anchors()->Count() == 1);
+        const std::optional<std::uint8_t> slot = wired->activeSession()->Model()->AnchorSlotForRow(1);
         QVERIFY(slot.has_value());
         QCOMPARE(*slot, static_cast<std::uint8_t>(0));
 
         const QList<RecentSessionEntry> recent = manager.List();
         QCOMPARE(recent.size(), 1);
-        QVERIFY(!wired->ActiveSessionUuid().isEmpty());
+        QVERIFY(!wired->activeSession()->AutoSaveUuid().isEmpty());
     }
 
     void TestSessionBundleAppliesEmbeddedHighlightRulesToLoadedRows()
@@ -2331,20 +2332,17 @@ private slots:
             }
         );
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        QCOMPARE(
-            wired->OpenMixedFilesForTest({bundle}, MainWindow::OpenMode::Replace),
-            MainWindow::MixedInputDispatch::QueuedLogsOnly
-        );
+        QCOMPARE(wired->Opener()->Open({bundle}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedLogs);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        QCOMPARE(wired->Model()->rowCount(), 2);
+        QCOMPARE(wired->activeSession()->Model()->rowCount(), 2);
         // First verify the embedded rule reached configuration.
         QCOMPARE(wired->activeSession()->View().highlightRules.size(), static_cast<size_t>(1));
 
-        const HighlightRuleSet *const highlights = wired->Highlights();
+        const HighlightRuleSet *const highlights = wired->activeSession()->Highlights();
         QVERIFY(highlights != nullptr);
         QCOMPARE(highlights->Rules().size(), static_cast<size_t>(1));
         QVERIFY(highlights->HasActiveRules());
@@ -2376,22 +2374,25 @@ private slots:
         QString uuid;
         {
             auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-            const QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
-            wired->OpenMixedFilesForTest({bundle}, MainWindow::OpenMode::Replace);
+            const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+            wired->Opener()->Open({bundle}, SessionOpener::Mode::Replace);
             QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 60000);
 
-            wired->Model()->Table().SetColumnHeader(0, "Autosaved");
-            wired->Model()->ReplaceLayout(wired->Model()->Layout());
-            wired->AutoSaveSessionSnapshot(wired->activeSession(), /*publishOpenWindow=*/true);
-            uuid = wired->ActiveSessionUuid();
+            wired->activeSession()->Model()->Table().SetColumnHeader(0, "Autosaved");
+            wired->activeSession()->Model()->ReplaceLayout(wired->activeSession()->Model()->Layout());
+            (void)wired->activeSession()->SaveSnapshot(/*publishOpenWindow=*/true);
+            uuid = wired->activeSession()->AutoSaveUuid();
             QVERIFY(!uuid.isEmpty());
         }
 
         auto restored = std::make_unique<TestWindow>(mTheme.data(), &manager);
-        const QSignalSpy restoredSpy(restored->Model(), &LogModel::streamingFinished);
-        restored->OpenRecentSessionForTest(uuid);
+        const QSignalSpy restoredSpy(restored->activeSession()->Model(), &LogModel::streamingFinished);
+        restored->Opener()->OpenRecent(uuid);
         QTRY_VERIFY_WITH_TIMEOUT(restoredSpy.count() >= 1, 60000);
-        QCOMPARE(QString::fromStdString(restored->Model()->Layout().Columns().at(0).header), QString("Autosaved"));
+        QCOMPARE(
+            QString::fromStdString(restored->activeSession()->Model()->Layout().Columns().at(0).header),
+            QString("Autosaved")
+        );
     }
 
     void TestAppendingSessionBundlePreservesActiveConfiguration()
@@ -2406,27 +2407,29 @@ private slots:
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
         const TempJsonFile initial({QStringLiteral(R"({"msg":"plain"})")});
-        const QSignalSpy initialSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->OpenFilesForTest({initial.Path()}, MainWindow::OpenMode::Replace);
+        const QSignalSpy initialSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->Open({initial.Path()}, SessionOpener::Mode::Replace);
         QTRY_VERIFY_WITH_TIMEOUT(initialSpy.count() >= 1, 60000);
 
-        wired->Model()->Table().SetColumnHeader(0, "Active");
-        wired->Model()->ReplaceLayout(wired->Model()->Layout());
+        wired->activeSession()->Model()->Table().SetColumnHeader(0, "Active");
+        wired->activeSession()->Model()->ReplaceLayout(wired->activeSession()->Model()->Layout());
 
         const QString bundle = WriteBundleFixture(
             bundleDir, {QStringLiteral(R"({"msg":"bundled"})")}, [](loglib::LogConfiguration &configuration) {
                 configuration.columns.at(0).header = "Embedded";
             }
         );
-        const QSignalSpy appendSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->OpenMixedFilesForTest({bundle}, MainWindow::OpenMode::Append);
+        const QSignalSpy appendSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->Open({bundle}, SessionOpener::Mode::Append);
         QTRY_VERIFY_WITH_TIMEOUT(appendSpy.count() >= 1, 60000);
 
-        QCOMPARE(wired->Model()->rowCount(), 2);
-        QCOMPARE(QString::fromStdString(wired->Model()->Layout().Columns().at(0).header), QString("Active"));
-        QVERIFY(wired->CurrentSourceForTest().has_value());
-        QCOMPARE(wired->CurrentSourceForTest()->kind, loglib::SourceDescriptor::Kind::File);
-        QCOMPARE(wired->CurrentSourceForTest()->locators.size(), static_cast<size_t>(2));
+        QCOMPARE(wired->activeSession()->Model()->rowCount(), 2);
+        QCOMPARE(
+            QString::fromStdString(wired->activeSession()->Model()->Layout().Columns().at(0).header), QString("Active")
+        );
+        QVERIFY(wired->activeSession()->CurrentSource().has_value());
+        QCOMPARE(wired->activeSession()->CurrentSource()->kind, loglib::SourceDescriptor::Kind::File);
+        QCOMPARE(wired->activeSession()->CurrentSource()->locators.size(), static_cast<size_t>(2));
     }
 
     // Bundle export stops live tail before snapshotting retained rows.
@@ -2441,10 +2444,10 @@ private slots:
         );
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
-        auto restore = qScopeGuard([&wired]() { wired->SetSessionModeForTest(MainWindow::TestSessionMode::Idle); });
-        wired->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
+        auto restore = qScopeGuard([&wired]() { wired->activeSession()->SetMode(LogSession::Mode::Idle); });
+        wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
 
-        LogModel *const model = wired->Model();
+        LogModel *const model = wired->activeSession()->Model();
         QVERIFY(model != nullptr);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -2507,16 +2510,16 @@ private slots:
 
         const TempJsonFile log({QStringLiteral(R"({"msg": "from cli"})")});
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        wired->OpenFilesForCli({cfgPath, log.Path()});
+        wired->Opener()->OpenFromOutside({cfgPath, log.Path()});
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
         // Configuration applied: single column `msg` from the cfg.
         // Log streamed under it: one row.
-        QCOMPARE(static_cast<int>(wired->Model()->Layout().Columns().size()), 1);
-        QCOMPARE(wired->Model()->rowCount(), 1);
+        QCOMPARE(static_cast<int>(wired->activeSession()->Model()->Layout().Columns().size()), 1);
+        QCOMPARE(wired->activeSession()->Model()->rowCount(), 1);
     }
 
     // Glaze accepts `{}` as a default-valued `LogConfiguration` with
@@ -2535,13 +2538,13 @@ private slots:
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        wired->OpenFilesForTest({fixtureA.Path()}, MainWindow::OpenMode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const auto columnsBefore = wired->Model()->Layout().Columns().size();
+        const auto columnsBefore = wired->activeSession()->Model()->Layout().Columns().size();
         QVERIFY2(columnsBefore > 0, "fixture must produce at least one column");
 
         // `{}` parses cleanly into a default config; without the
@@ -2557,7 +2560,7 @@ private slots:
         QVERIFY(!LooksLikeConfiguration(emptyPath));
         QCoreApplication::processEvents();
 
-        QCOMPARE(wired->Model()->Layout().Columns().size(), columnsBefore);
+        QCOMPARE(wired->activeSession()->Model()->Layout().Columns().size(), columnsBefore);
     }
 
     // `openWindowsAtQuit` is maintained eagerly so multi-window
@@ -2580,12 +2583,12 @@ private slots:
 
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "track"})")});
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const QString uuid = wired->ActiveSessionUuid();
+        const QString uuid = wired->activeSession()->AutoSaveUuid();
         QVERIFY(!uuid.isEmpty());
 
         // Some sandboxed CI Windows envs refuse the write; skip.
@@ -2634,12 +2637,12 @@ private slots:
 
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "exit"})")});
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const QString uuid = wired->ActiveSessionUuid();
+        const QString uuid = wired->activeSession()->AutoSaveUuid();
         QVERIFY(!uuid.isEmpty());
         const QStringList afterAuto = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
         if (afterAuto.isEmpty())
@@ -2704,12 +2707,12 @@ private slots:
 
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "detach"})")});
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const QString uuid = wired->ActiveSessionUuid();
+        const QString uuid = wired->activeSession()->AutoSaveUuid();
         QVERIFY(!uuid.isEmpty());
         const QStringList afterAuto = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
         if (afterAuto.isEmpty())
@@ -2722,7 +2725,7 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            wired->ActiveSessionUuid().isEmpty(),
+            wired->activeSession()->AutoSaveUuid().isEmpty(),
             "NewSession must drop the pinned uuid so the next AutoSave produces a fresh entry"
         );
         const QStringList afterNew = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
@@ -2844,10 +2847,10 @@ private slots:
 
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
-        wired->RestoreLastSessionFromPath(jsonPath);
+        wired->Opener()->OpenLastSession(jsonPath);
         QCoreApplication::processEvents();
 
-        QCOMPARE(wired->ActiveSessionUuid(), uuid);
+        QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
     }
 
     // `ShouldAutoSaveSession` filters out live-tail / network-
@@ -2866,13 +2869,13 @@ private slots:
         // would let it through; the gate must also see `LiveTail`.
         {
             auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-            wired->SetCurrentSourceForTest(
+            wired->activeSession()->SetCurrentSource(
                 loglib::SourceDescriptor{
                     .kind = loglib::SourceDescriptor::Kind::File,
                     .locators = {{.path = "/tmp/live.log", .key = "/tmp/live.log"}},
                 }
             );
-            wired->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
+            wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
 
             wired->close();
             QCoreApplication::processEvents();
@@ -2885,13 +2888,13 @@ private slots:
         // Case B: NetworkStream source -- not re-bindable.
         {
             auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-            wired->SetCurrentSourceForTest(
+            wired->activeSession()->SetCurrentSource(
                 loglib::SourceDescriptor{
                     .kind = loglib::SourceDescriptor::Kind::NetworkStream,
                     .locators = {{.path = "tcp://127.0.0.1:5170", .key = "tcp://127.0.0.1:5170"}},
                 }
             );
-            wired->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
+            wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
 
             wired->close();
             QCoreApplication::processEvents();
@@ -2936,8 +2939,8 @@ private slots:
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
         // No streaming attempt -- `finishedSpy` must stay at 0.
-        const QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->RestoreLastSessionFromPath(jsonPath);
+        const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->OpenLastSession(jsonPath);
         // Pump the event loop briefly.
         for (int i = 0; i < 5; ++i)
         {
@@ -2946,7 +2949,7 @@ private slots:
 
         QCOMPARE(finishedSpy.count(), 0);
         // uuid still pinned so future saves update this entry.
-        QCOMPARE(wired->ActiveSessionUuid(), uuid);
+        QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
     }
 
     // `RestoreLastSessionFromPath` only pins `mAutoSaveUuid` when
@@ -2982,15 +2985,15 @@ private slots:
 
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->RestoreLastSessionFromPath(adhocPath);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->OpenLastSession(adhocPath);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
         // Streaming finished but `mAutoSaveUuid` must not pin to
         // `not-a-uuid`.
         QVERIFY2(
-            wired->ActiveSessionUuid() != QStringLiteral("not-a-uuid"),
+            wired->activeSession()->AutoSaveUuid() != QStringLiteral("not-a-uuid"),
             "RestoreLastSessionFromPath must reject non-uuid stems"
         );
     }
@@ -3013,12 +3016,12 @@ private slots:
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "abq-flush"})")});
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const QString uuid = wired->ActiveSessionUuid();
+        const QString uuid = wired->activeSession()->AutoSaveUuid();
         QVERIFY(!uuid.isEmpty());
 
         // Drain the auto-save signal so the assertion below is
@@ -3036,7 +3039,7 @@ private slots:
             {
                 continue;
             }
-            mw->AutoSaveSessionSnapshot(mw->activeSession(), /*publishOpenWindow=*/false);
+            (void)mw->activeSession()->SaveSnapshot(/*publishOpenWindow=*/false);
             const QString restorableUuid = mw->activeSession()->RestorableSessionUuid();
             if (!restorableUuid.isEmpty())
             {
@@ -3099,15 +3102,15 @@ private slots:
 
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
-        wired->RestoreLastSessionFromPath(externalPath);
+        wired->Opener()->OpenLastSession(externalPath);
         QCoreApplication::processEvents();
 
         // The configuration loads but the uuid stays unpinned, so
         // the next save mints a fresh uuid in the managed dir.
         QVERIFY2(
-            wired->ActiveSessionUuid().isEmpty(),
+            wired->activeSession()->AutoSaveUuid().isEmpty(),
             qPrintable(QStringLiteral("external uuid-shaped JSON must not pin mAutoSaveUuid (got '%1')")
-                           .arg(wired->ActiveSessionUuid()))
+                           .arg(wired->activeSession()->AutoSaveUuid()))
         );
 
         const QStringList openSet = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
@@ -3148,12 +3151,12 @@ private slots:
 
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
-        wired->RestoreLastSessionFromPath(jsonPath);
+        wired->Opener()->OpenLastSession(jsonPath);
         QCoreApplication::processEvents();
 
         // Window owns the uuid (so a manual rebind updates the
         // same entry), but the restorability predicate hides it.
-        QCOMPARE(wired->ActiveSessionUuid(), uuid);
+        QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
         QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
 
         const QStringList openSet = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
@@ -3188,10 +3191,10 @@ private slots:
         // Suppress the non-File source modal so the offscreen
         // runner doesn't hang.
 
-        wired->OpenRecentSessionForTest(uuid);
+        wired->Opener()->OpenRecent(uuid);
         QCoreApplication::processEvents();
 
-        QCOMPARE(wired->ActiveSessionUuid(), uuid);
+        QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
         QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
 
         const QStringList openSet = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
@@ -3232,7 +3235,7 @@ private slots:
         }
 
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-        wired->OpenRecentSessionForTest(uuid);
+        wired->Opener()->OpenRecent(uuid);
         QCoreApplication::processEvents();
 
         const QList<RecentSessionEntry> entries = manager.List();
@@ -3268,7 +3271,7 @@ private slots:
         }
         loglib::SaveConfiguration(builder, configPath.toStdString(), loglib::SaveScope::Columns);
 
-        wired->OpenFilesForCli({configPath});
+        wired->Opener()->OpenFromOutside({configPath});
         QCoreApplication::processEvents();
 
         // Status-bar hint visible.
@@ -3286,7 +3289,7 @@ private slots:
         // Configuration applied so a follow-up File -> Open lands
         // on the user's chosen column layout.
         QVERIFY2(
-            wired->Model()->columnCount() >= 1,
+            wired->activeSession()->Model()->columnCount() >= 1,
             "OpenFilesForCli must apply the configuration's columns even when no source is bound"
         );
     }
@@ -3317,11 +3320,11 @@ private slots:
         // Open a static session (auto-save publishes the uuid),
         // then clear the set so we exercise the unpublished close.
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "unpub"})")});
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
-        const QString uuid = wired->ActiveSessionUuid();
+        const QString uuid = wired->activeSession()->AutoSaveUuid();
         QVERIFY(!uuid.isEmpty());
 
         // Scrub the set to simulate a sibling reset.
@@ -3357,12 +3360,12 @@ private slots:
         // Stage 1: open a static session; auto-save publishes the
         // uuid into `openWindowsAtQuit`.
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "h1-regr"})")});
-        QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
-        wired->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Append);
+        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const QString origUuid = wired->ActiveSessionUuid();
+        const QString origUuid = wired->activeSession()->AutoSaveUuid();
         QVERIFY(!origUuid.isEmpty());
         QCOMPARE(manager.List().size(), 1);
 
@@ -3385,7 +3388,7 @@ private slots:
             {
                 continue;
             }
-            mw->AutoSaveSessionSnapshot(mw->activeSession(), /*publishOpenWindow=*/false);
+            (void)mw->activeSession()->SaveSnapshot(/*publishOpenWindow=*/false);
             const QString uuid = mw->activeSession()->RestorableSessionUuid();
             if (!uuid.isEmpty())
             {

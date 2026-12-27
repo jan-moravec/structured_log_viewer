@@ -8,6 +8,7 @@
 #include "theme/theme_control.hpp"
 #include "views/log_table_view.hpp"
 #include "window/main_window.hpp"
+#include "window/session_opener.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/highlight_rule.hpp>
@@ -206,14 +207,16 @@ private slots:
             cliMessages, (QStringList{QStringLiteral("delta"), QStringLiteral("charlie"), QStringLiteral("alpha")})
         );
 
-        mWindow->LoadConfigurationFromPathForTest(session);
+        mWindow->UseConfiguration(session);
         QCoreApplication::processEvents();
 
         QVERIFY(TestPrompts().Messages().isEmpty());
-        QCOMPARE(mWindow->Filters().size(), static_cast<std::size_t>(1));
-        QCOMPARE(mWindow->Filters().begin()->second.columnKeys, (std::vector<std::string>{"msg"}));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<std::size_t>(1));
+        QCOMPARE(
+            mWindow->activeSession()->SimpleLeaves().begin()->second.columnKeys, (std::vector<std::string>{"msg"})
+        );
 
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgColumn = ColumnByHeader(model->Layout().Columns(), "msg");
         QVERIFY(msgColumn >= 0);
         auto *tableView = mWindow->findChild<LogTableView *>();
@@ -252,7 +255,7 @@ private slots:
         QVERIFY2(cli.exitCode == 0, cli.err.constData());
         QCOMPARE(cli.out.trimmed(), QByteArray("2"));
 
-        mWindow->LoadConfigurationFromPathForTest(columns);
+        mWindow->UseConfiguration(columns);
         QCoreApplication::processEvents();
 
         const loglib::LogConfiguration loaded = mWindow->activeSession()->BuildConfiguration();
@@ -264,7 +267,7 @@ private slots:
         QVERIFY(!loaded.columns.back().visible);
         QVERIFY(loaded.view.highlightRules.empty());
 
-        QVERIFY(mWindow->Filters().empty());
+        QVERIFY(mWindow->activeSession()->SimpleLeaves().empty());
         QVERIFY(loaded.view.sort.columnKeys.empty());
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);
@@ -285,7 +288,7 @@ private slots:
     void TestGuiSessionReproducedByQueryConfig()
     {
         QVERIFY(StreamLogIntoModel());
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         const int msgColumn = ColumnByHeader(model->Layout().Columns(), "msg");
         QVERIFY(msgColumn >= 0);
 
@@ -306,7 +309,7 @@ private slots:
         );
 
         const QString session = mDir.filePath(QStringLiteral("gui_session.json"));
-        mWindow->SaveConfigurationToPathForTest(session, loglib::SaveScope::Full);
+        mWindow->activeSession()->SaveToFile(session, loglib::SaveScope::Full);
 
         const auto cli = RunSlp(
             QueryArgs(mLogPath, {QStringLiteral("--config"), session, QStringLiteral("-t"), QStringLiteral("jsonl")})
@@ -350,13 +353,13 @@ private slots:
         QVERIFY2(cli.exitCode == 0, cli.err.constData());
         QVERIFY(std::filesystem::exists(bundle.toStdString()));
 
-        QSignalSpy finishedSpy(mWindow->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(mWindow->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        mWindow->OpenMixedFilesForTest({bundle}, MainWindow::OpenMode::Replace);
+        mWindow->Opener()->Open({bundle}, SessionOpener::Mode::Replace);
         QVERIFY(finishedSpy.wait(60000) || finishedSpy.count() > 0);
         QCoreApplication::processEvents();
 
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         // Non-destructive: the filtered-out row is still loaded.
         QCOMPARE(model->rowCount(), 4);
 
@@ -370,8 +373,10 @@ private slots:
         QCOMPARE(loaded.view.highlightRules.size(), static_cast<std::size_t>(1));
         QCOMPARE(loaded.view.highlightRules[0].name, std::string("errors"));
 
-        QCOMPARE(mWindow->Filters().size(), static_cast<std::size_t>(1));
-        QCOMPARE(mWindow->Filters().begin()->second.columnKeys, (std::vector<std::string>{"msg"}));
+        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<std::size_t>(1));
+        QCOMPARE(
+            mWindow->activeSession()->SimpleLeaves().begin()->second.columnKeys, (std::vector<std::string>{"msg"})
+        );
 
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);
@@ -387,8 +392,8 @@ private slots:
         );
 
         QCOMPARE(loaded.view.anchors.size(), static_cast<std::size_t>(1));
-        QVERIFY(mWindow->Anchors() != nullptr);
-        QCOMPARE(mWindow->Anchors()->Count(), 1);
+        QVERIFY(mWindow->activeSession()->Anchors() != nullptr);
+        QCOMPARE(mWindow->activeSession()->Anchors()->Count(), 1);
         QVERIFY(model->AnchorSlotForRow(1).has_value());
     }
 
@@ -436,7 +441,7 @@ private:
     /** @brief Streams the four-row log into the window's model, as `OpenFiles` would. */
     [[nodiscard]] bool StreamLogIntoModel()
     {
-        auto *model = mWindow->Model();
+        auto *model = mWindow->activeSession()->Model();
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         if (!finishedSpy.isValid())
         {
@@ -463,7 +468,7 @@ private:
     QTemporaryDir mDir;
     QString mLogPath;
     QScopedPointer<ThemeControl> mTheme;
-    MainWindow *mWindow = nullptr;
+    TestWindow *mWindow = nullptr;
 };
 
 QTEST_MAIN(CliSessionRoundTripTest)

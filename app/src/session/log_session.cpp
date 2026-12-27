@@ -10,6 +10,7 @@
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
+#include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 
 #include <loglib/config/column_layout.hpp>
@@ -957,6 +958,20 @@ loglib::LogConfiguration LogSession::BuildConfiguration()
     return configuration;
 }
 
+bool LogSession::SavesColumnsOnly() const noexcept
+{
+    return mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::Stdin;
+}
+
+void LogSession::SaveToFile(const QString &path, loglib::SaveScope scope)
+{
+    loglib::SaveConfiguration(BuildConfiguration(), logapp::QStringToFsPath(path), scope);
+    if (scope == loglib::SaveScope::Full)
+    {
+        ClearFiltersDirty();
+    }
+}
+
 bool LogSession::SaveSnapshot(bool publishOpenWindow)
 {
     if (!CanPersistRestorableSnapshot())
@@ -1320,9 +1335,10 @@ void LogSession::SetAnchorsSelection(SessionAnchorsSelection selection) noexcept
     mAnchorsSelection = std::move(selection);
 }
 
-void LogSession::SetDisableRotationHistoryOverride(bool disable) noexcept
+void LogSession::SetDisableRotationHistoryOverride(bool disable)
 {
     mDisableRotationHistoryOverride = disable;
+    emit presentationChanged();
 }
 
 void LogSession::SetAutoSaveUuid(QString uuid)

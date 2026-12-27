@@ -154,6 +154,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
     mOverviewRailModel = new OverviewRailModel(filterProxy, sourceModel, anchors, this);
     mOverviewRailWidget = new OverviewRailWidget(mOverviewRailModel, theme, mTableView, this);
     mOverviewRailWidget->hide();
+    connect(mOverviewRailWidget, &OverviewRailWidget::proxyRowClicked, this, &LogSessionView::ScrollToProxyRow);
 
     mLayout = new QVBoxLayout(this);
     mLayout->setContentsMargins(0, 0, 0, 0);

@@ -1,0 +1,532 @@
+#include "window/session_opener.hpp"
+
+#include "models/log_model.hpp"
+#include "session/input_files.hpp"
+#include "session/log_session.hpp"
+#include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
+#include "settings/remembered_state.hpp"
+#include "support/log_warning.hpp"
+#include "support/qstring_path.hpp"
+#include "support/user_prompts.hpp"
+#include "support/uuid_utils.hpp"
+#include "window/session_archive.hpp"
+#include "window/session_tabs.hpp"
+
+#include <loglib/core/diagnostic_fields.hpp>
+#include <loglib/input/stdin_bytes_producer.hpp>
+
+#include <QChar>
+#include <QDebug>
+#include <QDir>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QLatin1Char>
+#include <QList>
+#include <QMimeData>
+#include <QUrl>
+#include <QUuid>
+#include <QWidget>
+
+#include <exception>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace
+{
+
+/**
+ * The filter of the dialogs that open logs. It names the compressed variant of every log extension, because the
+ * rotated logs that people open are often compressed. Open Log Stream has a filter of its own, as it cannot follow a
+ * compressed file.
+ */
+QString LogFilter()
+{
+    return SessionOpener::tr(
+        "Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt "
+        "*.json.gz *.jsonl.gz *.ndjson.gz *.logfmt.gz *.csv.gz *.log.gz *.txt.gz "
+        "*.json.bz2 *.jsonl.bz2 *.ndjson.bz2 *.logfmt.bz2 *.csv.bz2 *.log.bz2 *.txt.bz2 "
+        "*.json.xz *.jsonl.xz *.ndjson.xz *.logfmt.xz *.csv.xz *.log.xz *.txt.xz "
+        "*.json.zst *.jsonl.zst *.ndjson.zst *.logfmt.zst *.csv.zst *.log.zst *.txt.zst "
+        "*.gz *.bz2 *.xz *.zst *.slvbundle);;All Files (*.*)"
+    );
+}
+
+SessionOpener::Mode ModeFor(Qt::KeyboardModifiers modifiers)
+{
+    return modifiers.testFlag(Qt::ShiftModifier) ? SessionOpener::Mode::Replace : SessionOpener::Mode::Append;
+}
+
+/** Whether a tab has nothing that a new source would replace. A file that is still being opened is ignored. */
+bool HasNothingLoaded(const LogSession &session)
+{
+    return !session.CurrentSource().has_value() && session.Model()->rowCount() == 0;
+}
+
+} // namespace
+
+SessionOpener::SessionOpener(
+    SessionTabs *tabs, SessionArchive *archive, const WindowServices &services, QWidget *window
+)
+    : QObject(window), mTabs(tabs), mArchive(archive), mServices(services), mWindow(window)
+{
+}
+
+LogSession &SessionOpener::Session() const
+{
+    return *mTabs->ActiveSession();
+}
+
+bool SessionOpener::IsTabEmpty() const
+{
+    return HasNothingLoaded(Session()) && !Session().Loader()->IsOpeningFile();
+}
+
+void SessionOpener::SelectEmptyTab()
+{
+    if (!IsTabEmpty())
+    {
+        mTabs->AddTab();
+    }
+}
+
+bool SessionOpener::AcceptsDrop(const QMimeData &data)
+{
+    const QList<QUrl> urls = data.urls();
+    return !urls.isEmpty() && urls.first().isLocalFile();
+}
+
+void SessionOpener::OpenDropped(const QMimeData &data, Qt::KeyboardModifiers modifiers)
+{
+    QStringList files;
+    for (const QUrl &url : data.urls())
+    {
+        files.append(url.toLocalFile());
+    }
+    if (!files.isEmpty())
+    {
+        Open(files, ModeFor(modifiers));
+    }
+}
+
+SessionOpener::Outcome SessionOpener::Open(const QStringList &files, Mode mode)
+{
+    const SortedInputFiles input = SortInputFiles(files);
+    if (input.configurations.isEmpty())
+    {
+        return OpenLogs(input.logs, mode) ? Outcome::OpenedLogs : Outcome::Cancelled;
+    }
+    if (input.configurations.size() > 1)
+    {
+        mServices.prompts.Show(
+            mWindow,
+            UserPrompts::Severity::Warning,
+            tr("Multiple Configurations Selected"),
+            tr("Found %n configuration file(s) in the input. Drop or open exactly one configuration "
+               "file alongside your log files.\n\nConfigurations:\n%1",
+               nullptr,
+               static_cast<int>(input.configurations.size()))
+                .arg(input.configurations.join(QChar('\n')))
+        );
+        return Outcome::RejectedSeveralConfigurations;
+    }
+
+    const QString &path = input.configurations.front();
+    if (input.logs.isEmpty())
+    {
+        return OpenConfigurationAlone(path, mode);
+    }
+    std::optional<loglib::LogConfiguration> configuration = Read(path);
+    if (!configuration.has_value())
+    {
+        return Outcome::Failed;
+    }
+    // The columns of the configuration would not fit the rows that are loaded.
+    if (!mArchive->PrepareClose(&Session()))
+    {
+        return Outcome::Cancelled;
+    }
+    Session().Loader()->ReplaceWithFiles(std::move(*configuration), path, input.logs);
+    return Outcome::AppliedConfigurationToLogs;
+}
+
+SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path, Mode mode)
+{
+    std::optional<loglib::LogConfiguration> configuration = Read(path);
+    if (!configuration.has_value())
+    {
+        return Outcome::Failed;
+    }
+    if (FileSourceOf(configuration->source) != nullptr)
+    {
+        // A session of the logs that this tab shows only changes how they look, unless they are followed.
+        const LogSession &session = Session();
+        const bool hasRows = session.Model()->rowCount() > 0 || session.IsSessionActive();
+        const bool isLiveTail = session.EffectiveTerminalMode() == LogSession::Mode::LiveTail;
+        if (!hasRows || isLiveTail || !NamesSameFiles(session.CurrentSource(), configuration->source))
+        {
+            return OpenSessionWithLogs(std::move(*configuration), path, mode);
+        }
+    }
+    if (Session().IsSessionActive())
+    {
+        Session().ShowStatus(tr("'%1' was not applied, because this tab is still reading its log. Stop the stream or "
+                                "wait for the file to load first.")
+                                 .arg(QFileInfo(path).fileName()));
+        return Outcome::RejectedWhileReading;
+    }
+    Session().Loader()->ApplyConfiguration(std::move(*configuration), path);
+    return Outcome::AppliedConfiguration;
+}
+
+SessionOpener::Outcome SessionOpener::OpenSessionWithLogs(
+    loglib::LogConfiguration session, const QString &path, Mode mode
+)
+{
+    if (!ConfirmNetworkFiles(*FileSourceOf(session.source)))
+    {
+        return Outcome::Cancelled;
+    }
+    if (mode == Mode::Append)
+    {
+        OpenInEmptyTab(std::move(session), path);
+        return Outcome::OpenedSession;
+    }
+    if (!mArchive->PrepareClose(&Session()))
+    {
+        return Outcome::Cancelled;
+    }
+    OpenInThisTab(std::move(session), path);
+    return Outcome::OpenedSession;
+}
+
+bool SessionOpener::OpenLogs(const QStringList &files, Mode mode)
+{
+    if (files.isEmpty())
+    {
+        return true;
+    }
+    if (mode == Mode::Append && !Session().IsLiveTailSession())
+    {
+        Session().Loader()->OpenFiles(files);
+        return true;
+    }
+    if (!mArchive->PrepareClose(&Session()))
+    {
+        return false;
+    }
+    Session().Loader()->ReplaceWithFiles(files);
+    return true;
+}
+
+void SessionOpener::OpenFromOutside(const QStringList &files)
+{
+    QString message;
+    switch (Open(files))
+    {
+    case Outcome::AppliedConfiguration:
+        message = tr("Loaded '%1' as a configuration. Open log files (File -> Open...) to populate the view.");
+        break;
+    case Outcome::AppliedConfigurationToLogs:
+        message = tr("Loaded '%1' as a configuration; streaming queued log files into it.");
+        break;
+    default:
+        return;
+    }
+    message = message.arg(SortInputFiles(files).configurations.front());
+    Session().ShowStatus(message);
+    // Someone who started the program in a terminal looks there.
+    qInfo().noquote() << message;
+}
+
+QStringList SessionOpener::AskForFiles()
+{
+    const QStringList files = mServices.prompts.ChooseFilesToOpen(
+        mWindow, {.title = tr("Select Log Files"), .folder = remembered::OpenFolder(), .filter = LogFilter()}
+    );
+    if (!files.isEmpty())
+    {
+        remembered::RememberOpenFolderOf(files.first());
+    }
+    return files;
+}
+
+void SessionOpener::ChooseFiles()
+{
+    // Read the key now, because it will be up again when the dialog closes.
+    const Mode mode = ModeFor(QGuiApplication::keyboardModifiers());
+    Open(AskForFiles(), mode);
+}
+
+void SessionOpener::ChooseFilesForNewTab()
+{
+    if (const QStringList files = AskForFiles(); !files.isEmpty())
+    {
+        mTabs->AddTab();
+        Open(files);
+    }
+}
+
+void SessionOpener::ChooseFileToFollow()
+{
+    const QString file = mServices.prompts.ChooseFileToOpen(
+        mWindow,
+        {
+            .title = tr("Open Log Stream..."),
+            .folder = remembered::OpenFolder(),
+            .filter = tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt);;All Files (*.*)"),
+        }
+    );
+    if (file.isEmpty())
+    {
+        return;
+    }
+    remembered::RememberOpenFolderOf(file);
+    SelectEmptyTab();
+    Session().Loader()->OpenLiveTail(file);
+}
+
+void SessionOpener::ChooseConfiguration()
+{
+    const QString file = mServices.prompts.ChooseFileToOpen(
+        mWindow,
+        {
+            .title = tr("Load Configuration"),
+            .folder = remembered::OpenFolder(),
+            .filter = tr("JSON (*.json);;All Files (*)"),
+        }
+    );
+    if (!file.isEmpty())
+    {
+        remembered::RememberOpenFolderOf(file);
+        LoadConfiguration(file);
+    }
+}
+
+void SessionOpener::LoadConfiguration(const QString &path)
+{
+    std::optional<loglib::LogConfiguration> configuration = Read(path);
+    if (!configuration.has_value())
+    {
+        return;
+    }
+    const loglib::SourceDescriptor *const files = FileSourceOf(configuration->source);
+    if ((files == nullptr || ConfirmNetworkFiles(*files)) && mArchive->PrepareClose(&Session()))
+    {
+        OpenInThisTab(std::move(*configuration), path);
+    }
+}
+
+void SessionOpener::OpenRecent(const QString &uuid)
+{
+    if (mServices.history == nullptr || uuid.isEmpty())
+    {
+        return;
+    }
+    const QString path = mServices.history->PathForUuid(uuid);
+    if (!QFileInfo::exists(path))
+    {
+        mServices.prompts.Show(
+            mWindow,
+            UserPrompts::Severity::Warning,
+            tr("Recent Session Unavailable"),
+            tr("The JSON for this recent session has been removed. Dropping it from the list.")
+        );
+        mServices.history->Remove(uuid);
+        return;
+    }
+    try
+    {
+        OpenInEmptyTab(loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path, uuid);
+    }
+    catch (const std::exception &error)
+    {
+        mServices.prompts.Show(
+            mWindow,
+            UserPrompts::Severity::Warning,
+            tr("Cannot Open Recent Session"),
+            tr("Failed to parse '%1':\n%2\n\nDropping this entry from Recent Sessions.")
+                .arg(path, QString::fromUtf8(error.what()))
+        );
+        if (logapp::LooksLikeUuid(uuid))
+        {
+            mServices.history->Remove(uuid);
+        }
+    }
+}
+
+void SessionOpener::OpenLastSession(const QString &path)
+{
+    if (!QFileInfo::exists(path))
+    {
+        return;
+    }
+    std::optional<loglib::LogConfiguration> session = Read(path);
+    if (!session.has_value())
+    {
+        return;
+    }
+    // Only a file of the history may be written again under its identity.
+    const QFileInfo file(path);
+    const QString name = file.completeBaseName();
+    const bool isFromHistory = mServices.history != nullptr && !QUuid::fromString(name).isNull() &&
+                               file.absoluteDir() == QDir(mServices.history->SessionsDir());
+    Session().Loader()->OpenSession(std::move(*session), path, isFromHistory ? name : QString());
+}
+
+void SessionOpener::OpenInEmptyTab(loglib::LogConfiguration session, const QString &path, const QString &uuid)
+{
+    if (!IsTabEmpty())
+    {
+        mTabs->AddTab();
+    }
+    else if (mArchive->PrepareClose(&Session()))
+    {
+        // An empty tab can still have filters and columns.
+        Session().Clear();
+    }
+    else
+    {
+        return;
+    }
+    OpenInThisTab(std::move(session), path, uuid);
+}
+
+void SessionOpener::OpenInThisTab(loglib::LogConfiguration session, const QString &path, const QString &uuid)
+{
+    const bool wasStream = loglib::HasLocators(session.source) && FileSourceOf(session.source) == nullptr;
+    Session().Loader()->OpenSession(std::move(session), path, uuid);
+    if (!wasStream)
+    {
+        return;
+    }
+    if (Session().SavesColumnsOnly())
+    {
+        mServices.prompts.Show(
+            mWindow,
+            UserPrompts::Severity::Information,
+            tr("Standard Input Session"),
+            tr("This saved session includes a stdin source; the columns and filters have been restored, but stdin "
+               "cannot be reopened. Relaunch with `-` or `--stdin` to read from a new pipe.")
+        );
+        return;
+    }
+    mServices.prompts.Show(
+        mWindow,
+        UserPrompts::Severity::Information,
+        tr("Network Stream Session"),
+        tr("This session was a network stream; the columns and filters have been restored, but the producer must be "
+           "re-bound manually via 'Open Network Stream...'.")
+    );
+}
+
+bool SessionOpener::ConfirmNetworkFiles(const loglib::SourceDescriptor &source)
+{
+    const QStringList files = NetworkFilesOf(source);
+    if (files.isEmpty())
+    {
+        return true;
+    }
+    const UserPrompts::Answer answer = mServices.prompts.Ask(
+        mWindow,
+        {
+            .title = tr("Open Session"),
+            .text = tr("This session opens files from another computer. Open them?"),
+            .explanation = files.first(),
+            .details = files.size() > 1 ? files.join(QLatin1Char('\n')) : QString(),
+            .accept = tr("Open"),
+        }
+    );
+    return answer == UserPrompts::Answer::Accept;
+}
+
+std::optional<loglib::LogConfiguration> SessionOpener::Read(const QString &path)
+{
+    try
+    {
+        return loglib::LoadConfiguration(logapp::QStringToFsPath(path));
+    }
+    catch (const std::exception &error)
+    {
+        mServices.prompts.Show(
+            mWindow, UserPrompts::Severity::Warning, tr("Error Parsing Configuration"), QString::fromUtf8(error.what())
+        );
+        return std::nullopt;
+    }
+}
+
+void SessionOpener::ChooseNetworkStream()
+{
+    NetworkStreamDialog dialog(mServices.templates, mWindow);
+    if (dialog.exec() == QDialog::Accepted)
+    {
+        OpenNetworkStream(dialog.Configuration());
+    }
+}
+
+void SessionOpener::OpenNetworkStream(
+    const NetworkStreamDialog::Config &stream, std::optional<std::size_t> maxQueueBytes
+)
+{
+    OpenLiveStream(
+        IsTabEmpty(),
+        [&](const jspdlog::json_logger &logger) { return OpenNetworkListener(stream, maxQueueBytes, logger); },
+        tr("Error Opening Network Stream"),
+        tr("Failed to start network listener on %1:%2").arg(stream.bindAddress, QString::number(stream.port))
+    );
+}
+
+void SessionOpener::OpenStandardInput()
+{
+    // Reading from a terminal would wait for the user to type.
+    if (loglib::IsStdinInteractive())
+    {
+        const QString message =
+            tr("Standard input is a terminal, not a pipe or a redirected file. "
+               "Pipe log data into the viewer (e.g. `mysvc | StructuredLogViewer -`) or redirect "
+               "from a file (`StructuredLogViewer --stdin < mylog.log`).");
+        Session().ReportErrors(tr("Error Opening Standard Input"), MessagesAsParseErrors({message.toStdString()}));
+        return;
+    }
+    // At the start of the program, standard input replaces a file that is still being opened.
+    const bool opened = OpenLiveStream(
+        HasNothingLoaded(Session()),
+        [](const jspdlog::json_logger &logger) { return ::OpenStandardInput(logger); },
+        tr("Error Opening Standard Input"),
+        tr("Failed to attach to stdin")
+    );
+    if (opened)
+    {
+        Session().ShowStatus(tr("Reading from standard input. This session will not be added to Recent Sessions."));
+    }
+}
+
+bool SessionOpener::OpenLiveStream(
+    bool reusesTab,
+    const std::function<LiveStream(const jspdlog::json_logger &)> &open,
+    const QString &errorTitle,
+    const QString &errorText
+)
+{
+    // The stream logs under the identity of its session, which may not exist yet.
+    const SessionInstanceId id = reusesTab ? Session().InstanceId() : SessionInstanceId::Next();
+    LiveStream stream;
+    try
+    {
+        stream = open(mServices.loggers.loglib.with({loglib::field::SESSION, id.value()}));
+    }
+    catch (const std::exception &error)
+    {
+        const QString message = errorText + QStringLiteral(": ") + QString::fromUtf8(error.what());
+        mServices.loggers.app.warn(std::runtime_error(message.toStdString()), "opening the stream failed");
+        Session().ReportErrors(errorTitle, MessagesAsParseErrors({message.toStdString()}));
+        return false;
+    }
+    if (!reusesTab)
+    {
+        mTabs->AddTab(/*select=*/true, id);
+    }
+    Session().Loader()->OpenLiveStream(std::move(stream));
+    return true;
+}

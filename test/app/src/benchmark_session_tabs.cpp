@@ -21,6 +21,8 @@
 #include "support/qstring_path.hpp"
 #include "support/time_zones.hpp"
 #include "window/main_window.hpp"
+#include "window/session_opener.hpp"
+#include "window/session_tabs.hpp"
 
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>
@@ -89,7 +91,7 @@ void LoadFileIntoActiveTab(MainWindow &window, const QString &path)
     LogModel *model = window.activeSession() != nullptr ? window.activeSession()->Model() : nullptr;
     QVERIFY(model != nullptr);
     const QSignalSpy spy(model, &LogModel::streamingFinished);
-    window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
+    window.Opener()->Open({path}, SessionOpener::Mode::Replace);
     QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 180'000);
     QCOMPARE(model->rowCount(), ROW_COUNT);
 }
@@ -169,11 +171,11 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, path);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, path);
 
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr && sessionB != nullptr);
         SeedAnchors(sessionA, ANCHOR_COUNT);
         SeedAnchors(sessionB, ANCHOR_COUNT);
@@ -221,7 +223,7 @@ private slots:
         int next = 0;
         for (int i = 0; i < WARMUP_SWITCHES; ++i)
         {
-            window.ActivateTabForTest(next);
+            window.Tabs()->setCurrentIndex(next);
             next = 1 - next;
         }
 
@@ -230,7 +232,7 @@ private slots:
         for (int i = 0; i < MEASURED_SWITCHES; ++i)
         {
             const auto t0 = std::chrono::steady_clock::now();
-            window.ActivateTabForTest(next);
+            window.Tabs()->setCurrentIndex(next);
             const auto elapsed = std::chrono::steady_clock::now() - t0;
             samples.push_back(std::chrono::duration<double, std::milli>(elapsed).count());
             next = 1 - next;

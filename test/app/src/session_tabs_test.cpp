@@ -6,6 +6,7 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "dialogs/filter_editor.hpp"
 #include "dialogs/highlight_rules_editor.hpp"
+#include "dialogs/network_stream_dialog.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/find_dock.hpp"
 #include "docks/histogram_dock.hpp"
@@ -36,6 +37,9 @@
 #include "window/filter_controller.hpp"
 #include "window/highlight_rules_dialog.hpp"
 #include "window/main_window.hpp"
+#include "window/session_archive.hpp"
+#include "window/session_opener.hpp"
+#include "window/session_tabs.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -156,7 +160,7 @@ void LoadFileIntoActiveTab(MainWindow &window, const QString &path)
         return;
     }
     const QSignalSpy spy(model, &LogModel::streamingFinished);
-    window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
+    window.Opener()->Open({path}, SessionOpener::Mode::Replace);
     QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 60000);
     QVERIFY(model->rowCount() > 0);
 }
@@ -506,7 +510,7 @@ private slots:
     static void TestHostedSessionsContainsExactlyTheActiveSession()
     {
         const TestWindow window;
-        const std::vector<LogSession *> sessions = window.hostedSessions();
+        const std::vector<LogSession *> sessions = window.Tabs()->Sessions();
         QCOMPARE(sessions.size(), static_cast<std::size_t>(1));
         QCOMPARE(sessions.front(), window.activeSession());
     }
@@ -616,12 +620,12 @@ private slots:
     static void TestNewWindowHasOneUntitledTab()
     {
         const TestWindow window;
-        QCOMPARE(window.TabCount(), 1);
-        QCOMPARE(window.ActiveTabIndex(), 0);
-        QVERIFY(window.TabWidgetForTest() != nullptr);
-        QCOMPARE(window.TabWidgetForTest()->tabText(0), QStringLiteral("Untitled"));
-        QCOMPARE(window.SessionAtTab(0), window.activeSession());
-        QCOMPARE(window.ViewAtTab(0), window.activeSessionView());
+        QCOMPARE(window.Tabs()->count(), 1);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
+        QVERIFY(window.Tabs() != nullptr);
+        QCOMPARE(window.Tabs()->tabText(0), QStringLiteral("Untitled"));
+        QCOMPARE(window.Tabs()->SessionAt(0), window.activeSession());
+        QCOMPARE(window.Tabs()->ViewAt(0), window.activeSessionView());
     }
 
     static void TestTabStripIsHiddenWhileTheOnlyTabIsBlank()
@@ -630,15 +634,15 @@ private slots:
         const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
         TestWindow window;
         window.show();
-        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        const QTabBar *bar = window.Tabs()->tabBar();
         QVERIFY(!bar->isVisible());
         // The page takes over the space of the hidden strip.
-        QTRY_COMPARE(window.ViewAtTab(0)->mapTo(window.TabWidgetForTest(), QPoint(0, 0)).y(), 0);
+        QTRY_COMPARE(window.Tabs()->ViewAt(0)->mapTo(window.Tabs(), QPoint(0, 0)).y(), 0);
 
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         QVERIFY(bar->isVisible());
-        window.CloseTabForTest(1);
-        QCOMPARE(window.TabCount(), 1);
+        window.CloseTab(1);
+        QCOMPARE(window.Tabs()->count(), 1);
         QVERIFY(!bar->isVisible());
 
         window.activeSession()->MarkFiltersDirty();
@@ -648,7 +652,7 @@ private slots:
 
         LoadFileIntoActiveTab(window, path);
         QVERIFY(bar->isVisible());
-        window.NewSessionForTest();
+        window.Trigger("actionNewSession");
         QTRY_VERIFY(!bar->isVisible());
     }
 
@@ -656,10 +660,10 @@ private slots:
     {
         TestWindow window;
         window.show();
-        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        const QTabBar *bar = window.Tabs()->tabBar();
         QVERIFY(!bar->isVisible());
 
-        window.StartTabRenameForTest(0);
+        window.Tabs()->StartRename(0);
         QVERIFY(bar->isVisible());
         QPointer<QLineEdit> editor = bar->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
         QVERIFY(editor != nullptr);
@@ -671,9 +675,9 @@ private slots:
         QVERIFY(!bar->isVisible());
         QTRY_VERIFY(editor.isNull());
 
-        window.RenameTabForTest(0, QStringLiteral("Incident 42"));
+        window.Tabs()->SessionAt(0)->SetCustomTabLabel(QStringLiteral("Incident 42"));
         QVERIFY(bar->isVisible());
-        window.RenameTabForTest(0, QString{});
+        window.Tabs()->SessionAt(0)->SetCustomTabLabel(QString{});
         QVERIFY(!bar->isVisible());
     }
 
@@ -683,7 +687,7 @@ private slots:
         const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
         TestWindow window;
         LoadFileIntoActiveTab(window, path);
-        const LogTableView *table = window.ViewAtTab(0)->TableView();
+        const LogTableView *table = window.Tabs()->ViewAt(0)->TableView();
 
         auto expression = loglib::ParseQuery("n in [100..200]", loglib::TimeZoneContext{});
         QVERIFY(expression.has_value());
@@ -705,11 +709,11 @@ private slots:
         TestWindow window;
         window.ApplyWorkspaceWindow(snapshot, /*generation=*/0);
         window.show();
-        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        const QTabBar *bar = window.Tabs()->tabBar();
         QVERIFY(bar->isVisible());
-        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard());
 
-        window.CloseTabForTest(0);
+        window.CloseTab(0);
         QVERIFY(!bar->isVisible());
     }
 
@@ -719,10 +723,10 @@ private slots:
         const LogSession *originalSession = window.activeSession();
         QVERIFY(originalSession != nullptr);
 
-        const SessionInstanceId newId = window.AddNewTabForTest(/*makeActive=*/true);
+        const SessionInstanceId newId = window.Tabs()->AddTab()->InstanceId();
         QVERIFY(newId.isValid());
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.ActiveTabIndex(), 1);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->currentIndex(), 1);
 
         // Alias re-point ran through `OnActiveTabChanged`.
         QVERIFY(window.activeSession() != nullptr);
@@ -734,9 +738,9 @@ private slots:
     static void TestNewTabTableHasTheSameStyleAsTheFirst()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/true);
-        const LogTableView *first = window.ViewAtTab(0)->TableView();
-        const LogTableView *second = window.ViewAtTab(1)->TableView();
+        window.Tabs()->AddTab();
+        const LogTableView *first = window.Tabs()->ViewAt(0)->TableView();
+        const LogTableView *second = window.Tabs()->ViewAt(1)->TableView();
         QVERIFY(first != nullptr);
         QVERIFY(second != nullptr);
         QVERIFY(!first->horizontalHeader()->styleSheet().isEmpty());
@@ -751,10 +755,10 @@ private slots:
         const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
         TestWindow window;
         LoadFileIntoActiveTab(window, path);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        LogModel *background = window.SessionAtTab(0)->Model();
+        LogModel *background = window.Tabs()->SessionAt(0)->Model();
         QVERIFY(background != window.activeSession()->Model());
         background->SetColumnFilterDetails({QStringList{QStringLiteral("filtered")}});
 
@@ -774,11 +778,11 @@ private slots:
         LogSession *originalSession = window.activeSession();
         QVERIFY(originalSession != nullptr);
 
-        const SessionInstanceId newId = window.AddNewTabForTest(/*makeActive=*/false);
+        const SessionInstanceId newId = window.Tabs()->AddTab(/*select=*/false)->InstanceId();
         QVERIFY(newId.isValid());
-        QCOMPARE(window.TabCount(), 2);
+        QCOMPARE(window.Tabs()->count(), 2);
         // Active tab unchanged.
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
         QCOMPARE(window.activeSession(), originalSession);
     }
 
@@ -787,59 +791,59 @@ private slots:
         TestWindow window;
         LogSession *first = window.activeSession();
         QVERIFY(first != nullptr);
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
         QCOMPARE(window.activeSession(), first);
 
-        window.ActivateTabForTest(1);
-        QCOMPARE(window.ActiveTabIndex(), 1);
+        window.Tabs()->setCurrentIndex(1);
+        QCOMPARE(window.Tabs()->currentIndex(), 1);
         QVERIFY(window.activeSession() != first);
     }
 
     static void TestHostedSessionsGrowsWithTabs()
     {
         TestWindow window;
-        QCOMPARE(window.hostedSessions().size(), static_cast<std::size_t>(1));
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.hostedSessions().size(), static_cast<std::size_t>(2));
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.hostedSessions().size(), static_cast<std::size_t>(3));
+        QCOMPARE(window.Tabs()->Sessions().size(), static_cast<std::size_t>(1));
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->Sessions().size(), static_cast<std::size_t>(2));
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->Sessions().size(), static_cast<std::size_t>(3));
     }
 
-    static void TestTabIndexForSessionMatchesInstanceId()
+    static void TestATabIsFoundByItsSession()
     {
         TestWindow window;
-        const SessionInstanceId first = window.activeSession()->InstanceId();
-        const SessionInstanceId second = window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabIndexForSession(first), 0);
-        QCOMPARE(window.TabIndexForSession(second), 1);
-        QCOMPARE(window.TabIndexForSession(SessionInstanceId(999'999U)), -1);
+        const LogSession *const first = window.activeSession();
+        const LogSession *const second = window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->IndexOf(first), 0);
+        QCOMPARE(window.Tabs()->IndexOf(second), 1);
+        QCOMPARE(window.Tabs()->IndexOf(nullptr), -1);
     }
 
     static void TestCloseTabRemovesFromStripAndVector()
     {
         TestWindow window;
         LogSession *first = window.activeSession();
-        const SessionInstanceId secondId = window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 2);
+        const LogSession *const second = window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->count(), 2);
 
-        window.CloseTabForTest(1);
-        QCOMPARE(window.TabCount(), 1);
+        window.CloseTab(1);
+        QCOMPARE(window.Tabs()->count(), 1);
         // Active tab is still index 0 with the original session.
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
         QCOMPARE(window.activeSession(), first);
-        QCOMPARE(window.TabIndexForSession(secondId), -1);
+        QCOMPARE(window.Tabs()->IndexOf(second), -1);
     }
 
     static void TestClosingActiveTabActivatesSurvivingTab()
     {
         TestWindow window;
         LogSession *first = window.activeSession();
-        const SessionInstanceId secondId = window.AddNewTabForTest(/*makeActive=*/true);
+        const SessionInstanceId secondId = window.Tabs()->AddTab()->InstanceId();
         QCOMPARE(window.activeSession()->InstanceId(), secondId);
 
-        window.CloseTabForTest(1);
-        QCOMPARE(window.TabCount(), 1);
+        window.CloseTab(1);
+        QCOMPARE(window.Tabs()->count(), 1);
         // Active tab falls back to the original.
         QCOMPARE(window.activeSession(), first);
     }
@@ -851,30 +855,30 @@ private slots:
         TestWindow window;
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        const LogTableView *table = window.ViewAtTab(0)->TableView();
+        const LogTableView *table = window.Tabs()->ViewAt(0)->TableView();
         QVERIFY(table->ShowsStartCard());
 
         LoadFileIntoActiveTab(window, path);
         QVERIFY(!table->ShowsStartCard());
-        window.CloseTabForTest(0);
+        window.CloseTab(0);
         QVERIFY(window.isVisible());
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession()->Model()->rowCount(), 0);
         QVERIFY(!window.activeSession()->CurrentSource().has_value());
-        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
-        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard());
+        QVERIFY(!window.Tabs()->tabBar()->isVisible());
 
         // Closing a blank tab changes nothing.
-        window.CloseTabForTest(0);
+        window.CloseTab(0);
         QVERIFY(window.isVisible());
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
 
         window.activeSession()->MarkFiltersDirty();
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
-        window.CloseTabForTest(0);
+        window.CloseTab(0);
         QVERIFY(window.isVisible());
         QVERIFY(!window.activeSession()->IsFiltersDirty());
-        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
+        QVERIFY(!window.Tabs()->tabBar()->isVisible());
     }
 
     static void TestLogWithoutValidRowsHidesStartCard()
@@ -889,18 +893,18 @@ private slots:
         TestWindow window;
         window.show();
         LogModel *model = window.activeSession()->Model();
-        const LogTableView *table = window.ViewAtTab(0)->TableView();
+        const LogTableView *table = window.Tabs()->ViewAt(0)->TableView();
         const QSignalSpy finished(model, &LogModel::streamingFinished);
-        window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
+        window.Opener()->Open({path}, SessionOpener::Mode::Replace);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QCOMPARE(model->rowCount(), 0);
         QVERIFY(!table->ShowsStartCard());
-        QVERIFY(window.TabWidgetForTest()->tabBar()->isVisible());
+        QVERIFY(window.Tabs()->tabBar()->isVisible());
 
-        window.CloseTabForTest(0);
+        window.CloseTab(0);
         QVERIFY(window.isVisible());
         QVERIFY(table->ShowsStartCard());
-        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
+        QVERIFY(!window.Tabs()->tabBar()->isVisible());
     }
 
     /** Loading a saved session names its source without opening it, so no log is open yet. */
@@ -922,14 +926,14 @@ private slots:
             loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path
         );
         QVERIFY(window.activeSession()->CurrentSource().has_value());
-        QVERIFY(window.TabWidgetForTest()->tabBar()->isVisible());
-        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+        QVERIFY(window.Tabs()->tabBar()->isVisible());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard());
 
-        window.CloseTabForTest(0);
+        window.CloseTab(0);
         QVERIFY(!window.activeSession()->CurrentSource().has_value());
-        QCOMPARE(window.TabWidgetForTest()->tabText(0), QStringLiteral("Untitled"));
-        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
-        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+        QCOMPARE(window.Tabs()->tabText(0), QStringLiteral("Untitled"));
+        QVERIFY(!window.Tabs()->tabBar()->isVisible());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard());
     }
 
     static void TestClosingLastTabClearsLoadedConfiguration()
@@ -946,8 +950,8 @@ private slots:
         );
         QCOMPARE(window.activeSession()->Model()->columnCount(), 1);
 
-        window.CloseTabForTest(0);
-        QCOMPARE(window.TabCount(), 1);
+        window.CloseTab(0);
+        QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
     }
 
@@ -956,21 +960,21 @@ private slots:
         const QTemporaryDir temp;
         TestWindow window;
         window.show();
-        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
-        window.OpenFilesForTest({temp.filePath(QStringLiteral("missing.jsonl"))}, MainWindow::OpenMode::Replace);
+        const QTabBar *bar = window.Tabs()->tabBar();
+        window.Opener()->Open({temp.filePath(QStringLiteral("missing.jsonl"))}, SessionOpener::Mode::Replace);
         QTRY_VERIFY_WITH_TIMEOUT(!window.activeSession()->Loader()->IsOpeningFile(), 60000);
         QCoreApplication::processEvents();
         QVERIFY(window.activeSession()->IsBlank());
         QVERIFY(!bar->isVisible());
-        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard());
     }
 
     static void TestAcceptingUnchangedTabNameKeepsAutomaticName()
     {
         TestWindow window;
         window.show();
-        QTabBar *bar = window.TabWidgetForTest()->tabBar();
-        window.StartTabRenameForTest(0);
+        QTabBar *bar = window.Tabs()->tabBar();
+        window.Tabs()->StartRename(0);
         auto *editor = bar->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
         QVERIFY(editor != nullptr);
         QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
@@ -983,7 +987,7 @@ private slots:
     {
         LogSession session(TestSettings());
         session.MarkFiltersDirty();
-        const QString text = MainWindow::ClosePromptInformativeTextForTest(session);
+        const QString text = SessionArchive::CloseExplanation(session);
         QVERIFY(!text.isEmpty());
         QVERIFY2(
             !text.contains(QStringLiteral("Session Bundle"), Qt::CaseInsensitive) &&
@@ -1002,7 +1006,7 @@ private slots:
                 .locators = {{.path = "tcp://127.0.0.1:5170", .key = "tcp://127.0.0.1:5170"}},
             }
         );
-        const QString networkText = MainWindow::ClosePromptInformativeTextForTest(network);
+        const QString networkText = SessionArchive::CloseExplanation(network);
         QVERIFY2(networkText.contains(QStringLiteral("columns, filters, and highlights")), qPrintable(networkText));
 
         // Saving a stdin session writes the columns and nothing else.
@@ -1014,7 +1018,7 @@ private slots:
                 .locators = {{.path = "<stdin>", .key = "<stdin>"}},
             }
         );
-        const QString stdinText = MainWindow::ClosePromptInformativeTextForTest(standardInput);
+        const QString stdinText = SessionArchive::CloseExplanation(standardInput);
         QVERIFY2(stdinText.contains(QStringLiteral("the columns only")), qPrintable(stdinText));
         QVERIFY2(!stdinText.contains(QStringLiteral("session settings")), qPrintable(stdinText));
     }
@@ -1043,10 +1047,10 @@ private slots:
         session->MarkFiltersDirty();
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
 
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 2);
-        window.CloseTabForTest(0);
-        QCOMPARE(window.TabCount(), 1);
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->count(), 2);
+        window.CloseTab(0);
+        QCOMPARE(window.Tabs()->count(), 1);
         QVERIFY(!manager.List().isEmpty());
     }
 
@@ -1076,11 +1080,11 @@ private slots:
         session->MarkFiltersDirty();
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
 
-        window.AddNewTabForTest(/*makeActive=*/false);
-        window.SetFailNextAutoSaveForTest(true);
-        window.CloseTabForTest(0);
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.SessionAtTab(0), session);
+        window.Tabs()->AddTab(/*select=*/false);
+        const FolderBlocker blocker(sessionsDir.path());
+        window.CloseTab(0);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->SessionAt(0), session);
         QCOMPARE(session->AutoSaveUuid(), uuid);
         QVERIFY(session->IsFiltersDirty());
     }
@@ -1107,11 +1111,11 @@ private slots:
             return;
         }
         session->MarkFiltersDirty();
-        window.SetFailNextAutoSaveForTest(true);
-        window.NewSessionForTest();
+        const FolderBlocker blocker(sessionsDir.path());
+        window.Trigger("actionNewSession");
         QCOMPARE(window.activeSession(), session);
         QVERIFY(session->IsFiltersDirty());
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
     }
 
     static void TestFailedAutoSaveVetoesLastTabClose()
@@ -1140,10 +1144,10 @@ private slots:
         const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
         session->SetAutoSaveUuid(uuid);
         session->MarkFiltersDirty();
-        window.SetFailNextAutoSaveForTest(true);
-        window.CloseTabForTest(0);
+        const FolderBlocker blocker(sessionsDir.path());
+        window.CloseTab(0);
         QVERIFY(window.isVisible());
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession(), session);
         QCOMPARE(session->AutoSaveUuid(), uuid);
     }
@@ -1161,11 +1165,11 @@ private slots:
         first->MarkFiltersDirty();
         QCOMPARE(first->CloseDecision(), SessionCloseDecision::Prompt);
 
-        window.AddNewTabForTest(/*makeActive=*/false);
+        window.Tabs()->AddTab(/*select=*/false);
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        window.CloseTabForTest(0);
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.SessionAtTab(0), first);
+        window.CloseTab(0);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->SessionAt(0), first);
         QCOMPARE(first->InstanceId(), id);
         QVERIFY(first->IsFiltersDirty());
     }
@@ -1181,10 +1185,10 @@ private slots:
         }
         session->MarkFiltersDirty();
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        window.NewSessionForTest();
+        window.Trigger("actionNewSession");
         QCOMPARE(window.activeSession(), session);
         QVERIFY(session->IsFiltersDirty());
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
     }
 
     static void TestCancelLastTabCloseKeepsSession()
@@ -1200,9 +1204,9 @@ private slots:
         }
         session->MarkFiltersDirty();
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        window.CloseTabForTest(0);
+        window.CloseTab(0);
         QVERIFY(window.isVisible());
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession(), session);
         QVERIFY(session->IsFiltersDirty());
     }
@@ -1219,7 +1223,7 @@ private slots:
             return;
         }
         first->MarkFiltersDirty();
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LogSession *second = window.activeSession();
         QVERIFY(second != nullptr && second != first);
         if (second == nullptr)
@@ -1232,9 +1236,9 @@ private slots:
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         QVERIFY(!window.close());
         QVERIFY(window.isVisible());
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.SessionAtTab(0), first);
-        QCOMPARE(window.SessionAtTab(1), second);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->SessionAt(0), first);
+        QCOMPARE(window.Tabs()->SessionAt(1), second);
         QVERIFY(first->IsFiltersDirty());
         QVERIFY(second->IsFiltersDirty());
     }
@@ -1247,9 +1251,9 @@ private slots:
         QVERIFY(!gzipPath.isEmpty());
 
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        window.OpenFilesForTest({gzipPath}, MainWindow::OpenMode::Replace);
-        LogSession *sessionA = window.SessionAtTab(0);
+        window.Tabs()->AddTab(/*select=*/false);
+        window.Opener()->Open({gzipPath}, SessionOpener::Mode::Replace);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
         if (sessionA == nullptr)
         {
@@ -1259,9 +1263,9 @@ private slots:
         sessionA->MarkFiltersDirty();
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        window.CloseTabForTest(0);
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.SessionAtTab(0), sessionA);
+        window.CloseTab(0);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->SessionAt(0), sessionA);
         QVERIFY(sessionA->Loader()->IsOpeningFile());
         QVERIFY(sessionA->IsFiltersDirty());
 
@@ -1276,9 +1280,9 @@ private slots:
         QVERIFY(!gzipPath.isEmpty());
 
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        window.OpenFilesForTest({gzipPath}, MainWindow::OpenMode::Replace);
-        LogSession *sessionA = window.SessionAtTab(0);
+        window.Tabs()->AddTab(/*select=*/false);
+        window.Opener()->Open({gzipPath}, SessionOpener::Mode::Replace);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
         if (sessionA == nullptr)
         {
@@ -1286,15 +1290,14 @@ private slots:
         }
         QVERIFY(sessionA->Loader()->IsOpeningFile());
         sessionA->MarkFiltersDirty();
-        const SessionInstanceId closedId = sessionA->InstanceId();
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
-        QVERIFY(window.PrepareSessionClose(sessionA));
+        QVERIFY(window.Archive()->PrepareClose(sessionA));
         QVERIFY2(sessionA->Loader()->IsOpeningFile(), "The close prompt must complete before workers are cancelled.");
 
-        window.CloseTabForTest(0);
-        QCOMPARE(window.TabCount(), 1);
-        QCOMPARE(window.TabIndexForSession(closedId), -1);
+        window.CloseTab(0);
+        QCOMPARE(window.Tabs()->count(), 1);
+        QCOMPARE(window.Tabs()->IndexOf(sessionA), -1);
         LogSession *remaining = window.activeSession();
         QVERIFY(remaining != nullptr);
         if (remaining == nullptr)
@@ -1305,99 +1308,32 @@ private slots:
         QVERIFY(!remaining->Exporter()->IsRunning());
     }
 
-    static void TestTabActionsAreRegisteredWithExpectedShortcuts()
+    static void TestTabActionsHaveTheirShortcuts()
     {
         const TestWindow window;
-        // Actions were added to the window via `addAction`, so
-        // `window.actions()` includes them.
-        bool sawNewTab = false;
-        bool sawCloseTab = false;
-        bool sawNextTab = false;
-        bool sawPrevTab = false;
-        bool sawOpenInNewTab = false;
-        bool sawRenameTab = false;
-        bool sawShortcutCollision = false;
-        for (const QAction *action : window.actions())
-        {
-            if (action == nullptr)
-            {
-                continue;
-            }
-            const QString ks = action->shortcut().toString(QKeySequence::PortableText);
-            if (ks == QStringLiteral("Ctrl+T"))
-            {
-                sawNewTab = true;
-            }
-            else if (ks == QStringLiteral("Ctrl+W"))
-            {
-                sawCloseTab = true;
-            }
-            else if (ks == QStringLiteral("Ctrl+Tab"))
-            {
-                sawNextTab = true;
-            }
-            else if (ks == QStringLiteral("Ctrl+Shift+Tab"))
-            {
-                sawPrevTab = true;
-            }
-            const QList<QKeySequence> sequences = action->shortcuts();
-            if (sequences.contains(QKeySequence(QStringLiteral("Ctrl+PgDown"))))
-            {
-                sawNextTab = true;
-            }
-            if (sequences.contains(QKeySequence(QStringLiteral("Ctrl+PgUp"))))
-            {
-                sawPrevTab = true;
-            }
-            if (action->objectName() == QStringLiteral("actionRenameTab") ||
-                action->text().contains(QStringLiteral("Rename Tab")))
-            {
-                sawRenameTab = true;
-                QVERIFY2(
-                    action->shortcut().isEmpty(),
-                    "Rename Tab must not take window-scope F2; that shortcut jumps to the next anchor."
-                );
-            }
-            if (action->objectName() == QStringLiteral("actionOpenInNewTab") ||
-                action->text().contains(QStringLiteral("Open in New Tab")))
-            {
-                sawOpenInNewTab = true;
-                QVERIFY2(
-                    action->shortcut().isEmpty(),
-                    "Open in New Tab must not carry a shortcut; Ctrl+Shift+T collides with Follow Newest."
-                );
-            }
-        }
-        QVERIFY(sawNewTab);
-        QVERIFY(sawCloseTab);
-        QVERIFY(sawNextTab);
-        QVERIFY(sawPrevTab);
-        QVERIFY(sawOpenInNewTab);
-        QVERIFY(sawRenameTab);
-        // Nothing else in the window may own `Ctrl+Shift+T`.
-        for (const QAction *action : window.actions())
-        {
-            if (action == nullptr || action->objectName() == QStringLiteral("actionFollowTail"))
-            {
-                continue;
-            }
-            if (action->shortcut() == QKeySequence(QStringLiteral("Ctrl+Shift+T")))
-            {
-                sawShortcutCollision = true;
-                break;
-            }
-        }
-        QVERIFY2(!sawShortcutCollision, "A non-followTail action re-bound Ctrl+Shift+T.");
+        const auto shortcuts = [&window](const char *name) {
+            return QKeySequence::listToString(window.Action(name)->shortcuts(), QKeySequence::PortableText);
+        };
+        QCOMPARE(shortcuts("actionNewTab"), QStringLiteral("Ctrl+T"));
+        QCOMPARE(shortcuts("actionCloseTab"), QStringLiteral("Ctrl+W"));
+        QCOMPARE(shortcuts("actionNextTab"), QStringLiteral("Ctrl+Tab; Ctrl+PgDown"));
+        QCOMPARE(shortcuts("actionPreviousTab"), QStringLiteral("Ctrl+Shift+Tab; Ctrl+PgUp"));
+        // F2 jumps to the next anchor and Ctrl+Shift+T follows the newest row.
+        QCOMPARE(shortcuts("actionRenameTab"), QString());
+        QCOMPARE(shortcuts("actionOpenInNewTab"), QString());
+        // A shortcut only works if its action belongs to the window or to one of its menus.
+        QVERIFY(window.actions().contains(window.Action("actionNextTab")));
+        QVERIFY(window.actions().contains(window.Action("actionPreviousTab")));
     }
 
     static void TestNextPreviousTabWrapsAtBoundary()
     {
         TestWindow window;
         // Three tabs total. Start on index 0.
-        window.AddNewTabForTest(/*makeActive=*/false);
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 3);
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        window.Tabs()->AddTab(/*select=*/false);
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->count(), 3);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
 
         // Simulate `Ctrl+Tab` (next tab).
         QAction *nextAction = nullptr;
@@ -1415,12 +1351,12 @@ private slots:
             return;
         }
         nextAction->trigger();
-        QCOMPARE(window.ActiveTabIndex(), 1);
+        QCOMPARE(window.Tabs()->currentIndex(), 1);
         nextAction->trigger();
-        QCOMPARE(window.ActiveTabIndex(), 2);
+        QCOMPARE(window.Tabs()->currentIndex(), 2);
         nextAction->trigger();
         // Wrap-around.
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
 
         // And `Ctrl+Shift+Tab` (previous tab) wraps the other way.
         QAction *prevAction = nullptr;
@@ -1438,17 +1374,17 @@ private slots:
             return;
         }
         prevAction->trigger();
-        QCOMPARE(window.ActiveTabIndex(), 2);
+        QCOMPARE(window.Tabs()->currentIndex(), 2);
     }
 
     static void TestSameSessionActivationIsIdempotent()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/true);
-        QCOMPARE(window.ActiveTabIndex(), 1);
+        window.Tabs()->AddTab();
+        QCOMPARE(window.Tabs()->currentIndex(), 1);
         LogSession *session = window.activeSession();
         // Re-activating the same tab must NOT tear down and rebind.
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         QCOMPARE(window.activeSession(), session);
     }
 
@@ -1460,13 +1396,13 @@ private slots:
         // (since `activeSession()` is a const method returning a
         // non-const pointer) but would encode a false claim.
         TestWindow window; // NOLINT(misc-const-correctness)
-        QVERIFY(window.TabWidgetForTest() != nullptr);
-        const QString cleanLabel = window.TabWidgetForTest()->tabText(0);
+        QVERIFY(window.Tabs() != nullptr);
+        const QString cleanLabel = window.Tabs()->tabText(0);
         QVERIFY(!cleanLabel.contains(QStringLiteral("\u25CF"))); // bullet marker
         // Dirty the session; presentationChanged fans through the
         // ctor-installed subscription which calls RefreshTabChrome.
         window.activeSession()->MarkFiltersDirty();
-        QTRY_VERIFY_WITH_TIMEOUT(window.TabWidgetForTest()->tabText(0).contains(QStringLiteral("\u25CF")), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(0).contains(QStringLiteral("\u25CF")), 60000);
         window.activeSession()->ClearFiltersDirty();
     }
 
@@ -1474,17 +1410,17 @@ private slots:
     {
         TestWindow window;
         LogSession *first = window.activeSession();
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 2);
-        QVERIFY(window.SessionAtTab(1) != nullptr);
-        QVERIFY(window.SessionAtTab(1) != first);
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QVERIFY(window.Tabs()->SessionAt(1) != nullptr);
+        QVERIFY(window.Tabs()->SessionAt(1) != first);
 
         // Close the background tab (index 1).
-        window.CloseTabForTest(1);
-        QCOMPARE(window.TabCount(), 1);
+        window.CloseTab(1);
+        QCOMPARE(window.Tabs()->count(), 1);
         // Active tab is untouched.
         QCOMPARE(window.activeSession(), first);
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
     }
 
     // Closing a background tab must not swap the
@@ -1496,15 +1432,15 @@ private slots:
     {
         TestWindow window;
         LogSession *first = window.activeSession();
-        window.AddNewTabForTest(/*makeActive=*/false);
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 3);
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        window.Tabs()->AddTab(/*select=*/false);
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->count(), 3);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
 
         // Close the middle (background) tab. Active must stay on tab 0.
-        window.CloseTabForTest(1);
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        window.CloseTab(1);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
         QCOMPARE(window.activeSession(), first);
     }
 
@@ -1512,14 +1448,14 @@ private slots:
     {
         TestWindow window;
         LogSession *first = window.activeSession();
-        window.AddNewTabForTest(/*makeActive=*/false);
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 3);
+        window.Tabs()->AddTab(/*select=*/false);
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->count(), 3);
 
         // Close the LAST (background) tab. Active must stay on tab 0.
-        window.CloseTabForTest(2);
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        window.CloseTab(2);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
         QCOMPARE(window.activeSession(), first);
     }
 
@@ -1530,11 +1466,11 @@ private slots:
     {
         TestWindow window; // NOLINT(misc-const-correctness)
         QVERIFY(!window.isWindowModified());
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
 
-        LogSession *background = window.SessionAtTab(1);
+        LogSession *background = window.Tabs()->SessionAt(1);
         QVERIFY(background != nullptr);
         QVERIFY(background != window.activeSession());
 
@@ -1554,23 +1490,23 @@ private slots:
     static void TestBackgroundTabChromeRefreshesOnPresentationChange()
     {
         TestWindow window;
-        QVERIFY(window.TabWidgetForTest() != nullptr);
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.ActiveTabIndex(), 0);
+        QVERIFY(window.Tabs() != nullptr);
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->currentIndex(), 0);
 
-        LogSession *background = window.SessionAtTab(1);
+        LogSession *background = window.Tabs()->SessionAt(1);
         QVERIFY(background != nullptr);
-        const QString cleanLabel = window.TabWidgetForTest()->tabText(1);
+        const QString cleanLabel = window.Tabs()->tabText(1);
         QVERIFY(!cleanLabel.contains(QStringLiteral("\u25CF")));
 
         // Dirty the background session; its own persistent
         // `presentationChanged` connect must fire `RefreshTabChrome`
         // for tab index 1 (not the currently-active tab 0).
         background->MarkFiltersDirty();
-        QTRY_VERIFY_WITH_TIMEOUT(window.TabWidgetForTest()->tabText(1).contains(QStringLiteral("\u25CF")), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(1).contains(QStringLiteral("\u25CF")), 60000);
         // The active tab (0) is NOT dirtied and must not gain the marker.
-        QVERIFY(!window.TabWidgetForTest()->tabText(0).contains(QStringLiteral("\u25CF")));
+        QVERIFY(!window.Tabs()->tabText(0).contains(QStringLiteral("\u25CF")));
 
         background->ClearFiltersDirty();
     }
@@ -1628,17 +1564,17 @@ private slots:
     static void TestClosingMiddleTabDoesNotStompNeighbourLabels()
     {
         TestWindow window;
-        QVERIFY(window.TabWidgetForTest() != nullptr);
-        window.AddNewTabForTest(/*makeActive=*/false); // tab 1
-        window.AddNewTabForTest(/*makeActive=*/false); // tab 2
-        QCOMPARE(window.TabCount(), 3);
+        QVERIFY(window.Tabs() != nullptr);
+        window.Tabs()->AddTab(/*select=*/false); // tab 1
+        window.Tabs()->AddTab(/*select=*/false); // tab 2
+        QCOMPARE(window.Tabs()->count(), 3);
 
         // Give each tab a distinct sentinel label via its session's
         // presentation snapshot. Marking dirty flips the label
         // prefix, which is a stable, observable difference across
         // tabs without any file I/O.
-        const LogSession *middle = window.SessionAtTab(1);
-        LogSession *tail = window.SessionAtTab(2);
+        const LogSession *middle = window.Tabs()->SessionAt(1);
+        LogSession *tail = window.Tabs()->SessionAt(2);
         QVERIFY(middle != nullptr);
         QVERIFY(tail != nullptr);
         if (middle == nullptr || tail == nullptr)
@@ -1647,15 +1583,15 @@ private slots:
         }
         tail->MarkFiltersDirty();
         // Give the presentationChanged fanout a chance to land.
-        QTRY_VERIFY_WITH_TIMEOUT(window.TabWidgetForTest()->tabText(2).contains(QStringLiteral("\u25CF")), 60000);
-        const QString tailLabelBefore = window.TabWidgetForTest()->tabText(2);
+        QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(2).contains(QStringLiteral("\u25CF")), 60000);
+        const QString tailLabelBefore = window.Tabs()->tabText(2);
 
-        window.CloseTabForTest(1);
-        QCOMPARE(window.TabCount(), 2);
+        window.CloseTab(1);
+        QCOMPARE(window.Tabs()->count(), 2);
         // The dirty tail tab shifted into index 1 but its label must
         // still be the dirty label -- not the outgoing middle tab's
         // clean "Untitled".
-        const QString newIndex1Label = window.TabWidgetForTest()->tabText(1);
+        const QString newIndex1Label = window.Tabs()->tabText(1);
         QVERIFY2(
             newIndex1Label.contains(QStringLiteral("\u25CF")),
             "Neighbour tab lost its dirty marker after middle tab close (cancel-before-erase regression)."
@@ -1704,35 +1640,6 @@ private slots:
         }
     }
 
-    // Multi-tab window closure gathers UUIDs from every hosted session.
-    // `RestorableHostedSessionUuids()` is used by
-    // `main.cpp`'s `aboutToQuit` publish step iterates.
-
-    static void TestRestorableHostedSessionUuidsIsPluralForMultiTab()
-    {
-        TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 3);
-        // No sources bound in a bare test window, so restorable
-        // uuids are empty across all tabs. The pin here is
-        // structural: the method exists and iterates
-        // `hostedSessions()`, not `mSession` alone.
-        const QStringList uuids = window.RestorableHostedSessionUuids();
-        QVERIFY2(
-            uuids.size() <= window.TabCount(),
-            "RestorableHostedSessionUuids should cap at TabCount() (empty entries omitted)."
-        );
-        // The single-tab equivalent must not exceed the plural
-        // helper for the ACTIVE tab -- either both empty (bare
-        // window) or singular <= plural (once sources bind).
-        const QString activeUuid = window.activeSession()->RestorableSessionUuid();
-        if (!activeUuid.isEmpty())
-        {
-            QVERIFY(uuids.contains(activeUuid));
-        }
-    }
-
     // Destructive-open paths (stdin, network, log
     // stream, Recent Sessions) must NOT clobber a tab that has
     // content. They route through `EnsureFreshActiveTab`, which
@@ -1743,21 +1650,21 @@ private slots:
     {
         TestWindow window;
         // Fresh window: single Untitled tab, no source, no rows.
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
         const LogSession *originalSession = window.activeSession();
         QVERIFY(originalSession != nullptr);
 
-        window.EnsureFreshActiveTab();
+        window.Opener()->SelectEmptyTab();
 
         // No new tab created; the empty tab was reused.
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession(), originalSession);
     }
 
     static void TestEnsureFreshActiveTabAddsTabWhenActiveHasSource()
     {
         TestWindow window;
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
         LogSession *originalSession = window.activeSession();
         QVERIFY(originalSession != nullptr);
 
@@ -1769,14 +1676,14 @@ private slots:
         src.locators = {{.path = std::string{"/tmp/pretend.log"}, .key = std::string{"/tmp/pretend.log"}}};
         originalSession->SetCurrentSource(src);
 
-        window.EnsureFreshActiveTab();
+        window.Opener()->SelectEmptyTab();
 
-        QCOMPARE(window.TabCount(), 2);
+        QCOMPARE(window.Tabs()->count(), 2);
         // Newly-added tab is the active one.
         QVERIFY(window.activeSession() != originalSession);
         // Original tab (index 0) is preserved with its bound source.
-        QCOMPARE(window.SessionAtTab(0), originalSession);
-        QVERIFY(window.SessionAtTab(0)->CurrentSource().has_value());
+        QCOMPARE(window.Tabs()->SessionAt(0), originalSession);
+        QVERIFY(window.Tabs()->SessionAt(0)->CurrentSource().has_value());
     }
 
     // Two independent static sessions share no mutable state:
@@ -1787,10 +1694,10 @@ private slots:
     static void TestTwoStaticTabsHaveIndependentSourceState()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 2);
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->count(), 2);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr);
         QVERIFY(sessionB != nullptr);
         if (sessionA == nullptr || sessionB == nullptr)
@@ -1825,9 +1732,9 @@ private slots:
     static void TestTwoStaticTabsHaveIndependentDirtyState()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        window.Tabs()->AddTab(/*select=*/false);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr);
         QVERIFY(sessionB != nullptr);
         if (sessionA == nullptr || sessionB == nullptr)
@@ -1851,9 +1758,9 @@ private slots:
     static void TestTwoStaticTabsHaveIndependentSimpleLeaves()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        window.Tabs()->AddTab(/*select=*/false);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr);
         QVERIFY(sessionB != nullptr);
         if (sessionA == nullptr || sessionB == nullptr)
@@ -1877,9 +1784,9 @@ private slots:
     static void TestTwoStaticTabsHaveIndependentModels()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        const LogSession *sessionA = window.SessionAtTab(0);
-        const LogSession *sessionB = window.SessionAtTab(1);
+        window.Tabs()->AddTab(/*select=*/false);
+        const LogSession *sessionA = window.Tabs()->SessionAt(0);
+        const LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr);
         QVERIFY(sessionB != nullptr);
         if (sessionA == nullptr || sessionB == nullptr)
@@ -1908,11 +1815,11 @@ private slots:
         const QString second = WriteGzipJsonl(temp.filePath(QStringLiteral("b.jsonl.gz")), 2000);
 
         TestWindow window;
-        window.OpenFilesForTest({first}, MainWindow::OpenMode::Append);
-        window.AddNewTabForTest(/*makeActive=*/true);
-        window.OpenFilesForTest({second}, MainWindow::OpenMode::Append);
-        const LogSession *sessionA = window.SessionAtTab(0);
-        const LogSession *sessionB = window.SessionAtTab(1);
+        window.Opener()->Open({first}, SessionOpener::Mode::Append);
+        window.Tabs()->AddTab();
+        window.Opener()->Open({second}, SessionOpener::Mode::Append);
+        const LogSession *sessionA = window.Tabs()->SessionAt(0);
+        const LogSession *sessionB = window.Tabs()->SessionAt(1);
         QCOMPARE(sessionA->Loader()->OpeningPath(), first);
         QCOMPARE(sessionB->Loader()->OpeningPath(), second);
 
@@ -1943,9 +1850,9 @@ private slots:
         {
             return;
         }
-        window.OpenLogStreamForTest(path);
+        window.activeSession()->Loader()->OpenLiveTail(path);
         QTRY_VERIFY_WITH_TIMEOUT(model->IsStreamingActive() && model->rowCount() == 5, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(window.TabWidgetForTest()->tabText(0).contains(QStringLiteral("Ingesting")), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(0).contains(QStringLiteral("Ingesting")), 60000);
         QVERIFY2(!window.activeSession()->HasUnsavedChanges(), "opening a stream is not an unsaved change");
 
         auto *pauseStream = window.findChild<QAction *>(QStringLiteral("actionPauseStream"));
@@ -1955,10 +1862,10 @@ private slots:
             return;
         }
         pauseStream->setChecked(true);
-        QVERIFY(window.TabWidgetForTest()->tabText(0).contains(QStringLiteral("Paused")));
+        QVERIFY(window.Tabs()->tabText(0).contains(QStringLiteral("Paused")));
 
         pauseStream->setChecked(false);
-        QVERIFY(window.TabWidgetForTest()->tabText(0).contains(QStringLiteral("Ingesting")));
+        QVERIFY(window.Tabs()->tabText(0).contains(QStringLiteral("Ingesting")));
 
         // Stopping while paused ends the pause too.
         pauseStream->setChecked(true);
@@ -1971,17 +1878,17 @@ private slots:
         stopStream->trigger();
         QTRY_VERIFY_WITH_TIMEOUT(!model->IsStreamingActive(), 60000);
         QCoreApplication::processEvents();
-        QVERIFY(!window.TabWidgetForTest()->tabText(0).contains(QStringLiteral("Paused")));
-        QVERIFY(!window.TabWidgetForTest()->tabText(0).contains(QStringLiteral("Ingesting")));
+        QVERIFY(!window.Tabs()->tabText(0).contains(QStringLiteral("Paused")));
+        QVERIFY(!window.Tabs()->tabText(0).contains(QStringLiteral("Ingesting")));
         QCOMPARE(model->rowCount(), 5);
     }
 
     static void TestStaticAndLiveTailTabsHaveIndependentModeAndLabel()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        LogSession *staticSession = window.SessionAtTab(0);
-        LogSession *liveSession = window.SessionAtTab(1);
+        window.Tabs()->AddTab(/*select=*/false);
+        LogSession *staticSession = window.Tabs()->SessionAt(0);
+        LogSession *liveSession = window.Tabs()->SessionAt(1);
         QVERIFY(staticSession != nullptr);
         QVERIFY(liveSession != nullptr);
         if (staticSession == nullptr || liveSession == nullptr)
@@ -2012,9 +1919,9 @@ private slots:
     static void TestSourceWaitingLatchIsPerTab()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        window.Tabs()->AddTab(/*select=*/false);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr);
         QVERIFY(sessionB != nullptr);
         if (sessionA == nullptr || sessionB == nullptr)
@@ -2038,9 +1945,9 @@ private slots:
     static void TestTwoLiveTailTabsHaveIndependentIngestState()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        LogSession *tailA = window.SessionAtTab(0);
-        LogSession *tailB = window.SessionAtTab(1);
+        window.Tabs()->AddTab(/*select=*/false);
+        LogSession *tailA = window.Tabs()->SessionAt(0);
+        LogSession *tailB = window.Tabs()->SessionAt(1);
         QVERIFY(tailA != nullptr);
         QVERIFY(tailB != nullptr);
         if (tailA == nullptr || tailB == nullptr)
@@ -2080,10 +1987,10 @@ private slots:
     static void TestBackgroundStreamingFinishedSettlesOriginMode()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/true);
-        QCOMPARE(window.TabCount(), 2);
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        window.Tabs()->AddTab();
+        QCOMPARE(window.Tabs()->count(), 2);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr);
         QVERIFY(sessionB != nullptr);
         if (sessionA == nullptr || sessionB == nullptr)
@@ -2125,10 +2032,10 @@ private slots:
         const QString second = WriteJsonlFixture(temp.filePath(QStringLiteral("b.jsonl")), 7);
 
         TestWindow window;
-        window.OpenFilesForTest({first, second}, MainWindow::OpenMode::Append);
-        window.AddNewTabForTest(/*makeActive=*/true);
-        const LogSession *sessionA = window.SessionAtTab(0);
-        const LogSession *sessionB = window.SessionAtTab(1);
+        window.Opener()->Open({first, second}, SessionOpener::Mode::Append);
+        window.Tabs()->AddTab();
+        const LogSession *sessionA = window.Tabs()->SessionAt(0);
+        const LogSession *sessionB = window.Tabs()->SessionAt(1);
         QCOMPARE(window.activeSession(), sessionB);
 
         QTRY_COMPARE_WITH_TIMEOUT(sessionA->Model()->rowCount(), 12, 60000);
@@ -2149,19 +2056,18 @@ private slots:
         const QString second = WriteJsonlFixture(temp.filePath(QStringLiteral("b.jsonl")), 7);
 
         TestWindow window;
-        window.OpenFilesForTest({first, second}, MainWindow::OpenMode::Append);
-        window.AddNewTabForTest(/*makeActive=*/true);
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
-        const LogSessionView *viewB = window.ViewAtTab(1);
+        window.Opener()->Open({first, second}, SessionOpener::Mode::Append);
+        window.Tabs()->AddTab();
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
+        const LogSessionView *viewB = window.Tabs()->ViewAt(1);
         const bool viewBEnabled = viewB->IsContentEnabled();
         QCOMPARE(sessionA->Loader()->WaitingFiles(), QStringList({first, second}));
-        const SessionInstanceId idA = sessionA->InstanceId();
         const QSignalSpy started(sessionA->Loader(), &SessionLoader::loadingStarted);
 
-        window.CloseTabForTest(0);
-        QCOMPARE(window.TabCount(), 1);
-        QCOMPARE(window.HostedSession(idA), nullptr);
+        window.CloseTab(0);
+        QCOMPARE(window.Tabs()->count(), 1);
+        QCOMPARE(window.Tabs()->IndexOf(sessionA), -1);
         QCOMPARE(window.activeSession(), sessionB);
         QVERIFY(!sessionA->Loader()->IsOpeningFile());
         QVERIFY(sessionA->Loader()->WaitingFiles().isEmpty());
@@ -2243,8 +2149,8 @@ private slots:
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
         session->SetCurrentSource(fileSource);
-        window.RenameTabForTest(0, QStringLiteral("Incident 42"));
-        QCOMPARE(window.TabWidgetForTest()->tabText(0), QStringLiteral("Incident 42"));
+        window.Tabs()->SessionAt(0)->SetCustomTabLabel(QStringLiteral("Incident 42"));
+        QCOMPARE(window.Tabs()->tabText(0), QStringLiteral("Incident 42"));
         QCOMPARE(session->CustomTabLabel(), QStringLiteral("Incident 42"));
 
         const auto captured = window.CaptureWorkspaceWindow();
@@ -2252,9 +2158,9 @@ private slots:
         QCOMPARE(captured.tabs.front().customLabel, QStringLiteral("Incident 42"));
         QCOMPARE(captured.tabs.front().label, QStringLiteral("Incident 42"));
 
-        window.RenameTabForTest(0, QString{});
+        window.Tabs()->SessionAt(0)->SetCustomTabLabel(QString{});
         QCOMPARE(session->CustomTabLabel(), QString{});
-        QCOMPARE(window.TabWidgetForTest()->tabText(0), QStringLiteral("app.log"));
+        QCOMPARE(window.Tabs()->tabText(0), QStringLiteral("app.log"));
     }
 
     static void TestWorkspaceRestoreAppliesCustomTabLabel()
@@ -2268,8 +2174,8 @@ private slots:
 
         TestWindow restored;
         restored.ApplyWorkspaceWindow(snapshot, /*generation=*/0);
-        QCOMPARE(restored.TabCount(), 1);
-        QCOMPARE(restored.TabWidgetForTest()->tabText(0), QStringLiteral("Incident 42"));
+        QCOMPARE(restored.Tabs()->count(), 1);
+        QCOMPARE(restored.Tabs()->tabText(0), QStringLiteral("Incident 42"));
         QVERIFY(restored.activeSession() != nullptr);
         QCOMPARE(restored.activeSession()->CustomTabLabel(), QStringLiteral("Incident 42"));
     }
@@ -2277,19 +2183,19 @@ private slots:
     static void TestNewSessionClearsCustomTabLabel()
     {
         TestWindow window;
-        window.RenameTabForTest(0, QStringLiteral("Keep this"));
-        QCOMPARE(window.TabWidgetForTest()->tabText(0), QStringLiteral("Keep this"));
-        window.NewSessionForTest();
+        window.Tabs()->SessionAt(0)->SetCustomTabLabel(QStringLiteral("Keep this"));
+        QCOMPARE(window.Tabs()->tabText(0), QStringLiteral("Keep this"));
+        window.Trigger("actionNewSession");
         QVERIFY(window.activeSession() != nullptr);
         QVERIFY(window.activeSession()->CustomTabLabel().isEmpty());
-        QVERIFY(window.TabWidgetForTest()->tabText(0).startsWith(QStringLiteral("Untitled")));
+        QVERIFY(window.Tabs()->tabText(0).startsWith(QStringLiteral("Untitled")));
     }
 
     static void TestTabBarF2StartsInlineRename()
     {
         TestWindow window;
-        QVERIFY(window.TabWidgetForTest() != nullptr);
-        QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        QVERIFY(window.Tabs() != nullptr);
+        QTabBar *bar = window.Tabs()->tabBar();
         QVERIFY(bar != nullptr);
         bar->setFocus(Qt::OtherFocusReason);
 
@@ -2297,14 +2203,14 @@ private slots:
         QApplication::sendEvent(bar, &overrideEvent);
         QVERIFY2(overrideEvent.isAccepted(), "F2 on the tab strip must shadow jump-to-next-anchor");
 
-        window.StartTabRenameForTest(0);
+        window.Tabs()->StartRename(0);
         auto *editor = bar->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
         QVERIFY(editor != nullptr);
         QCOMPARE(editor->text(), QStringLiteral("Untitled"));
         editor->setText(QStringLiteral("Renamed"));
         QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
         QApplication::sendEvent(editor, &enter);
-        QTRY_COMPARE(window.TabWidgetForTest()->tabText(0), QStringLiteral("Renamed"));
+        QTRY_COMPARE(window.Tabs()->tabText(0), QStringLiteral("Renamed"));
         QVERIFY(window.activeSession() != nullptr);
         QCOMPARE(window.activeSession()->CustomTabLabel(), QStringLiteral("Renamed"));
     }
@@ -2315,12 +2221,12 @@ private slots:
     static void TestSavingForRestartPreservesActiveTabIndex()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 3);
+        window.Tabs()->AddTab(/*select=*/false);
+        window.Tabs()->AddTab(/*select=*/false);
+        QCOMPARE(window.Tabs()->count(), 3);
 
-        window.ActivateTabForTest(1);
-        QCOMPARE(window.TabWidgetForTest()->currentIndex(), 1);
+        window.Tabs()->setCurrentIndex(1);
+        QCOMPARE(window.Tabs()->currentIndex(), 1);
 
         auto *histogram = window.findChild<HistogramDock *>();
         auto *findDock = window.findChild<FindDock *>();
@@ -2329,10 +2235,10 @@ private slots:
         LogSession *const boundFind = findDock->BoundSession();
         LogSession *const active = window.activeSession();
 
-        QSignalSpy tabChanged(window.TabWidgetForTest(), &QTabWidget::currentChanged);
-        window.SaveSessionsForRestart();
+        QSignalSpy tabChanged(window.Tabs(), &QTabWidget::currentChanged);
+        window.Archive()->SaveForRestart();
 
-        QCOMPARE(window.TabWidgetForTest()->currentIndex(), 1);
+        QCOMPARE(window.Tabs()->currentIndex(), 1);
         QCOMPARE(tabChanged.count(), 0);
         QCOMPARE(window.activeSession(), active);
         QCOMPARE(histogram->BoundSession(), boundHistogram);
@@ -2351,7 +2257,7 @@ private slots:
         LoadFileIntoActiveTab(window, pathA);
         AddContainsFilter(window, QStringLiteral("1"));
 
-        LogSession *sessionA = window.SessionAtTab(0);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr && sessionA->Model() != nullptr && sessionA->FilterProxy() != nullptr);
         const int rowsA = sessionA->Model()->rowCount();
         const int filteredA = sessionA->FilterProxy()->rowCount();
@@ -2360,11 +2266,11 @@ private slots:
         QVERIFY(!sessionA->SimpleLeaves().empty());
         QVERIFY(filteredA < rowsA);
 
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
         AddContainsFilter(window, QStringLiteral("2"));
 
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionB != nullptr && sessionB->Model() != nullptr && sessionB->FilterProxy() != nullptr);
         const int rowsB = sessionB->Model()->rowCount();
         const int filteredB = sessionB->FilterProxy()->rowCount();
@@ -2380,9 +2286,9 @@ private slots:
         QSignalSpy layoutA(sessionA->FilterProxy(), &QAbstractItemModel::layoutAboutToBeChanged);
         QSignalSpy layoutB(sessionB->FilterProxy(), &QAbstractItemModel::layoutAboutToBeChanged);
 
-        window.ActivateTabForTest(0);
-        window.ActivateTabForTest(1);
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
+        window.Tabs()->setCurrentIndex(1);
+        window.Tabs()->setCurrentIndex(0);
 
         QCOMPARE(resetA.count(), 0);
         QCOMPARE(resetB.count(), 0);
@@ -2408,7 +2314,7 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
 
         auto *histogram = window.findChild<HistogramDock *>();
@@ -2417,43 +2323,14 @@ private slots:
         QVERIFY(!histogram->isVisible());
 
         QSignalSpy bucketsChanged(histogram->Model(), &HistogramModel::bucketsChanged);
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         QVERIFY(histogram->Model()->IsDeferredBindPending());
         QCOMPARE(bucketsChanged.count(), 0);
 
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         QVERIFY(histogram->Model()->IsDeferredBindPending());
         QCOMPARE(bucketsChanged.count(), 0);
-        QCOMPARE(histogram->BoundSession(), window.SessionAtTab(1));
-    }
-
-    // `RestorableActiveSessionUuid` returns one UUID per window,
-    // while `RestorableHostedSessionUuids` returns per-tab UUIDs.
-
-    static void TestRestorableActiveSessionUuidIsSingleValued()
-    {
-        TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 3);
-
-        // Give every tab a UUID so the active-only and all-hosted
-        // accessors have observably different results.
-        for (int i = 0; i < window.TabCount(); ++i)
-        {
-            LogSession *session = window.SessionAtTab(i);
-            QVERIFY(session != nullptr);
-            if (session != nullptr)
-            {
-                session->SetAutoSaveUuid(QStringLiteral("uuid-tab-%1").arg(i));
-            }
-        }
-
-        window.ActivateTabForTest(1);
-        QCOMPARE(window.activeSession()->RestorableSessionUuid(), QStringLiteral("uuid-tab-1"));
-
-        // The grouped workspace record uses every hosted tab's UUID.
-        QCOMPARE(window.RestorableHostedSessionUuids().size(), 3);
+        QCOMPARE(histogram->BoundSession(), window.Tabs()->SessionAt(1));
     }
 
     static void TestExportingTabKeepsOwnershipAfterSwitch()
@@ -2467,22 +2344,22 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
 
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr && sessionB != nullptr);
-        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(0));
-        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(1));
+        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.Tabs()->widget(0));
+        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.Tabs()->widget(1));
         QVERIFY(viewA != nullptr && viewB != nullptr);
 
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("a.slvbundle")));
         QVERIFY(sessionA->Exporter()->IsRunning());
         QVERIFY(!viewA->IsContentEnabled());
 
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         QCOMPARE(window.activeSession(), sessionB);
         QVERIFY(viewB->IsContentEnabled());
         QVERIFY(sessionA->Exporter()->IsRunning());
@@ -2506,19 +2383,19 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
 
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr && sessionB != nullptr);
-        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(0));
-        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(1));
+        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.Tabs()->widget(0));
+        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.Tabs()->widget(1));
         QVERIFY(viewA != nullptr && viewB != nullptr);
 
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("a.slvbundle")));
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("b.slvbundle")));
 
         QVERIFY(sessionA->Exporter()->IsRunning() || sessionB->Exporter()->IsRunning());
@@ -2554,19 +2431,19 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
 
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr && sessionB != nullptr);
-        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(0));
-        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(1));
+        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.Tabs()->widget(0));
+        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.Tabs()->widget(1));
         QVERIFY(viewA != nullptr && viewB != nullptr);
 
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("a.slvbundle")));
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("b.slvbundle")));
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning(), 60000);
@@ -2590,19 +2467,19 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
 
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr && sessionB != nullptr);
-        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(0));
-        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(1));
+        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.Tabs()->widget(0));
+        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.Tabs()->widget(1));
         QVERIFY(viewA != nullptr && viewB != nullptr);
 
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("a.slvbundle")));
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("b.slvbundle")));
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionB->Exporter()->IsRunning(), 60000);
@@ -2625,18 +2502,18 @@ private slots:
         QVERIFY(!pathB.isEmpty());
 
         TestWindow window;
-        window.OpenFilesForTest({pathA}, MainWindow::OpenMode::Replace);
-        LogSession *sessionA = window.SessionAtTab(0);
+        window.Opener()->Open({pathA}, SessionOpener::Mode::Replace);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
         QVERIFY(sessionA->Loader()->IsOpeningFile());
-        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(0));
+        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.Tabs()->widget(0));
         QVERIFY(viewA != nullptr);
         QVERIFY(!viewA->IsContentEnabled());
 
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
-        LogSession *sessionB = window.SessionAtTab(1);
-        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(1));
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
+        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.Tabs()->widget(1));
         QVERIFY(sessionB != nullptr && viewB != nullptr);
         QCOMPARE(window.activeSession(), sessionB);
         QVERIFY(viewB->IsContentEnabled());
@@ -2659,12 +2536,12 @@ private slots:
         QVERIFY(!path.isEmpty());
 
         TestWindow window;
-        window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
+        window.Opener()->Open({path}, SessionOpener::Mode::Replace);
         LogSession *session = window.activeSession();
         QVERIFY(session != nullptr);
         QVERIFY(session->Loader()->IsOpeningFile());
 
-        window.NewSessionForTest();
+        window.Trigger("actionNewSession");
         QVERIFY(!session->Loader()->IsOpeningFile());
         QVERIFY(session->Model() != nullptr);
         QCOMPARE(session->Model()->rowCount(), 0);
@@ -2682,15 +2559,15 @@ private slots:
         QVERIFY(!pathB.isEmpty());
 
         TestWindow window;
-        window.OpenFilesForTest({pathA}, MainWindow::OpenMode::Replace);
-        window.AddNewTabForTest(/*makeActive=*/true);
-        window.OpenFilesForTest({pathB}, MainWindow::OpenMode::Replace);
+        window.Opener()->Open({pathA}, SessionOpener::Mode::Replace);
+        window.Tabs()->AddTab();
+        window.Opener()->Open({pathB}, SessionOpener::Mode::Replace);
 
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr && sessionB != nullptr);
-        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(0));
-        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(1));
+        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.Tabs()->widget(0));
+        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.Tabs()->widget(1));
         QVERIFY(viewA != nullptr && viewB != nullptr);
 
         QVERIFY(sessionA->Loader()->IsOpeningFile() || sessionB->Loader()->IsOpeningFile());
@@ -2718,12 +2595,12 @@ private slots:
         QVERIFY(!pathB.isEmpty());
 
         TestWindow window;
-        window.OpenFilesForTest({pathA}, MainWindow::OpenMode::Replace);
-        window.AddNewTabForTest(/*makeActive=*/true);
-        window.OpenFilesForTest({pathB}, MainWindow::OpenMode::Replace);
+        window.Opener()->Open({pathA}, SessionOpener::Mode::Replace);
+        window.Tabs()->AddTab();
+        window.Opener()->Open({pathB}, SessionOpener::Mode::Replace);
 
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr && sessionB != nullptr);
         LogModel *modelA = sessionA->Model();
         LogModel *modelB = sessionB->Model();
@@ -2746,12 +2623,12 @@ private slots:
         QVERIFY(!activePath.isEmpty());
 
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, activePath);
         AddContainsFilter(window, QStringLiteral("active-tab-only"));
 
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr && sessionB != nullptr);
         QCOMPARE(window.activeSession(), sessionB);
 
@@ -2779,15 +2656,12 @@ private slots:
         const QString statusText = window.statusBar()->currentMessage();
         const QString title = window.windowTitle();
 
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         LogModel *originModel = sessionA->Model();
         QVERIFY(originModel != nullptr);
         const QSignalSpy originFinished(originModel, &LogModel::streamingFinished);
-        QCOMPARE(
-            window.OpenMixedFilesForTest({bundlePath}, MainWindow::OpenMode::Replace),
-            MainWindow::MixedInputDispatch::QueuedLogsOnly
-        );
-        window.ActivateTabForTest(1);
+        QCOMPARE(window.Opener()->Open({bundlePath}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedLogs);
+        window.Tabs()->setCurrentIndex(1);
         QCOMPARE(window.activeSession(), sessionB);
 
         QTRY_VERIFY_WITH_TIMEOUT(originFinished.count() >= 1, 60000);
@@ -2842,22 +2716,22 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
         AddContainsFilter(window, QStringLiteral("active-tab-only"));
 
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionA != nullptr && sessionB != nullptr);
         QCOMPARE(window.activeSession(), sessionB);
 
         const QStringList activeFilterTitles = FilterMenuTitles(window);
         const QString statusText = window.statusBar()->currentMessage();
 
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("a.slvbundle")));
         QVERIFY(sessionA->Exporter()->IsRunning());
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         QCOMPARE(window.activeSession(), sessionB);
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning(), 60000);
 
@@ -2887,12 +2761,12 @@ private slots:
         QVERIFY(!pathB.isEmpty());
 
         TestWindow window;
-        window.OpenFilesForTest({gzipPath}, MainWindow::OpenMode::Replace);
-        LogSession *sessionA = window.SessionAtTab(0);
+        window.Opener()->Open({gzipPath}, SessionOpener::Mode::Replace);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionB != nullptr);
         QCOMPARE(window.activeSession(), sessionB);
 
@@ -2916,13 +2790,13 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        LogSession *sessionA = window.SessionAtTab(0);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionB != nullptr);
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         QCOMPARE(window.activeSession(), sessionA);
         sessionA->ClearFiltersDirty();
         sessionB->ClearFiltersDirty();
@@ -2939,9 +2813,9 @@ private slots:
         QVERIFY(!sessionA->IsFiltersDirty());
         QVERIFY(!sessionA->HasDirtyHighlightEditorDraft());
 
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         QCOMPARE(window.activeSession(), sessionB);
-        QCOMPARE(window.TabCount(), 2);
+        QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.findChild<HighlightRulesEditor *>(), editor);
         QVERIFY(sessionA->HasDirtyHighlightEditorDraft());
         QVERIFY(!sessionA->IsFiltersDirty());
@@ -2953,7 +2827,7 @@ private slots:
         QVERIFY(!editor->IsDirty());
         QCOMPARE(editor->CaptureDraft().localRules, committedB);
 
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         QCOMPARE(window.activeSession(), sessionA);
         QCOMPARE(window.findChild<HighlightRulesEditor *>(), editor);
         QVERIFY(editor->IsDirty());
@@ -2973,10 +2847,10 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        window.AddNewTabForTest(/*makeActive=*/false);
-        LogSession *sessionA = window.SessionAtTab(0);
+        window.Tabs()->AddTab(/*select=*/false);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         sessionA->ClearFiltersDirty();
 
         window.findChild<HighlightRulesDialog *>()->Open();
@@ -2987,9 +2861,9 @@ private slots:
         QVERIFY(!sessionA->HasDirtyHighlightEditorDraft());
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        window.CloseTabForTest(0);
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.SessionAtTab(0), sessionA);
+        window.CloseTab(0);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->SessionAt(0), sessionA);
         QVERIFY(sessionA->HasDirtyHighlightEditorDraft());
         QCOMPARE(sessionA->CloseDecision(), SessionCloseDecision::Prompt);
     }
@@ -3005,13 +2879,13 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        LogSession *sessionA = window.SessionAtTab(0);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionB != nullptr);
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
 
         const std::vector<bool> visibilityB = ColumnVisibility(*sessionB);
         window.findChild<ColumnMenus *>()->ShowManager();
@@ -3025,7 +2899,7 @@ private slots:
         QVERIFY(!diagnosticsDialog.isNull());
         QVERIFY(diagnosticsDialog->isVisible());
 
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         QCOMPARE(window.activeSession(), sessionB);
         QVERIFY(!columnsDialog->isVisible());
         QVERIFY(!diagnosticsDialog->isVisible());
@@ -3045,13 +2919,13 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        LogSession *sessionA = window.SessionAtTab(0);
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionB != nullptr);
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
 
         window.findChild<ColumnMenus *>()->ShowManager();
         QPointer<ColumnsManagerDialog> dialog = window.findChild<ColumnsManagerDialog *>();
@@ -3061,7 +2935,7 @@ private slots:
         QVERIFY(!visibilityA.empty());
         QVERIFY(!visibilityB.empty());
 
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         QCOMPARE(window.activeSession(), sessionB);
         QVERIFY(!dialog.isNull());
         auto *table = dialog->findChild<QTableWidget *>();
@@ -3087,11 +2961,11 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
-        LogSession *sessionB = window.SessionAtTab(1);
+        LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionB != nullptr);
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
 
         window.findChild<ColumnMenus *>()->ShowManager();
         QPointer<ColumnsManagerDialog> columnsDialog = window.findChild<ColumnsManagerDialog *>();
@@ -3102,8 +2976,8 @@ private slots:
         QVERIFY(!diagnosticsDialog.isNull());
 
         const std::vector<bool> visibilityB = ColumnVisibility(*sessionB);
-        window.CloseTabForTest(0);
-        QCOMPARE(window.TabCount(), 1);
+        window.CloseTab(0);
+        QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession(), sessionB);
 
         if (!columnsDialog.isNull())
@@ -3135,13 +3009,13 @@ private slots:
         session->MarkFiltersDirty();
         session->SetStreamingErrorCount(3);
 
-        const QString tabText = window.TabWidgetForTest()->tabText(0);
+        const QString tabText = window.Tabs()->tabText(0);
         QVERIFY(tabText.contains(QStringLiteral("application.log")));
         QVERIFY(tabText.contains(QStringLiteral("Ingesting")));
         QVERIFY(tabText.contains(QStringLiteral("\u25CF")));
         QVERIFY(tabText.contains(QLatin1Char('!')));
 
-        const QString tooltip = window.TabWidgetForTest()->tabToolTip(0);
+        const QString tooltip = window.Tabs()->tabToolTip(0);
         QVERIFY(tooltip.contains(QStringLiteral("C:/very/long/path/to/application.log")));
         QVERIFY(tooltip.contains(QStringLiteral("Ingesting")));
         QVERIFY(tooltip.contains(QStringLiteral("Unsaved changes")));
@@ -3151,14 +3025,14 @@ private slots:
     static void TestTabDragReorderMovesHostedSessions()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        LogSession *first = window.SessionAtTab(0);
-        LogSession *second = window.SessionAtTab(1);
+        window.Tabs()->AddTab(/*select=*/false);
+        LogSession *first = window.Tabs()->SessionAt(0);
+        LogSession *second = window.Tabs()->SessionAt(1);
         QVERIFY(first != nullptr && second != nullptr);
-        window.TabWidgetForTest()->tabBar()->moveTab(0, 1);
-        QCOMPARE(window.SessionAtTab(0), second);
-        QCOMPARE(window.SessionAtTab(1), first);
-        QCOMPARE(window.TabCount(), 2);
+        window.Tabs()->tabBar()->moveTab(0, 1);
+        QCOMPARE(window.Tabs()->SessionAt(0), second);
+        QCOMPARE(window.Tabs()->SessionAt(1), first);
+        QCOMPARE(window.Tabs()->count(), 2);
     }
 
     static void TestFileDropAppendAndReplace()
@@ -3173,7 +3047,7 @@ private slots:
         QVERIFY(window.acceptDrops());
 
         auto dropFiles = [&window](const QString &path, Qt::KeyboardModifiers modifiers) {
-            window.DropFilesForTest({path}, modifiers);
+            window.Drop({path}, modifiers);
         };
 
         LogModel *model = window.activeSession()->Model();
@@ -3208,17 +3082,17 @@ private slots:
         LogSession *busy = window.activeSession();
         QVERIFY(busy != nullptr);
 
-        window.EnsureFreshActiveTab();
-        QCOMPARE(window.TabCount(), 2);
+        window.Opener()->SelectEmptyTab();
+        QCOMPARE(window.Tabs()->count(), 2);
         QVERIFY(window.activeSession() != busy);
 
         LogModel *model = window.activeSession()->Model();
         QVERIFY(model != nullptr);
         QSignalSpy spy(model, &LogModel::streamingFinished);
-        window.OpenFilesForCli({pathB});
+        window.Opener()->OpenFromOutside({pathB});
         QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 60000);
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.SessionAtTab(0), busy);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->SessionAt(0), busy);
         QCOMPARE(model->rowCount(), 7);
     }
 
@@ -3232,21 +3106,21 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, pathA);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, pathB);
 
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(0));
+        LogSession *sessionA = window.Tabs()->SessionAt(0);
+        LogSessionView *viewA = qobject_cast<LogSessionView *>(window.Tabs()->widget(0));
         QVERIFY(sessionA != nullptr && viewA != nullptr);
 
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("cancel-a.slvbundle")));
         QVERIFY(sessionA->Exporter()->IsRunning());
         QVERIFY(viewA->IsOperationProgressVisible());
         QVERIFY(viewA->ProgressCancelButton() != nullptr);
         QVERIFY(viewA->ProgressCancelButton()->isEnabled());
 
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         QVERIFY(sessionA->Exporter()->IsRunning());
         QVERIFY(viewA->IsOperationProgressVisible());
         QVERIFY(viewA->ProgressCancelButton()->isEnabled());
@@ -3274,30 +3148,30 @@ private slots:
         TestWindow source(nullptr, &manager);
         LoadFileIntoActiveTab(source, filePath);
 
-        source.AddNewTabForTest(/*makeActive=*/true);
+        source.Tabs()->AddTab();
         LogSession *configOnly = source.activeSession();
         QVERIFY(configOnly != nullptr);
         configOnly->SetAutoSaveUuid(QUuid::createUuid().toString(QUuid::WithoutBraces));
 
-        source.AddNewTabForTest(/*makeActive=*/true);
+        source.Tabs()->AddTab();
         LoadFileIntoActiveTab(source, tailPath);
-        source.SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
+        source.activeSession()->SetMode(LogSession::Mode::LiveTail);
         source.activeSession()->DetachAutoSaveUuid();
 
-        source.AddNewTabForTest(/*makeActive=*/true);
+        source.Tabs()->AddTab();
         loglib::SourceDescriptor network;
         network.kind = loglib::SourceDescriptor::Kind::NetworkStream;
         network.locators = {{.path = std::string{"tcp://127.0.0.1:5514"}, .key = std::string{"tcp://127.0.0.1:5514"}}};
         source.activeSession()->SetCurrentSource(network);
 
-        source.AddNewTabForTest(/*makeActive=*/true);
+        source.Tabs()->AddTab();
         loglib::SourceDescriptor stdinSource;
         stdinSource.kind = loglib::SourceDescriptor::Kind::Stdin;
         stdinSource.locators = {{.path = std::string{"<stdin>"}, .key = std::string{"<stdin>"}}};
         source.activeSession()->SetCurrentSource(stdinSource);
 
-        source.ActivateTabForTest(0);
-        source.SaveSessionsForRestart();
+        source.Tabs()->setCurrentIndex(0);
+        source.Archive()->SaveForRestart();
         logapp::persistence::WorkspaceWindow captured = source.CaptureWorkspaceWindow();
         QCOMPARE(captured.tabs.size(), std::size_t{5});
         QCOMPARE(captured.tabs[0].sourceMode, SessionSourceMode::File);
@@ -3308,7 +3182,7 @@ private slots:
 
         TestWindow peer(nullptr, &manager);
         LoadFileIntoActiveTab(peer, peerPath);
-        peer.SaveSessionsForRestart();
+        peer.Archive()->SaveForRestart();
         logapp::persistence::WorkspaceWindow capturedPeer = peer.CaptureWorkspaceWindow();
         QCOMPARE(capturedPeer.tabs.size(), std::size_t{1});
         QCOMPARE(capturedPeer.tabs[0].sourceMode, SessionSourceMode::File);
@@ -3340,43 +3214,43 @@ private slots:
 
         TestWindow restored(nullptr, &manager);
         restored.ApplyWorkspaceWindow(published.windows[0], published.generation);
-        QCOMPARE(restored.TabCount(), 6);
-        QCOMPARE(restored.TabWidgetForTest()->currentIndex(), 0);
+        QCOMPARE(restored.Tabs()->count(), 6);
+        QCOMPARE(restored.Tabs()->currentIndex(), 0);
 
-        LogSession *restoredFile = restored.SessionAtTab(0);
+        LogSession *restoredFile = restored.Tabs()->SessionAt(0);
         QVERIFY(restoredFile != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(restoredFile->Model() != nullptr && restoredFile->Model()->rowCount() > 0, 60000);
         QVERIFY(!restoredFile->IsLiveTailSession());
 
-        LogSession *restoredConfig = restored.SessionAtTab(1);
+        LogSession *restoredConfig = restored.Tabs()->SessionAt(1);
         QVERIFY(restoredConfig != nullptr);
         QVERIFY(!restoredConfig->CurrentSource().has_value());
         QVERIFY(!restoredConfig->AutoSaveUuid().isEmpty());
 
-        LogSession *restoredTail = restored.SessionAtTab(2);
+        LogSession *restoredTail = restored.Tabs()->SessionAt(2);
         QVERIFY(restoredTail != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(restoredTail->Model() != nullptr && restoredTail->Model()->rowCount() > 0, 60000);
         QVERIFY(restoredTail->IsLiveTailSession());
         QVERIFY(restoredTail->CurrentSource().has_value());
         QCOMPARE(restoredTail->CurrentSource()->kind, loglib::SourceDescriptor::Kind::File);
 
-        LogSession *restoredNetwork = restored.SessionAtTab(3);
+        LogSession *restoredNetwork = restored.Tabs()->SessionAt(3);
         QVERIFY(restoredNetwork != nullptr);
         QVERIFY(!restoredNetwork->CurrentSource().has_value() || restoredNetwork->Model()->rowCount() == 0);
 
-        LogSession *restoredStdin = restored.SessionAtTab(4);
+        LogSession *restoredStdin = restored.Tabs()->SessionAt(4);
         QVERIFY(restoredStdin != nullptr);
         QVERIFY(!restoredStdin->CurrentSource().has_value() || restoredStdin->Model()->rowCount() == 0);
 
-        LogSession *restoredCorrupt = restored.SessionAtTab(5);
+        LogSession *restoredCorrupt = restored.Tabs()->SessionAt(5);
         QVERIFY(restoredCorrupt != nullptr);
         QVERIFY(!restoredCorrupt->CurrentSource().has_value());
         QVERIFY(restoredFile->Model()->rowCount() > 0);
 
         TestWindow restoredPeer(nullptr, &manager);
         restoredPeer.ApplyWorkspaceWindow(published.windows[1], published.generation);
-        QCOMPARE(restoredPeer.TabCount(), 1);
-        LogSession *peerSession = restoredPeer.SessionAtTab(0);
+        QCOMPARE(restoredPeer.Tabs()->count(), 1);
+        LogSession *peerSession = restoredPeer.Tabs()->SessionAt(0);
         QVERIFY(peerSession != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(peerSession->Model() != nullptr && peerSession->Model()->rowCount() > 0, 60000);
         QVERIFY(!peerSession->IsLiveTailSession());
@@ -3398,9 +3272,9 @@ private slots:
 
         TestWindow window(nullptr, &manager);
         LoadFileIntoActiveTab(window, firstPath);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, secondPath);
-        window.SaveSessionsForRestart();
+        window.Archive()->SaveForRestart();
 
         const logapp::persistence::WorkspaceWindow beforeClose = window.CaptureWorkspaceWindow();
         QCOMPARE(beforeClose.tabs.size(), std::size_t{2});
@@ -3449,7 +3323,7 @@ private slots:
         loglib::SessionView view;
         {
             TestWindow window(nullptr, &manager);
-            window.OpenLogStreamForTest(path);
+            window.activeSession()->Loader()->OpenLiveTail(path);
             LogSession *session = window.activeSession();
             QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 4, 60000);
             window.activeSession()->SetFilter(
@@ -3498,7 +3372,7 @@ private slots:
         auto *second = new TestWindow();
         windows.Add(second);
         second->show();
-        const QStringList ids{first->WorkspaceWindowUuid(), second->WorkspaceWindowUuid()};
+        const QStringList ids{first->CaptureWorkspaceWindow().windowUuid, second->CaptureWorkspaceWindow().windowUuid};
         QCOMPARE(windows.OpenWindows().size(), std::size_t{2});
 
         // File > Exit closes the windows in one go, and Qt destroys them afterwards.
@@ -3530,8 +3404,8 @@ private slots:
             // A quit from the operating system saves the windows while they are open.
             const std::vector<logapp::persistence::WorkspaceWindow> restored = windows.WindowsToRestore();
             QCOMPARE(restored.size(), std::size_t{2});
-            QCOMPARE(restored[0].windowUuid, first->WorkspaceWindowUuid());
-            QCOMPARE(restored[1].windowUuid, second->WorkspaceWindowUuid());
+            QCOMPARE(restored[0].windowUuid, first->CaptureWorkspaceWindow().windowUuid);
+            QCOMPARE(restored[1].windowUuid, second->CaptureWorkspaceWindow().windowUuid);
         }
         QVERIFY2(first.isNull() && second.isNull(), "no window may outlive the services that it uses");
     }
@@ -3545,7 +3419,7 @@ private slots:
         auto *second = new TestWindow();
         windows.Add(second);
         second->show();
-        const QString secondId = second->WorkspaceWindowUuid();
+        const QString secondId = second->CaptureWorkspaceWindow().windowUuid;
 
         QVERIFY(first->close());
         QVERIFY2(windows.WindowForFiles() == second, "a closed window must not receive files");
@@ -3579,10 +3453,7 @@ private slots:
         LogModel *primaryModel = source.activeSession() != nullptr ? source.activeSession()->Model() : nullptr;
         QVERIFY(primaryModel != nullptr);
         const QSignalSpy primarySpy(primaryModel, &LogModel::streamingFinished);
-        QCOMPARE(
-            source.OpenMixedFilesForTest({primary}, MainWindow::OpenMode::Replace),
-            MainWindow::MixedInputDispatch::QueuedLogsOnly
-        );
+        QCOMPARE(source.Opener()->Open({primary}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedLogs);
         QTRY_VERIFY_WITH_TIMEOUT(primarySpy.count() >= 1, 60000);
         LogSession *rotated = source.activeSession();
         QVERIFY(rotated != nullptr);
@@ -3591,10 +3462,10 @@ private slots:
         );
         QCOMPARE(rotated->CurrentSource()->kind, loglib::SourceDescriptor::Kind::File);
 
-        source.AddNewTabForTest(/*makeActive=*/true);
+        source.Tabs()->AddTab();
         LoadFileIntoActiveTab(source, sibling);
 
-        source.SaveSessionsForRestart();
+        source.Archive()->SaveForRestart();
         logapp::persistence::WorkspaceWindow captured = source.CaptureWorkspaceWindow();
         QCOMPARE(captured.tabs.size(), std::size_t{2});
         QCOMPARE(captured.tabs[0].sourceMode, SessionSourceMode::MultiFile);
@@ -3610,9 +3481,9 @@ private slots:
 
         TestWindow restored(nullptr, &manager);
         restored.ApplyWorkspaceWindow(published.windows[0], published.generation);
-        QCOMPARE(restored.TabCount(), 2);
+        QCOMPARE(restored.Tabs()->count(), 2);
 
-        LogSession *restoredRotated = restored.SessionAtTab(0);
+        LogSession *restoredRotated = restored.Tabs()->SessionAt(0);
         QVERIFY(restoredRotated != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(
             restoredRotated->Model() != nullptr && restoredRotated->Model()->rowCount() >= 5, 8000
@@ -3623,7 +3494,7 @@ private slots:
             "restored rotation tab must reopen every companion locator"
         );
 
-        LogSession *restoredSibling = restored.SessionAtTab(1);
+        LogSession *restoredSibling = restored.Tabs()->SessionAt(1);
         QVERIFY(restoredSibling != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(
             restoredSibling->Model() != nullptr && restoredSibling->Model()->rowCount() > 0, 60000
@@ -3655,22 +3526,22 @@ private slots:
         restored.ApplyWorkspaceWindow(window, /*generation=*/0);
         restored.show();
         QCoreApplication::processEvents();
-        QCOMPARE(restored.TabCount(), 3);
-        QCOMPARE(restored.TabWidgetForTest()->currentIndex(), 2);
-        QCOMPARE(restored.TabWidgetForTest()->tabText(0), QStringLiteral("app.log"));
-        QCOMPARE(restored.TabWidgetForTest()->tabText(1), QStringLiteral("tcp://127.0.0.1:9000"));
-        QCOMPARE(restored.TabWidgetForTest()->tabText(2), QStringLiteral("<stdin>"));
+        QCOMPARE(restored.Tabs()->count(), 3);
+        QCOMPARE(restored.Tabs()->currentIndex(), 2);
+        QCOMPARE(restored.Tabs()->tabText(0), QStringLiteral("app.log"));
+        QCOMPARE(restored.Tabs()->tabText(1), QStringLiteral("tcp://127.0.0.1:9000"));
+        QCOMPARE(restored.Tabs()->tabText(2), QStringLiteral("<stdin>"));
 
         TestWindow restoredVisible;
         restoredVisible.show();
         QCoreApplication::processEvents();
         restoredVisible.ApplyWorkspaceWindow(window, /*generation=*/0);
         QCoreApplication::processEvents();
-        QCOMPARE(restoredVisible.TabCount(), 3);
-        QCOMPARE(restoredVisible.TabWidgetForTest()->currentIndex(), 2);
-        QCOMPARE(restoredVisible.TabWidgetForTest()->tabText(0), QStringLiteral("app.log"));
-        QCOMPARE(restoredVisible.TabWidgetForTest()->tabText(1), QStringLiteral("tcp://127.0.0.1:9000"));
-        QCOMPARE(restoredVisible.TabWidgetForTest()->tabText(2), QStringLiteral("<stdin>"));
+        QCOMPARE(restoredVisible.Tabs()->count(), 3);
+        QCOMPARE(restoredVisible.Tabs()->currentIndex(), 2);
+        QCOMPARE(restoredVisible.Tabs()->tabText(0), QStringLiteral("app.log"));
+        QCOMPARE(restoredVisible.Tabs()->tabText(1), QStringLiteral("tcp://127.0.0.1:9000"));
+        QCOMPARE(restoredVisible.Tabs()->tabText(2), QStringLiteral("<stdin>"));
     }
 
     /** The settings that a running parser must not see change follow the tab that is shown, not the last event. */
@@ -3685,28 +3556,28 @@ private slots:
         const auto *preferences = window.findChild<QAction *>(QStringLiteral("actionPreferences"));
         QVERIFY(save != nullptr);
         QVERIFY(preferences != nullptr);
-        const QHeaderView *header = window.ViewAtTab(0)->TableView()->horizontalHeader();
+        const QHeaderView *header = window.Tabs()->ViewAt(0)->TableView()->horizontalHeader();
 
-        window.OpenLogStreamForTest(path);
-        QTRY_COMPARE_WITH_TIMEOUT(window.SessionAtTab(0)->Model()->rowCount(), 5, 60000);
+        window.activeSession()->Loader()->OpenLiveTail(path);
+        QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(0)->Model()->rowCount(), 5, 60000);
         QVERIFY(!save->isEnabled());
         QVERIFY(!header->sectionsMovable());
 
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         QVERIFY2(save->isEnabled(), "an idle tab must not be locked by a tail in another tab");
         QVERIFY(preferences->isEnabled());
         QVERIFY2(!header->sectionsMovable(), "the header of the running tail must stay locked");
 
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         QVERIFY2(!save->isEnabled(), "returning to the running tail must lock the settings again");
         QVERIFY(!preferences->isEnabled());
 
         // A tail that ends in the background unlocks its own header, and its tab once it is shown.
-        window.ActivateTabForTest(1);
-        window.SessionAtTab(0)->Model()->StopAndKeepRows();
-        QTRY_VERIFY_WITH_TIMEOUT(!window.SessionAtTab(0)->IsSessionActive(), 60000);
+        window.Tabs()->setCurrentIndex(1);
+        window.Tabs()->SessionAt(0)->Model()->StopAndKeepRows();
+        QTRY_VERIFY_WITH_TIMEOUT(!window.Tabs()->SessionAt(0)->IsSessionActive(), 60000);
         QVERIFY(header->sectionsMovable());
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         QVERIFY(save->isEnabled());
     }
 
@@ -3719,12 +3590,12 @@ private slots:
 
         TestWindow window;
         const LogSession *session = window.activeSession();
-        window.OpenFilesForTest({path}, MainWindow::OpenMode::Append);
-        window.StartNetworkStreamForTest(
+        window.Opener()->Open({path}, SessionOpener::Mode::Append);
+        window.Opener()->OpenNetworkStream(
             {.protocol = NetworkStreamDialog::Protocol::Udp, .bindAddress = QStringLiteral("127.0.0.1"), .port = 0},
             1024
         );
-        QCOMPARE(window.TabCount(), 2);
+        QCOMPARE(window.Tabs()->count(), 2);
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
     }
 
@@ -3732,7 +3603,7 @@ private slots:
     static void TestAFailedListenerNamesItsAddress()
     {
         TestWindow window;
-        window.StartNetworkStreamForTest(
+        window.Opener()->OpenNetworkStream(
             {
                 .protocol = NetworkStreamDialog::Protocol::Udp,
                 .bindAddress = QStringLiteral("no address%1"),
@@ -3740,7 +3611,7 @@ private slots:
             },
             1024
         );
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
         const auto *dock = window.findChild<ParseErrorsDock *>();
         QVERIFY(dock != nullptr);
         QCOMPARE(dock->Count(), 1);
@@ -3772,14 +3643,14 @@ private slots:
             connect(session->Model(), &LogModel::streamingFinished, &window, [&] {
                 if (saved.empty())
                 {
-                    window.SaveSessionsForRestart();
+                    window.Archive()->SaveForRestart();
                     saved = loglib::LoadConfiguration(
                                 logapp::QStringToFsPath(manager.PathForUuid(session->RestorableSessionUuid()))
                     )
                                 .source->locators;
                 }
             });
-        window.OpenFilesForTest(files, MainWindow::OpenMode::Append);
+        window.Opener()->Open(files, SessionOpener::Mode::Append);
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 15, 60000);
         disconnect(onFinished);
         QCOMPARE(saved.size(), std::size_t{3});
@@ -3798,7 +3669,7 @@ private slots:
         unknown.close();
 
         TestWindow window;
-        window.OpenLogStreamForTest(path);
+        window.activeSession()->Loader()->OpenLiveTail(path);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 10000);
         QVERIFY(session->IsLiveTailSession());
@@ -3814,7 +3685,7 @@ private slots:
 
         TestWindow window;
         const LogSession *session = window.activeSession();
-        window.OpenLogStreamForTest(path);
+        window.activeSession()->Loader()->OpenLiveTail(path);
         QCOMPARE(session->Loader()->WaitingFiles().size(), 2);
         // The rotated file is opened first, so the tail finds its file gone.
         QVERIFY(QFile::remove(path));
@@ -3833,11 +3704,11 @@ private slots:
         const QString path = WriteJsonlFixture(dir.filePath(QStringLiteral("tail.jsonl")), 5);
 
         TestWindow window;
-        window.OpenLogStreamForTest(path);
+        window.activeSession()->Loader()->OpenLiveTail(path);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
 
-        window.OpenLogStreamForTest(dir.filePath(QStringLiteral("missing.jsonl")));
+        window.activeSession()->Loader()->OpenLiveTail(dir.filePath(QStringLiteral("missing.jsonl")));
         QVERIFY(!session->Model()->IsStreamingActive());
         QVERIFY(!session->IsSessionActive());
         QVERIFY(!session->CurrentSource().has_value());
@@ -3857,22 +3728,24 @@ private slots:
         const QPointer<FilterEditor> editor = window.findChild<FilterEditor *>();
         QVERIFY(!editor.isNull());
 
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         LoadFileIntoActiveTab(window, second);
         QVERIFY2(!editor.isNull(), "switching the tab must not discard what was typed into the editor");
         QVERIFY(editor->windowTitle().contains(QStringLiteral("first.jsonl")));
 
-        editor->Load(FilterOn(*window.SessionAtTab(0)->Model(), 0, loglib::NumberCondition{.min = 5.0, .max = 9.0}));
+        editor->Load(
+            FilterOn(*window.Tabs()->SessionAt(0)->Model(), 0, loglib::NumberCondition{.min = 5.0, .max = 9.0})
+        );
         editor->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
 
-        QCOMPARE(window.SessionAtTab(0)->SimpleLeaves().size(), std::size_t{1});
-        QCOMPARE(window.SessionAtTab(0)->FilterProxy()->rowCount(), 5);
-        QVERIFY(window.SessionAtTab(0)->IsFiltersDirty());
-        QVERIFY(window.SessionAtTab(1)->SimpleLeaves().empty());
-        QCOMPARE(window.SessionAtTab(1)->FilterProxy()->rowCount(), 20);
+        QCOMPARE(window.Tabs()->SessionAt(0)->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(window.Tabs()->SessionAt(0)->FilterProxy()->rowCount(), 5);
+        QVERIFY(window.Tabs()->SessionAt(0)->IsFiltersDirty());
+        QVERIFY(window.Tabs()->SessionAt(1)->SimpleLeaves().empty());
+        QCOMPARE(window.Tabs()->SessionAt(1)->FilterProxy()->rowCount(), 20);
         QVERIFY2(FilterMenuTitles(window).isEmpty(), "the menu lists the filters of the tab that is shown");
 
-        window.ActivateTabForTest(0);
+        window.Tabs()->setCurrentIndex(0);
         QCOMPARE(FilterMenuTitles(window).size(), 1);
     }
 
@@ -3900,7 +3773,7 @@ private slots:
         window.findChild<FilterController *>()->AddFilter();
         auto *editor = window.findChild<FilterEditor *>();
         QVERIFY(editor != nullptr);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
 
         emit editor->submitted(id, FilterOn(*session->Model(), column("kind"), Values({QStringLiteral("red")})));
         QCOMPARE(session->FilterProxy()->rowCount(), 4);
@@ -3925,8 +3798,8 @@ private slots:
         window.findChild<FilterController *>()->AddFilter();
         const QPointer<FilterEditor> editor = window.findChild<FilterEditor *>();
         QVERIFY(!editor.isNull());
-        window.AddNewTabForTest(/*makeActive=*/true);
-        window.CloseTabForTest(0);
+        window.Tabs()->AddTab();
+        window.CloseTab(0);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY2(editor.isNull(), "the editor reads the model of its tab, so it must not outlive it");
 
@@ -3935,7 +3808,7 @@ private slots:
         window.findChild<FilterController *>()->AddFilter();
         const QPointer<FilterEditor> second = window.findChild<FilterEditor *>();
         QVERIFY(!second.isNull());
-        window.NewSessionForTest();
+        window.Trigger("actionNewSession");
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(second.isNull());
     }
@@ -3981,7 +3854,7 @@ private slots:
         const QString path = WriteJsonlFixture(dir.filePath(QStringLiteral("tail.jsonl")), 10);
 
         TestWindow window;
-        window.OpenLogStreamForTest(path);
+        window.activeSession()->Loader()->OpenLiveTail(path);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 60000);
         loglib::FilterCondition rule;
@@ -3990,7 +3863,7 @@ private slots:
         window.activeSession()->SetFilter("late", rule);
         if (background)
         {
-            window.AddNewTabForTest(/*makeActive=*/true);
+            window.Tabs()->AddTab();
         }
 
         QByteArray lines;
@@ -4016,7 +3889,7 @@ private slots:
         ));
 
         TestWindow window;
-        window.OpenLogStreamForTest(path);
+        window.activeSession()->Loader()->OpenLiveTail(path);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 3, 60000);
         loglib::FilterCondition rule;
@@ -4028,7 +3901,7 @@ private slots:
         highlight.condition = rule;
         session->Highlights()->SetRules({highlight}, session->Model()->Layout().Columns(), &session->Model()->Table());
 
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
         session->Model()->MoveColumn(0, 1);
         // Rows that arrive after the move must still be tested in the column the rules name.
         QVERIFY(AppendText(path, "{\"first\":\"q\",\"second\":\"apple\"}\n{\"first\":\"apple\",\"second\":\"q\"}\n"));
@@ -4045,10 +3918,10 @@ private slots:
         const QString path = WriteJsonlFixture(dir.filePath(QStringLiteral("tail.jsonl")), 5);
 
         TestWindow window;
-        window.OpenLogStreamForTest(path);
+        window.activeSession()->Loader()->OpenLiveTail(path);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
-        window.AddNewTabForTest(/*makeActive=*/true);
+        window.Tabs()->AddTab();
 
         QVERIFY(AppendText(path, "{\"n\":5}\nnot json\n{\"n\":6}\n"));
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 7, 60000);
@@ -4077,30 +3950,30 @@ private slots:
         auto *follow = window.findChild<QAction *>(QStringLiteral("actionFollowTail"));
         QVERIFY(pause != nullptr);
         QVERIFY(follow != nullptr);
-        window.OpenLogStreamForTest(first);
-        QTRY_COMPARE_WITH_TIMEOUT(window.SessionAtTab(0)->Model()->rowCount(), 5, 60000);
-        window.AddNewTabForTest(/*makeActive=*/true);
-        window.OpenLogStreamForTest(second);
-        QTRY_COMPARE_WITH_TIMEOUT(window.SessionAtTab(1)->Model()->rowCount(), 5, 60000);
+        window.activeSession()->Loader()->OpenLiveTail(first);
+        QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(0)->Model()->rowCount(), 5, 60000);
+        window.Tabs()->AddTab();
+        window.activeSession()->Loader()->OpenLiveTail(second);
+        QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(1)->Model()->rowCount(), 5, 60000);
 
         pause->setChecked(true);
         follow->setChecked(false);
-        QVERIFY(window.SessionAtTab(1)->Model()->Sink()->IsPaused());
+        QVERIFY(window.Tabs()->SessionAt(1)->Model()->Sink()->IsPaused());
 
-        window.ActivateTabForTest(0);
-        QVERIFY(!window.SessionAtTab(0)->Model()->Sink()->IsPaused());
+        window.Tabs()->setCurrentIndex(0);
+        QVERIFY(!window.Tabs()->SessionAt(0)->Model()->Sink()->IsPaused());
         QVERIFY2(!pause->isChecked(), "Pause must show the state of the tab that is shown");
         QVERIFY2(follow->isChecked(), "scrolling away in one tab must not stop following in another");
-        QVERIFY(window.ViewAtTab(0)->TableView()->PendingNewRowsSuppressedForTest());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->PendingNewRowsSuppressedForTest());
 
-        window.ActivateTabForTest(1);
+        window.Tabs()->setCurrentIndex(1);
         QVERIFY(pause->isChecked());
         QVERIFY(!follow->isChecked());
-        QVERIFY(!window.ViewAtTab(1)->TableView()->PendingNewRowsSuppressedForTest());
+        QVERIFY(!window.Tabs()->ViewAt(1)->TableView()->PendingNewRowsSuppressedForTest());
 
         // One press must be enough to resume, whichever tab was shown before.
         pause->trigger();
-        QVERIFY(!window.SessionAtTab(1)->Model()->Sink()->IsPaused());
+        QVERIFY(!window.Tabs()->SessionAt(1)->Model()->Sink()->IsPaused());
     }
 
     static void TestPreferencesReachEveryTabOfEveryWindow()
@@ -4114,9 +3987,9 @@ private slots:
         // The first tab of both windows follows a file and the second one shows a file.
         for (TestWindow *window : {&windowA, &windowB})
         {
-            window->OpenLogStreamForTest(log);
-            QTRY_COMPARE_WITH_TIMEOUT(window->SessionAtTab(0)->Model()->rowCount(), 1200, 60000);
-            window->AddNewTabForTest(/*makeActive=*/true);
+            window->activeSession()->Loader()->OpenLiveTail(log);
+            QTRY_COMPARE_WITH_TIMEOUT(window->Tabs()->SessionAt(0)->Model()->rowCount(), 1200, 60000);
+            window->Tabs()->AddTab();
             LoadFileIntoActiveTab(*window, log);
         }
 
@@ -4126,8 +3999,8 @@ private slots:
         TestSettings().SetOverviewRailWidth(OverviewRailWidthMode::Wide);
         for (const TestWindow *window : {&windowA, &windowB})
         {
-            const LogSession *tail = window->SessionAtTab(0);
-            const LogSession *file = window->SessionAtTab(1);
+            const LogSession *tail = window->Tabs()->SessionAt(0);
+            const LogSession *file = window->Tabs()->SessionAt(1);
             QCOMPARE(tail->Model()->RetentionCap(), loglib::MIN_RETENTION_LINES);
             QCOMPARE(tail->Model()->rowCount(), static_cast<int>(loglib::MIN_RETENTION_LINES));
             QCOMPARE(file->Model()->rowCount(), 1200);
@@ -4135,8 +4008,8 @@ private slots:
             QVERIFY(!file->RowOrderProxy()->IsReversed());
             for (const int tab : {0, 1})
             {
-                QVERIFY(!window->SessionAtTab(tab)->Model()->ShowLevelIcons());
-                QCOMPARE(window->ViewAtTab(tab)->OverviewRail()->WidthMode(), OverviewRailWidthMode::Wide);
+                QVERIFY(!window->Tabs()->SessionAt(tab)->Model()->ShowLevelIcons());
+                QCOMPARE(window->Tabs()->ViewAt(tab)->OverviewRail()->WidthMode(), OverviewRailWidthMode::Wide);
             }
         }
 
@@ -4144,14 +4017,14 @@ private slots:
         TestSettings().SetShowOverviewRail(false);
         for (const TestWindow *window : {&windowA, &windowB})
         {
-            QVERIFY(window->SessionAtTab(1)->RowOrderProxy()->IsReversed());
+            QVERIFY(window->Tabs()->SessionAt(1)->RowOrderProxy()->IsReversed());
             for (const int tab : {0, 1})
             {
-                QVERIFY(window->ViewAtTab(tab)->TableView()->OverviewRail() == nullptr);
+                QVERIFY(window->Tabs()->ViewAt(tab)->TableView()->OverviewRail() == nullptr);
             }
         }
 
-        windowA.AddNewTabForTest(/*makeActive=*/true);
+        windowA.Tabs()->AddTab();
         QVERIFY2(!windowA.activeSession()->Model()->ShowLevelIcons(), "a new tab must start with the saved setting");
     }
 
@@ -4179,7 +4052,7 @@ private slots:
 
         // The change also reaches the finished tab, and a file added to it later must stay complete.
         TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES + 1);
-        window.OpenFilesForTest({second}, MainWindow::OpenMode::Append);
+        window.Opener()->Open({second}, SessionOpener::Mode::Append);
         QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive() && model->rowCount() != ROWS, 60000);
         QCOMPARE(model->rowCount(), 2 * ROWS);
     }
@@ -4193,7 +4066,7 @@ private slots:
 
         TestWindow window;
         const LogSession *session = window.activeSession();
-        window.OpenLogStreamForTest(path);
+        window.activeSession()->Loader()->OpenLiveTail(path);
         QCOMPARE(session->Loader()->WaitingFiles().size(), 2);
 
         TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES);
@@ -4215,32 +4088,32 @@ private slots:
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
         TestWindow window(nullptr, &manager);
-        window.OpenLogStreamForTest(current);
+        window.activeSession()->Loader()->OpenLiveTail(current);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
         AddContainsFilter(window, QStringLiteral("1"));
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Prompt);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        QCOMPARE(
-            window.OpenMixedFilesForTest({log}, MainWindow::OpenMode::Replace),
-            MainWindow::MixedInputDispatch::Cancelled
-        );
+        QCOMPARE(window.Opener()->Open({log}, SessionOpener::Mode::Replace), SessionOpener::Outcome::Cancelled);
         QVERIFY(session->Model()->IsStreamingActive());
-        QVERIFY2(!window.IsUndoRotationExpansionEnabledForTest(), "nothing was opened, so there is nothing to undo");
+        QVERIFY2(
+            !window.Action("actionUndoRotationExpansion")->isEnabled(),
+            "nothing was opened, so there is nothing to undo"
+        );
         QVERIFY(session->Loader()->FilesBeforeRotation().isEmpty());
 
         // Undo saves the session first. When that fails, nothing changes and Undo stays available.
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
-        window.OpenMixedFilesForTest({log}, MainWindow::OpenMode::Replace);
+        window.Opener()->Open({log}, SessionOpener::Mode::Replace);
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 60000);
         QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive(), 60000);
         AddContainsFilter(window, QStringLiteral("1"));
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
-        window.SetFailNextAutoSaveForTest();
-        window.UndoRotationExpansionForTest();
+        const FolderBlocker blocker(sessionsDir.path());
+        window.Trigger("actionUndoRotationExpansion");
         QCOMPARE(session->Model()->rowCount(), 10);
-        QVERIFY(window.IsUndoRotationExpansionEnabledForTest());
+        QVERIFY(window.Action("actionUndoRotationExpansion")->isEnabled());
         QCOMPARE(session->Loader()->FilesBeforeRotation(), QStringList{log});
     }
 
@@ -4253,17 +4126,16 @@ private slots:
         const QString configuration = dir.filePath(QStringLiteral("view.json"));
 
         TestWindow window;
-        window.OpenLogStreamForTest(tail);
+        window.activeSession()->Loader()->OpenLiveTail(tail);
         const LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
-        window.SaveConfigurationToPathForTest(configuration);
+        window.activeSession()->SaveToFile(configuration, loglib::SaveScope::Full);
         AddContainsFilter(window, QStringLiteral("1"));
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Prompt);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         QCOMPARE(
-            window.OpenMixedFilesForTest({configuration, log}, MainWindow::OpenMode::Append),
-            MainWindow::MixedInputDispatch::Cancelled
+            window.Opener()->Open({configuration, log}, SessionOpener::Mode::Append), SessionOpener::Outcome::Cancelled
         );
         QVERIFY(session->Model()->IsStreamingActive());
         QCOMPARE(session->Model()->rowCount(), 5);
@@ -4271,8 +4143,8 @@ private slots:
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
         QCOMPARE(
-            window.OpenMixedFilesForTest({configuration, log}, MainWindow::OpenMode::Append),
-            MainWindow::MixedInputDispatch::AppliedConfigThenLogs
+            window.Opener()->Open({configuration, log}, SessionOpener::Mode::Append),
+            SessionOpener::Outcome::AppliedConfigurationToLogs
         );
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 7, 60000);
     }
@@ -4292,7 +4164,7 @@ private slots:
         loglib::HighlightRule inactive = rule;
         inactive.condition.columnKeys = {"missing"};
         session->SetHighlightRules({rule, inactive});
-        window.SaveConfigurationToPathForTest(configuration);
+        window.activeSession()->SaveToFile(configuration, loglib::SaveScope::Full);
         session->SetHighlightRules({});
         QVERIFY(session->Highlights()->Rules().empty());
         window.findChild<HighlightRulesDialog *>()->Open();
@@ -4301,8 +4173,8 @@ private slots:
         QVERIFY(editor->CaptureDraft().localRules.empty());
 
         QCOMPARE(
-            window.OpenMixedFilesForTest({configuration}, MainWindow::OpenMode::Append),
-            MainWindow::MixedInputDispatch::AppliedConfigOnly
+            window.Opener()->Open({configuration}, SessionOpener::Mode::Append),
+            SessionOpener::Outcome::AppliedConfiguration
         );
         QCOMPARE(session->Highlights()->Rules().size(), std::size_t{2});
         QCOMPARE(session->Highlights()->InactiveCount(), std::size_t{1});
@@ -4323,16 +4195,16 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
-        window.SaveConfigurationToPathForTest(configuration, loglib::SaveScope::Columns);
-        window.NewSessionForTest();
-        window.OpenLogStreamForTest(log);
+        window.activeSession()->SaveToFile(configuration, loglib::SaveScope::Columns);
+        window.Trigger("actionNewSession");
+        window.activeSession()->Loader()->OpenLiveTail(log);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
         const QSignalSpy resets(session->Model(), &QAbstractItemModel::modelReset);
 
         QCOMPARE(
-            window.OpenMixedFilesForTest({configuration}, MainWindow::OpenMode::Append),
-            MainWindow::MixedInputDispatch::RejectedConfigWhileStreaming
+            window.Opener()->Open({configuration}, SessionOpener::Mode::Append),
+            SessionOpener::Outcome::RejectedWhileReading
         );
         QCOMPARE(resets.count(), 0);
         QVERIFY(session->CurrentSource().has_value());
@@ -4347,12 +4219,12 @@ private slots:
         const QString path = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
 
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
+        window.Tabs()->AddTab(/*select=*/false);
         LogSession *session = window.activeSession();
-        window.SetRotationHistoryLaunchOverride(true);
+        window.activeSession()->SetDisableRotationHistoryOverride(true);
         const QSignalSpy finished(session->Model(), &LogModel::streamingFinished);
-        window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
-        window.ActivateTabForTest(1);
+        window.Opener()->Open({path}, SessionOpener::Mode::Replace);
+        window.Tabs()->setCurrentIndex(1);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QVERIFY(session->CurrentSource().has_value());
         QVERIFY(!session->CurrentSource()->followRotationSiblings);
@@ -4367,16 +4239,16 @@ private slots:
 
         TestWindow shown;
         LoadFileIntoActiveTab(shown, path);
-        const int expected = shown.ViewAtTab(0)->TableView()->columnWidth(0);
+        const int expected = shown.Tabs()->ViewAt(0)->TableView()->columnWidth(0);
 
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
+        window.Tabs()->AddTab(/*select=*/false);
         const LogSession *session = window.activeSession();
         const QSignalSpy finished(session->Model(), &LogModel::streamingFinished);
-        window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
-        window.ActivateTabForTest(1);
+        window.Opener()->Open({path}, SessionOpener::Mode::Replace);
+        window.Tabs()->setCurrentIndex(1);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
-        QCOMPARE(window.ViewAtTab(0)->TableView()->columnWidth(0), expected);
+        QCOMPARE(window.Tabs()->ViewAt(0)->TableView()->columnWidth(0), expected);
     }
 
     /** The folder name has letters outside the code page of a Western Windows, and the session file is in it too. */
@@ -4395,16 +4267,13 @@ private slots:
             "range",
             loglib::FilterCondition{.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 3.0, .max = 6.0}}
         );
-        source.ViewAtTab(0)->TableView()->sortByColumn(0, Qt::DescendingOrder);
-        source.SaveConfigurationToPathForTest(session);
+        source.Tabs()->ViewAt(0)->TableView()->sortByColumn(0, Qt::DescendingOrder);
+        source.activeSession()->SaveToFile(session, loglib::SaveScope::Full);
         QVERIFY(QFile::exists(session));
 
         TestWindow window;
-        QCOMPARE(
-            window.OpenMixedFilesForTest({session}, MainWindow::OpenMode::Append),
-            MainWindow::MixedInputDispatch::OpenedSession
-        );
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Opener()->Open({session}, SessionOpener::Mode::Append), SessionOpener::Outcome::OpenedSession);
+        QCOMPARE(window.Tabs()->count(), 1);
         const LogSession *opened = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(opened->Model()->rowCount(), 10, 60000);
         QTRY_COMPARE_WITH_TIMEOUT(opened->FilterProxy()->rowCount(), 4, 60000);
@@ -4422,26 +4291,20 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, second);
-        window.SaveConfigurationToPathForTest(session);
+        window.activeSession()->SaveToFile(session, loglib::SaveScope::Full);
         LoadFileIntoActiveTab(window, first);
 
-        QCOMPARE(
-            window.OpenMixedFilesForTest({session}, MainWindow::OpenMode::Append),
-            MainWindow::MixedInputDispatch::OpenedSession
-        );
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.SessionAtTab(0)->Model()->rowCount(), 3);
-        QTRY_COMPARE_WITH_TIMEOUT(window.SessionAtTab(1)->Model()->rowCount(), 5, 60000);
-        QCOMPARE(QFileInfo(window.SessionAtTab(1)->PresentationSnapshot().sourceLabel).fileName(), "second.jsonl");
+        QCOMPARE(window.Opener()->Open({session}, SessionOpener::Mode::Append), SessionOpener::Outcome::OpenedSession);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QCOMPARE(window.Tabs()->SessionAt(0)->Model()->rowCount(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(1)->Model()->rowCount(), 5, 60000);
+        QCOMPARE(QFileInfo(window.Tabs()->SessionAt(1)->PresentationSnapshot().sourceLabel).fileName(), "second.jsonl");
 
         // Shift replaces the tab instead.
-        window.ActivateTabForTest(0);
-        QCOMPARE(
-            window.OpenMixedFilesForTest({session}, MainWindow::OpenMode::Replace),
-            MainWindow::MixedInputDispatch::OpenedSession
-        );
-        QCOMPARE(window.TabCount(), 2);
-        QTRY_COMPARE_WITH_TIMEOUT(window.SessionAtTab(0)->Model()->rowCount(), 5, 60000);
+        window.Tabs()->setCurrentIndex(0);
+        QCOMPARE(window.Opener()->Open({session}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedSession);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(0)->Model()->rowCount(), 5, 60000);
     }
 
     static void TestLoadingASessionAsksAboutUnsavedChanges()
@@ -4453,21 +4316,21 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
-        window.SaveConfigurationToPathForTest(path);
-        window.NewSessionForTest();
+        window.activeSession()->SaveToFile(path, loglib::SaveScope::Full);
+        window.Trigger("actionNewSession");
         LogSession *session = window.activeSession();
         QCOMPARE(session->Model()->columnCount(), 0);
         session->MarkFiltersDirty();
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        window.LoadConfigurationOrSessionForTest(path);
+        window.Opener()->LoadConfiguration(path);
         QCOMPARE(session->Model()->columnCount(), 0);
         QVERIFY(session->IsFiltersDirty());
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
-        window.LoadConfigurationOrSessionForTest(path);
+        window.Opener()->LoadConfiguration(path);
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
         QVERIFY(!session->IsFiltersDirty());
     }
 
@@ -4487,11 +4350,8 @@ private slots:
 
         TestWindow window;
         // Suppressed dialogs answer with No.
-        QCOMPARE(
-            window.OpenMixedFilesForTest({path}, MainWindow::OpenMode::Append),
-            MainWindow::MixedInputDispatch::Cancelled
-        );
-        window.LoadConfigurationOrSessionForTest(path);
+        QCOMPARE(window.Opener()->Open({path}, SessionOpener::Mode::Append), SessionOpener::Outcome::Cancelled);
+        window.Opener()->LoadConfiguration(path);
         QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
         QVERIFY(!window.activeSession()->CurrentSource().has_value());
     }
@@ -4522,9 +4382,7 @@ private slots:
         loglib::SaveConfiguration(configuration, logapp::QStringToFsPath(two), loglib::SaveScope::Full);
 
         TestWindow window;
-        QCOMPARE(
-            window.OpenMixedFilesForTest({two}, MainWindow::OpenMode::Append), MainWindow::MixedInputDispatch::Cancelled
-        );
+        QCOMPARE(window.Opener()->Open({two}, SessionOpener::Mode::Append), SessionOpener::Outcome::Cancelled);
         QCOMPARE(TestPrompts().Questions().size(), 1);
         const UserPrompts::Question refused = TestPrompts().Questions().constLast();
         QVERIFY(refused.text.contains(QStringLiteral("another computer")));
@@ -4534,10 +4392,7 @@ private slots:
         QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
-        QCOMPARE(
-            window.OpenMixedFilesForTest({one}, MainWindow::OpenMode::Append),
-            MainWindow::MixedInputDispatch::OpenedSession
-        );
+        QCOMPARE(window.Opener()->Open({one}, SessionOpener::Mode::Append), SessionOpener::Outcome::OpenedSession);
         QCOMPARE(TestPrompts().Questions().constLast().explanation, path);
         QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 5, 60000);
     }
@@ -4560,7 +4415,7 @@ private slots:
         // The next choice starts in the folder of the last one.
         Trigger(window, "actionOpenLogStream");
         QCOMPARE(QDir(TestPrompts().FileChoices().constLast().folder), QDir(dir.path()));
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
     }
 
     static void TestAStreamFromTheMenuKeepsTheOpenLog()
@@ -4574,10 +4429,10 @@ private slots:
         LoadFileIntoActiveTab(window, log);
         TestPrompts().ChooseNext({followed});
         Trigger(window, "actionOpenLogStream");
-        QCOMPARE(window.TabCount(), 2);
+        QCOMPARE(window.Tabs()->count(), 2);
         QVERIFY(window.activeSession()->IsLiveTailSession());
         QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 3, 60000);
-        QCOMPARE(window.SessionAtTab(0)->Model()->rowCount(), 5);
+        QCOMPARE(window.Tabs()->SessionAt(0)->Model()->rowCount(), 5);
     }
 
     static void TestASessionIsSavedAndLoadedFromTheMenu()
@@ -4602,7 +4457,7 @@ private slots:
         QVERIFY(loglib::LoadConfiguration(logapp::QStringToFsPath(session)).source.has_value());
         QVERIFY(!loglib::LoadConfiguration(logapp::QStringToFsPath(columns)).source.has_value());
 
-        window.NewSessionForTest();
+        window.Trigger("actionNewSession");
         QCOMPARE(window.activeSession()->Model()->rowCount(), 0);
         TestPrompts().ChooseNext({session});
         Trigger(window, "actionLoadConfiguration");
@@ -4675,13 +4530,13 @@ private slots:
         QVERIFY(QFile::resize(history.PathForUuid(damaged), 5));
 
         TestWindow window(nullptr, &history);
-        window.OpenRecentSessionForTest(missing);
+        window.Opener()->OpenRecent(missing);
         QCOMPARE(TestPrompts().Messages().size(), 1);
-        window.OpenRecentSessionForTest(damaged);
+        window.Opener()->OpenRecent(damaged);
         QCOMPARE(TestPrompts().Messages().size(), 2);
         QVERIFY(TestPrompts().Messages().constLast().text.contains(damaged));
         QVERIFY(history.List().isEmpty());
-        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
     }
 
@@ -4709,7 +4564,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(bundle) && !exporter->IsRunning(), 60000);
         QVERIFY(TestPrompts().Messages().isEmpty());
 
-        window.NewSessionForTest();
+        window.Trigger("actionNewSession");
         LoadFileIntoActiveTab(window, bundle);
         QCOMPARE(window.activeSession()->Model()->rowCount(), 5);
     }
@@ -4753,7 +4608,7 @@ private slots:
         LogSession *session = window.activeSession();
         session->MarkFiltersDirty();
 
-        window.LoadConfigurationOrSessionForTest(path);
+        window.Opener()->LoadConfiguration(path);
         QCOMPARE(TestPrompts().Messages().size(), 1);
         QCOMPARE(TestPrompts().Messages().constFirst().severity, UserPrompts::Severity::Warning);
         QVERIFY(TestPrompts().Messages().constFirst().text.contains(QStringLiteral("session.json")));
@@ -4771,10 +4626,9 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
-        window.SaveConfigurationToPathForTest(columns, loglib::SaveScope::Columns);
+        window.activeSession()->SaveToFile(columns, loglib::SaveScope::Columns);
         QCOMPARE(
-            window.OpenMixedFilesForTest({columns}, MainWindow::OpenMode::Append),
-            MainWindow::MixedInputDispatch::AppliedConfigOnly
+            window.Opener()->Open({columns}, SessionOpener::Mode::Append), SessionOpener::Outcome::AppliedConfiguration
         );
         QCOMPARE(window.activeSession()->Model()->rowCount(), 5);
         QVERIFY(loglib::HasLocators(window.activeSession()->CurrentSource()));
@@ -4795,22 +4649,22 @@ private slots:
         );
         QVERIFY(session->IsFiltersDirty());
 
-        window.SaveConfigurationToPathForTest(dir.filePath(QStringLiteral("columns.json")), loglib::SaveScope::Columns);
+        window.activeSession()->SaveToFile(dir.filePath(QStringLiteral("columns.json")), loglib::SaveScope::Columns);
         QVERIFY(session->IsFiltersDirty());
-        window.SaveConfigurationToPathForTest(dir.filePath(QStringLiteral("session.json")), loglib::SaveScope::Full);
+        window.activeSession()->SaveToFile(dir.filePath(QStringLiteral("session.json")), loglib::SaveScope::Full);
         QVERIFY(!session->IsFiltersDirty());
     }
 
     static void TestClosingTheChangedTabClearsTheWindowMark()
     {
         TestWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        window.SessionAtTab(1)->MarkFiltersDirty();
+        window.Tabs()->AddTab(/*select=*/false);
+        window.Tabs()->SessionAt(1)->MarkFiltersDirty();
         QVERIFY(window.isWindowModified());
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
-        window.CloseTabForTest(1);
-        QCOMPARE(window.TabCount(), 1);
+        window.CloseTab(1);
+        QCOMPARE(window.Tabs()->count(), 1);
         QVERIFY(!window.isWindowModified());
     }
 
@@ -4830,10 +4684,10 @@ private slots:
                 .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "a & b"},
             }
         );
-        window.RenameTabForTest(0, QStringLiteral("R&D logs"));
+        window.Tabs()->SessionAt(0)->SetCustomTabLabel(QStringLiteral("R&D logs"));
 
         // Two ampersands in the text show as one.
-        QVERIFY(window.TabWidgetForTest()->tabText(0).contains(QStringLiteral("R&&D logs")));
+        QVERIFY(window.Tabs()->tabText(0).contains(QStringLiteral("R&&D logs")));
 
         const auto texts = [](const QMenu *menu) {
             QStringList result;
@@ -4908,8 +4762,8 @@ private slots:
         LoadFileIntoActiveTab(window, log);
         anchorThirdRow();
 
-        window.NewSessionForTest();
-        window.OpenLogStreamForTest(log);
+        window.Trigger("actionNewSession");
+        window.activeSession()->Loader()->OpenLiveTail(log);
         QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 5, 60000);
         anchorThirdRow();
     }
@@ -4923,14 +4777,14 @@ private slots:
         const QString path = dir.filePath(QStringLiteral("session.json"));
 
         TestWindow window;
-        window.OpenLogStreamForTest(log);
+        window.activeSession()->Loader()->OpenLiveTail(log);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
         const std::optional<AnchorManager::Key> key = session->Model()->AnchorKeyForRow(2);
         QVERIFY(key.has_value());
         session->Anchors()->SetAnchor(*key, 0);
 
-        window.SaveConfigurationToPathForTest(path);
+        window.activeSession()->SaveToFile(path, loglib::SaveScope::Full);
         const loglib::LogConfiguration saved = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
         QVERIFY(loglib::HasLocators(saved.source));
         QVERIFY(saved.view.anchors.empty());
@@ -4938,12 +4792,9 @@ private slots:
         QCOMPARE(session->Anchors()->Count(), std::size_t{1});
 
         // Opening the saved session leaves the tail alone.
-        QCOMPARE(
-            window.OpenMixedFilesForTest({path}, MainWindow::OpenMode::Append),
-            MainWindow::MixedInputDispatch::OpenedSession
-        );
-        QCOMPARE(window.TabCount(), 2);
-        QTRY_COMPARE_WITH_TIMEOUT(window.SessionAtTab(1)->Model()->rowCount(), 5, 60000);
+        QCOMPARE(window.Opener()->Open({path}, SessionOpener::Mode::Append), SessionOpener::Outcome::OpenedSession);
+        QCOMPARE(window.Tabs()->count(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(1)->Model()->rowCount(), 5, 60000);
     }
 
     static void TestFilterEditorAcceptsWithEnter()
@@ -5166,7 +5017,7 @@ private slots:
         const auto open = [&window, &finished](const QString &path) {
             window.statusBar()->clearMessage();
             const qsizetype before = finished.count();
-            window.OpenFilesForTest({path}, MainWindow::OpenMode::Append);
+            window.Opener()->Open({path}, SessionOpener::Mode::Append);
             QTRY_VERIFY_WITH_TIMEOUT(finished.count() > before, 60000);
         };
 
