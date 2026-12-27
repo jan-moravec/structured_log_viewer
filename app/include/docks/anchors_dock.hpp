@@ -103,6 +103,9 @@ private:
     void OnContextMenuRequested(const QPoint &pos);
     void OnClearAllClicked();
 
+    /** @brief Opens the editor in the list for the note of an anchor, if the list still has it. */
+    void EditNoteOf(const AnchorManager::Key &key);
+
     /** @brief Removes the selected anchors and selects the next one. */
     void RemoveSelected();
 

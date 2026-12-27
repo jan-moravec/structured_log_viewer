@@ -96,6 +96,11 @@
     <addaction name="actionClearSort"/>
     <addaction name="separator"/>
    </widget>
+   <widget class="QMenu" name="menuAnchors">
+    <property name="title">
+     <string>&amp;Anchors</string>
+    </property>
+   </widget>
    <widget class="QMenu" name="menuStream">
     <property name="title">
      <string>Strea&amp;m</string>
@@ -134,6 +139,7 @@
    <addaction name="menuView"/>
    <addaction name="menuFilters"/>
    <addaction name="menuSort"/>
+   <addaction name="menuAnchors"/>
    <addaction name="menuStream"/>
    <addaction name="menuSettings"/>
    <addaction name="menuHelp"/>

@@ -49,6 +49,38 @@ void AppendEntry(Group &group, const QAction *action)
     group.entries.append(std::move(entry));
 }
 
+/** Adds the entries of a menu. A submenu in which every entry has a shortcut becomes one line with the first and last.
+ */
+void AppendMenu(Group &group, const QMenu *menu, QSet<const QAction *> &claimed)
+{
+    for (const QAction *const action : menu->actions())
+    {
+        if (const QMenu *const submenu = action->menu(); submenu != nullptr)
+        {
+            const QList<QAction *> actions = submenu->actions();
+            if (actions.isEmpty() || !std::ranges::all_of(actions, IsListable))
+            {
+                AppendMenu(group, submenu, claimed);
+                continue;
+            }
+            group.entries.append({
+                .text = CleanAccelerators(submenu->title()),
+                .shortcut = QStringLiteral("%1 \u2026 %2")
+                                .arg(
+                                    actions.first()->shortcut().toString(QKeySequence::NativeText),
+                                    actions.last()->shortcut().toString(QKeySequence::NativeText)
+                                ),
+            });
+            claimed.unite(QSet<const QAction *>(actions.begin(), actions.end()));
+        }
+        else if (IsListable(action))
+        {
+            AppendEntry(group, action);
+            claimed.insert(action);
+        }
+    }
+}
+
 /** Fills columns from the first group on and starts a new one when the next group does not fit. */
 QList<qsizetype> FillColumns(const QList<int> &heights, int gap, int columnHeight)
 {
@@ -92,15 +124,7 @@ QList<Group> Build(const QMainWindow *root)
             }
             Group group;
             group.title = CleanAccelerators(menu->title());
-            for (const QAction *action : menu->actions())
-            {
-                if (!IsListable(action))
-                {
-                    continue;
-                }
-                AppendEntry(group, action);
-                claimed.insert(action);
-            }
+            AppendMenu(group, menu, claimed);
             if (!group.entries.isEmpty())
             {
                 result.append(std::move(group));
@@ -108,7 +132,7 @@ QList<Group> Build(const QMainWindow *root)
         }
     }
 
-    // Some actions belong to the window and to no menu, such as the ones that set an anchor. Searching all children
+    // An action can belong to the window and to no menu. Searching all children
     // would also find the actions of dialogs.
     Group other;
     other.title = QCoreApplication::translate("shortcut_catalog", "Other");

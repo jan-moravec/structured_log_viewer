@@ -4705,6 +4705,13 @@ private slots:
         const auto view = std::ranges::find(groups, QStringLiteral("View"), &shortcut_catalog::Group::title);
         QVERIFY(view != groups.end());
         QVERIFY(std::ranges::contains(view->entries, QStringLiteral("Anchors"), &shortcut_catalog::Entry::text));
+
+        const auto anchors = std::ranges::find(groups, QStringLiteral("Anchors"), &shortcut_catalog::Group::title);
+        QVERIFY(anchors != groups.end());
+        // The eight colors are one line.
+        QCOMPARE(anchors->entries.size(), 5);
+        QCOMPARE(anchors->entries.front().text, QStringLiteral("Set Color"));
+        QCOMPARE(anchors->entries.front().shortcut, QStringLiteral("Ctrl+1 \u2026 Ctrl+8"));
     }
 
     static void TestStartCardColumns()

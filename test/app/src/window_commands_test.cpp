@@ -3,8 +3,10 @@
 #include "dialogs/about_dialog.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/export_dialog.hpp"
+#include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "filter_conditions.hpp"
+#include "models/anchor_manager.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
@@ -38,10 +40,13 @@
 #include <QTableWidgetItem>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
 #include <QUrl>
 
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -212,6 +217,68 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("one\ntwo"));
         mWindow->Trigger("actionSelectAll");
         QCOMPARE(Table()->selectionModel()->selectedRows().size(), 2);
+    }
+
+    void TestAnchorsMenuFollowsTheSelection()
+    {
+        QVERIFY(Open(LINES));
+        auto *const menu = mWindow->findChild<QMenu *>(QStringLiteral("menuAnchors"));
+        const QAction *const colors = mWindow->findChild<QMenu *>(QStringLiteral("menuAnchorColor"))->menuAction();
+        const auto enabled = [this, menu, colors] {
+            emit menu->aboutToShow();
+            const QList<bool> states{
+                colors->isEnabled(),
+                mWindow->Action("actionEditRowAnchorNote")->isEnabled(),
+                mWindow->Action("actionRemoveAnchor")->isEnabled(),
+                mWindow->Action("actionNextAnchor")->isEnabled(),
+            };
+            emit menu->aboutToHide();
+            return states;
+        };
+        Table()->clearSelection();
+        QCOMPARE(enabled(), (QList<bool>{false, false, false, false}));
+        Table()->selectRow(0);
+        QCOMPARE(enabled(), (QList<bool>{true, false, false, false}));
+        mWindow->Trigger("actionAnchorColor3");
+        QCOMPARE(enabled(), (QList<bool>{true, true, true, true}));
+        QVERIFY(mWindow->Action("actionAnchorColor3")->isChecked());
+        QVERIFY(!mWindow->Action("actionAnchorColor1")->isChecked());
+        Table()->selectRow(1);
+        QCOMPARE(enabled(), (QList<bool>{true, false, false, true}));
+        // While the menu is closed, the shortcuts work and can say why there is nothing to do.
+        QVERIFY(mWindow->Action("actionRemoveAnchor")->isEnabled());
+    }
+
+    void TestAnchorsPanelSetsColorsAndCopiesNotes()
+    {
+        QVERIFY(Open(LINES));
+        AnchorManager *const anchors = mWindow->activeSession()->Anchors();
+        const AnchorManager::Key key = mWindow->activeSession()->Model()->Anchors().KeyOf(1).value();
+        anchors->SetAnchor(key, 0);
+        anchors->SetAnchorNote(key, "look here");
+        auto *const dock = mWindow->findChild<AnchorsDock *>();
+        emit dock->visibilityChanged(true);
+        auto *const list = dock->findChild<QTreeWidget *>();
+        QCOMPARE(list->topLevelItemCount(), 1);
+
+        const auto entry = [list](const QString &text) {
+            emit list->customContextMenuRequested(list->visualItemRect(list->topLevelItem(0)).center());
+            for (QAction *const action : QApplication::activePopupWidget()->findChildren<QAction *>())
+            {
+                if (action->text() == text)
+                {
+                    return action;
+                }
+            }
+            return static_cast<QAction *>(nullptr);
+        };
+        entry(QStringLiteral("Copy Note"))->trigger();
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("look here"));
+        QApplication::activePopupWidget()->close();
+        entry(QStringLiteral("Color 5"))->trigger();
+        QApplication::activePopupWidget()->close();
+        QCOMPARE(int{anchors->ColorFor(key).value()}, 4);
+        QCOMPARE(anchors->NoteFor(key).value(), std::string("look here"));
     }
 
     void TestAboutShowsTheVersion()

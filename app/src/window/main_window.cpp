@@ -254,7 +254,7 @@ void MainWindow::ConnectOtherMenus()
     mUi->actionFind->setToolTip(tr("Find in logs. Press again to close."));
     connect(mUi->actionCopyCell, &QAction::triggered, this, [this] { activeSessionView()->CopyCurrentCell(); });
     connect(mUi->actionSelectAll, &QAction::triggered, this, &MainWindow::SelectAll);
-    mRowActions->FillEditMenu(mUi->menuEdit);
+    mRowActions->FillAnchorsMenu(mUi->menuAnchors);
     connect(mUi->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
     connect(mUi->actionFindNext, &QAction::triggered, mFindController, [this] { mFindController->Repeat(true); });
     connect(mUi->actionFindPrevious, &QAction::triggered, mFindController, [this] { mFindController->Repeat(false); });

@@ -1436,7 +1436,7 @@ private slots:
         QCOMPARE(colour4ChecksSeen, 1);
         QCOMPARE(otherColourChecksSeen, 0);
 
-        const QAction *clear = FindMenuActionByText(anchorMenu, MainWindow::tr("Remove Anchor"));
+        const QAction *clear = FindMenuActionByText(anchorMenu, MainWindow::tr("Remove"));
         QVERIFY2(clear != nullptr, "remove-anchor entry must be present");
         QVERIFY2(clear->isEnabled(), "remove-anchor must be enabled when the right-clicked row carries a colour");
 
@@ -1455,7 +1455,7 @@ private slots:
             QVERIFY(entry != nullptr);
             QVERIFY2(!entry->isChecked(), "unanchored row must have no checked colour");
         }
-        const QAction *clear0 = FindMenuActionByText(anchor0Menu, MainWindow::tr("Remove Anchor"));
+        const QAction *clear0 = FindMenuActionByText(anchor0Menu, MainWindow::tr("Remove"));
         QVERIFY(clear0 != nullptr);
         QVERIFY2(!clear0->isEnabled(), "remove-anchor must be disabled when the row carries no colour");
 

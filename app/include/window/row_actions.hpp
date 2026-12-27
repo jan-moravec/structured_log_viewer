@@ -37,8 +37,8 @@ public:
     /** @brief Acts on the rows of a tab until the next call. */
     void Bind(LogSession *session, LogSessionView *view);
 
-    /** @brief Adds the entries that concern all anchors to a menu. */
-    void FillEditMenu(QMenu *menu) const;
+    /** @brief Fills the Anchors menu, whose entries are the actions with the shortcuts. */
+    void FillAnchorsMenu(QMenu *menu);
 
     /** @brief Brings the anchors back that were removed last. */
     void UndoRemoval();
@@ -57,6 +57,9 @@ private:
     /** @brief Adds an action to the window, so that its shortcut works without a menu. */
     QAction *AddAction(const QString &text, const QKeySequence &shortcut);
 
+    /** @brief Checks the color of the current row, and turns off what the selection has no use for. */
+    void ShowStateOfSelection();
+
     void AppendAnchorEntries(QMenu *menu, int sourceRow);
 
     /** @brief Removes the anchors of the selected rows. */
@@ -73,6 +76,11 @@ private:
     AnchorsDock *mDock;
     ThemeControl *mTheme;
     QWidget *mWindow;
+    QMenu *mColorMenu;
+    QAction *mEditNote = nullptr;
+    QAction *mRemove = nullptr;
+    QAction *mNext = nullptr;
+    QAction *mPrevious = nullptr;
     QAction *mClearAll;
     QAction *mUndoRemoval;
 

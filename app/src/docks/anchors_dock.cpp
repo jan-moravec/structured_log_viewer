@@ -4,11 +4,12 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
+#include "theme/anchor_colors.hpp"
 #include "theme/theme_control.hpp"
 
 #include <QAction>
 #include <QApplication>
-#include <QBrush>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QEvent>
 #include <QFileInfo>
@@ -17,14 +18,11 @@
 #include <QIcon>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QList>
 #include <QMenu>
 #include <QModelIndex>
-#include <QPainter>
-#include <QPen>
-#include <QPixmap>
 #include <QPoint>
 #include <QPushButton>
-#include <QRectF>
 #include <QScopeGuard>
 #include <QShortcut>
 #include <QStringBuilder>
@@ -39,6 +37,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <unordered_set>
@@ -47,8 +46,6 @@
 namespace
 {
 
-constexpr qreal SWATCH_PAINT_INSET = 0.5;
-constexpr qreal SWATCH_CORNER_RADIUS = 3.0;
 /// Swatch edge length when no `QStyle` is reachable (headless tests).
 constexpr int SWATCH_ICON_FALLBACK_PX = 14;
 
@@ -110,28 +107,6 @@ constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
         .locator = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString(),
         .lineId = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
     };
-}
-
-[[nodiscard]] QIcon SwatchIconFor(ThemeControl *theme, std::uint8_t colorIndex, int sizePx)
-{
-    if (theme == nullptr)
-    {
-        return QIcon{};
-    }
-    const QBrush bg = theme->AnchorBrushFor(colorIndex, Qt::BackgroundRole);
-    const QBrush fg = theme->AnchorBrushFor(colorIndex, Qt::ForegroundRole);
-    QPixmap pix(sizePx, sizePx);
-    pix.fill(Qt::transparent);
-    QPainter painter(&pix);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setBrush(bg);
-    painter.setPen(QPen(fg.color(), 1));
-    painter.drawRoundedRect(
-        QRectF(SWATCH_PAINT_INSET, SWATCH_PAINT_INSET, sizePx - 1, sizePx - 1),
-        SWATCH_CORNER_RADIUS,
-        SWATCH_CORNER_RADIUS
-    );
-    return QIcon{pix};
 }
 
 /// Filename portion of @p displayPath. Uses `QFileInfo` (UTF-16)
@@ -245,7 +220,7 @@ void PopulateAnchorCellForEntry(
                                              : AnchorsDock::tr("line %1 - %2").arg(lineNumber).arg(filename);
     const QString noteText = QString::fromStdString(entry.note);
 
-    item->setIcon(COLUMN_ANCHOR, SwatchIconFor(theme, entry.colorIndex, swatchPx));
+    item->setIcon(COLUMN_ANCHOR, logapp::AnchorColorIcon(theme, entry.colorIndex, swatchPx));
     item->setText(COLUMN_ANCHOR, label);
     item->setData(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE, QString::fromStdString(entry.pathKey));
     item->setData(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE, QVariant::fromValue<qulonglong>(entry.lineId));
@@ -717,91 +692,63 @@ void AnchorsDock::OnContextMenuRequested(const QPoint &pos)
         return;
     }
 
-    // Copy the key + selection out before `exec()` pumps events:
-    // a queued anchor signal could rebuild the tree and invalidate
-    // `item`. Source row is resolved *after* `exec()` since a
-    // mid-popup eviction would shift indices.
-    const AnchorManager::Key key{
-        .locator = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString(),
-        .lineId = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
-    };
-
-    // Snapshot the whole selection so a multi-select bulk-remove
-    // can operate on it after `exec()` returns. The right-clicked
-    // item is always included (Qt doesn't auto-extend the selection
-    // to it).
-    std::vector<AnchorManager::Key> selectedKeys;
+    // The entries keep the keys of the anchors. The items can be gone when the user picks an entry, because a change of
+    // the anchors fills the list again.
+    const AnchorManager::Key key = KeyOf(item);
+    std::vector<AnchorManager::Key> keys{key};
+    for (const QTreeWidgetItem *const selected : mTree->selectedItems())
     {
-        const auto selectedItems = mTree->selectedItems();
-        selectedKeys.reserve(static_cast<std::size_t>(selectedItems.size()) + 1);
-        selectedKeys.push_back(key);
-        for (const QTreeWidgetItem *selected : selectedItems)
+        // Qt does not select an item because of a right click, so it can be missing here.
+        if (selected != item)
         {
-            if (selected == nullptr || selected == item)
-            {
-                continue;
-            }
-            AnchorManager::Key selectedKey{
-                .locator = selected->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString(),
-                .lineId = selected->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
-            };
-            selectedKeys.push_back(std::move(selectedKey));
+            keys.push_back(KeyOf(selected));
         }
     }
-    const bool multiRemove = selectedKeys.size() > 1;
+    const QString note = item->text(COLUMN_NOTE);
 
-    QMenu menu(this);
-    const QAction *jumpAction = menu.addAction(tr("Jump to Anchor"));
-    // Edit note is always per-anchor (no "bulk edit note"); the
-    // label refers to the right-clicked row regardless of selection.
-    const QAction *editNoteAction = menu.addAction(tr("Edit Note"));
-    // Retitle for a multi-select bulk-remove so the fan-out is
-    // visible up front.
-    const QAction *removeAction =
-        menu.addAction(multiRemove ? tr("Remove %1 Anchors").arg(selectedKeys.size()) : tr("Remove Anchor"));
-    const QAction *picked = menu.exec(mTree->viewport()->mapToGlobal(pos));
-    if (picked == nullptr)
-    {
-        return;
-    }
-    if (picked == jumpAction)
-    {
-        // Re-check QPointers after the event-loop re-entry.
-        if (mModel.isNull())
+    auto *const menu = new QMenu(mTree);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(tr("Jump to Anchor"), this, [this, key] {
+        if (!mModel.isNull())
         {
+            emit jumpToAnchorRequested(mModel->Anchors().RowOf(key));
+        }
+    });
+    menu->addAction(tr("Edit Note\u2026"), this, [this, key] { EditNoteOf(key); });
+    const QList<QAction *> colors =
+        logapp::AppendAnchorColors(menu->addMenu(tr("Set Color")), mTheme, mAnchors->ColorFor(key));
+    for (qsizetype color = 0; color < colors.size(); ++color)
+    {
+        connect(colors[color], &QAction::triggered, this, [this, keys, color] {
+            if (!mAnchors.isNull())
+            {
+                mAnchors->SetAnchors(keys, static_cast<std::uint8_t>(color));
+            }
+        });
+    }
+    QAction *const copyNote =
+        menu->addAction(tr("Copy Note"), this, [note] { QApplication::clipboard()->setText(note); });
+    copyNote->setEnabled(!note.isEmpty());
+    menu->addSeparator();
+    menu->addAction(keys.size() > 1 ? tr("Remove %1 Anchors").arg(keys.size()) : tr("Remove"), this, [this, keys] {
+        if (!mBoundSession.isNull())
+        {
+            mBoundSession->AnchorRemovals()->Remove(keys);
+        }
+    });
+    menu->popup(mTree->viewport()->mapToGlobal(pos));
+}
+
+void AnchorsDock::EditNoteOf(const AnchorManager::Key &key)
+{
+    for (int row = 0; row < mTree->topLevelItemCount(); ++row)
+    {
+        if (QTreeWidgetItem *const item = mTree->topLevelItem(row); KeyOf(item) == key)
+        {
+            mTree->setCurrentItem(item, COLUMN_NOTE);
+            mTree->editItem(item, COLUMN_NOTE);
             return;
         }
-        emit jumpToAnchorRequested(mModel->Anchors().RowOf(key));
-        return;
-    }
-    if (picked == editNoteAction)
-    {
-        // Re-find the item because `exec()` may have run a refresh.
-        for (int row = 0; row < mTree->topLevelItemCount(); ++row)
-        {
-            QTreeWidgetItem *candidate = mTree->topLevelItem(row);
-            if (candidate == nullptr)
-            {
-                continue;
-            }
-            const auto candidateLocator = candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString();
-            const auto candidateLineId = candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong();
-            if (candidateLocator.toStdString() == key.locator && candidateLineId == key.lineId)
-            {
-                mTree->setCurrentItem(candidate, COLUMN_NOTE);
-                mTree->editItem(candidate, COLUMN_NOTE);
-                break;
-            }
-        }
-        return;
-    }
-    if (picked == removeAction)
-    {
-        if (mBoundSession.isNull())
-        {
-            return;
-        }
-        mBoundSession->AnchorRemovals()->Remove(selectedKeys);
     }
 }
 
