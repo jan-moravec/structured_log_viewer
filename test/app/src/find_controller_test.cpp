@@ -1,12 +1,11 @@
 /** Tests for searching the selected tab from the find bar. */
 
-#include "docks/find_dock.hpp"
-#include "docks/session_bind_context.hpp"
 #include "models/find_query.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "test_tab.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "window/find_controller.hpp"
 
@@ -61,7 +60,7 @@ class FindControllerTest : public QObject
 private:
     void Search(const QString &text, bool forward = true, bool regularExpressions = false) const
     {
-        emit mDock->Widget()->FindRecords(
+        emit mBar->Widget()->FindRecords(
             {.text = text, .mode = regularExpressions ? FindMode::Regex : FindMode::Text, .caseSensitive = true},
             forward
         );
@@ -69,12 +68,12 @@ private:
 
     void Count(const QString &text) const
     {
-        emit mDock->Widget()->MatchCountRequested({.text = text, .caseSensitive = true});
+        emit mBar->Widget()->MatchCountRequested({.text = text, .caseSensitive = true});
     }
 
     template <class Widget> [[nodiscard]] Widget *Part(const char *name) const
     {
-        return mDock->Widget()->findChild<Widget *>(QLatin1String(name));
+        return mBar->Widget()->findChild<Widget *>(QLatin1String(name));
     }
 
     /** Types a text into the empty search field, like the user does. */
@@ -104,7 +103,7 @@ private:
 
     [[nodiscard]] QColor ErrorColor() const
     {
-        return ThemeControl::ErrorTextColorHex(mDock->Widget()->palette().color(QPalette::Window));
+        return ThemeControl::ErrorTextColorHex(mBar->Widget()->palette().color(QPalette::Window));
     }
 
     [[nodiscard]] int SelectedRow() const
@@ -117,7 +116,7 @@ private:
     std::optional<TestTab> mFirst;
     std::optional<TestTab> mSecond;
     std::optional<QMainWindow> mWindow;
-    FindDock *mDock = nullptr;
+    FindBar *mBar = nullptr;
     FindController *mFind = nullptr;
 
 private slots:
@@ -136,9 +135,10 @@ private slots:
         mFirst->view.OverviewRailModelPtr()->SetBucketCount(10);
         mSecond->view.OverviewRailModelPtr()->SetBucketCount(10);
         mWindow.emplace();
-        mDock = new FindDock(&*mWindow);
-        mWindow->addDockWidget(Qt::BottomDockWidgetArea, mDock);
-        mFind = new FindController(mDock, &*mWindow);
+        mBar = new FindBar(&*mWindow);
+        mWindow->setCentralWidget(mBar);
+        mBar->show();
+        mFind = new FindController(mBar, &*mWindow);
         mFind->Bind(&mFirst->session, &mFirst->view);
         mWindow->show();
         QVERIFY(QTest::qWaitForWindowExposed(&*mWindow));
@@ -177,10 +177,10 @@ private slots:
 
     void TestMatchesAreCountedOnlyWhileTheBarIsShown()
     {
-        mDock->hide();
+        mBar->hide();
         Count(QStringLiteral("error"));
         QVERIFY(!mFirst->session.FindMatchCacheState().has_value());
-        mDock->show();
+        mBar->show();
         Count(QStringLiteral("error"));
         QVERIFY(mFirst->session.FindMatchCacheState().has_value());
         QCOMPARE(mFirst->session.FindMatchCacheState()->sortedRows, (std::vector<int>{1, 3}));
@@ -206,10 +206,10 @@ private slots:
         const OverviewRailModel *const rail = mFirst->view.OverviewRailModelPtr();
         Count(QStringLiteral("error"));
         QVERIFY(rail->HasMatchTicks());
-        mDock->close();
+        mFind->Close();
         QVERIFY(!rail->HasMatchTicks());
         QVERIFY(mFirst->session.FindMatchCacheState().has_value());
-        mDock->RevealAndFocus();
+        mBar->RevealAndFocus();
         QVERIFY(rail->HasMatchTicks());
     }
 
@@ -293,10 +293,7 @@ private slots:
 
     void TestResultFollowsTheSelectedTab()
     {
-        const auto select = [this](TestTab &tab) {
-            mFind->Bind(&tab.session, &tab.view);
-            mDock->Bind(SessionBindContext::FromSessionAndView(&tab.session, &tab.view));
-        };
+        const auto select = [this](TestTab &tab) { mFind->Bind(&tab.session, &tab.view); };
         select(*mFirst);
         Type(QStringLiteral("not there"));
         QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
@@ -319,12 +316,12 @@ private slots:
         QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
         QPalette dark;
         dark.setColor(QPalette::Window, Qt::black);
-        mDock->setPalette(dark);
+        mBar->setPalette(dark);
         const QColor onDark = ResultColor();
         QCOMPARE(onDark, ErrorColor());
         QPalette light;
         light.setColor(QPalette::Window, Qt::white);
-        mDock->setPalette(light);
+        mBar->setPalette(light);
         QCOMPARE(ResultColor(), ErrorColor());
         QVERIFY(ResultColor() != onDark);
     }
@@ -349,9 +346,9 @@ private slots:
         QTRY_COMPARE(marks(*mFirst), 0);
         Type(QStringLiteral("error"));
         QTRY_VERIFY(marks(*mFirst) > 0);
-        mDock->close();
+        mFind->Close();
         QCOMPARE(marks(*mFirst), 0);
-        mDock->RevealAndFocus();
+        mBar->RevealAndFocus();
         QTRY_VERIFY(marks(*mFirst) > 0);
 
         // The bar may be closed before the first tab is shown again.
@@ -372,14 +369,36 @@ private slots:
 
     void TestToggleOpensFocusesAndCloses()
     {
-        mDock->hide();
+        mBar->hide();
         QVERIFY(!mFind->HoldsFocus());
         mFind->Toggle();
-        QVERIFY(mDock->isVisible());
+        QVERIFY(mBar->isVisible());
         QTRY_VERIFY(mFind->HoldsFocus());
         mFind->Toggle();
-        QVERIFY(!mDock->isVisible());
+        QVERIFY(!mBar->isVisible());
         QVERIFY(!mFind->HoldsFocus());
+    }
+
+    void TestTheActionFollowsTheBar()
+    {
+        QAction *const toggle = mFind->ToggleAction();
+        mBar->hide();
+        QVERIFY(!toggle->isChecked());
+        toggle->trigger();
+        QVERIFY(toggle->isChecked());
+        QTRY_VERIFY(mFind->HoldsFocus());
+        // Hiding only the window does not close the bar.
+        mWindow->hide();
+        QVERIFY(toggle->isChecked());
+        mWindow->show();
+        QVERIFY(mBar->isVisible());
+
+        QTest::mouseClick(mBar->findChild<QToolButton *>(QStringLiteral("findClose")), Qt::LeftButton);
+        QVERIFY(mBar->isHidden());
+        QVERIFY(!toggle->isChecked());
+        toggle->trigger();
+        toggle->trigger();
+        QVERIFY(mBar->isHidden());
     }
 };
 

@@ -37,8 +37,8 @@ but defer full model walks until they are shown.
 
 ## Shared-dock binding
 
-Shared docks (`Find`, `Histogram`, `Anchors`, `Parse errors`, `Record details`)
-borrow the selected session. `Bind` on a live same-session context is a no-op.
+Shared docks (`Histogram`, `Anchors`, `Parse errors`, `Record details`) and the
+find bar borrow the selected session. `Bind` on a live same-session context is a no-op.
 A changed binding saves outgoing per-session widget state, swaps borrowed
 pointers, and restores incoming state.
 

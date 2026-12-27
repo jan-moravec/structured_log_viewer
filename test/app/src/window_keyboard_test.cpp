@@ -5,6 +5,7 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "test_window.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
@@ -15,6 +16,7 @@
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPoint>
 #include <QSettings>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -121,6 +123,37 @@ private slots:
         mDir.reset();
     }
 
+    void TestFindBarIsALineAboveTheTable()
+    {
+        auto *const bar = mWindow->findChild<FindBar *>();
+        const auto top = [this](const QWidget *widget) { return widget->mapTo(&*mWindow, QPoint(0, 0)).y(); };
+        QVERIFY(!bar->isVisible());
+        const int tableTop = top(Table());
+        const int tableHeight = Table()->height();
+
+        Press(Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(SearchField()->hasFocus());
+        QVERIFY(bar->height() > 0);
+        QVERIFY(bar->height() < 2 * SearchField()->height());
+        QTRY_COMPARE(top(Table()), tableTop + bar->height());
+        QCOMPARE(top(bar), tableTop);
+        QCOMPARE(Table()->height(), tableHeight - bar->height());
+        QCOMPARE(bar->width(), mWindow->activeSessionView()->width());
+
+        // All tabs share the bar.
+        mWindow->Trigger("actionNewTab");
+        QVERIFY(bar->isVisible());
+        QTRY_COMPARE(top(mWindow->activeSessionView()), top(bar) + bar->height());
+        mWindow->Trigger("actionPreviousTab");
+
+        SearchField()->setFocus();
+        Press(Qt::Key_Escape);
+        QVERIFY(!bar->isVisible());
+        QVERIFY(Table()->hasFocus());
+        QTRY_COMPARE(top(Table()), tableTop);
+        QCOMPARE(Table()->height(), tableHeight);
+    }
+
     void TestFindNextWorksWithTheBarClosed()
     {
         // Nothing was searched for yet, so the key asks for it.
@@ -129,7 +162,7 @@ private slots:
         Type(QStringLiteral("error"));
         Press(Qt::Key_Escape);
         QVERIFY(!SearchField()->isVisible());
-        Table()->setFocus();
+        QVERIFY(Table()->hasFocus());
 
         Press(Qt::Key_F3);
         QCOMPARE(CurrentRow(), 1);

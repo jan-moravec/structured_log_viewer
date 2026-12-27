@@ -13,6 +13,7 @@
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "window/action_hints.hpp"
@@ -150,7 +151,9 @@ void MainWindow::CreateParts()
     mColumnMenus = new ColumnMenus(mUi->menuSort, mUi->actionClearSort, mFilterController, mServices.theme, this);
     mDocks =
         new WindowDocks(mUi->actionToggleRecordDetails, mFilterController, mServices.settings, mServices.theme, this);
-    mFindController = new FindController(mDocks->Find(), this);
+    auto *const findBar = new FindBar(mTabs);
+    mTabs->SetHeader(findBar);
+    mFindController = new FindController(findBar, this);
     mRowActions = new RowActions(mFilterController, mDocks->Anchors(), mServices.theme, this);
     mRotationActions = new RotationActions(
         mUi->actionAutoDetectRotationHistory, mUi->actionUndoRotationExpansion, mServices.settings, mArchive, this
@@ -285,7 +288,7 @@ void MainWindow::CreateToolbar()
             .clearFilters = mUi->actionClearAllFilters,
             .sortBy = mUi->actionSortBy,
             .clearSort = mUi->actionClearSort,
-            .find = mDocks->ToggleFind(),
+            .find = mFindController->ToggleAction(),
             .recordDetails = mUi->actionToggleRecordDetails,
             .anchors = mDocks->ToggleAnchors(),
             .histogram = mDocks->ToggleHistogram(),
@@ -471,6 +474,7 @@ void MainWindow::FillViewMenu()
     QAction *const manageColumns =
         menu->addAction(tr("&Manage columns\u2026"), mColumnMenus, &ColumnMenus::ShowManager);
     manageColumns->setObjectName(QStringLiteral("actionManageColumns"));
+    menu->addAction(mFindController->ToggleAction());
     mDocks->AppendToggles(menu);
     menu->addAction(mToggleToolbar);
     menu->addSeparator();

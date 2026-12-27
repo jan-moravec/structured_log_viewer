@@ -1,18 +1,21 @@
 #include "window/find_controller.hpp"
 
-#include "docks/find_dock.hpp"
 #include "models/find_matcher.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "session/log_session.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QItemSelectionModel>
 #include <QModelIndex>
 #include <QModelIndexList>
+#include <QSignalBlocker>
+#include <QWidget>
 
 #include <algorithm>
 #include <cstddef>
@@ -20,24 +23,39 @@
 #include <utility>
 #include <vector>
 
-FindController::FindController(FindDock *dock, QObject *parent)
-    : QObject(parent), mDock(dock)
+FindController::FindController(FindBar *bar, QWidget *window)
+    : QObject(window), mBar(bar), mToggleAction(new QAction(tr("&Find Bar"), window))
 {
-    const FindRecordWidget *const bar = dock->Widget();
-    connect(bar, &FindRecordWidget::FindRecords, this, &FindController::SelectMatch);
-    connect(bar, &FindRecordWidget::MatchCountRequested, this, &FindController::ShowMatchCount);
-    connect(dock, &FindDock::revealed, this, [this] {
+    mToggleAction->setObjectName(QStringLiteral("actionToggleFind"));
+    mToggleAction->setCheckable(true);
+    mToggleAction->setToolTip(tr("Show or hide the find bar. Ctrl+F focuses it; Ctrl+F again or Esc closes it."));
+    window->addAction(mToggleAction);
+    connect(mToggleAction, &QAction::toggled, this, [this](bool on) {
+        if (on)
+        {
+            mBar->RevealAndFocus();
+        }
+        else
+        {
+            Close();
+        }
+    });
+
+    connect(bar->Widget(), &FindRecordWidget::FindRecords, this, &FindController::SelectMatch);
+    connect(bar->Widget(), &FindRecordWidget::MatchCountRequested, this, &FindController::ShowMatchCount);
+    connect(bar, &FindBar::closeRequested, this, &FindController::Close);
+    connect(bar, &FindBar::revealed, this, [this] {
+        const QSignalBlocker blocker(mToggleAction);
+        mToggleAction->setChecked(true);
         // The matches or the current row may have changed while the bar was hidden.
-        mDock->Widget()->BumpMatchCountDebounce();
+        mBar->Widget()->BumpMatchCountDebounce();
         MarkMatches();
     });
-    // The marks belong to the count in the bar. A bar behind another dock only reports its visibility.
-    connect(dock, &FindDock::closed, this, &FindController::ClearMarks);
-    connect(dock, &QDockWidget::visibilityChanged, this, [this](bool visible) {
-        if (!visible)
-        {
-            ClearMarks();
-        }
+    connect(bar, &FindBar::closed, this, [this] {
+        const QSignalBlocker blocker(mToggleAction);
+        mToggleAction->setChecked(false);
+        // The marks belong to the count in the bar.
+        ClearMarks();
     });
 }
 
@@ -49,6 +67,10 @@ void FindController::Bind(LogSession *session, LogSessionView *view)
         // The bar can be closed before the last tab is shown again.
         ClearMarks();
     }
+    // The bar reports the change of its text, which must not reach the matches of either session.
+    mSession = nullptr;
+    mView = nullptr;
+    mBar->Bind(session);
     mSession = session;
     mView = view;
     if (session == nullptr || view == nullptr)
@@ -57,9 +79,9 @@ void FindController::Bind(LogSession *session, LogSessionView *view)
     }
     mConnections += connect(session, &LogSession::findMatchesOutdated, this, [this] {
         ClearMatches();
-        if (mDock->isVisible())
+        if (mBar->isVisible())
         {
-            mDock->Widget()->BumpMatchCountDebounce();
+            mBar->Widget()->BumpMatchCountDebounce();
         }
     });
     const OverviewRailModel *const rail = view->OverviewRailModelPtr();
@@ -79,10 +101,21 @@ void FindController::Toggle()
 {
     if (HoldsFocus())
     {
-        mDock->close();
+        Close();
         return;
     }
-    mDock->RevealAndFocus();
+    mBar->RevealAndFocus();
+}
+
+void FindController::Close()
+{
+    // Hiding the bar moves the focus to some other widget.
+    const bool hadFocus = HoldsFocus();
+    mBar->hide();
+    if (hadFocus && !mView.isNull())
+    {
+        mView->TableView()->setFocus(Qt::OtherFocusReason);
+    }
 }
 
 void FindController::Repeat(bool forward)
@@ -91,14 +124,14 @@ void FindController::Repeat(bool forward)
     {
         return;
     }
-    const FindQuery query = mDock->Widget()->Query();
+    const FindQuery query = mBar->Widget()->Query();
     if (query.text.isEmpty())
     {
-        mDock->RevealAndFocus();
+        mBar->RevealAndFocus();
         return;
     }
     const bool found = SelectMatch(query, forward);
-    if (found || mDock->isVisible())
+    if (found || mBar->isVisible())
     {
         return;
     }
@@ -112,7 +145,7 @@ void FindController::Repeat(bool forward)
 
 bool FindController::HoldsFocus() const
 {
-    return mDock->isVisible() && mDock->isAncestorOf(QApplication::focusWidget());
+    return mBar->isVisible() && mBar->isAncestorOf(QApplication::focusWidget());
 }
 
 bool FindController::SelectMatch(const FindQuery &query, bool forward)
@@ -143,11 +176,11 @@ bool FindController::SelectMatch(const FindQuery &query, bool forward)
 void FindController::ShowMatchCount(const FindQuery &query)
 {
     // The bar asks a moment after the last key, and it may be closed by then.
-    if (mSession.isNull() || mView.isNull() || !mDock->isVisible())
+    if (mSession.isNull() || mView.isNull() || !mBar->isVisible())
     {
         return;
     }
-    FindRecordWidget *const bar = mDock->Widget();
+    FindRecordWidget *const bar = mBar->Widget();
     const FindMatcher matcher(query);
     mView->TableView()->SetFindMatcher(matcher);
     if (matcher.IsEmpty())
@@ -235,7 +268,7 @@ int FindController::PositionOfCurrentRow(const LogSession::FindMatchCache &match
 
 void FindController::MarkMatches()
 {
-    if (mSession.isNull() || mView.isNull() || !mDock->isVisible())
+    if (mSession.isNull() || mView.isNull() || !mBar->isVisible())
     {
         return;
     }

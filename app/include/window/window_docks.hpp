@@ -1,7 +1,7 @@
 /**
  * @brief The panels around the table of a window, and the actions that show and hide them.
  *
- * WindowDocks creates the find bar, the parse errors, the record details, the anchors and the histogram, and connects
+ * WindowDocks creates the parse errors, the record details, the anchors and the histogram, and connects
  * them to the table of the selected tab. All tabs share the docks. A dock stores what belongs to a tab in the session
  * of that tab when another one is selected.
  */
@@ -19,7 +19,6 @@
 class AnchorsDock;
 class AppSettings;
 class FilterController;
-class FindDock;
 class HistogramDock;
 class LogSession;
 class LogSessionView;
@@ -68,11 +67,6 @@ public:
     /** @brief Shows the parse errors and brings them to the front. */
     void RevealParseErrors();
 
-    [[nodiscard]] FindDock *Find() const noexcept
-    {
-        return mFind;
-    }
-
     [[nodiscard]] ParseErrorsDock *ParseErrors() const noexcept
     {
         return mParseErrors;
@@ -81,11 +75,6 @@ public:
     [[nodiscard]] AnchorsDock *Anchors() const noexcept
     {
         return mAnchors;
-    }
-
-    [[nodiscard]] QAction *ToggleFind() const noexcept
-    {
-        return mToggleFind;
     }
 
     [[nodiscard]] QAction *ToggleAnchors() const noexcept
@@ -104,7 +93,6 @@ public:
     }
 
 private:
-    void CreateFind();
     void CreateParseErrors();
     void CreateRecordDetails();
     void CreateAnchors();
@@ -131,14 +119,12 @@ private:
     QMainWindow *mWindow;
     ThemeControl *mTheme;
 
-    FindDock *mFind = nullptr;
     ParseErrorsDock *mParseErrors = nullptr;
     RecordDetailDock *mRecordDetails = nullptr;
     AnchorsDock *mAnchors = nullptr;
     HistogramDock *mHistogram = nullptr;
     RecordDetails *mDetails = nullptr;
 
-    QAction *mToggleFind = nullptr;
     QAction *mToggleParseErrors = nullptr;
     QAction *mToggleRecordDetails;
     QAction *mToggleAnchors = nullptr;

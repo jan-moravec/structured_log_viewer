@@ -11,7 +11,6 @@
 #include "dialogs/record_detail_window.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
 #include "filter_conditions.hpp"
@@ -30,6 +29,7 @@
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
@@ -3609,13 +3609,13 @@ private slots:
 
     // Regression: re-opening the find bar after a model reset used
     // to show the stale match count from the previous dataset.
-    // `FindDock::revealed` is the trigger for a catch-up recount.
+    // `FindBar::revealed` is the trigger for a catch-up recount.
     void TestFindBarRevealedSignalTriggersCatchUpRecount()
     {
-        auto *dock = mWindow->findChild<FindDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a FindDock");
-        auto *bar = dock->Widget();
-        QVERIFY2(bar != nullptr, "FindDock must host a FindRecordWidget");
+        auto *findBar = mWindow->findChild<FindBar *>();
+        QVERIFY2(findBar != nullptr, "MainWindow must own a FindBar");
+        auto *bar = findBar->Widget();
+        QVERIFY2(bar != nullptr, "FindBar must host a FindRecordWidget");
         auto *edit = bar->findChild<QLineEdit *>(QStringLiteral("findEdit"));
         QVERIFY2(edit != nullptr, "FindRecordWidget must expose its line edit");
 
@@ -3629,22 +3629,22 @@ private slots:
         QVERIFY(spy.isValid());
         spy.clear();
 
-        emit dock->revealed();
+        emit findBar->revealed();
 
         // Wait for the 120 ms debounce to fire. `wait()` doesn't
         // depend on the test driver's clock ticking.
         QVERIFY2(
             spy.count() > 0 || spy.wait(60000),
-            "FindDock::revealed must trigger a debounced MatchCountRequested for a non-empty needle"
+            "FindBar::revealed must trigger a debounced MatchCountRequested for a non-empty needle"
         );
 
         // Empty needle: the bar suppresses the request.
         edit->clear();
         spy.clear();
-        emit dock->revealed();
+        emit findBar->revealed();
         // Absence: the debounce is 120 ms and nothing marks the end of a quiet period, so wait past it and check that
         // no request came.
-        QVERIFY2(!spy.wait(300), "FindDock::revealed must NOT trigger MatchCountRequested for an empty needle");
+        QVERIFY2(!spy.wait(300), "FindBar::revealed must NOT trigger MatchCountRequested for an empty needle");
     }
 
     // Regression: under continuous activity (live-tail, held key)
@@ -3706,21 +3706,21 @@ private slots:
     }
 
     // Regression: `UpdateFindMatchCount` used to run the full
-    // proxy scan even when the find dock was hidden (a debounce
+    // proxy scan even when the find bar was hidden (a debounce
     // armed while the bar was visible can still fire after the
     // user dismisses it). The slot now bails on hidden, matching
     // the gates on `OnFindMatchesOutdated` and `FindRecords`.
-    void TestUpdateFindMatchCountSkipsWorkWhenDockHidden()
+    void TestUpdateFindMatchCountSkipsWorkWhenBarHidden()
     {
         auto *findRecord = mWindow->findChild<FindRecordWidget *>();
         QVERIFY2(findRecord != nullptr, "MainWindow must own a FindRecordWidget");
-        auto *findDock = mWindow->findChild<FindDock *>();
-        QVERIFY2(findDock != nullptr, "MainWindow must own a FindDock");
+        auto *findBar = mWindow->findChild<FindBar *>();
+        QVERIFY2(findBar != nullptr, "MainWindow must own a FindBar");
         auto *label = findRecord->findChild<QLabel *>(QStringLiteral("findMatchCount"));
         QVERIFY2(label != nullptr, "FindRecordWidget must expose its match-count label");
 
-        findDock->hide();
-        QVERIFY(!findDock->isVisible());
+        findBar->hide();
+        QVERIFY(!findBar->isVisible());
 
         // Sentinel so any write (clear or "N matches") is detectable.
         label->setText(QStringLiteral("sentinel-do-not-touch"));

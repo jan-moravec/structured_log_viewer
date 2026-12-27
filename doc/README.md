@@ -637,7 +637,7 @@ The rail de-duplicates consecutive same-row emissions before calling `LogSession
 
 ## Searching
 
-Open the Find bar with **Edit → Find** (`Ctrl+F`). It appears at the bottom of the window with:
+Open the Find bar with **Edit → Find** (`Ctrl+F`). It appears as one line above the table, for all tabs of the window, with:
 
 - A text field for the search term
 - **Match Case** (`Aa`) — tells upper and lower case apart; without it, `error` also finds `ERROR`
@@ -645,6 +645,7 @@ Open the Find bar with **Edit → Find** (`Ctrl+F`). It appears at the bottom of
 - **Use Wildcards** (`*?`) — interprets `*` and `?` in the term, which then has to describe the whole cell
 - The number of matches
 - **Previous** / **Next** arrows — walk backward or forward from the current selection, as `Shift+Enter` and `Enter` do in the text field
+- **X** — closes the bar and returns to the table, as `Esc` does
 
 A term is either a regular expression or has wildcards, so turning one option on turns the other one off.
 

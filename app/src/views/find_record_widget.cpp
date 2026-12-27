@@ -5,8 +5,6 @@
 #include <QAction>
 #include <QApplication>
 #include <QColor>
-#include <QDebug>
-#include <QDockWidget>
 #include <QEvent>
 #include <QFontMetrics>
 #include <QHBoxLayout>
@@ -190,7 +188,7 @@ FindRecordWidget::FindRecordWidget(QWidget *parent)
     // Escape does something else while the cursor is in another part of the window.
     auto *escapeShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     escapeShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(escapeShortcut, &QShortcut::activated, this, &FindRecordWidget::DismissBar);
+    connect(escapeShortcut, &QShortcut::activated, this, &FindRecordWidget::dismissed);
 }
 
 QToolButton *FindRecordWidget::AddOption(const QString &name, const QString &symbol, const QString &toolTip)
@@ -353,19 +351,6 @@ void FindRecordWidget::CancelPendingMatchCountRequest()
 {
     mMatchCountTimer->stop();
     mMatchCountMaxAgeTimer->stop();
-}
-
-void FindRecordWidget::DismissBar()
-{
-    for (QWidget *p = parentWidget(); p != nullptr; p = p->parentWidget())
-    {
-        if (auto *dock = qobject_cast<QDockWidget *>(p))
-        {
-            dock->close();
-            return;
-        }
-    }
-    qWarning() << "FindRecordWidget::DismissBar: no QDockWidget ancestor; Escape is a no-op in this configuration";
 }
 
 void FindRecordWidget::keyPressEvent(QKeyEvent *event)

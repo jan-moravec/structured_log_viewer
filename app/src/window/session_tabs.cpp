@@ -18,6 +18,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QPoint>
+#include <QStackedWidget>
 #include <QStringList>
 #include <QTabBar>
 
@@ -298,6 +299,31 @@ void SessionTabs::UpdateStripVisibility()
     tabBar()->setVisible(!mRenameEditor.isNull() || !onlyBlank);
 }
 
+void SessionTabs::SetHeader(QWidget *header)
+{
+    mHeader = header;
+    mPages = findChild<QStackedWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    const bool wasHidden = header->isHidden();
+    header->setParent(this);
+    header->setHidden(wasHidden);
+    header->installEventFilter(this);
+    mPages->installEventFilter(this);
+    PlaceHeader();
+}
+
+void SessionTabs::PlaceHeader()
+{
+    if (mHeader.isNull() || mPages.isNull())
+    {
+        return;
+    }
+    const int height = mHeader->isHidden() ? 0 : mHeader->sizeHint().height();
+    // The pages fill what the margins of their container leave over.
+    mPages->setContentsMargins(0, height, 0, 0);
+    mHeader->setGeometry(mPages->x(), mPages->y(), mPages->width(), height);
+    mHeader->raise();
+}
+
 void SessionTabs::SelectNeighbor(int offset)
 {
     setCurrentIndex((currentIndex() + offset + count()) % count());
@@ -383,6 +409,22 @@ void SessionTabs::FinishRename(bool accept)
 
 bool SessionTabs::eventFilter(QObject *watched, QEvent *event)
 {
+    if (!mHeader.isNull() && (watched == mHeader || watched == mPages))
+    {
+        switch (event->type())
+        {
+        case QEvent::ShowToParent:
+        case QEvent::HideToParent:
+        case QEvent::LayoutRequest:
+        case QEvent::Resize:
+        case QEvent::Move:
+            PlaceHeader();
+            break;
+        default:
+            break;
+        }
+        return QTabWidget::eventFilter(watched, event);
+    }
     if (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride)
     {
         return QTabWidget::eventFilter(watched, event);

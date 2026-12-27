@@ -96,8 +96,6 @@ set(PROJECT_SOURCES
     include/dialogs/shortcuts_dialog.hpp
     src/docks/anchors_dock.cpp
     include/docks/anchors_dock.hpp
-    src/docks/find_dock.cpp
-    include/docks/find_dock.hpp
     src/docks/histogram_dock.cpp
     include/docks/histogram_dock.hpp
     src/docks/parse_errors_dock.cpp
@@ -106,6 +104,8 @@ set(PROJECT_SOURCES
     include/docks/record_detail_dock.hpp
     src/docks/session_bind_context.cpp
     include/docks/session_bind_context.hpp
+    src/views/find_bar.cpp
+    include/views/find_bar.hpp
     src/views/find_record_widget.cpp
     include/views/find_record_widget.hpp
     src/views/histogram_widget.cpp

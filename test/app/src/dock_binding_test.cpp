@@ -2,7 +2,6 @@
 
 #include "apptest_wait.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
@@ -17,6 +16,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "test_window.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
@@ -425,70 +425,50 @@ private slots:
         QCOMPARE(session->ParseErrorLog().batches.size(), static_cast<size_t>(1));
     }
 
-    // FindDock saves outgoing query state and restores incoming state.
+    // FindBar saves outgoing query state and restores incoming state.
 
-    static void TestFindDockBindRoundTripsPerSessionQuery()
+    static void TestFindBarBindRoundTripsPerSessionQuery()
     {
         auto sessionA = std::make_unique<LogSession>(TestSettings());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
         auto sessionB = std::make_unique<LogSession>(TestSettings());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
 
-        FindDock dock;
-        auto *bar = dock.Widget();
+        FindBar findBar;
+        auto *bar = findBar.Widget();
         QVERIFY(bar != nullptr);
 
-        dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.BoundSession(), sessionA.get());
+        findBar.Bind(sessionA.get());
+        QCOMPARE(findBar.BoundSession(), sessionA.get());
         const FindQuery first{.text = QStringLiteral("error"), .mode = FindMode::Regex, .caseSensitive = true};
         bar->RestoreQuery(first);
         QCOMPARE(bar->Query(), first);
 
-        dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
-        QCOMPARE(dock.BoundSession(), sessionB.get());
+        findBar.Bind(sessionB.get());
+        QCOMPARE(findBar.BoundSession(), sessionB.get());
         QCOMPARE(bar->Query(), FindQuery());
         QCOMPARE(sessionA->LastFindQuery(), first);
 
         bar->RestoreQuery({.text = QStringLiteral("*.log"), .mode = FindMode::Wildcard});
-        dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
+        findBar.Bind(sessionA.get());
         QCOMPARE(bar->Query(), first);
         QCOMPARE(sessionB->LastFindQuery().text, QStringLiteral("*.log"));
         QCOMPARE(sessionB->LastFindQuery().mode, FindMode::Wildcard);
     }
 
-    static void TestFindDockUnbindSavesAndClears()
+    static void TestFindBarWithoutASessionSavesAndClears()
     {
         auto session = std::make_unique<LogSession>(TestSettings());
-        auto view = std::make_unique<LogSessionView>(session.get());
 
-        FindDock dock;
-        dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        auto *bar = dock.Widget();
+        FindBar findBar;
+        findBar.Bind(session.get());
+        auto *bar = findBar.Widget();
         QVERIFY(bar != nullptr);
         bar->RestoreQuery({.text = QStringLiteral("stack"), .mode = FindMode::Wildcard});
 
-        dock.Unbind();
-        QCOMPARE(dock.BoundSession(), nullptr);
+        findBar.Bind(nullptr);
+        QCOMPARE(findBar.BoundSession(), nullptr);
         QCOMPARE(bar->Query().text, QString{});
         QCOMPARE(session->LastFindQuery().text, QStringLiteral("stack"));
         QCOMPARE(session->LastFindQuery().mode, FindMode::Wildcard);
-    }
-
-    static void TestFindDockBindMakeUnboundClearsBar()
-    {
-        auto session = std::make_unique<LogSession>(TestSettings());
-        auto view = std::make_unique<LogSessionView>(session.get());
-
-        FindDock dock;
-        dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        auto *bar = dock.Widget();
-        QVERIFY(bar != nullptr);
-        bar->RestoreQuery({.text = QStringLiteral("q")});
-
-        dock.Bind(SessionBindContext::MakeUnbound());
-        QCOMPARE(dock.BoundSession(), nullptr);
-        QCOMPARE(bar->Query().text, QString{});
-        QCOMPARE(session->LastFindQuery().text, QStringLiteral("q"));
     }
 
     // AnchorsDock rebinding swaps signal subscriptions.
@@ -786,20 +766,19 @@ private slots:
     // (which for Histogram + RecordDetail would tear down the
     // subscription bag and repaint the empty placeholder).
 
-    static void TestFindDockBindSameSessionIsIdempotent()
+    static void TestFindBarBindSameSessionIsIdempotent()
     {
         auto session = std::make_unique<LogSession>(TestSettings());
-        auto view = std::make_unique<LogSessionView>(session.get());
 
-        FindDock dock;
-        dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.BoundSession(), session.get());
+        FindBar findBar;
+        findBar.Bind(session.get());
+        QCOMPARE(findBar.BoundSession(), session.get());
 
         // Seed a query so a re-Bind that re-runs restore would
         // observably re-issue the debounce arm; the same-session
         // short-circuit skips restore entirely, so the observation
         // stays quiet.
-        auto *widget = dock.Widget();
+        auto *widget = findBar.Widget();
         QVERIFY(widget != nullptr);
         widget->RestoreQuery({.text = QStringLiteral("needle")});
         // Drain any queued match-count events so the spy is clean.
@@ -807,11 +786,11 @@ private slots:
 
         const QSignalSpy spy(widget, &FindRecordWidget::MatchCountRequested);
         QVERIFY(spy.isValid());
-        dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
+        findBar.Bind(session.get());
         // The short-circuit returned early: no debounce arm, no
         // MatchCountRequested emit synchronously.
         QCOMPARE(spy.count(), 0);
-        QCOMPARE(dock.BoundSession(), session.get());
+        QCOMPARE(findBar.BoundSession(), session.get());
         QCOMPARE(widget->Query().text, QStringLiteral("needle"));
     }
 
@@ -1060,19 +1039,18 @@ private slots:
         QVERIFY(session->RecordDetailPin().everPinned);
     }
 
-    // FindDock and ParseErrorsDock must not treat two null session
+    // The find bar and ParseErrorsDock must not treat two null session
     // pointers as a same-session bind.
     // A destroyed-session unbind is a legitimate teardown path;
     // the dock must clear its visible state on Bind(MakeUnbound())
     // even if `mBoundSession` has already auto-nulled.
 
-    static void TestFindDockBindMakeUnboundClearsAfterSessionDestruction()
+    static void TestFindBarBecomesEmptyAfterSessionDestruction()
     {
         auto session = std::make_unique<LogSession>(TestSettings());
-        auto view = std::make_unique<LogSessionView>(session.get());
-        FindDock dock;
-        dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        auto *widget = dock.Widget();
+        FindBar findBar;
+        findBar.Bind(session.get());
+        auto *widget = findBar.Widget();
         QVERIFY(widget != nullptr);
         widget->RestoreQuery({.text = QStringLiteral("needle")});
         QCOMPARE(widget->Query().text, QStringLiteral("needle"));
@@ -1080,7 +1058,7 @@ private slots:
         // Destroy the session so `mBoundSession` auto-nulls.
         session.reset();
         // Bind(MakeUnbound()) must still clear the visible text.
-        dock.Bind(SessionBindContext::MakeUnbound());
+        findBar.Bind(nullptr);
         QVERIFY(widget->Query().text.isEmpty());
     }
 

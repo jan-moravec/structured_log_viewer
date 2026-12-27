@@ -1,7 +1,6 @@
 #include "window/window_docks.hpp"
 
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
@@ -14,7 +13,6 @@
 #include "window/record_details.hpp"
 
 #include <QAction>
-#include <QApplication>
 #include <QDockWidget>
 #include <QKeySequence>
 #include <QMainWindow>
@@ -46,7 +44,6 @@ WindowDocks::WindowDocks(
 {
     CreateAnchors();
     CreateHistogram(filters);
-    CreateFind();
     CreateParseErrors();
     CreateRecordDetails();
     CreateOverviewRailToggle(settings);
@@ -91,15 +88,6 @@ void WindowDocks::Connect(Dock *dock, QAction *toggle, void (Dock::*closed)(), c
     dock->hide();
 }
 
-void WindowDocks::CreateFind()
-{
-    mFind = new FindDock(mWindow);
-    mWindow->addDockWidget(Qt::BottomDockWidgetArea, mFind);
-    mToggleFind = CreateToggle(tr("&Find Bar"), QStringLiteral("actionToggleFind"), {});
-    mToggleFind->setToolTip(tr("Show or hide the find bar. Ctrl+F focuses it; Ctrl+F again or Esc closes it."));
-    Connect(mFind, mToggleFind, &FindDock::closed, [this] { mFind->RevealAndFocus(); });
-}
-
 void WindowDocks::CreateParseErrors()
 {
     mParseErrors = new ParseErrorsDock(mWindow);
@@ -119,13 +107,7 @@ void WindowDocks::CreateParseErrors()
             }
         }
     );
-    connect(mParseErrors, &ParseErrorsDock::firstBatchArrived, this, [this] {
-        // Moving the focus would interrupt somebody who is typing. The status bar shows the errors too.
-        if (!mFind->isVisible() || !mFind->isAncestorOf(QApplication::focusWidget()))
-        {
-            RevealParseErrors();
-        }
-    });
+    connect(mParseErrors, &ParseErrorsDock::firstBatchArrived, this, &WindowDocks::RevealParseErrors);
 }
 
 void WindowDocks::CreateRecordDetails()
@@ -201,7 +183,6 @@ void WindowDocks::Bind(LogSession *session, LogSessionView *view)
     mDetails->Bind(session, view);
     const SessionBindContext context = SessionBindContext::FromSessionAndView(session, view, mTheme);
     mParseErrors->Bind(context);
-    mFind->Bind(context);
     mHistogram->Bind(context);
     mRecordDetails->Bind(context);
     mAnchors->Bind(context);
@@ -209,15 +190,12 @@ void WindowDocks::Bind(LogSession *session, LogSessionView *view)
 
 void WindowDocks::ArrangeByDefault()
 {
-    mWindow->tabifyDockWidget(mFind, mParseErrors);
     mWindow->tabifyDockWidget(mAnchors, mRecordDetails);
 }
 
 void WindowDocks::AppendToggles(QMenu *menu) const
 {
-    menu->addActions(
-        {mToggleRecordDetails, mToggleAnchors, mToggleFind, mToggleParseErrors, mToggleHistogram, mToggleOverviewRail}
-    );
+    menu->addActions({mToggleRecordDetails, mToggleAnchors, mToggleParseErrors, mToggleHistogram, mToggleOverviewRail});
 }
 
 void WindowDocks::ShowParseErrors(

@@ -23,6 +23,7 @@ class LogSessionView;
 class QEvent;
 class QLineEdit;
 class QPoint;
+class QStackedWidget;
 class QWidget;
 
 /** @brief The tab widget of a main window. It always has at least one tab. */
@@ -67,6 +68,13 @@ public:
     /** @brief The sessions in the order of the tabs. */
     [[nodiscard]] std::vector<LogSession *> Sessions() const;
 
+    /**
+     * @brief Puts a widget between the tabs and the selected page.
+     *
+     * All pages share it. It is as high as it wants to be, and takes no room while it is hidden.
+     */
+    void SetHeader(QWidget *header);
+
     /** @brief Selects a tab relative to the selected one. After the last tab comes the first one. */
     void SelectNeighbor(int offset);
 
@@ -74,7 +82,7 @@ public:
     void StartRename(int index);
     void CancelRename();
 
-    /** @brief Handles F2 in the tab strip, and Enter and Escape while a tab is renamed. */
+    /** @brief Handles F2 in the tab strip, Enter and Escape while a tab is renamed, and the size of the header. */
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 signals:
@@ -98,10 +106,17 @@ private:
 
     void FinishRename(bool accept);
 
+    /** @brief Makes room for the header above the pages and puts it there. */
+    void PlaceHeader();
+
     WindowServices mServices;
     /** @brief The zone in which all tabs show times. */
     loglib::TimeZoneContext mTimeZone;
     QPointer<LogSessionView> mActiveView;
+
+    QPointer<QWidget> mHeader;
+    /** @brief The part of the tab widget that holds the pages. */
+    QPointer<QStackedWidget> mPages;
 
     // Set while the user renames a tab. The seed is the text at the start, which does not become a custom name.
     QPointer<QLineEdit> mRenameEditor;

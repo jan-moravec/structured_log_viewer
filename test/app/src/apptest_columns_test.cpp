@@ -10,7 +10,6 @@
 #include "dialogs/record_detail_window.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
 #include "filter_conditions.hpp"
@@ -29,6 +28,7 @@
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
@@ -4691,7 +4691,7 @@ private slots:
     // now-hidden columns. `SetColumnVisible` /
     // `ApplyColumnVisibility` call `LogSession::InvalidateFindMatches`.
     //
-    // The main window must be realised so the find dock is visible
+    // The main window must be realised so the find bar is visible
     // (the bump gate skips recounts when the bar is hidden).
     void TestHidingColumnInvalidatesFindCache()
     {
@@ -4700,17 +4700,17 @@ private slots:
 
         auto *findRecord = mWindow->findChild<FindRecordWidget *>();
         QVERIFY2(findRecord != nullptr, "MainWindow must own a FindRecordWidget");
-        auto *findDock = mWindow->findChild<FindDock *>();
-        QVERIFY2(findDock != nullptr, "MainWindow must own a FindDock");
+        auto *findBar = mWindow->findChild<FindBar *>();
+        QVERIFY2(findBar != nullptr, "MainWindow must own a FindBar");
         auto *edit = findRecord->findChild<QLineEdit *>(QStringLiteral("findEdit"));
         QVERIFY2(edit != nullptr, "FindRecordWidget must expose its line edit");
 
         // Realise the window so the bump gate lets through.
         mWindow->show();
         QVERIFY(QTest::qWaitForWindowExposed(mWindow, 60000));
-        findDock->show();
+        findBar->show();
         QCoreApplication::processEvents();
-        QVERIFY2(findDock->isVisible(), "find dock must be visible for the bump gate to pass");
+        QVERIFY2(findBar->isVisible(), "the find bar must be visible for the bump gate to pass");
 
         edit->setText(QStringLiteral("info"));
         QSignalSpy spy(findRecord, &FindRecordWidget::MatchCountRequested);

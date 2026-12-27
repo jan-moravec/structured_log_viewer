@@ -2,7 +2,7 @@
  * @brief The search field with its options, its arrows and the number of matches.
  *
  * FindRecordWidget only collects what the user searches for and shows the result. FindController does the search, and
- * FindDock puts the widget into a window. The two talk through signals, because the matches belong to the session of
+ * FindBar puts the widget into a window. The two talk through signals, because the matches belong to the session of
  * the selected tab.
  */
 #pragma once
@@ -53,9 +53,6 @@ public slots:
     /** @brief Shows no result, for a bar without a search. */
     void ClearResult();
 
-    /** @brief Closes the bar. */
-    void DismissBar();
-
     /** @brief Counts the matches again in a moment, if there is a search. */
     void BumpMatchCountDebounce();
 
@@ -73,6 +70,9 @@ public slots:
     void CancelPendingMatchCountRequest();
 
 signals:
+    /** @brief The user pressed Escape. */
+    void dismissed();
+
     /** @brief The user wants to go to the next or to the previous match. */
     void FindRecords(const FindQuery &query, bool next);
 

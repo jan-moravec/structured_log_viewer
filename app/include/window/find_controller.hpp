@@ -14,8 +14,10 @@
 #include <QObject>
 #include <QPointer>
 
-class FindDock;
+class FindBar;
 class LogSessionView;
+class QAction;
+class QWidget;
 
 /** @brief The search of one window. */
 class FindController : public QObject
@@ -23,10 +25,16 @@ class FindController : public QObject
     Q_OBJECT
 
 public:
-    /** @brief Creates the search for a find bar. Both have the same parent and live as long as the window. */
-    FindController(FindDock *dock, QObject *parent);
+    /** @brief Creates the search for the find bar of a window, and the action that shows and hides the bar. */
+    FindController(FindBar *bar, QWidget *window);
 
-    /** @brief Searches a session and its view until the next call. */
+    /** @brief The action that shows and hides the bar. It is checked while the bar is open. */
+    [[nodiscard]] QAction *ToggleAction() const noexcept
+    {
+        return mToggleAction;
+    }
+
+    /** @brief Searches a session and its view until the next call. The bar shows the last search of the session. */
     void Bind(LogSession *session, LogSessionView *view);
 
     /**
@@ -43,7 +51,10 @@ public:
      */
     void Repeat(bool forward);
 
-    /** @brief Whether the user is typing in the find bar, so that nothing should be put in front of it. */
+    /** @brief Closes the bar. If the cursor was in it, the table gets the focus. */
+    void Close();
+
+    /** @brief Whether the find bar has the focus. */
     [[nodiscard]] bool HoldsFocus() const;
 
 private:
@@ -73,7 +84,8 @@ private:
     /** @brief Removes all marks, because the bar is closed or shows another tab. */
     void ClearMarks();
 
-    FindDock *mDock = nullptr;
+    FindBar *mBar;
+    QAction *mToggleAction;
     QPointer<LogSession> mSession;
     QPointer<LogSessionView> mView;
     ScopedConnections mConnections;

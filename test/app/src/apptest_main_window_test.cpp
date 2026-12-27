@@ -11,7 +11,6 @@
 #include "dialogs/regex_templates_editor.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
 #include "filter_conditions.hpp"
@@ -28,6 +27,7 @@
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
@@ -4049,7 +4049,7 @@ private slots:
     /** In a dark theme the dock buttons are light, also after floating, and a disabled action is dimmer. */
     void TestDockButtonsAndDisabledIconsFollowDarkPalette()
     {
-        auto *dock = mWindow->findChild<FindDock *>();
+        auto *dock = mWindow->findChild<AnchorsDock *>();
         const auto *openAction = mWindow->findChild<QAction *>(QStringLiteral("actionOpen"));
         QVERIFY(dock != nullptr);
         QVERIFY(openAction != nullptr);
@@ -5630,7 +5630,7 @@ private slots:
 
     // The base class of the window hides the docks, and by then the members of the window are gone. So no signal of a
     // dock may still reach the window.
-    void TestDocksDoNotCallAWindowThatIsBeingDestroyed()
+    void TestDocksAndFindBarDoNotCallAWindowThatIsBeingDestroyed()
     {
         auto window = std::make_unique<TestWindow>();
         window->show();
@@ -5640,22 +5640,22 @@ private slots:
         {
             dock->show();
         }
-        auto *findDock = window->findChild<FindDock *>();
-        QVERIFY(findDock != nullptr);
-        findDock->raise();
+        auto *findBar = window->findChild<FindBar *>();
+        QVERIFY(findBar != nullptr);
+        findBar->show();
         QCoreApplication::processEvents();
-        QVERIFY(findDock->isVisible());
+        QVERIFY(findBar->isVisible());
 
-        // The window clears the matches in the rail when the find dock is hidden.
+        // The window clears the matches in the rail when the find bar is hidden.
         const auto *rail = window->findChild<OverviewRailModel *>();
         QVERIFY(rail != nullptr);
         int clearCount = 0;
         QObject::connect(rail, &OverviewRailModel::matchesChanged, rail, [&clearCount] { ++clearCount; });
-        findDock->hide();
+        findBar->hide();
         QVERIFY(clearCount > 0);
-        findDock->show();
+        findBar->show();
         QCoreApplication::processEvents();
-        QVERIFY(findDock->isVisible());
+        QVERIFY(findBar->isVisible());
 
         clearCount = 0;
         window.reset();
