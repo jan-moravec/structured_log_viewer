@@ -165,6 +165,16 @@ private slots:
         QCOMPARE(SelectedRow(), 3);
     }
 
+    void TestTheArrowButtonsGoThroughTheMatches()
+    {
+        Type(QStringLiteral("error"));
+        QTRY_VERIFY(ArrowsAreEnabled());
+        QTest::mouseClick(Part<QToolButton>("findNext"), Qt::LeftButton);
+        QCOMPARE(SelectedRow(), 1);
+        QTest::mouseClick(Part<QToolButton>("findPrevious"), Qt::LeftButton);
+        QCOMPARE(SelectedRow(), 3);
+    }
+
     void TestSearchKeepsToTheSelectedTab()
     {
         mFind->Bind(&mSecond->session, &mSecond->view);

@@ -22,6 +22,7 @@
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPoint>
 #include <QPushButton>
 #include <QSettings>
@@ -30,6 +31,7 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QTreeWidget>
 
 #include <optional>
@@ -212,6 +214,11 @@ private slots:
         QCOMPARE(CurrentRow(), 3);
         Press(Qt::Key_F3, Qt::ShiftModifier);
         QCOMPARE(CurrentRow(), 1);
+        // The search goes on at the other end.
+        Press(Qt::Key_F3, Qt::ShiftModifier);
+        QCOMPARE(CurrentRow(), 3);
+        Press(Qt::Key_F3);
+        QCOMPARE(CurrentRow(), 1);
         QVERIFY(!SearchField()->isVisible());
         QVERIFY(Table()->hasFocus());
     }
@@ -355,6 +362,31 @@ private slots:
         QCOMPARE(Anchors()->Count(), 5);
     }
 
+    void TestTheAnchorMenuRemovesTheSelectedAnchors()
+    {
+        AnchorAllRows();
+        mWindow->findChild<AnchorsDock *>()->show();
+        QTRY_COMPARE(AnchorList()->topLevelItemCount(), 5);
+        AnchorList()->topLevelItem(1)->setSelected(true);
+        AnchorList()->topLevelItem(2)->setSelected(true);
+
+        // The menu waits for the user, so the choice has to come from its own event loop.
+        QString chosen;
+        QTimer::singleShot(0, &*mWindow, [&chosen] {
+            auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QAction *const remove = menu->actions().constLast();
+            chosen = remove->text();
+            menu->setActiveAction(remove);
+            QTest::keyClick(menu, Qt::Key_Return);
+        });
+        emit AnchorList()
+            -> customContextMenuRequested(AnchorList()->visualItemRect(AnchorList()->topLevelItem(1)).center());
+        QCOMPARE(chosen, QStringLiteral("Remove 2 anchors"));
+        QCOMPARE(Anchors()->Count(), 3);
+        mWindow->Trigger("actionUndoRemoveAnchors");
+        QCOMPARE(Anchors()->Count(), 5);
+    }
+
     void TestF2RenamesTheTabFromEverywhere()
     {
         const auto editor = [this] {
@@ -451,6 +483,14 @@ private slots:
         QVERIFY(Table()->hasFocus());
         Press(Qt::Key_F6, Qt::ShiftModifier);
         QVERIFY(isIn(mWindow->Tabs()->tabBar()));
+    }
+
+    void TestF6GoesToTheTableIfNothingHasTheFocus()
+    {
+        QApplication::focusWidget()->clearFocus();
+        QVERIFY(QApplication::focusWidget() == nullptr);
+        QTest::keyClick(&*mWindow, Qt::Key_F6);
+        QVERIFY(Table()->hasFocus());
     }
 
     void TestToolbarButtonsWorkWithTheKeyboard()
