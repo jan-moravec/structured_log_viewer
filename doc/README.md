@@ -141,7 +141,7 @@ Static Mode merges the resulting files in that order. Stream Mode first loads th
 
 - **Settings → Auto-detect rotated log history** is on by default and sets the application-wide preference. Saved full sessions also remember their choice; a restored opt-out remains off even when the application default is on. Toggling the menu updates both the default and the current session.
 - `StructuredLogViewer --no-rotation-history app.log` disables expansion for that launched window. The flag is preserved when a running primary instance opens a peer window, and remains active until the menu setting is changed. Combine it with `--new-instance` (or `LOGAPP_NEW_INSTANCE=1`) to bypass the single-instance guard.
-- When an open expands or derotates a family, **Settings → Undo rotated history expansion** reopens the original selection without auto-added companions. Multi-file selections are preserved, and a Stream Mode undo remains a live tail.
+- When an open expands or derotates a family, **Settings → Undo rotated history expansion** reopens the logs of the tab without the auto-added companions. Other logs in the tab stay open, and a Stream Mode undo remains a live tail unless you added other files to it.
 
 Full static-session saves record the expanded paths in load order and reopen that exact list without rescanning the directory. Older sessions that do not contain the opt-out field default to auto-loading history.
 
