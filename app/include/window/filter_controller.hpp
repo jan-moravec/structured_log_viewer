@@ -49,7 +49,8 @@ public:
      * @brief Opens an editor for a filter of the session.
      *
      * A filter that does not fit its column, because the type of the column has changed, is removed. The editor then
-     * starts empty.
+     * starts empty. Before the first row the column can be missing or without a type, so nothing opens and nothing is
+     * removed.
      */
     void EditFilter(const QString &id);
 
@@ -97,6 +98,9 @@ private:
 
     /** @brief Adds an entry that opens the editor for a column. It finds the column even if it moves before that. */
     void AppendAddEntry(QMenu *menu, const std::vector<std::string> &columnKeys, const QString &label);
+
+    /** @brief Returns whether the log has rows, and otherwise tells the user to open one first. */
+    [[nodiscard]] bool HasRowsToFilter();
 
     void OpenEditor(const QString &id, const loglib::FilterCondition *condition, std::optional<int> column);
 

@@ -30,6 +30,7 @@
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QIntValidator>
+#include <QItemSelection>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
@@ -406,9 +407,19 @@ std::vector<std::size_t> LogSessionView::SourceRows(bool selectionOnly) const
 {
     std::vector<std::size_t> rows;
     const QAbstractItemModel *const shown = mTableView->model();
-    for (int row = 0; row < shown->rowCount(); ++row)
+    const int rowCount = shown->rowCount();
+    // Asking the selection about each row would go through all of its ranges every time.
+    std::vector<bool> wanted(static_cast<std::size_t>(rowCount), !selectionOnly);
+    if (selectionOnly)
     {
-        if (selectionOnly && !mTableView->selectionModel()->isRowSelected(row))
+        for (const QItemSelectionRange &range : mTableView->selectionModel()->selection())
+        {
+            std::fill(wanted.begin() + range.top(), wanted.begin() + range.bottom() + 1, true);
+        }
+    }
+    for (int row = 0; row < rowCount; ++row)
+    {
+        if (!wanted[static_cast<std::size_t>(row)])
         {
             continue;
         }

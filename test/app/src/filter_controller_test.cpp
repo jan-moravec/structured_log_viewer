@@ -7,6 +7,8 @@
 #include "test_tab.hpp"
 #include "window/filter_controller.hpp"
 
+#include <loglib/config/column.hpp>
+#include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/core/log_value.hpp>
 
@@ -248,6 +250,27 @@ private slots:
             QVERIFY(Editor() != nullptr);
             QCOMPARE(Editor()->GetRowToFilter(), Column(key));
         }
+    }
+
+    /** Before the first row the column of a filter can be missing or without a type, so the filter cannot be judged. */
+    void TestFilterStaysWhenThereAreNoRows()
+    {
+        loglib::Column column;
+        column.header = "time";
+        column.keys = {"time"};
+        TestTab empty;
+        empty.Model()->Table().SetLayout(loglib::ColumnLayout({column}));
+        mFilters->Bind(&empty.session);
+        SetFilter(&empty.session, QStringLiteral("a"), 0, loglib::TimeCondition{.begin = 1});
+        empty.session.SetFilter("b", {.columnKeys = {"missing"}, .test = Contains("x")});
+        const QSignalSpy messages(mFilters, &FilterController::statusMessage);
+        mFilters->EditFilter(QStringLiteral("a"));
+        mFilters->EditFilter(QStringLiteral("b"));
+        QCOMPARE(empty.session.SimpleLeaves().size(), std::size_t{2});
+        QVERIFY(Editor() == nullptr);
+        QCOMPARE(messages.count(), 2);
+        QVERIFY(messages.at(0).at(0).toString().contains(QStringLiteral("Open a log file")));
+        mFilters->Bind(nullptr);
     }
 
     void TestEditorRefusesAPatternThatDoesNotCompile()

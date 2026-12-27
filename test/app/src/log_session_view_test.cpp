@@ -18,6 +18,7 @@
 #include <QApplication>
 #include <QFont>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QObject>
 #include <QPointer>
 #include <QProgressBar>
@@ -28,6 +29,7 @@
 #include <QVBoxLayout>
 
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -315,6 +317,24 @@ private slots:
         QCOMPARE(view->TableView()->selectionBehavior(), QAbstractItemView::SelectRows);
         QCOMPARE(view->TableView()->selectionMode(), QAbstractItemView::ExtendedSelection);
         QCOMPARE(view->TableView()->alternatingRowColors(), false);
+    }
+
+    static void TestSourceRowsOfTheSelectionKeepTheOrderOfTheTable()
+    {
+        TestTab tab;
+        QVERIFY(tab.Open("{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n{\"n\":4}\n{\"n\":5}\n"));
+        tab.Table()->sortByColumn(tab.session.FindColumnIndexByKeys({"n"}), Qt::DescendingOrder);
+        QCOMPARE(tab.view.SourceRows(true), std::vector<std::size_t>{});
+        QCOMPARE(tab.view.SourceRows(false), (std::vector<std::size_t>{4, 3, 2, 1, 0}));
+
+        QItemSelectionModel *const selection = tab.Table()->selectionModel();
+        for (const int row : {4, 0, 1, 3, 1})
+        {
+            selection->select(
+                tab.Table()->model()->index(row, 0), QItemSelectionModel::Toggle | QItemSelectionModel::Rows
+            );
+        }
+        QCOMPARE(tab.view.SourceRows(true), (std::vector<std::size_t>{4, 1, 0}));
     }
 
     static void TestTableViewSortingEnabledAndHeaderMovableOnConstruction()

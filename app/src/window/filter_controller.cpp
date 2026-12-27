@@ -73,6 +73,10 @@ void FilterController::EditFilter(const QString &id)
     {
         return;
     }
+    if (!HasRowsToFilter())
+    {
+        return;
+    }
     const loglib::FilterCondition condition = found->second;
     const auto failure = ValidateFilterAgainstColumns(condition, mSession->Model()->Table());
     if (!failure.has_value())
@@ -89,17 +93,22 @@ void FilterController::EditFilter(const QString &id)
                            ));
 }
 
+bool FilterController::HasRowsToFilter()
+{
+    if (mSession->Model()->rowCount() > 0)
+    {
+        return true;
+    }
+    emit statusMessage(tr("Open a log file before adding or editing filters."));
+    return false;
+}
+
 void FilterController::OpenEditor(
     const QString &id, const loglib::FilterCondition *condition, std::optional<int> column
 )
 {
-    if (mSession.isNull())
+    if (mSession.isNull() || !HasRowsToFilter())
     {
-        return;
-    }
-    if (mSession->Model()->rowCount() == 0)
-    {
-        emit statusMessage(tr("Open a log file before adding or editing filters."));
         return;
     }
     auto *const editor = new FilterEditor(*mSession->Model(), id, mTheme, mWindow);
