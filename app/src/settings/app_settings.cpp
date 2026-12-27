@@ -19,6 +19,7 @@ constexpr char KEY_SHOW_OVERVIEW_RAIL[] = "ui/showOverviewRail";
 constexpr char KEY_OVERVIEW_RAIL_WIDTH[] = "ui/overviewRailWidth";
 constexpr char KEY_AUTO_DETECT_ROTATED_HISTORY[] = "ui/autoDetectRotatedHistory";
 constexpr char KEY_RESTORE_LAST_SESSION[] = "recentSessions/restoreLastSessionOnLaunch";
+constexpr char KEY_LISTEN_AGAIN_AT_START[] = "recentSessions/listenAgainAtStart";
 constexpr char KEY_MAX_RECENT_SESSIONS[] = "recentSessions/maxEntries";
 
 /** The saved names of the widths. */
@@ -221,6 +222,20 @@ void AppSettings::SetRestoreLastSession(bool restore)
     if (restore != RestoreLastSession())
     {
         Write(KEY_RESTORE_LAST_SESSION, restore);
+    }
+}
+
+bool AppSettings::ListenAgainAtStart() const
+{
+    return ReadBool(KEY_LISTEN_AGAIN_AT_START, true);
+}
+
+// NOLINTNEXTLINE(readability-make-member-function-const)
+void AppSettings::SetListenAgainAtStart(bool listen)
+{
+    if (listen != ListenAgainAtStart())
+    {
+        Write(KEY_LISTEN_AGAIN_AT_START, listen);
     }
 }
 

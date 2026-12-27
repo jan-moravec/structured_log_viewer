@@ -48,6 +48,7 @@ private slots:
         QCOMPARE(settings.OverviewRailWidth(), OverviewRailWidthMode::Medium);
         QVERIFY(settings.AutoDetectRotatedHistory());
         QVERIFY(settings.RestoreLastSession());
+        QVERIFY(settings.ListenAgainAtStart());
         QCOMPARE(settings.MaxRecentSessions(), AppSettings::DEFAULT_MAX_RECENT_SESSIONS);
     }
 
@@ -64,6 +65,7 @@ private slots:
         before.SetOverviewRailWidth(OverviewRailWidthMode::Wide);
         before.SetAutoDetectRotatedHistory(false);
         before.SetRestoreLastSession(false);
+        before.SetListenAgainAtStart(false);
         before.SetMaxRecentSessions(7);
 
         const AppSettings after;
@@ -77,6 +79,7 @@ private slots:
         QCOMPARE(after.OverviewRailWidth(), OverviewRailWidthMode::Wide);
         QVERIFY(!after.AutoDetectRotatedHistory());
         QVERIFY(!after.RestoreLastSession());
+        QVERIFY(!after.ListenAgainAtStart());
         QCOMPARE(after.MaxRecentSessions(), 7);
     }
 
