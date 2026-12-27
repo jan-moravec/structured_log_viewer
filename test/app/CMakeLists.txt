@@ -297,11 +297,7 @@ foreach(part IN LISTS WINDOW_PARTS)
     qt_add_executable(apptest_${part} src/${part}_test.cpp)
     target_link_libraries(apptest_${part} PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
     target_include_directories(apptest_${part} PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
-    add_test(
-        NAME apptest_${part}
-        COMMAND apptest_${part}
-        WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_${part}>
-    )
+    add_test(NAME apptest_${part} COMMAND apptest_${part} WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_${part}>)
 endforeach()
 
 # The icons and the built-in themes, for the tests that look at them.
