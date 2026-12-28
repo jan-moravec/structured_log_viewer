@@ -3,7 +3,8 @@
  *
  * StreamControls connects the actions of the Stream menu to the session and the table of the selected tab, and shows
  * the same actions in a toolbar while that tab is a live tail. One set of actions serves all tabs, so their checked
- * state is taken from the session whenever another tab is selected.
+ * state is taken from the session whenever another tab is selected. A pause that an export makes for itself does not
+ * check the Pause button. Pause and Stop are off until such an export has ended.
  */
 #pragma once
 

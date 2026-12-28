@@ -1,6 +1,7 @@
 /** Tests for what the status bar of a window says about the selected tab. */
 
 #include "models/log_filter_model.hpp"
+#include "session/stream_pause_scope.hpp"
 #include "test_tab.hpp"
 #include "window/status_panel.hpp"
 
@@ -142,6 +143,25 @@ private slots:
 
         mFirst->session.StopStreaming();
         QTRY_VERIFY_WITH_TIMEOUT(LabelText("streamingStatusLabel").isEmpty(), TestTab::TIMEOUT_MS);
+    }
+
+    void TestThePauseOfAnExportIsNamed()
+    {
+        QVERIFY(mFirst->Follow("{\"n\":0}\n"));
+        {
+            const StreamPauseScope pause(mFirst->session);
+            QTRY_VERIFY_WITH_TIMEOUT(
+                LabelText("streamingStatusLabel").startsWith(QStringLiteral("Paused for export")), TestTab::TIMEOUT_MS
+            );
+            mFirst->session.SetPaused(true);
+            QTRY_VERIFY_WITH_TIMEOUT(
+                LabelText("streamingStatusLabel").startsWith(QStringLiteral("Paused - ")), TestTab::TIMEOUT_MS
+            );
+            mFirst->session.SetPaused(false);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(
+            LabelText("streamingStatusLabel").startsWith(QStringLiteral("Streaming")), TestTab::TIMEOUT_MS
+        );
     }
 
     void TestOnlyTheBoundTabIsShown()

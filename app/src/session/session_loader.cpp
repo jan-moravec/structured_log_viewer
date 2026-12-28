@@ -76,13 +76,19 @@ SessionLoader::SessionLoader(LogSession &session)
 {
     connect(&mWatcher, &QFutureWatcherBase::finished, this, &SessionLoader::OnFileOpened);
     connect(&mModel, &LogModel::streamingFinished, this, &SessionLoader::OnParsed);
-    connect(&mSession.Settings(), &AppSettings::retentionLinesChanged, this, [this](std::size_t rows) {
-        // A file that is still loading would lose its first rows.
-        if (mSession.SessionMode() != LogSession::Mode::Static)
-        {
-            mModel.SetRetentionCap(rows);
-        }
-    });
+    connect(&mSession.Settings(), &AppSettings::retentionLinesChanged, this, &SessionLoader::ApplyRetention);
+    connect(&mSession, &LogSession::rowsReleased, this, &SessionLoader::ApplyRetention);
+}
+
+void SessionLoader::ApplyRetention()
+{
+    const std::size_t rows = mSession.Settings().RetentionLines();
+    // A file that is still loading would lose its first rows, and an export reads the rows that a lower limit removes.
+    // The limit applies when the export has ended.
+    if (rows != mModel.RetentionCap() && mSession.SessionMode() != LogSession::Mode::Static && !mSession.AreRowsHeld())
+    {
+        mModel.SetRetentionCap(rows);
+    }
 }
 
 SessionLoader::~SessionLoader()

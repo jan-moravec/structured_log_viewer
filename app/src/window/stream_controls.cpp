@@ -3,6 +3,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
+#include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
@@ -117,16 +118,18 @@ void StreamControls::Refresh()
     const bool isLiveTail = mSession->IsLiveTailSession();
     mToolbar->setVisible(isLiveTail);
     // A click while nothing streams would set the state for the next stream.
-    const QString reason = isLiveTail ? QString() : tr("This tab has no running stream.");
-    for (QAction *const action : {mActions.pause, mActions.follow, mActions.stop})
-    {
-        logapp::SetDisabledReason(action, reason);
-    }
+    const QString noStream = isLiveTail ? QString() : tr("This tab has no running stream.");
+    logapp::SetDisabledReason(mActions.follow, noStream);
+    // The export needs the rows as they are, and has paused the stream itself.
+    const bool isExporting = isLiveTail && mSession->Exporter()->IsRunning();
+    const QString reason = isExporting ? tr("Wait until the export has finished.") : noStream;
+    logapp::SetDisabledReason(mActions.pause, reason);
+    logapp::SetDisabledReason(mActions.stop, reason);
 
     {
         const QtStreamingLogSink *sink = mSession->Model()->Sink();
         const QSignalBlocker blocker(mActions.pause);
-        mActions.pause->setChecked(isLiveTail && sink != nullptr && sink->IsPaused());
+        mActions.pause->setChecked(isLiveTail && sink != nullptr && sink->IsPausedByUser());
     }
     const bool follows = mSession->FollowsNewest();
     {

@@ -4556,28 +4556,11 @@ private slots:
 
     static void TestAnExportThatCannotStartSaysWhy()
     {
-        const QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
-
         TestWindow window;
         Trigger(window, "actionExportFilteredRows");
         Trigger(window, "actionExportSessionBundle");
         QCOMPARE(TestPrompts().Messages().size(), 2);
-
-        TestPrompts().ChooseNext({log});
-        Trigger(window, "actionOpenLogStream");
-        const LogSession *session = window.activeSession();
-        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
-        Trigger(window, "actionExportFilteredRows");
-        QCOMPARE(TestPrompts().Messages().size(), 3);
-        QVERIFY(TestPrompts().Messages().constLast().text.contains(QStringLiteral("Stop the live-tail session")));
-
-        // A bundle stops the tail, so that needs a yes.
-        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        Trigger(window, "actionExportSessionBundle");
-        QCOMPARE(TestPrompts().Questions().size(), 1);
-        QVERIFY(session->Model()->IsStreamingActive());
+        QVERIFY(TestPrompts().Messages().constLast().text.contains(QStringLiteral("No rows")));
     }
 
     static void TestDamagedSessionKeepsTheTab()

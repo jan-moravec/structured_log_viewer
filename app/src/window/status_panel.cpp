@@ -73,8 +73,9 @@ QString DescribeSource(const LogSession &session)
     }
     if (const QtStreamingLogSink *sink = session.Model()->Sink(); sink != nullptr && sink->IsPaused())
     {
-        return StatusPanel::tr("Paused - %1 lines, %2 buffered")
-            .arg(lines, FormatCount(static_cast<qlonglong>(sink->PausedLineCount())));
+        const QString text = sink->IsPausedByUser() ? StatusPanel::tr("Paused - %1 lines, %2 buffered")
+                                                    : StatusPanel::tr("Paused for export - %1 lines, %2 buffered");
+        return text.arg(lines, FormatCount(static_cast<qlonglong>(sink->PausedLineCount())));
     }
     return StatusPanel::tr("Streaming %1 - %2 lines, %3 errors").arg(name, lines, errors);
 }

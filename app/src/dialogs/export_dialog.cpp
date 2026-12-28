@@ -257,13 +257,9 @@ ExportDialog::ExportDialog(
     mRowSizeWarning->setVisible(false);
     layout->addWidget(mRowSizeWarning);
 
-    // Live-tail exports require Stop, not Pause: a paused sink
-    // still buffers producer batches that would flush on resume
-    // and race the export worker's `LogTable` read.
     mLiveTailNote = new QLabel(
-        tr("Note: live-tail streaming must be stopped (Ctrl+Shift+X) before an "
-           "export can start. The exported view is a snapshot of the currently "
-           "visible rows."),
+        tr("The stream is paused until the export has finished. "
+           "Lines that arrive meanwhile are not in the file."),
         this
     );
     mLiveTailNote->setWordWrap(true);

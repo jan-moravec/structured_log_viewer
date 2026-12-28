@@ -246,6 +246,9 @@ private:
     /** @brief The options for a parser that fits the columns and the time zone of the model. */
     [[nodiscard]] loglib::ParserOptions MakeParserOptions() const;
 
+    /** @brief Gives a live tail the row limit from the preferences, or waits until its rows are no longer held. */
+    void ApplyRetention();
+
     /** @brief Opens a file, unpacks it if necessary, and turns every failure into a message. Runs on a worker. */
     [[nodiscard]] static OpenResult OpenFile(
         const std::filesystem::path &path, const loglib::DecompressedFile::Options &options

@@ -23,6 +23,22 @@
 #include <stdexcept>
 #include <utility>
 
+namespace
+{
+
+/** Says how many rows of a live tail were lost during the export. Empty if there were none. */
+QString DescribeDroppedRows(const ExportResult &result)
+{
+    return result.droppedRows == 0 ? QString()
+                                   : SessionExporter::tr(
+                                         ". %Ln new lines did not fit in the row limit meanwhile.",
+                                         nullptr,
+                                         static_cast<int>(result.droppedRows)
+                                     );
+}
+
+} // namespace
+
 SessionExporter::SessionExporter(LogSession &session)
     : QObject(&session), mSession(session)
 {
@@ -32,6 +48,11 @@ SessionExporter::SessionExporter(LogSession &session)
 SessionExporter::~SessionExporter()
 {
     DrainWorker();
+    if (mPause.has_value())
+    {
+        // The session is going away, so nobody needs the rows that waited.
+        mPause->Abandon();
+    }
 }
 
 void SessionExporter::ExportRows(loglib::ExportRequest request, const QString &destination, const QString &formatLabel)
@@ -40,6 +61,7 @@ void SessionExporter::ExportRows(loglib::ExportRequest request, const QString &d
     {
         return;
     }
+    mPause.emplace(mSession);
     mStopSource = loglib::StopSource{};
     request.table = &mSession.Model()->Table();
     request.stopToken = mStopSource.GetToken();
@@ -66,6 +88,8 @@ void SessionExporter::ExportBundle(const QString &destination, int compressionLe
     {
         return;
     }
+    // Before the columns are copied, because the pause can bring the last batch with a new one.
+    mPause.emplace(mSession);
     mStopSource = loglib::StopSource{};
     mSession.UpdateView();
 
@@ -147,7 +171,9 @@ void SessionExporter::OnWorkerFinished()
         result.error = text.arg(result.destination, QString::fromLocal8Bit(outcome.error));
         mSession.AppLogger().warn(std::runtime_error(result.error.toStdString()), "exporting failed");
     }
+    result.droppedRows = mPause.has_value() ? mPause->DroppedRows() : 0;
     mRunning = false;
+    ResumeStream();
     emit runningChanged();
     Report(result);
     emit finished(result);
@@ -159,7 +185,7 @@ void SessionExporter::Report(const ExportResult &result)
     if (result.cancelled)
     {
         const QString text = result.isBundle ? tr("Session bundle export cancelled: %1") : tr("Export cancelled: %1");
-        mSession.ShowStatus(text.arg(name));
+        mSession.ShowStatus(text.arg(name) + DescribeDroppedRows(result));
         return;
     }
     if (!result.error.isEmpty())
@@ -170,11 +196,11 @@ void SessionExporter::Report(const ExportResult &result)
         return;
     }
     const QString elapsed = logapp::ReadableDuration(result.elapsed);
-    mSession.ShowStatus(
+    const QString text =
         result.isBundle
             ? tr("Exported session bundle with %L1 rows to %2 in %3").arg(result.rows).arg(name, elapsed)
-            : tr("Exported %L1 rows to %2 (%3) in %4").arg(result.rows).arg(name, result.formatLabel, elapsed)
-    );
+            : tr("Exported %L1 rows to %2 (%3) in %4").arg(result.rows).arg(name, result.formatLabel, elapsed);
+    mSession.ShowStatus(text + DescribeDroppedRows(result));
     // Only a folder that could be written to is worth offering again.
     remembered::RememberExportFolderOf(result.destination);
 }
@@ -194,7 +220,13 @@ void SessionExporter::Cancel()
     mRunning = false;
     mCurrent = {};
     DrainWorker();
+    ResumeStream();
     emit runningChanged();
+}
+
+void SessionExporter::ResumeStream()
+{
+    mPause.reset();
 }
 
 void SessionExporter::DrainWorker()

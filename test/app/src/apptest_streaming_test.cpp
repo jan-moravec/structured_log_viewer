@@ -266,6 +266,110 @@ private slots:
         QCOMPARE(model.rowCount(), 0);
     }
 
+    // Two readers hold the rows, and the user pauses meanwhile. The rows change only when nobody needs them any more.
+    static void TestHoldKeepsTheRowsUntilTheLastRelease()
+    {
+        LogModel model;
+        loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *const sink = model.Sink();
+        const loglib::KeyId key = sink->Keys().GetOrInsert("value");
+
+        // This batch still waits in the queue, so it belongs to the rows that are held.
+        sink->OnBatch(MakeSyntheticBatch(source, key, 1, 2, true));
+        QCOMPARE(model.rowCount(), 0);
+        const std::uint64_t first = sink->Hold();
+        QCOMPARE(model.rowCount(), 2);
+        QVERIFY(sink->IsPaused());
+        QVERIFY(!sink->IsPausedByUser());
+        const std::uint64_t second = sink->Hold();
+
+        sink->OnBatch(MakeSyntheticBatch(source, key, 3, 3, false));
+        sink->Pause();
+        sink->Resume();
+        sink->Release(first);
+        QCoreApplication::processEvents();
+        QCOMPARE(model.rowCount(), 2);
+        QVERIFY(sink->IsHeldBy(second));
+
+        sink->Pause();
+        sink->Release(second);
+        QVERIFY(!sink->IsHeld());
+        QVERIFY(sink->IsPaused());
+        QCOMPARE(model.rowCount(), 2);
+        sink->Resume();
+        QVERIFY(!sink->IsPaused());
+        QCOMPARE(model.rowCount(), 5);
+        QCOMPARE(model.Table().Data().Lines().back().LineId(), size_t{5});
+
+        // A release that comes too late does nothing.
+        sink->Release(second);
+        QVERIFY(!sink->IsHeld());
+        model.EndStreaming(false);
+    }
+
+    // The parse can end while an export reads the rows. The model hears of it only afterwards, and gets all rows.
+    static void TestEndOfTheStreamWaitsForTheRelease()
+    {
+        LogModel model;
+        const QSignalSpy finished(&model, &LogModel::streamingFinished);
+        loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *const sink = model.Sink();
+        const loglib::KeyId key = sink->Keys().GetOrInsert("value");
+
+        const std::uint64_t hold = sink->Hold();
+        sink->OnBatch(MakeSyntheticBatch(source, key, 1, 4, true));
+        sink->OnFinished(false);
+        QCoreApplication::processEvents();
+        QCOMPARE(finished.count(), 0);
+        QCOMPARE(model.rowCount(), 0);
+        QVERIFY(model.IsStreamingActive());
+
+        sink->Release(hold);
+        QCOMPARE(model.rowCount(), 4);
+        QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(!model.IsStreamingActive());
+    }
+
+    // Nobody can press Resume after the end, so the rows of the pause must not be lost.
+    static void TestEndOfAPausedStreamShowsItsRows()
+    {
+        LogModel model;
+        loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *const sink = model.Sink();
+        const loglib::KeyId key = sink->Keys().GetOrInsert("value");
+
+        sink->Pause();
+        sink->OnBatch(MakeSyntheticBatch(source, key, 1, 4, true));
+        sink->OnFinished(false);
+        QTRY_VERIFY(!model.IsStreamingActive());
+        QCOMPARE(model.rowCount(), 4);
+        QVERIFY(!sink->IsPaused());
+    }
+
+    // A parser announces a new key once. The column has to come even if the row limit drops the row that had the key.
+    static void TestDroppedRowsStillBringTheirColumns()
+    {
+        LogModel model;
+        loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *const sink = model.Sink();
+        const loglib::KeyId key = sink->Keys().GetOrInsert("value");
+
+        sink->Pause();
+        sink->OnBatch(MakeSyntheticBatch(source, key, 1, 4, true));
+        sink->OnBatch(MakeSyntheticBatch(source, key, 5, 4, false));
+        sink->TrimPausedBufferTo(3);
+        QCOMPARE(sink->PausedLineCount(), size_t{3});
+        sink->Resume();
+        QCOMPARE(model.rowCount(), 3);
+        QCOMPARE(model.columnCount(), 1);
+
+        sink->Pause();
+        sink->TrimPausedBufferTo(0);
+        sink->Resume();
+        QCOMPARE(model.rowCount(), 3);
+        model.EndStreaming(false);
+    }
+
     // Sink Pause/Resume: while paused, `OnBatch` redirects into the paused
     // buffer instead of posting per-batch QueuedConnection lambdas; on
     // Resume the buffer is coalesced into a single batch and posted to

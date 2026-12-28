@@ -7,8 +7,13 @@
 #include <QMetaObject>
 #include <QThread>
 
+#include <cstdint>
 #include <iterator>
+#include <mutex>
+#include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 QtStreamingLogSink::QtStreamingLogSink(RowBatchReceiver &receiver, QObject *parent, std::size_t pendingCapacity)
     : QObject(parent), mReceiver(receiver), mPending(pendingCapacity)
@@ -29,7 +34,7 @@ loglib::StopToken QtStreamingLogSink::Arm()
     mPending.Reset();
     mDrainScheduled.store(false, std::memory_order_release);
     mOnFinishedCalled.store(false, std::memory_order_release);
-    mPaused.store(false, std::memory_order_release);
+    ForgetPause();
     mPausedDropCount.store(0, std::memory_order_release);
     mActive = true;
     return mStopSource->GetToken();
@@ -61,8 +66,16 @@ void QtStreamingLogSink::DropPendingBatches()
     (void)mPending.DrainAll();
     mPending.Reset();
     mDrainScheduled.store(false, std::memory_order_release);
-    mPaused.store(false, std::memory_order_release);
+    ForgetPause();
     mActive = false;
+}
+
+void QtStreamingLogSink::ForgetPause() noexcept
+{
+    mPaused.store(false, std::memory_order_release);
+    mPausedByUser = false;
+    mHolds = 0;
+    mFinishAfterHold.reset();
 }
 
 bool QtStreamingLogSink::IsActive() const noexcept
@@ -72,31 +85,89 @@ bool QtStreamingLogSink::IsActive() const noexcept
 
 void QtStreamingLogSink::Pause() noexcept
 {
+    mPausedByUser = true;
     mPaused.store(true, std::memory_order_release);
 }
 
 void QtStreamingLogSink::Resume()
 {
     Q_ASSERT(QThread::currentThread() == thread());
+    mPausedByUser = false;
+    if (mHolds == 0)
+    {
+        HandOverPausedRows();
+    }
+}
 
-    // Take the buffer and end the pause under one lock. A batch that arrives now is then either in the buffer or goes
-    // to the queue, which is drained after the append below. The rows keep their order.
-    std::vector<loglib::RowBatch> drained;
+std::uint64_t QtStreamingLogSink::Hold()
+{
+    Q_ASSERT(QThread::currentThread() == thread());
+    mPaused.store(true, std::memory_order_release);
+    if (mHolds == 0)
+    {
+        // Batches from before the pause still wait in the queue. Take them now, so that they do not come later.
+        DrainNow();
+        mDropCountAtHold = PausedDropCount();
+    }
+    ++mHolds;
+    return mGeneration.load(std::memory_order_acquire);
+}
+
+void QtStreamingLogSink::Release(std::uint64_t hold)
+{
+    Q_ASSERT(QThread::currentThread() == thread());
+    if (!IsHeldBy(hold))
+    {
+        return;
+    }
+    --mHolds;
+    if (mHolds > 0)
+    {
+        return;
+    }
+    if (!mPausedByUser)
+    {
+        HandOverPausedRows();
+    }
+    if (mFinishAfterHold.has_value())
+    {
+        // Let the caller of this function finish its own work first, because the end of a stream does a lot.
+        const bool cancelled = std::exchange(mFinishAfterHold, std::nullopt).value_or(false);
+        QMetaObject::invokeMethod(this, [this, hold, cancelled] { Finish(hold, cancelled); }, Qt::QueuedConnection);
+    }
+}
+
+bool QtStreamingLogSink::IsHeldBy(std::uint64_t hold) const noexcept
+{
+    return mHolds > 0 && mGeneration.load(std::memory_order_acquire) == hold;
+}
+
+uint64_t QtStreamingLogSink::DropCountSinceHold() const noexcept
+{
+    return PausedDropCount() - mDropCountAtHold;
+}
+
+void QtStreamingLogSink::HandOverPausedRows()
+{
+    // End the pause under the same lock that a batch needs to get into the buffer. A batch that arrives now is then
+    // either in the buffer or goes to the queue, which is drained after the append below. The rows keep their order.
+    std::vector<loglib::RowBatch> batches;
     {
         const std::scoped_lock lock(mPausedMutex);
         if (!mPaused.load(std::memory_order_acquire))
         {
             return;
         }
-        drained.swap(mPausedBatches);
+        // The worker may have put one more batch into the queue when the pause began. It is older than the buffer.
+        batches = mPending.DrainAll();
+        std::ranges::move(mPausedBatches, std::back_inserter(batches));
+        mPausedBatches.clear();
         mPaused.store(false, std::memory_order_release);
     }
-
-    if (drained.empty())
+    if (!batches.empty())
     {
-        return;
+        mReceiver.AppendBatch(CoalesceLocked(std::move(batches)));
     }
-    mReceiver.AppendBatch(CoalesceLocked(std::move(drained)));
 }
 
 bool QtStreamingLogSink::IsPaused() const noexcept
@@ -123,14 +194,22 @@ void QtStreamingLogSink::SetRetentionCap(size_t cap) noexcept
 void QtStreamingLogSink::TrimPausedBufferTo(size_t maxBufferedLines)
 {
     const std::scoped_lock lock(mPausedMutex);
+    (void)DropOldestLocked(maxBufferedLines);
+}
+
+size_t QtStreamingLogSink::DropOldestLocked(size_t maxBufferedLines)
+{
     const size_t total = PausedLineCountLocked();
     if (total <= maxBufferedLines)
     {
-        return;
+        return 0;
     }
     size_t toDrop = total - maxBufferedLines;
+    size_t dropped = 0;
+    // A key is announced only once. Its column has to appear even if the row that brought it is dropped.
+    std::vector<std::string> droppedKeys;
     // Drop whole batches first, and then the start of the next one. A batch of a file is always dropped whole, because
-    // its line offsets would no longer fit the lines.
+    // its line offsets would no longer fit the lines. That can be more than needed.
     auto it = mPausedBatches.begin();
     while (it != mPausedBatches.end() && toDrop > 0)
     {
@@ -138,6 +217,8 @@ void QtStreamingLogSink::TrimPausedBufferTo(size_t maxBufferedLines)
         const bool hasStaticContent = !it->localLineOffsets.empty();
         if (rows <= toDrop || hasStaticContent)
         {
+            std::ranges::move(it->newKeys, std::back_inserter(droppedKeys));
+            dropped += rows;
             toDrop = (toDrop > rows) ? toDrop - rows : 0;
             ++it;
         }
@@ -145,13 +226,32 @@ void QtStreamingLogSink::TrimPausedBufferTo(size_t maxBufferedLines)
         {
             it->lines.erase(it->lines.begin(), it->lines.begin() + static_cast<std::ptrdiff_t>(toDrop));
             it->firstLineNumber += toDrop;
+            dropped += toDrop;
             toDrop = 0;
         }
     }
-    if (it != mPausedBatches.begin())
+    if (it == mPausedBatches.end() && !droppedKeys.empty())
+    {
+        const loglib::RowBatch &last = mPausedBatches.back();
+        loglib::RowBatch keysOnly;
+        keysOnly.firstLineNumber = last.lastLineNumber;
+        keysOnly.lastLineNumber = last.lastLineNumber;
+        keysOnly.convertedTimeKeys = last.convertedTimeKeys;
+        mPausedBatches.clear();
+        mPausedBatches.push_back(std::move(keysOnly));
+    }
+    else
     {
         mPausedBatches.erase(mPausedBatches.begin(), it);
     }
+    if (!droppedKeys.empty())
+    {
+        std::vector<std::string> &keys = mPausedBatches.front().newKeys;
+        keys.insert(
+            keys.begin(), std::make_move_iterator(droppedKeys.begin()), std::make_move_iterator(droppedKeys.end())
+        );
+    }
+    return dropped;
 }
 
 std::optional<loglib::RowBatch> QtStreamingLogSink::TakePausedBuffer()
@@ -162,6 +262,7 @@ std::optional<loglib::RowBatch> QtStreamingLogSink::TakePausedBuffer()
         drained.swap(mPausedBatches);
         // The stream is ending, so it is no longer paused. Otherwise the stopped tab keeps reporting Paused.
         mPaused.store(false, std::memory_order_release);
+        mPausedByUser = false;
     }
     if (drained.empty())
     {
@@ -193,37 +294,7 @@ void QtStreamingLogSink::OnBatch(loglib::RowBatch batch)
             // shown ones.
             if (cap != 0)
             {
-                const size_t total = PausedLineCountLocked();
-                if (total > cap)
-                {
-                    size_t toDrop = total - cap;
-                    // Count the lines that really went. A batch of a file goes whole, which can be more than needed.
-                    size_t linesDropped = 0;
-                    auto it = mPausedBatches.begin();
-                    while (it != mPausedBatches.end() && toDrop > 0)
-                    {
-                        const size_t rows = it->lines.size();
-                        const bool hasStaticContent = !it->localLineOffsets.empty();
-                        if (rows <= toDrop || hasStaticContent)
-                        {
-                            linesDropped += rows;
-                            toDrop = (toDrop > rows) ? toDrop - rows : 0;
-                            ++it;
-                        }
-                        else
-                        {
-                            it->lines.erase(it->lines.begin(), it->lines.begin() + static_cast<std::ptrdiff_t>(toDrop));
-                            it->firstLineNumber += toDrop;
-                            linesDropped += toDrop;
-                            toDrop = 0;
-                        }
-                    }
-                    if (it != mPausedBatches.begin())
-                    {
-                        mPausedBatches.erase(mPausedBatches.begin(), it);
-                    }
-                    mPausedDropCount.fetch_add(linesDropped, std::memory_order_acq_rel);
-                }
+                mPausedDropCount.fetch_add(DropOldestLocked(cap), std::memory_order_acq_rel);
             }
             return;
         }
@@ -247,18 +318,28 @@ void QtStreamingLogSink::OnFinished(bool cancelled)
 {
     mOnFinishedCalled.store(true, std::memory_order_release);
     const uint64_t gen = mGeneration.load(std::memory_order_acquire);
-    QMetaObject::invokeMethod(
-        this,
-        [this, gen, cancelled]() {
-            if (mGeneration.load(std::memory_order_acquire) != gen)
-            {
-                return;
-            }
-            mActive = false;
-            mReceiver.EndStreaming(cancelled);
-        },
-        Qt::QueuedConnection
-    );
+    QMetaObject::invokeMethod(this, [this, gen, cancelled] { Finish(gen, cancelled); }, Qt::QueuedConnection);
+}
+
+void QtStreamingLogSink::Finish(uint64_t gen, bool cancelled)
+{
+    if (mGeneration.load(std::memory_order_acquire) != gen)
+    {
+        return;
+    }
+    if (mHolds > 0)
+    {
+        // The end changes the columns and the values, so it has to wait like the rows.
+        mFinishAfterHold = cancelled;
+        return;
+    }
+    // No Resume can come after the end, so the rows of a pause go to the table now.
+    if (auto rest = TakePausedBuffer())
+    {
+        mReceiver.AppendBatch(std::move(*rest));
+    }
+    mActive = false;
+    mReceiver.EndStreaming(cancelled);
 }
 
 void QtStreamingLogSink::DrainGeneration(uint64_t gen)
@@ -275,6 +356,15 @@ void QtStreamingLogSink::DrainGeneration(uint64_t gen)
     if (mGeneration.load(std::memory_order_acquire) != gen)
     {
         // The parse was dropped after this drain was queued, so its batches no longer count.
+        return;
+    }
+    if (mHolds > 0)
+    {
+        // The worker had passed the check for a pause before Hold. These batches are older than the whole buffer.
+        const std::scoped_lock lock(mPausedMutex);
+        mPausedBatches.insert(
+            mPausedBatches.begin(), std::make_move_iterator(batches.begin()), std::make_move_iterator(batches.end())
+        );
         return;
     }
     mReceiver.AppendBatch(CoalesceLocked(std::move(batches)));

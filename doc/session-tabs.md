@@ -70,6 +70,20 @@ A file that fails or is cancelled does not stop the ones after it.
 `ResetForNewSource` is the only function that empties a session for another
 source. It stops both workers first, because they use the rows.
 
+An export reads the table on a worker thread without a lock. A live tail must
+not add rows meanwhile, so the exporter keeps a `StreamPauseScope` until its
+worker has ended, and `ExportActions` keeps one while its dialog is open:
+
+1. The scope calls `QtStreamingLogSink::Hold`. Batches that have already arrived
+   go into the table, and later ones wait in the buffer of the sink.
+1. The parser goes on. It only adds lines and keys, which have locks of their
+   own.
+1. When the last scope ends, the sink hands over what waited. A pause of the user
+   stays, and a stream that ended meanwhile is finished now.
+
+A new row limit also waits for that. Stopping the stream or opening something
+else cancels the export first.
+
 Status messages, errors and warnings of a tab that is not selected are kept in
 its session. `MainWindow::ShowPendingMessages` shows them when the tab is
 selected.

@@ -2327,8 +2327,8 @@ private slots:
         QCOMPARE(wired->activeSession()->CurrentSource()->locators.size(), static_cast<size_t>(2));
     }
 
-    // Bundle export stops live tail before snapshotting retained rows.
-    void TestSessionBundleExportSnapshotsAndStopsLiveTailSession()
+    // A bundle of a live tail has the rows from its start. Rows that arrive meanwhile follow when it is written.
+    void TestSessionBundleExportSnapshotsALiveTail()
     {
         const QTemporaryDir sessionsDir;
         const QTemporaryDir bundleDir;
@@ -2357,19 +2357,14 @@ private slots:
         QVERIFY(model->IsStreamingActive());
 
         const QString destination = bundleDir.filePath(QStringLiteral("livetail-snapshot.slvbundle"));
-        wired->activeSession()->StopStreaming();
         wired->activeSession()->Exporter()->ExportBundle(destination, /*compressionLevel=*/3, /*totalWorkers=*/0);
-
-        // The stream stops synchronously before the writer starts.
-        QVERIFY2(
-            !model->IsStreamingActive(),
-            "Live-tail bundle export must stop the streaming pipeline before it dispatches the writer."
-        );
+        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, ROW_COUNT + 1, 1, /*declareNewKey=*/false));
+        QVERIFY(model->IsStreamingActive());
         QCOMPARE(model->rowCount(), static_cast<int>(ROW_COUNT));
 
         // Wait for the asynchronous writer.
         QTRY_VERIFY_WITH_TIMEOUT(!wired->activeSession()->Exporter()->IsRunning(), 60000);
-        QCoreApplication::processEvents();
+        QCOMPARE(model->rowCount(), static_cast<int>(ROW_COUNT) + 1);
 
         // Verify the produced bundle.
         const auto destPath = logapp::QStringToFsPath(destination);

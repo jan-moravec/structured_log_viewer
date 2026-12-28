@@ -2,25 +2,37 @@
 #include <loglib_test/producers.hpp>
 
 #include <loglib/config/column.hpp>
+#include <loglib/config/log_configuration.hpp>
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/file_loading.hpp>
+#include <loglib/output/exports/export_sink.hpp>
+#include <loglib/output/exports/row_exporter.hpp>
+#include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/table/log_table.hpp>
 
+#include <test_common/temp_dir.hpp>
+#include <test_common/wait.hpp>
+
 #include <catch2/catch_all.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -86,6 +98,28 @@ private:
     std::condition_variable mReady;
     std::deque<RowBatch> mQueue;
     bool mFinished = false;
+};
+
+/** Collects an export in memory. */
+class MemorySink final : public ExportSink
+{
+public:
+    void Write(std::string_view bytes) override
+    {
+        mBytes += bytes;
+    }
+
+    void Finish() override
+    {
+    }
+
+    [[nodiscard]] const std::string &Bytes() const noexcept
+    {
+        return mBytes;
+    }
+
+private:
+    std::string mBytes;
 };
 
 } // namespace
@@ -188,4 +222,72 @@ TEST_CASE(
     CHECK(table.FormattedValueAt(0, svcColumn) == "svc-0");
     CHECK(table.FormattedValueAt(STABLE_ROWS - 1, svcColumn) == "svc-3");
     CHECK(table.FormattedValueAt(TOTAL_ROWS - 1, svcColumn) == "svc-unique-" + std::to_string(TOTAL_ROWS - 1));
+}
+
+TEST_CASE("A table can be exported while another thread adds lines and keys to its source", "[concurrent_reader]")
+{
+    constexpr int ROWS = 3000;
+    std::string bytes;
+    for (int i = 0; i < ROWS; ++i)
+    {
+        // The escaped quote gives every row a value with text of its own.
+        bytes += R"({"id":)" + std::to_string(i) + R"(,"msg":"message \")" + std::to_string(i) + "\\\"\"}\n";
+    }
+    auto source = std::make_unique<StreamLineSource>("memory.log");
+    StreamLineSource *sourcePtr = source.get();
+    LogTable table;
+    table.AddSource(std::move(source));
+    HandOffSink sink(table.Keys());
+    InMemoryBytesProducer producer(bytes, 512);
+    ParseStream(producer, *sourcePtr, JsonSpec(), sink, ParserOptions{});
+    while (std::optional<RowBatch> batch = sink.Next())
+    {
+        table.AppendBatch(std::move(*batch));
+    }
+    REQUIRE(table.RowCount() == ROWS);
+
+    ExportRequest request;
+    request.table = &table;
+    request.rows.resize(ROWS);
+    std::iota(request.rows.begin(), request.rows.end(), std::size_t{0});
+    request.columns = {0, 1};
+    const auto exportAs = [&](ExportFormat format) {
+        request.format = format;
+        MemorySink written;
+        ExportRows(request, written);
+        return written.Bytes();
+    };
+    const std::string jsonBefore = exportAs(ExportFormat::JsonLines);
+    const std::string csvBefore = exportAs(ExportFormat::Csv);
+
+    // A parser does this during a live tail that is paused. Its rows wait, so the table itself does not change.
+    std::atomic<bool> stop = false;
+    std::atomic<std::size_t> linesAdded = 0;
+    KeyIndex &keys = table.Keys();
+    std::thread parser([&] {
+        while (!stop)
+        {
+            const std::string number = std::to_string(linesAdded);
+            static_cast<void>(sourcePtr->AppendLine("later line " + number, "text " + number));
+            static_cast<void>(keys.GetOrInsert("later key " + number));
+            ++linesAdded;
+            // Paces the writer, which would fill the memory otherwise.
+            std::this_thread::sleep_for(std::chrono::microseconds(10));
+        }
+    });
+    CHECK(test_common::WaitUntil([&] { return linesAdded > 0; }));
+    const std::size_t addedBefore = linesAdded;
+    const std::string json = exportAs(ExportFormat::JsonLines);
+    const std::string csv = exportAs(ExportFormat::Csv);
+    const test_common::TempDir folder("concurrent_reader");
+    const std::filesystem::path bundle = folder.Path() / "tail.slvbundle";
+    WriteSessionBundle(table, LogConfiguration{.columns = table.Layout().Columns()}, bundle);
+    const std::size_t addedAfter = linesAdded;
+    stop = true;
+    parser.join();
+
+    CHECK(addedAfter > addedBefore);
+    CHECK(json == jsonBefore);
+    CHECK(csv == csvBefore);
+    CHECK(OpenFileSource(bundle).bundle.value().rowCount == ROWS);
 }

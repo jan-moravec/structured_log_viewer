@@ -7,6 +7,8 @@
  */
 #pragma once
 
+#include "session/stream_pause_scope.hpp"
+
 #include <loglib/core/stop_token.hpp>
 
 #include <QAtomicInteger>
@@ -16,7 +18,9 @@
 #include <QtGlobal>
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 class LogSession;
@@ -43,13 +47,18 @@ struct ExportResult
     qint64 rows = 0;
     /** @brief How long the export took. */
     std::chrono::steady_clock::duration elapsed{};
+    /** @brief How many new rows of a live tail were lost, because more of them arrived than the row limit allows. */
+    std::uint64_t droppedRows = 0;
 };
 
 /**
  * @brief Runs the exports of one session.
  *
- * The worker reads the rows directly from the model. So nothing may change the rows while an export runs, and
- * SessionLoader cancels it before it opens anything.
+ * The worker reads the rows directly from the model and takes no lock. So nothing may change the rows while an export
+ * runs. A live tail is paused until the worker has ended. New rows then wait in the buffer of QtStreamingLogSink, and
+ * only the GUI thread adds rows to the table. The text of the lines and the names of the keys may be read while the
+ * parser goes on. SessionLoader cancels the export before it opens anything, and so does LogSession before it stops the
+ * stream.
  */
 class SessionExporter : public QObject
 {
@@ -68,6 +77,9 @@ public:
 
     /**
      * @brief Starts to export rows. Does nothing while another export runs.
+     *
+     * For a live tail, choose the rows within a StreamPauseScope, and end it only after this call. Otherwise the rows
+     * could be others when the export starts.
      *
      * @param request The rows, the columns and the format. The table of this session is filled in here.
      * @param formatLabel The name of the format for the user.
@@ -126,6 +138,9 @@ private:
     /** @brief Reports the result of the worker. */
     void OnWorkerFinished();
 
+    /** @brief Lets a live tail go on, after the worker has ended. */
+    void ResumeStream();
+
     /** @brief Stops the worker, waits for it and forgets its result. */
     void DrainWorker();
 
@@ -135,6 +150,8 @@ private:
     LogSession &mSession;
 
     bool mRunning = false;
+    /** @brief Exists while an export runs. */
+    std::optional<StreamPauseScope> mPause;
     ExportResult mCurrent;
     qint64 mRowsTotal = 0;
     std::chrono::steady_clock::time_point mStartedAt;

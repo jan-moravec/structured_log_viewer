@@ -167,7 +167,7 @@ A toolbar appears above the table while a stream is running, mirroring the **Str
 | Follow Newest  | `Ctrl+Shift+T` | Auto-scroll to the newest line. Auto-disengages when you scroll away to read history; re-engages on scroll-to-end. |
 | Stop           | `Ctrl+Shift+X` | Ends the session and leaves the rows visible as a static snapshot you can keep filtering, sorting, and copying.    |
 
-**Pause** and **Follow Newest** are independent toggles, and both reset to their defaults (un-paused, follow on) on every new session. Each tab keeps its own Pause and Follow Newest state.
+**Pause** and **Follow Newest** are independent toggles, and both reset to their defaults (un-paused, follow on) on every new session. Each tab keeps its own Pause and Follow Newest state. While an export runs, **Pause** and **Stop** are off, because the export pauses the stream itself and lets it go on afterwards.
 
 ### Status bar
 
@@ -177,6 +177,7 @@ The permanent status-bar label reflects the current state of the live tail:
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Streaming <file> — N lines, M errors`                      | Normal flow; updated on every batch.                                                                                                                                      |
 | `Paused — N lines, K buffered`                              | Stream is paused. `K` is the number of lines that arrived during the pause; **Resume** drains them in one go.                                                             |
+| `Paused for export — N lines, K buffered`                   | An export reads the rows. The stream goes on by itself when it has finished.                                                                                              |
 | `Source unavailable — last seen <file> — N lines, M errors` | The watched file disappeared (e.g. mid-rotation). The viewer keeps the rows it has and waits for it to reappear.                                                          |
 | `Streaming <file> — … — rotated`                            | Briefly appended (~3 s) right after a log rotation is detected.                                                                                                           |
 | `Streaming <file> — … , X dropped while paused`             | At least `X` lines arrived while paused and overflowed the retention cap, so they were FIFO-evicted from the paused buffer. The counter is sticky until the session ends. |
@@ -445,6 +446,8 @@ The dialog:
 
 Exports run on a worker thread with a deferred-appearance `QProgressDialog` — quick exports never flash a dialog, longer ones show progress and a **Cancel** button. Cancelling is safe: the writer streams into `<destination>.tmp` and atomically renames on success, so a cancelled export leaves neither the destination nor the temp file behind. The same guarantee applies to write failures mid-export.
 
+You can export while a stream runs. The stream pauses when the dialog opens, and the status bar says **Paused for export**. The file gets exactly the rows that the dialog counted. When the export ends, is cancelled or fails, the lines that arrived meanwhile appear in the table. A stream that you paused yourself stays paused. If more lines arrive during the export than the retention cap allows, the oldest of them are lost, and the message about the export says how many.
+
 ### Exporting a Session Bundle
 
 **File → Export Session Bundle…** (`Ctrl+Shift+E`) packages every retained source-model row plus the current configuration (columns, filters, sort, anchors + notes, and highlight rules) into one `.slvbundle` file. The scope is always "everything retained": the current filter, sort, and selection do not change which rows are written because that view state is embedded for the recipient.
@@ -457,7 +460,7 @@ A v1 bundle is a standard checksummed zstd stream. Its decompressed content is J
 All original sources are deliberately flattened into that single JSONL source. Original file paths, source boundaries, raw formatting, parser settings, and original line IDs are discarded. Anchors are remapped to dense flattened row IDs and rebased to the bundle path; moving the bundle before opening it rebases the embedded source and anchors again to the new location. To inspect a bundle outside the app, run `zstd -d bundle.slvbundle -o bundle.jsonl` (or `unzstd`) and use any text or `jq` JSONL workflow.
 
 - The export dialog only asks for a destination path. Encoder knobs (compression level and worker threads) live under an **Advanced options** disclosure that stays collapsed by default; sensible defaults (zstd level 3, worker count matched to the machine's cores up to 8) are used unless you open the section and change them.
-- Exporting an active live-tail or network session asks for confirmation, stops the producer, and captures the rows retained at that point. Reopening the bundle does not restart the producer.
+- A running stream is paused while the dialog is open and until the bundle is written, and then goes on. Lines that arrive meanwhile are not in the bundle. Reopening the bundle does not start the stream again.
 - Export is unavailable while a static or compressed file is still loading.
 - A deferred progress dialog reports rows written and supports cancellation. The writer uses a unique sibling staging file, enables the zstd frame checksum, flushes it to disk, and then atomically replaces the destination. Cancellation or failure removes the staging file without changing the destination.
 
