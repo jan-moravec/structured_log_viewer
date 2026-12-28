@@ -906,6 +906,55 @@ private slots:
         delete widget;
     }
 
+    /** One error among many rows is drawn at least 2 pixels high and as a quarter of its bar. */
+    static void TestOneErrorAmongManyRowsCanBeSeen()
+    {
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Light"));
+        LogModel model;
+        AnchorManager anchors;
+        QObject owner;
+        const auto chain = BuildProxyChain(&model, &owner);
+        OverviewRailModel railModel(chain.filter, &model, &anchors, &owner);
+        // As many buckets as the rail has pixels.
+        constexpr int HEIGHT = 200;
+        railModel.SetBucketCount(HEIGHT);
+
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("one_error.jsonl"));
+        {
+            std::ofstream stream(path.toStdString(), std::ios::binary);
+            constexpr int ROWS = 40'000;
+            for (int i = 0; i < ROWS; ++i)
+            {
+                const QString level = (i == ROWS / 2) ? QStringLiteral("error") : QStringLiteral("info");
+                stream << QStringLiteral(R"({"level": "%1", "n": %2})").arg(level).arg(i).toStdString() << '\n';
+            }
+        }
+        StreamJsonPathInto(model, path);
+        WaitForBucketsChanged(railModel);
+
+        OverviewRailWidget widget(&railModel, &theme, /*tableView=*/nullptr);
+        widget.resize(43, HEIGHT);
+        widget.show();
+        const QImage image = widget.grab().toImage().convertToFormat(QImage::Format_ARGB32);
+        const QRgb error = theme.ChartColorFor(loglib::LogLevel::Error).rgb();
+        QRect found;
+        for (int y = 0; y < image.height(); ++y)
+        {
+            for (int x = 0; x < image.width(); ++x)
+            {
+                if (image.pixel(x, y) == error)
+                {
+                    found |= QRect(x, y, 1, 1);
+                }
+            }
+        }
+        QVERIFY2(found.height() >= 2, qPrintable(QString::number(found.height())));
+        QVERIFY2(found.width() >= 5, qPrintable(QString::number(found.width())));
+    }
+
     /// Log-weighted segment sizing: rare severities get a
     /// *visibly larger* slice than linear proportion would
     /// award. On a bucket with 99 Trace + 1 Fatal (1 % Fatal),

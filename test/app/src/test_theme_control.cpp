@@ -1052,6 +1052,12 @@ private slots:
                     mTheme->ChartColorFor(loglib::LogLevel::Fatal) != mTheme->ChartColorFor(loglib::LogLevel::Error),
                     qPrintable(listing.name)
                 );
+                // Red and yellow look alike to many people with color blindness, so the brightness has to differ too.
+                constexpr double BRIGHTNESS_RATIO = 1.25;
+                const double ratio = ThemeControl::ContrastRatio(
+                    mTheme->ChartColorFor(loglib::LogLevel::Warn), mTheme->ChartColorFor(loglib::LogLevel::Error)
+                );
+                QVERIFY2(ratio >= BRIGHTNESS_RATIO, qPrintable(QStringLiteral("%1: %2").arg(listing.name).arg(ratio)));
             }
         }
     }
