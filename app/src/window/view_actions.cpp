@@ -1,6 +1,7 @@
 #include "window/view_actions.hpp"
 
 #include "settings/app_settings.hpp"
+#include "window/disabled_reason.hpp"
 
 #include <QAction>
 #include <QEvent>
@@ -83,7 +84,13 @@ void ViewActions::Zoom(bool larger)
 
 void ViewActions::ShowZoom(int percent) const
 {
-    mActions.zoomIn->setEnabled(percent < AppSettings::HIGHEST_TABLE_ZOOM);
-    mActions.zoomOut->setEnabled(percent > AppSettings::LOWEST_TABLE_ZOOM);
-    mActions.resetZoom->setEnabled(percent != ACTUAL_SIZE);
+    logapp::SetDisabledReason(
+        mActions.zoomIn, percent < AppSettings::HIGHEST_TABLE_ZOOM ? QString() : tr("The text has its largest size.")
+    );
+    logapp::SetDisabledReason(
+        mActions.zoomOut, percent > AppSettings::LOWEST_TABLE_ZOOM ? QString() : tr("The text has its smallest size.")
+    );
+    logapp::SetDisabledReason(
+        mActions.resetZoom, percent != ACTUAL_SIZE ? QString() : tr("The text has its normal size.")
+    );
 }

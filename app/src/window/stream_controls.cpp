@@ -6,6 +6,7 @@
 #include "session/session_loader.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
+#include "window/disabled_reason.hpp"
 #include "window/main_toolbar.hpp"
 #include "window/themed_icons.hpp"
 
@@ -116,9 +117,11 @@ void StreamControls::Refresh()
     const bool isLiveTail = mSession->IsLiveTailSession();
     mToolbar->setVisible(isLiveTail);
     // A click while nothing streams would set the state for the next stream.
-    mActions.pause->setEnabled(isLiveTail);
-    mActions.follow->setEnabled(isLiveTail);
-    mActions.stop->setEnabled(isLiveTail);
+    const QString reason = isLiveTail ? QString() : tr("This tab has no running stream.");
+    for (QAction *const action : {mActions.pause, mActions.follow, mActions.stop})
+    {
+        logapp::SetDisabledReason(action, reason);
+    }
 
     {
         const QtStreamingLogSink *sink = mSession->Model()->Sink();

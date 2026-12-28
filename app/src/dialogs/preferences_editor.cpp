@@ -200,6 +200,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     });
 
     mStreamRetentionSpinBox = new QSpinBox(this);
+    mStreamRetentionSpinBox->setObjectName(QStringLiteral("retentionLines"));
     mStreamNewestFirstCheckBox = new QCheckBox(tr("Show newest lines first"), this);
     mStaticNewestFirstCheckBox = new QCheckBox(tr("Show newest lines first"), this);
     mShowLevelIconsCheckBox = new QCheckBox(tr("Show level icons"), this);
@@ -357,6 +358,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     logapp::CloseOnEscape(this);
 
     auto *okButton = new QPushButton(tr("OK"), this);
+    okButton->setObjectName(QStringLiteral("preferencesOkButton"));
     auto *cancelButton = new QPushButton(tr("Cancel"), this);
 
     connect(okButton, &QPushButton::clicked, this, [this]() {

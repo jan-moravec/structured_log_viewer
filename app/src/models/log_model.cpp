@@ -769,7 +769,7 @@ QVariant LogModel::headerData(int section, Qt::Orientation orientation, int role
     {
         return {};
     }
-    return mHeaderAppearance.Value(section, role, ColumnHealth(section));
+    return mHeaderAppearance.Value(section, role, ColumnHealth(section), mStreamingActive);
 }
 
 void LogModel::NotifyColumnEdited(int columnIndex)

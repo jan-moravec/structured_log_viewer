@@ -10,6 +10,7 @@
 #include "support/column_labels.hpp"
 #include "support/menu_text.hpp"
 #include "theme/theme_control.hpp"
+#include "window/disabled_reason.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -32,7 +33,7 @@
 FilterController::FilterController(QMenu *filtersMenu, QAction *clearAll, ThemeControl *theme, QWidget *window)
     : QObject(window), mFiltersMenu(filtersMenu), mClearAll(clearAll), mTheme(theme), mWindow(window)
 {
-    clearAll->setEnabled(false);
+    logapp::SetDisabledReason(clearAll, tr("There are no filters."));
     connect(clearAll, &QAction::triggered, this, [this] {
         if (!mSession.isNull())
         {
@@ -217,9 +218,9 @@ std::vector<FilterController::Entry> FilterController::SortedEntries() const
 void FilterController::ShowFilters()
 {
     RebuildFiltersMenu();
-    mClearAll->setEnabled(
-        !loglib::AcceptsEverything(mSession->View().expression) || !mSession->SimpleLeafOrder().empty()
-    );
+    const bool hasFilters =
+        !loglib::AcceptsEverything(mSession->View().expression) || !mSession->SimpleLeafOrder().empty();
+    logapp::SetDisabledReason(mClearAll, hasFilters ? QString() : tr("There are no filters."));
     MarkFilteredColumns();
 }
 
@@ -261,9 +262,15 @@ void FilterController::MarkFilteredColumns()
     model->SetColumnFilterDetails(std::move(titles));
 }
 
+QString FilterController::ReasonWithoutRows() const
+{
+    return mSession->Model()->rowCount() > 0 ? QString() : tr("There are no rows yet.");
+}
+
 QAction *FilterController::AppendFilterEntries(QMenu *menu, const QString &id)
 {
     menu->setObjectName(id);
+    menu->setToolTipsVisible(true);
     QAction *const enabled = menu->addAction(tr("Enabled"));
     enabled->setCheckable(true);
     enabled->setChecked(mSession->IsFilterEnabled(id.toStdString()));
@@ -282,7 +289,8 @@ QAction *FilterController::AppendFilterEntries(QMenu *menu, const QString &id)
 void FilterController::AppendAddEntry(QMenu *menu, const std::vector<std::string> &columnKeys, const QString &label)
 {
     QAction *const add = menu->addAction(tr("Add Filter on \"%1\"\u2026").arg(logapp::LiteralMenuText(label)));
-    add->setEnabled(mSession->Model()->rowCount() > 0);
+    logapp::SetDisabledReason(add, ReasonWithoutRows());
+    menu->setToolTipsVisible(true);
     // NOLINTNEXTLINE(bugprone-exception-escape): copying the keys only throws when memory runs out
     connect(add, &QAction::triggered, this, [this, columnKeys] {
         if (const int column = mSession->FindColumnIndexByKeys(columnKeys); column >= 0)
@@ -351,7 +359,7 @@ void FilterController::AppendColumnEntries(QMenu *menu, int column)
         if (entry.column == index)
         {
             QAction *const edit = AppendFilterEntries(menu->addMenu(logapp::LiteralMenuText(entry.title)), entry.id);
-            edit->setEnabled(mSession->Model()->rowCount() > 0);
+            logapp::SetDisabledReason(edit, ReasonWithoutRows());
         }
     }
 }

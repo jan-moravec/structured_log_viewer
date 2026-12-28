@@ -109,7 +109,7 @@ Structured Log Viewer has four ingestion modes:
 | **Standard input** | `StructuredLogViewer -` or `--stdin`           | One pipe or redirected file                       | Live until EOF; never auto-saved                 |
 | **Network**        | `File → Open Network Stream…` (`Ctrl+Shift+L`) | One TCP or UDP listener                           | Live until stopped; auto-saved without the lines |
 
-All modes detect JSON Lines, logfmt, CSV, and registered regex templates. Network mode defaults to Auto-detect but also allows a manual format. Stream, stdin, and network modes share the retention cap and Pause / Follow Newest / Stop controls. **Stop** ends any live session; EOF ends stdin the same way. Rows remain as a static snapshot. **Save Configuration…**, **Save Session…**, **Load Configuration…**, and **Preferences** are disabled until the live source ends.
+All modes detect JSON Lines, logfmt, CSV, and registered regex templates. Network mode defaults to Auto-detect but also allows a manual format. Stream, stdin, and network modes share the retention cap and Pause / Follow Newest / Stop controls. **Stop** ends any live session; EOF ends stdin the same way. Rows remain as a static snapshot. **Save Configuration…**, **Save Session…**, and **Load Configuration…** are disabled until the live source ends.
 
 ## Static Mode (Open files)
 
@@ -210,7 +210,12 @@ When a rotation is detected, the viewer keeps every line already in memory, swit
 
 ### Stop semantics and configuration menus
 
-While a stream is active the **Configuration** menus (Save / Load) and **Settings → Preferences…** are disabled — the running parser holds an immutable snapshot of the configuration, and editing it would race the worker. **Stop** ends the session, joins the background tailing thread within ~500 ms, and re-enables those menus. Closing the application while a stream is active stops cleanly via the same teardown path.
+While a stream is active, the parser works with a copy of the columns, so these must not change:
+
+- **Save Configuration…**, **Load Configuration…** and **Save Session…** are disabled.
+- **Edit Column** in the menu of a column header is disabled, and columns cannot be moved with the mouse. The other entries of that menu, which hide, filter and sort, work as usual.
+
+Every disabled command says why in its tooltip and in the status bar. **Settings → Preferences…** and both exports work during a stream. **Stop** ends the session, joins the background tailing thread within ~500 ms, and enables the commands again. Closing the application while a stream is active stops cleanly via the same teardown path.
 
 ### Non-goals
 
@@ -225,7 +230,7 @@ The following are **out of scope** for the current Stream Mode implementation:
 
 ## Reading from standard input
 
-Pipe a producer's stdout into `StructuredLogViewer -`, or use `--stdin`. The launch opens a live-tail session with the same retention cap, toolbar, search, and filters as [Stream Mode](#stream-mode-live-tail). **Save Configuration…**, **Save Session…**, **Load Configuration…**, and **Preferences** remain disabled until EOF or **Stop**.
+Pipe a producer's stdout into `StructuredLogViewer -`, or use `--stdin`. The launch opens a live-tail session with the same retention cap, toolbar, search, and filters as [Stream Mode](#stream-mode-live-tail). **Save Configuration…**, **Save Session…**, and **Load Configuration…** remain disabled until EOF or **Stop**.
 
 ```sh
 # JSON Lines producer piped directly
@@ -261,7 +266,7 @@ CMD, WSL, and macOS/Linux shells preserve raw bytes end-to-end and need no speci
 
 ## Network Stream Mode (TCP / UDP)
 
-Network Stream Mode listens on a local TCP or UDP port and ingests structured logs pushed to it by your application. It is intended for distributed services that cannot redirect their stdout/stderr to a file you can tail, and for "firehose into the GUI" loops during development. Each `\n`-terminated record becomes a row exactly the same way Stream Mode does, with the same toolbar, retention cap, search, and filters. Configuration actions and Preferences remain disabled while the listener is active.
+Network Stream Mode listens on a local TCP or UDP port and ingests structured logs pushed to it by your application. It is intended for distributed services that cannot redirect their stdout/stderr to a file you can tail, and for "firehose into the GUI" loops during development. Each `\n`-terminated record becomes a row exactly the same way Stream Mode does, with the same toolbar, retention cap, search, and filters. **Save Configuration…**, **Save Session…**, and **Load Configuration…** remain disabled while the listener is active.
 
 ### Opening a network stream
 
@@ -958,7 +963,7 @@ Open **Settings → Preferences…** to change application-wide settings. The di
 
 Changes apply to every tab of every open window. Click **OK** to keep them (stored via `QSettings` under the organization `jan-moravec` / application `StructuredLogViewer`), or **Cancel** to return to the values from before you opened the dialog. The previous configuration is automatically restored the next time you launch the application.
 
-> Preferences are disabled while a stream is active because the parser holds an immutable snapshot of the configuration. Stop the stream to edit them.
+Preferences can be changed while a stream runs, and apply to it at once. A smaller **Stream retention (lines)** drops the oldest rows right away. Only a running export delays that until it has finished.
 
 ## Keyboard Shortcuts
 

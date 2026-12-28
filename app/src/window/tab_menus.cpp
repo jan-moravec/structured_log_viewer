@@ -2,6 +2,7 @@
 
 #include "session/log_session.hpp"
 #include "support/keyboard_menu.hpp"
+#include "window/disabled_reason.hpp"
 #include "window/session_tabs.hpp"
 
 #include <loglib/config/source_descriptor.hpp>
@@ -75,6 +76,7 @@ QMenu *TabMenus::CreateTabMenu(int index)
     const QPointer<LogSession> clicked = session;
     auto *const menu = new QMenu(mTabs);
     menu->setObjectName(QStringLiteral("tabMenu"));
+    menu->setToolTipsVisible(true);
 
     QAction *const rename = AddEntry(menu, QStringLiteral("actionRenameThisTab"), tr("&Rename Tab"));
     rename->setShortcut(QKeySequence(Qt::Key_F2));
@@ -106,7 +108,7 @@ QMenu *TabMenus::CreateTabMenu(int index)
     }
     const auto addClose = [this, menu](const QString &name, const QString &text, const QList<LogSession *> &sessions) {
         QAction *const entry = AddEntry(menu, name, text);
-        entry->setEnabled(!sessions.isEmpty());
+        logapp::SetDisabledReason(entry, sessions.isEmpty() ? tr("There are no such tabs.") : QString());
         connect(entry, &QAction::triggered, this, [this, sessions] { emit closeRequested(sessions); });
     };
     addClose(QStringLiteral("actionCloseThisTab"), tr("&Close"), {session});
@@ -119,14 +121,15 @@ void TabMenus::AppendFileEntries(QMenu *menu, const LogSession *session)
 {
     const QStringList files = FilesOf(*session);
     QAction *const copy = AddEntry(menu, QStringLiteral("actionCopyPath"), tr("Copy &Path"));
-    copy->setEnabled(!files.isEmpty());
+    const QString reason = files.isEmpty() ? tr("This tab does not show a file.") : QString();
+    logapp::SetDisabledReason(copy, reason);
     connect(copy, &QAction::triggered, this, [this, files] {
         QApplication::clipboard()->setText(files.join(QLatin1Char('\n')));
         emit statusMessage(tr("%n paths copied.", nullptr, static_cast<int>(files.size())));
     });
 
     QAction *const open = AddEntry(menu, QStringLiteral("actionOpenContainingFolder"), tr("Open Containing &Folder"));
-    open->setEnabled(!files.isEmpty());
+    logapp::SetDisabledReason(open, reason);
     connect(open, &QAction::triggered, this, [this, files] {
         const QString folder = QFileInfo(files.front()).absolutePath();
         if (!QFileInfo::exists(folder) || !QDesktopServices::openUrl(QUrl::fromLocalFile(folder)))

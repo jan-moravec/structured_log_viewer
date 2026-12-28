@@ -2977,12 +2977,10 @@ private slots:
         QVERIFY2(!decoration.value<QIcon>().isNull(), "funnel decoration must render at the post-move section index");
     }
 
-    // A running session must lock down both
-    // column-management entry points (header drag + right-click
-    // menu). Otherwise a drag mid-stream would race with
-    // `AppendKeys` mutating `columns`. The end of the session
-    // restores both.
-    void TestStreamingDisablesColumnReorderAndContextMenu()
+    // The parser of a running session has a copy of the columns, so
+    // they cannot be moved. The menu of the header stays, because it
+    // also hides, filters and sorts.
+    void TestStreamingDisablesOnlyColumnReorder()
     {
         QVERIFY(StreamFixtureForColumnTests() >= 0);
         auto *tableView = mWindow->findChild<LogTableView *>();
@@ -2995,12 +2993,11 @@ private slots:
 
         // Streaming-armed: gate fires on every open path.
         mWindow->activeSession()->SetMode(LogSession::Mode::Static);
-        QVERIFY2(!header->sectionsMovable(), "drag must be disabled while configuration UI is gated");
-        QCOMPARE(header->contextMenuPolicy(), Qt::NoContextMenu);
+        QVERIFY2(!header->sectionsMovable(), "drag must be disabled while rows arrive");
+        QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
 
-        // Streaming finished: the same gate flips both back on.
         mWindow->activeSession()->SetMode(LogSession::Mode::Idle);
-        QVERIFY2(header->sectionsMovable(), "drag must re-enable when configuration UI is ungated");
+        QVERIFY2(header->sectionsMovable(), "drag must be possible again at the end");
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
     }
 

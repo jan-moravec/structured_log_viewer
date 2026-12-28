@@ -1266,14 +1266,12 @@ private slots:
         WriteBinaryForTest(dir.filePath(QStringLiteral("app.log.1")), QByteArrayLiteral("no known format\n"));
 
         QVERIFY2(header->sectionsMovable(), "precondition: header drag must be armed before the tail");
-        QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
 
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
         QTRY_COMPARE_WITH_TIMEOUT(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail, 60000);
         QCoreApplication::processEvents();
 
         QVERIFY2(!header->sectionsMovable(), "a live tail must disable header drag");
-        QCOMPARE(header->contextMenuPolicy(), Qt::NoContextMenu);
 
         mWindow->Trigger("actionNewSession");
         QCoreApplication::processEvents();

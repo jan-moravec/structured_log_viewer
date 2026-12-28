@@ -1,9 +1,12 @@
 #include "window/action_hints.hpp"
 
+#include "window/disabled_reason.hpp"
+
 #include <QAction>
 #include <QKeySequence>
 #include <QLatin1Char>
 #include <QList>
+#include <QMenu>
 #include <QString>
 #include <QWidget>
 
@@ -19,6 +22,9 @@ void AddActionHints(const QWidget &window)
         {
             continue;
         }
+        // The reason why an action is off comes after its complete tooltip.
+        const QString reason = DisabledReason(action);
+        SetDisabledReason(action, {});
         // Qt derives a missing tooltip from the text of the action, without the markers for the keyboard.
         const QString shortcut = action->shortcut().toString(QKeySequence::NativeText);
         if (!shortcut.isEmpty() && !action->toolTip().contains(shortcut, Qt::CaseInsensitive))
@@ -29,6 +35,14 @@ void AddActionHints(const QWidget &window)
         {
             action->setStatusTip(action->toolTip());
         }
+        if (!reason.isEmpty())
+        {
+            SetDisabledReason(action, reason);
+        }
+    }
+    for (QMenu *const menu : window.findChildren<QMenu *>())
+    {
+        menu->setToolTipsVisible(true);
     }
 }
 

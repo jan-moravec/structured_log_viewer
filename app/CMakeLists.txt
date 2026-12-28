@@ -62,6 +62,8 @@ set(PROJECT_SOURCES
     include/window/session_tabs.hpp
     src/window/status_panel.cpp
     include/window/status_panel.hpp
+    src/window/disabled_reason.cpp
+    include/window/disabled_reason.hpp
     src/window/stream_controls.cpp
     include/window/stream_controls.hpp
     src/window/themed_icons.cpp

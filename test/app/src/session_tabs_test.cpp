@@ -3520,7 +3520,7 @@ private slots:
 
         window.Tabs()->setCurrentIndex(0);
         QVERIFY2(!save->isEnabled(), "returning to the running tail must lock the settings again");
-        QVERIFY(!preferences->isEnabled());
+        QVERIFY2(preferences->isEnabled(), "the preferences do not change the columns, so a tail must not lock them");
 
         // A tail that ends in the background unlocks its own header, and its tab once it is shown.
         window.Tabs()->setCurrentIndex(1);

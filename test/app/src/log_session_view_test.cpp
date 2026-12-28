@@ -373,10 +373,10 @@ private slots:
         QVERIFY(tab.Follow("{\"a\":1}\n"));
         const QHeaderView *const header = tab.Table()->horizontalHeader();
         QVERIFY(!header->sectionsMovable());
-        QCOMPARE(header->contextMenuPolicy(), Qt::NoContextMenu);
+        // The menu can still hide, filter and sort.
+        QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
         tab.session.StopStreaming();
         QTRY_VERIFY(header->sectionsMovable());
-        QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
     }
 
     static void TestTableFollowsTheFontOfTheApplication()

@@ -87,7 +87,9 @@ bool HeaderAppearance::HasFilter(int column) const noexcept
            !mFilterTitles[static_cast<std::size_t>(column)].isEmpty();
 }
 
-QVariant HeaderAppearance::Value(int column, int role, const std::optional<loglib::ColumnTypeHealth> &health) const
+QVariant HeaderAppearance::Value(
+    int column, int role, const std::optional<loglib::ColumnTypeHealth> &health, bool isReading
+) const
 {
     switch (role)
     {
@@ -96,7 +98,7 @@ QVariant HeaderAppearance::Value(int column, int role, const std::optional<logli
     case Qt::TextAlignmentRole:
         return ColumnAlignment(mTable, column);
     case Qt::ToolTipRole:
-        return ToolTip(column, health);
+        return ToolTip(column, health, isReading);
     case Qt::DecorationRole:
         return Icon(column, health);
     case LogModelItemDataRole::HeaderFunnelRole:
@@ -153,7 +155,9 @@ const QIcon &HeaderAppearance::Funnel() const
     return mFunnel;
 }
 
-QString HeaderAppearance::ToolTip(int column, const std::optional<loglib::ColumnTypeHealth> &health) const
+QString HeaderAppearance::ToolTip(
+    int column, const std::optional<loglib::ColumnTypeHealth> &health, bool isReading
+) const
 {
     const auto index = static_cast<std::size_t>(column);
     const loglib::Column &described = mTable.Layout().Columns()[index];
@@ -176,6 +180,10 @@ QString HeaderAppearance::ToolTip(int column, const std::optional<loglib::Column
                     .arg(static_cast<qulonglong>(health->presentSlots - health->matchingSlots))
                     .arg(static_cast<qulonglong>(health->presentSlots))
                     .arg(ThemeControl::ErrorTextColorHex(QToolTip::palette().color(QPalette::ToolTipBase)));
+    }
+    if (isReading)
+    {
+        text += QStringLiteral("<br/>Columns cannot be moved while rows are read.");
     }
     return text;
 }

@@ -53,7 +53,11 @@ public:
     /** @brief Opens the table that shows how well the values fit the type of each column. */
     void ShowDiagnostics();
 
-    /** @brief Lets the user edit a column, and returns when the editor is closed. */
+    /**
+     * @brief Lets the user edit a column, and returns when the editor is closed.
+     *
+     * While rows are read or exported the columns must not change, so the user only gets a message then.
+     */
     void EditColumn(int column);
 
 signals:
@@ -61,6 +65,9 @@ signals:
     void columnEdited();
 
 private:
+    /** @brief Returns why the columns must not change now, or an empty text if they may. */
+    [[nodiscard]] QString ReasonNotToEdit() const;
+
     void ShowHeaderMenu(const QPoint &position);
 
     void AppendSortMenus(QMenu *menu);

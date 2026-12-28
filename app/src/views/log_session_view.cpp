@@ -451,13 +451,10 @@ void LogSessionView::ConnectColumns()
     connect(mSession, &LogSession::firstLiveRowsArrived, this, &LogSessionView::FitColumns);
     connect(mSession->Loader(), &SessionLoader::loadingFinished, this, &LogSessionView::FitColumns);
 
-    // The parser reads a copy of the columns while a log loads, so they cannot be moved or edited then. The menu of the
-    // rows stays, because a filter does not change the columns.
-    const auto lockColumns = [this, header] {
-        const bool unlocked = !mSession->IsSessionActive();
-        header->setSectionsMovable(unlocked);
-        header->setContextMenuPolicy(unlocked ? Qt::CustomContextMenu : Qt::NoContextMenu);
-    };
+    header->setContextMenuPolicy(Qt::CustomContextMenu);
+    // The parser reads a copy of the columns while a log loads, so they cannot be moved then. The menu of the header
+    // stays, because it can still hide, filter and sort.
+    const auto lockColumns = [this, header] { header->setSectionsMovable(!mSession->IsSessionActive()); };
     connect(mSession, &LogSession::presentationChanged, this, lockColumns);
     lockColumns();
 }

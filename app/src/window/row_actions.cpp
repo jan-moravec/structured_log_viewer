@@ -8,6 +8,7 @@
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
+#include "window/disabled_reason.hpp"
 #include "window/filter_controller.hpp"
 
 #include <QAbstractSpinBox>
@@ -132,7 +133,7 @@ void RowActions::FillAnchorsMenu(QMenu *menu)
     connect(menu, &QMenu::aboutToHide, this, [this] {
         for (QAction *const entry : {mColorMenu->menuAction(), mEditNote, mRemove, mNext, mPrevious})
         {
-            entry->setEnabled(true);
+            logapp::SetDisabledReason(entry, {});
         }
     });
 }
@@ -154,11 +155,22 @@ void RowActions::ShowStateOfSelection()
             return anchors->ColorFor(key).has_value();
         });
     }
-    mColorMenu->menuAction()->setEnabled(hasTab && mView->TableView()->selectionModel()->hasSelection());
-    mEditNote->setEnabled(current.has_value() || mDock->isAncestorOf(QApplication::focusWidget()));
-    mRemove->setEnabled(canRemove);
-    mNext->setEnabled(hasAnchors);
-    mPrevious->setEnabled(hasAnchors);
+    const auto enableIf = [](QAction *action, bool enabled, const QString &reason) {
+        logapp::SetDisabledReason(action, enabled ? QString() : reason);
+    };
+    enableIf(
+        mColorMenu->menuAction(),
+        hasTab && mView->TableView()->selectionModel()->hasSelection(),
+        tr("Select a row first.")
+    );
+    enableIf(
+        mEditNote,
+        current.has_value() || mDock->isAncestorOf(QApplication::focusWidget()),
+        tr("The current row has no anchor.")
+    );
+    enableIf(mRemove, canRemove, tr("No selected row has an anchor."));
+    enableIf(mNext, hasAnchors, tr("There are no anchors."));
+    enableIf(mPrevious, hasAnchors, tr("There are no anchors."));
 
     const QList<QAction *> colors = mColorMenu->actions();
     const int iconSize = mColorMenu->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, mColorMenu);
@@ -188,8 +200,10 @@ void RowActions::RemoveFromSelection()
 
 void RowActions::RefreshActions()
 {
-    mClearAll->setEnabled(!mSession.isNull() && !mSession->Anchors()->Empty());
-    mUndoRemoval->setEnabled(!mSession.isNull() && mSession->AnchorRemovals()->CanUndo());
+    const bool hasAnchors = !mSession.isNull() && !mSession->Anchors()->Empty();
+    logapp::SetDisabledReason(mClearAll, hasAnchors ? QString() : tr("There are no anchors."));
+    const bool canUndo = !mSession.isNull() && mSession->AnchorRemovals()->CanUndo();
+    logapp::SetDisabledReason(mUndoRemoval, canUndo ? QString() : tr("No anchors were removed."));
 }
 
 QAction *RowActions::AddAction(const QString &text, const QKeySequence &shortcut)
@@ -305,14 +319,16 @@ void RowActions::AppendAnchorEntries(QMenu *menu, int sourceRow)
 
     anchorMenu->addSeparator();
     QAction *const editNote = anchorMenu->addAction(tr("Edit Note\u2026"));
-    editNote->setEnabled(current.has_value());
+    const QString reason = current.has_value() ? QString() : tr("The current row has no anchor.");
+    logapp::SetDisabledReason(editNote, reason);
+    anchorMenu->setToolTipsVisible(true);
     if (key.has_value())
     {
         // The key stays with the row. The position changes when a live tail drops old rows while the menu is open.
         connect(editNote, &QAction::triggered, this, [this, anchor = *key] { EditNote(anchor); });
     }
     QAction *const remove = anchorMenu->addAction(tr("Remove"));
-    remove->setEnabled(current.has_value());
+    logapp::SetDisabledReason(remove, reason);
     connect(remove, &QAction::triggered, this, &RowActions::RemoveFromSelection);
 }
 
