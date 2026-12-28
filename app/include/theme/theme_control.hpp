@@ -113,11 +113,12 @@ public:
      */
     void FollowApplicationFont();
 
-    /// Cached anchor brush for @p colorIndex. @p role must be
-    /// `Qt::BackgroundRole` or `Qt::ForegroundRole`; foregrounds
-    /// are picked per slot for legible contrast. Out-of-range
-    /// returns an invalid brush so callers fall through to default
-    /// styling.
+    /**
+     * @brief Returns the row color of an anchor for the background role, and black or white for the foreground role.
+     *
+     * Any other role and a color that does not exist give a brush without a color, so that the caller goes on with its
+     * usual colors.
+     */
     [[nodiscard]] QBrush AnchorBrushFor(std::uint8_t colorIndex, int role) const noexcept;
 
     /// Cached highlight-rule brush for @p slotIndex (1-indexed:
@@ -205,6 +206,17 @@ public:
     /// True iff @p color has an ITU-R BT.601 luma below mid-grey.
     /// Single source of truth for "is this surface dark?".
     [[nodiscard]] static bool IsDarkColor(const QColor &color) noexcept;
+
+    /**
+     * @brief Returns how well two colors stand out from each other, from 1 for equal ones to 21 for black on white.
+     *
+     * It is the contrast ratio of the WCAG guideline, which asks for 4.5 for text and for 3 for bars and lines.
+     * Transparency is ignored.
+     */
+    [[nodiscard]] static double ContrastRatio(const QColor &first, const QColor &second) noexcept;
+
+    /** @brief Returns black or white, whichever is easier to read. It has a contrast of at least 4.5 on any color. */
+    [[nodiscard]] static QColor ReadableTextOn(const QColor &background) noexcept;
 
     /// The color for error text on @p surface, as `#RRGGBB` for a style
     /// sheet or rich text. It is readable on light and dark themes, so

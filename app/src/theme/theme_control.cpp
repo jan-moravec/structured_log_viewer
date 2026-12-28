@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -55,11 +56,10 @@ constexpr std::array<const char *, loglib::ANCHOR_PALETTE_SIZE> ANCHOR_FALLBACK_
     "#BE185D",
 };
 
-/// Fallback highlight-rule palette. Sixteen hue-distinct
-/// background tints; foreground is derived from luma at bake
-/// time (see `BuildStyleCache`). Overridden per-slot via
-/// `Theme::highlightPalette`. Slot `i` maps to
-/// `HighlightStyle::backgroundIndex == i + 1` (0 = inherit).
+/**
+ * The backgrounds of highlight rules that a theme leaves out, sixteen different hues. BuildStyleCache adds a readable
+ * text color. A rule counts them from 1, because 0 stands for no color.
+ */
 constexpr std::array<const char *, loglib::HIGHLIGHT_PALETTE_SIZE> HIGHLIGHT_FALLBACK_BACKGROUND_PALETTE = {
     "#FCA5A5", // red-300
     "#FDBA74", // orange-300
@@ -112,6 +112,21 @@ QColor BlendTowards(const QColor &fg, const QColor &bg, float t)
         (fg.blueF() * (1.0F - clamped)) + (bg.blueF() * clamped),
         1.0F
     );
+}
+
+/** The brightness of a color as people see it, from 0 to 1. The formula and its numbers are those of WCAG 2. */
+double RelativeLuminance(const QColor &color) noexcept
+{
+    const auto linear = [](double channel) {
+        // NOLINTBEGIN(readability-magic-numbers, cppcoreguidelines-avoid-magic-numbers)
+        return channel <= 0.04045 ? channel / 12.92 : std::pow((channel + 0.055) / 1.055, 2.4);
+        // NOLINTEND(readability-magic-numbers, cppcoreguidelines-avoid-magic-numbers)
+    };
+    constexpr double RED_WEIGHT = 0.2126;
+    constexpr double GREEN_WEIGHT = 0.7152;
+    constexpr double BLUE_WEIGHT = 0.0722;
+    return (RED_WEIGHT * linear(color.redF())) + (GREEN_WEIGHT * linear(color.greenF())) +
+           (BLUE_WEIGHT * linear(color.blueF()));
 }
 
 size_t LevelIndex(loglib::LogLevel level) noexcept
@@ -744,6 +759,20 @@ bool ThemeControl::IsDarkColor(const QColor &color) noexcept
     return brightness < MID_GRAY_BRIGHTNESS;
 }
 
+double ThemeControl::ContrastRatio(const QColor &first, const QColor &second) noexcept
+{
+    constexpr double AMBIENT_LIGHT = 0.05;
+    const auto [darker, lighter] = std::minmax({RelativeLuminance(first), RelativeLuminance(second)});
+    return (lighter + AMBIENT_LIGHT) / (darker + AMBIENT_LIGHT);
+}
+
+QColor ThemeControl::ReadableTextOn(const QColor &background) noexcept
+{
+    const QColor black(Qt::black);
+    const QColor white(Qt::white);
+    return ContrastRatio(black, background) > ContrastRatio(white, background) ? black : white;
+}
+
 QString ThemeControl::ErrorTextColorHex(const QColor &surface)
 {
     return IsDarkColor(surface) ? QStringLiteral("#FF8A80") : QStringLiteral("#C62828");
@@ -1282,9 +1311,7 @@ void ThemeControl::BuildStyleCache(const loglib::Theme &theme)
         mHasAnyFontStyle = mHasAnyFontStyle || style.bold || style.italic;
     }
 
-    // Cache anchor brushes: theme override first, then fallback.
-    // Foreground is chosen per-slot from background luma so pastel
-    // user slots still get legible text.
+    // Anchor colors come from the theme, or from the built-in palette where the theme has none.
     for (size_t slot = 0; slot < loglib::ANCHOR_PALETTE_SIZE; ++slot)
     {
         QColor background;
@@ -1297,13 +1324,10 @@ void ThemeControl::BuildStyleCache(const loglib::Theme &theme)
             background = QColor(QString::fromLatin1(ANCHOR_FALLBACK_PALETTE[slot]));
         }
         mAnchorBackground[slot] = QBrush{background};
-        mAnchorForeground[slot] = QBrush{ThemeControl::IsDarkColor(background) ? QColor(Qt::white) : QColor(Qt::black)};
+        mAnchorForeground[slot] = QBrush{ReadableTextOn(background)};
     }
 
-    // Cache highlight-rule brushes. Each slot has independent
-    // fg / bg; missing / invalid entries fall back to the built-in
-    // background palette, and a missing foreground is picked from
-    // the background luma (same rule as anchors).
+    // A highlight slot can lack either color. A missing text color is the readable one, as for anchors.
     for (size_t slot = 0; slot < loglib::HIGHLIGHT_PALETTE_SIZE; ++slot)
     {
         QColor background;
@@ -1326,7 +1350,7 @@ void ThemeControl::BuildStyleCache(const loglib::Theme &theme)
         }
         if (!foreground.isValid())
         {
-            foreground = ThemeControl::IsDarkColor(background) ? QColor(Qt::white) : QColor(Qt::black);
+            foreground = ReadableTextOn(background);
         }
         mHighlightBackground[slot] = QBrush{background};
         mHighlightForeground[slot] = QBrush{foreground};
