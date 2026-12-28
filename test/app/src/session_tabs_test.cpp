@@ -4710,7 +4710,10 @@ private slots:
         // The eight colors are one line.
         QCOMPARE(anchors->entries.size(), 5);
         QCOMPARE(anchors->entries.front().text, QStringLiteral("Set Color"));
-        QCOMPARE(anchors->entries.front().shortcut, QStringLiteral("Ctrl+1 \u2026 Ctrl+8"));
+        // The names of the keys depend on the platform.
+        const QString first = QKeySequence(QStringLiteral("Ctrl+1")).toString(QKeySequence::NativeText);
+        const QString last = QKeySequence(QStringLiteral("Ctrl+8")).toString(QKeySequence::NativeText);
+        QCOMPARE(anchors->entries.front().shortcut, QStringLiteral("%1 \u2026 %2").arg(first, last));
     }
 
     static void TestStartCardColumns()
