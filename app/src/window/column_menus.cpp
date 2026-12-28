@@ -7,6 +7,7 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "support/column_labels.hpp"
+#include "support/column_type_mismatch.hpp"
 #include "support/menu_text.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
@@ -106,9 +107,8 @@ void ColumnMenus::AppendSortEntry(QMenu *menu, std::size_t column, Qt::SortOrder
     entry->setCheckable(true);
     entry->setChecked(rows->SortColumn() == index && rows->SortOrder() == order);
 
-    // Values of another type have no sensible order.
-    const auto health = model->ColumnHealth(index);
-    const bool mismatched = health.has_value() && health->presentSlots > health->matchingSlots;
+    // Values of another type have no sensible order. A detected type has at most a few of them, and they come last.
+    const bool mismatched = logapp::HasTypeMismatch(model->Layout().Columns()[column], model->ColumnHealth(index));
     entry->setEnabled(model->rowCount() > 0 && !mismatched);
     if (mismatched)
     {

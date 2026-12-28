@@ -1,6 +1,7 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 
 #include "models/log_model.hpp"
+#include "support/column_type_mismatch.hpp"
 #include "support/column_type_name.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -267,13 +268,15 @@ void ConfigurationDiagnosticsDialog::Refresh()
         const double mismatchPct =
             present == 0 ? 0.0 : 100.0 * static_cast<double>(mismatched) / static_cast<double>(present);
 
-        if (mismatched > 0)
+        // The counts of a detected type are only information.
+        const bool isProblem = logapp::HasTypeMismatch(column, healthOpt);
+        if (isProblem)
         {
             ++mismatchedColumns;
         }
 
         auto *headerItem = MakeReadOnlyItem(FormatColumnHeader(column));
-        if (mismatched > 0)
+        if (isProblem)
         {
             headerItem->setIcon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning));
         }
@@ -290,7 +293,7 @@ void ConfigurationDiagnosticsDialog::Refresh()
 
         mTable->setItem(i, COL_PERCENT, MakePercentItem(mismatchPct));
 
-        if (mismatched > 0)
+        if (isProblem)
         {
             for (int c = 0; c < mTable->columnCount(); ++c)
             {
@@ -308,7 +311,7 @@ void ConfigurationDiagnosticsDialog::Refresh()
     if (mismatchedColumns == 0)
     {
         mSummaryLabel->setText(
-            tr("No configuration mismatches detected. Every column's values match its configured type.")
+            tr("No configuration mismatches detected. The values match every type that was chosen for a column.")
         );
     }
     else
@@ -328,12 +331,7 @@ int ConfigurationDiagnosticsDialog::MismatchedColumnCount(const LogModel &model)
     int mismatched = 0;
     for (int i = 0; std::cmp_less(i, columns.size()); ++i)
     {
-        const auto health = model.ColumnHealth(i);
-        if (!health.has_value())
-        {
-            continue;
-        }
-        if (health->presentSlots > health->matchingSlots)
+        if (logapp::HasTypeMismatch(columns[static_cast<std::size_t>(i)], model.ColumnHealth(i)))
         {
             ++mismatched;
         }

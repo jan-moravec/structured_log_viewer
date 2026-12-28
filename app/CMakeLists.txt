@@ -211,6 +211,7 @@ set(PROJECT_SOURCES
     include/support/close_on_escape.hpp
     src/support/column_labels.cpp
     include/support/column_labels.hpp
+    include/support/column_type_mismatch.hpp
     include/support/column_type_name.hpp
     include/support/diagnostics_loggers.hpp
     include/support/log_warning.hpp

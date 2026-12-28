@@ -10,11 +10,13 @@ class QLabel;
 class QPushButton;
 class QTableWidget;
 
-/// Modeless dialog showing per-column type-health diagnostics from
-/// `LogTable::ComputeColumnTypeHealth`. One row per column, with
-/// total / present / matching / mismatched slot counts and the
-/// configured type. Read-only; edits go through the column editor
-/// and refresh here on the next `LogModel::columnHealthChanged`.
+/**
+ * @brief Shows how well the values of each column fit its type, with one row per column.
+ *
+ * A column is highlighted if its type was chosen by the user or a configuration and some values do not fit. For a
+ * detected type the counts are only information. The dialog changes nothing itself. It asks for the column editor, and
+ * it follows LogModel::columnHealthChanged.
+ */
 class ConfigurationDiagnosticsDialog : public QDialog
 {
     Q_OBJECT
@@ -26,8 +28,7 @@ public:
     /// `columnHealthChanged`.
     void Refresh();
 
-    /// Count of columns whose configured type does not match the
-    /// data. Shared between the status-bar summary and the dialog.
+    /** @brief Counts the columns with values that do not fit the type chosen for them. The status bar shows it. */
     [[nodiscard]] static int MismatchedColumnCount(const LogModel &model);
 
 protected:

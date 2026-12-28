@@ -1,10 +1,10 @@
 /**
  * @brief Decides what the column headers of a log show: their text, icons and tooltips.
  *
- * A header has one icon next to its text. The warning about values that do not match the type of the column is the most
- * important one, and then the funnel of a filtered column. The level column has the icon of the theme in place of the
- * funnel, and LogHeaderView draws the funnel after the text. LogModel answers the roles for its headers with this
- * class.
+ * A header has one icon next to its text. The warning about values that do not match the type chosen for the column is
+ * the most important one, and then the funnel of a filtered column. The level column has the icon of the theme in place
+ * of the funnel, and LogHeaderView draws the funnel after the text. LogModel answers the roles for its headers with
+ * this class.
  */
 #pragma once
 

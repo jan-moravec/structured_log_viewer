@@ -2,6 +2,7 @@
 
 #include "models/column_alignment.hpp"
 #include "models/log_model.hpp"
+#include "support/column_type_mismatch.hpp"
 #include "support/column_type_name.hpp"
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
@@ -22,13 +23,6 @@
 
 namespace
 {
-
-std::size_t CountMismatches(const std::optional<loglib::ColumnTypeHealth> &health)
-{
-    return health.has_value() && health->presentSlots > health->matchingSlots
-               ? health->presentSlots - health->matchingSlots
-               : 0;
-}
 
 QString TypeName(const loglib::Column &column, bool isAwaitingDetection)
 {
@@ -126,7 +120,7 @@ QVariant HeaderAppearance::Text(int column) const
 
 QVariant HeaderAppearance::Icon(int column, const std::optional<loglib::ColumnTypeHealth> &health) const
 {
-    if (CountMismatches(health) > 0)
+    if (logapp::HasTypeMismatch(mTable.Layout().Columns()[static_cast<std::size_t>(column)], health))
     {
         return QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning);
     }
@@ -162,7 +156,8 @@ const QIcon &HeaderAppearance::Funnel() const
 QString HeaderAppearance::ToolTip(int column, const std::optional<loglib::ColumnTypeHealth> &health) const
 {
     const auto index = static_cast<std::size_t>(column);
-    QString text = DescribeColumn(mTable.Layout().Columns()[index], mTable.IsAwaitingDetection(index));
+    const loglib::Column &described = mTable.Layout().Columns()[index];
+    QString text = DescribeColumn(described, mTable.IsAwaitingDetection(index));
     if (HasFilter(column))
     {
         text += QStringLiteral("<br/><b>Filters:</b>");
@@ -171,14 +166,14 @@ QString HeaderAppearance::ToolTip(int column, const std::optional<loglib::Column
             text += QStringLiteral("<br/>&bull; %1").arg(title.toHtmlEscaped());
         }
     }
-    if (const std::size_t mismatches = CountMismatches(health); health.has_value() && mismatches > 0)
+    if (health.has_value() && logapp::HasTypeMismatch(described, health))
     {
         text += QStringLiteral(
                     "<br/><span style=\"color:%3;\"><b>"
                     "%1 of %2 values do not match the configured type.</b></span>"
                     "<br/>Open Configuration Diagnostics to inspect or change the type."
         )
-                    .arg(static_cast<qulonglong>(mismatches))
+                    .arg(static_cast<qulonglong>(health->presentSlots - health->matchingSlots))
                     .arg(static_cast<qulonglong>(health->presentSlots))
                     .arg(ThemeControl::ErrorTextColorHex(QToolTip::palette().color(QPalette::ToolTipBase)));
     }

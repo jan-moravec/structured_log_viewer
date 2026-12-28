@@ -1,6 +1,7 @@
 #include "dialogs/column_editor.hpp"
 
 #include "models/log_model.hpp"
+#include "support/column_type_mismatch.hpp"
 #include "support/column_type_name.hpp"
 #include "theme/theme_control.hpp"
 
@@ -98,7 +99,9 @@ QString FormatKeys(const std::vector<std::string> &keys)
     return out.join(QStringLiteral(", "));
 }
 
-QString FormatHealthLine(const std::optional<loglib::ColumnTypeHealth> &health, const QString &errorColor)
+QString FormatHealthLine(
+    const loglib::Column &column, const std::optional<loglib::ColumnTypeHealth> &health, const QString &errorColor
+)
 {
     if (!health.has_value())
     {
@@ -114,6 +117,10 @@ QString FormatHealthLine(const std::optional<loglib::ColumnTypeHealth> &health, 
     if (mismatched == 0)
     {
         return QStringLiteral("All %1 values match the configured type.").arg(present);
+    }
+    if (!logapp::HasTypeMismatch(column, health))
+    {
+        return QStringLiteral("%1 of %2 values do not match the detected type.").arg(mismatched).arg(present);
     }
     return QStringLiteral(
                "<span style=\"color:%3;\">"
@@ -204,7 +211,7 @@ void ColumnEditor::Populate()
     mInitialTypeChoiceIndex = initialIndex;
     mVisibleCheck->setChecked(column.visible);
     mHealthLabel->setText(FormatHealthLine(
-        mModel->ColumnHealth(mColumnIndex), ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window))
+        column, mModel->ColumnHealth(mColumnIndex), ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window))
     ));
 }
 

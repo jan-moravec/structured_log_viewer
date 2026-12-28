@@ -66,7 +66,7 @@ private:
     void AppendSortMenus(QMenu *menu);
     void AppendSortMenu(QMenu *menu, Qt::SortOrder order, const QString &name, const QString &text);
 
-    /** @brief Adds an entry that sorts by a column. It is off if the values do not have the type of the column. */
+    /** @brief Adds an entry that sorts by a column. It is off if the values do not have the type chosen for it. */
     void AppendSortEntry(QMenu *menu, std::size_t column, Qt::SortOrder order, const QString &text);
 
     /** @brief Runs an action on a column when the user picks an entry, wherever the column is by then. */
