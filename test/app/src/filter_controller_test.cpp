@@ -508,6 +508,33 @@ private slots:
         mFilters->OpenAdvancedEditor();
     }
 
+    void TestAdvancedFilterNamesAnUnknownColumn()
+    {
+        QTimer::singleShot(0, this, [this] {
+            auto *const editor = mWindow->findChild<AdvancedFilterEditor *>();
+            QVERIFY(editor != nullptr);
+            const auto *const status = editor->findChild<QLabel *>(QStringLiteral("advancedFilterStatusLabel"));
+            const auto *const ok = editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+            editor->SetQueryText(QStringLiteral("msg:t"));
+            QCOMPARE(status->text(), QStringLiteral("Valid query."));
+
+            editor->SetQueryText(QStringLiteral("mesg:t"));
+            QVERIFY(status->text().contains(QStringLiteral("No column \"mesg\". Did you mean \"msg\"?")));
+            QVERIFY(ok->isEnabled());
+
+            editor->SetQueryText(QStringLiteral("elsewhere:t"));
+            QVERIFY(status->text().contains(QStringLiteral("No column \"elsewhere\".")));
+            QVERIFY(!status->text().contains(QStringLiteral("Did you mean")));
+            QVERIFY(ok->isEnabled());
+            editor->accept();
+        });
+        mFilters->OpenAdvancedEditor();
+        // The dialog says that the condition has no effect.
+        QCOMPARE(ShownRows(), 3);
+        QVERIFY(mClearAll->isEnabled());
+        mFilters->Bind(nullptr);
+    }
+
     void TestNoEditorWithoutRows()
     {
         TestTab empty;

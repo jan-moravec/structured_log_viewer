@@ -382,6 +382,14 @@ target_link_libraries(apptest_start_page PRIVATE Qt6::Test Qt6::Widgets logapp a
 target_include_directories(apptest_start_page PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 add_test(NAME apptest_start_page COMMAND apptest_start_page WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_start_page>)
 
+qt_add_executable(apptest_similar_name src/similar_name_test.cpp)
+target_link_libraries(apptest_similar_name PRIVATE Qt6::Test Qt6::Widgets logapp)
+add_test(
+    NAME apptest_similar_name
+    COMMAND apptest_similar_name
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_similar_name>
+)
+
 qt_add_executable(apptest_user_data_directory src/test_user_data_directory.cpp)
 target_link_libraries(apptest_user_data_directory PRIVATE Qt6::Test loglib)
 target_include_directories(apptest_user_data_directory PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)

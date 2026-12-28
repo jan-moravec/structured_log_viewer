@@ -232,6 +232,8 @@ set(PROJECT_SOURCES
     include/support/muted_label.hpp
     include/support/qstring_path.hpp
     include/support/readable_amount.hpp
+    src/support/similar_name.cpp
+    include/support/similar_name.hpp
     include/support/scoped_connections.hpp
     src/support/time_zones.cpp
     include/support/time_zones.hpp
