@@ -3,6 +3,7 @@
 #include "docks/session_bind_context.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/histogram_model.hpp"
+#include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
@@ -54,7 +55,7 @@ void HistogramDock::Bind(const SessionBindContext &context)
         mModel->CancelPendingEmit();
         // Hidden binds subscribe immediately but defer the full walk.
         const bool deferRebuild = !isVisible();
-        mModel->BindSources(context.model, context.anchors, deferRebuild);
+        mModel->BindSources(context.model, context.filterProxy, context.anchors, deferRebuild);
         mDeferredRebuildOnShow = deferRebuild;
     }
 

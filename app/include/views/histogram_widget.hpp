@@ -20,7 +20,7 @@ class QMouseEvent;
 class QPaintEvent;
 class QWheelEvent;
 
-/// Bar-chart strip that renders `HistogramModel::Index()` and drives
+/// Bar-chart strip that renders `HistogramModel::Bars()` and drives
 /// two interactions:
 ///   - Single click on a bar -> `bucketClicked(bucketIndex)`.
 ///   - Horizontal click-drag -> `timeRangeSelected(fromUs, toUs)` on
@@ -91,9 +91,9 @@ private:
     /// agree with the paint layout.
     [[nodiscard]] std::optional<std::size_t> VisualColumnAtX(int x) const;
 
-    /// First non-empty raw bucket in the visual column @p columnIndex.
-    /// Falls back to the column's first bucket when every bucket is
-    /// empty (caller then surfaces a "no visible row" hint).
+    /// First raw bucket in the visual column @p columnIndex with a row
+    /// that the filter shows. Falls back to the column's first bucket
+    /// when there is none (caller then surfaces a "no visible row" hint).
     [[nodiscard]] std::size_t FirstNonEmptyBucketInColumn(std::size_t columnIndex) const;
 
     /// Half-open raw-bucket range `[begin, end)` merged into visual

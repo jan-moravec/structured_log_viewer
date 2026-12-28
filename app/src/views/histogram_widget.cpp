@@ -328,7 +328,7 @@ QString HistogramWidget::DetailsText() const
         const auto [begin, end] = BucketRangeForVisualColumn(columnIdx);
         if (begin < end)
         {
-            const loglib::LevelBucket merged = MergeBuckets(idx.Buckets(), begin, end);
+            const loglib::LevelBucket merged = MergeBuckets(mModel->Bars(), begin, end);
             const auto start = idx.BucketStart(begin);
             // `end` is exclusive: the span reaches the *end* of the
             // last merged bucket.
@@ -497,8 +497,7 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
         return;
     }
 
-    const auto &idx = mModel->Index();
-    const auto buckets = idx.Buckets();
+    const auto buckets = mModel->Bars();
     const std::size_t nBuckets = buckets.size();
 
     const double plotWidth = plotRect.width();
@@ -655,15 +654,14 @@ std::size_t HistogramWidget::FirstNonEmptyBucketInColumn(std::size_t columnIndex
     {
         return begin;
     }
-    const auto buckets = mModel->Index().Buckets();
     for (std::size_t i = begin; i < end; ++i)
     {
-        if (buckets[i].Total() > 0)
+        if (mModel->FirstRowInBucket(i) >= 0)
         {
             return i;
         }
     }
-    // Every raw bucket empty. Return the column's first bucket so
+    // No bucket has a shown row. Return the column's first bucket so
     // the click still resolves; the caller then surfaces a "no
     // visible row" toast.
     return begin;

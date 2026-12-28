@@ -3,6 +3,9 @@
  *
  * It counts the rows of a log by time and level. HistogramWidget draws them. The buckets themselves come from
  * loglib::TimeHistogram, and this class keeps them up to date while the log grows and announces changes.
+ *
+ * The time axis covers all rows of the log, and the bars count the rows that the filter shows. So the axis stays when
+ * the filter changes, also when the filter is a time range that was dragged in the histogram itself.
  */
 #pragma once
 
@@ -25,6 +28,7 @@
 #include <span>
 #include <vector>
 
+class LogFilterModel;
 class LogModel;
 class QTimer;
 
@@ -45,11 +49,19 @@ public:
     /** @brief Follows a log and its anchors. It borrows both, and each may be null. */
     HistogramModel(LogModel *logModel, AnchorManager *anchors, QObject *parent = nullptr);
 
-    /** @brief The buckets. Empty if there is no time column. */
+    /** @brief The buckets with all rows of the log, which are the time axis. Empty if there is no time column. */
     [[nodiscard]] const loglib::TimeHistogram &Index() const noexcept
     {
         return mIndex;
     }
+
+    /**
+     * @brief The counts of the bars, one for each bucket of Index.
+     *
+     * They are counted when they are asked for, so a hidden histogram costs nothing after a change of the filter. The
+     * span is valid until the log or the filter changes.
+     */
+    [[nodiscard]] std::span<const loglib::LevelBucket> Bars() const;
 
     /** @brief Sets the bucket size and keeps it until ResetBucketSizeToAuto. */
     void SetBucketSize(loglib::HistogramBucketSize size);
@@ -64,12 +76,12 @@ public:
     void Rebuild();
 
     /**
-     * @brief Follows another log and its anchors instead. Each may be null.
+     * @brief Follows another log, its filtered rows and its anchors instead. Each may be null.
      *
      * The bucket size is chosen automatically again. With deferRebuild the rows are not counted until PumpDeferredBind.
      * A hidden dock uses this, so switching tabs stays fast.
      */
-    void BindSources(LogModel *logModel, AnchorManager *anchors, bool deferRebuild = false);
+    void BindSources(LogModel *logModel, LogFilterModel *filter, AnchorManager *anchors, bool deferRebuild = false);
 
     /** @brief Completes a pending deferred rebuild and auto-size pass. */
     void PumpDeferredBind();
@@ -110,7 +122,10 @@ public:
         return mLevelColumnIndex;
     }
 
-    /** @brief The first row in a bucket, or -1 if it is empty or does not exist. */
+    /**
+     * @brief The first row of the log that is in a bucket and that the filter shows, or -1 if there is none. The table
+     * can go to this row.
+     */
     [[nodiscard]] int FirstRowInBucket(std::size_t bucketIndex) const;
 
     /** @brief Minimum and maximum observed timestamps. */
@@ -134,7 +149,10 @@ public:
         return mAnchorBucketBitsSet > 0;
     }
 
-    /** @brief The earliest anchored row from bucketBegin to before bucketEnd, or -1 if there is none. */
+    /**
+     * @brief The earliest anchored row from bucketBegin to before bucketEnd, or -1 if there is none. A row that the
+     * filter shows goes before one that it hides.
+     */
     [[nodiscard]] int FirstAnchoredRowInBucketRange(std::size_t bucketBegin, std::size_t bucketEnd) const;
 
 signals:
@@ -151,6 +169,21 @@ private:
     void OnRowsInserted(const QModelIndex &parent, int first, int last);
     void OnRowsRemoved(const QModelIndex &parent, int first, int last);
     void OnModelReset();
+
+    /** @brief Forgets the counts of the shown rows after the filter changed or rows were dropped. */
+    void OnShownRowsChanged();
+
+    /** @brief Notes new rows of the filtered model, so that only they have to be counted. */
+    void OnShownRowsInserted(const QModelIndex &parent, int first, int last);
+
+    /** @brief Whether the filter hides any row. */
+    [[nodiscard]] bool HidesRows() const;
+
+    /** @brief Whether the filter shows a row of the log. */
+    [[nodiscard]] bool IsShown(int row) const;
+
+    /** @brief Brings mShown up to date. */
+    void CountShownRows() const;
 
     /** @brief Refreshes cached enum-column indices and rebuilds when needed. */
     void OnEnumColumnsChanged();
@@ -200,8 +233,27 @@ private:
     void SyncAnchorBucketVectorSize();
 
     QPointer<LogModel> mLogModel;
+    QPointer<LogFilterModel> mFilter;
     QPointer<AnchorManager> mAnchors;
     loglib::TimeHistogram mIndex;
+
+    /** @brief The counts of the rows that a filter shows. They are only used while it hides some. */
+    struct ShownRows
+    {
+        std::vector<loglib::LevelBucket> buckets;
+
+        /** @brief The axis that the rows were counted on. */
+        loglib::TimeStamp origin;
+        loglib::HistogramBucketSize bucketSize = loglib::HistogramBucketSize::OneSecond;
+
+        /** @brief Rows of the log that are not counted yet. */
+        std::vector<std::size_t> newRows;
+
+        /** @brief Whether all rows have to be counted again. */
+        bool isStale = true;
+    };
+    mutable ShownRows mShown;
+
     int mTimeColumnIndex = -1;
     int mLevelColumnIndex = -1;
     QTimer *mEmitTimer = nullptr;
