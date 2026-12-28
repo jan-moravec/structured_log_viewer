@@ -279,7 +279,10 @@ Use **File → Open Network Stream…** (`Ctrl+Shift+L`). The dialog asks for:
 
 - **Protocol** — TCP or UDP.
 - **Format** — **Auto-detect** (recommended default), JSON Lines, logfmt, CSV, or **Regex template**. *Auto-detect* waits for the first sender's data (an idle listener can wait indefinitely), peeks up to 500 ms or 16 KiB from that first byte, and runs the same probe file and stdin openings use, so an untagged producer stream lands in the right parser without extra configuration; the peek goes back to the stream source as unread bytes and the resolved parser reads it first, so no bytes are lost. Pick a manual format when the initial line is genuinely ambiguous (short JSON that also looks like logfmt, an empty first regex line, etc.). **CSV caveat:** the first inbound line sets the schema for every TCP client; coordinate column names and order or use one producer. **Regex template:** the picker lists the merged built-in and user catalog plus *Custom…*. The template picked here gives its continuation mode and header anchor to the stream, and the session saves both with the pattern, so a restored session parses multi-line records the same way even if the template is deleted later. A custom pattern has no continuation and stays single-line.
-- **Bind address** — `0.0.0.0` (IPv4 any), `::` (IPv6 dual-stack), `127.0.0.1` / `::1` (loopback only), or a specific interface IP.
+- **Listen on** — which computers can send data:
+  - **This computer only** is the default. Programs on other computers cannot connect.
+  - **All network interfaces** accepts data from other computers too. The dialog says when that data is not encrypted.
+  - **Other address** listens on one IP address that you enter, for example `::` for IPv4 and IPv6, or the address of one network card.
 - **Port** — the listening port. `0` requests an OS-assigned ephemeral port (handy for ad-hoc local testing).
 - **Max concurrent clients (TCP)** — hard cap on simultaneous accepted connections (default 16). New connections beyond this are accepted-and-immediately-closed.
 - **TLS (TCP only)** — when the binary is built with `LOGLIB_NETWORK_TLS=ON`, an *Enable TLS* checkbox unlocks fields for the **certificate chain**, **private key**, and an optional **CA bundle** for verifying client certificates. *Require valid client certificate* turns the CA bundle from optional verification into mutual TLS. The whole TLS group is greyed out on builds compiled without TLS support.
@@ -319,7 +322,7 @@ Network sessions reuse the Stream Mode toolbar (Pause / Follow Newest / Stop) an
 - **Per-peer attribution** — connections are interleaved; the GUI does not split rows by source address.
 - **DTLS** — UDP is plaintext-only by design.
 - **Encrypted private keys / hardware tokens** — the TLS configuration accepts plain PEM cert + key files only. Decrypt offline before pointing the dialog at them.
-- **Auto-discovery of services on the network** — bind address and port are always entered explicitly.
+- **Auto-discovery of services on the network** — address and port are always entered explicitly.
 
 ## Companion CLI
 

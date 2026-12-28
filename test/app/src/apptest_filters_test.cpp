@@ -597,19 +597,17 @@ private slots:
         NetworkStreamDialog dialog(TestPrompts());
         auto *tcp = dialog.findChild<QRadioButton *>(QStringLiteral("networkTcpRadio"));
         auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
-        auto *bind = dialog.findChild<QLineEdit *>(QStringLiteral("networkBindAddress"));
         auto *enable = dialog.findChild<QCheckBox *>(QStringLiteral("networkTlsEnable"));
         auto *cert = dialog.findChild<QLineEdit *>(QStringLiteral("networkTlsCertPath"));
         auto *key = dialog.findChild<QLineEdit *>(QStringLiteral("networkTlsKeyPath"));
         auto *ca = dialog.findChild<QLineEdit *>(QStringLiteral("networkTlsCaPath"));
         auto *requireClient = dialog.findChild<QCheckBox *>(QStringLiteral("networkTlsRequireClientCert"));
         auto *buttons = dialog.findChild<QDialogButtonBox *>();
-        QVERIFY(tcp != nullptr && format != nullptr && bind != nullptr && enable != nullptr && cert != nullptr);
+        QVERIFY(tcp != nullptr && format != nullptr && enable != nullptr && cert != nullptr);
         QVERIFY(key != nullptr && ca != nullptr && requireClient != nullptr && buttons != nullptr);
 
         tcp->setChecked(true);
         format->setCurrentIndex(format->findData(static_cast<int>(NetworkStreamDialog::Format::Json)));
-        bind->setText(QStringLiteral("127.0.0.1"));
         enable->setChecked(true);
         cert->setText(certPath);
         key->setText(keyPath);
@@ -631,19 +629,81 @@ private slots:
             NetworkStreamDialog dialog(TestPrompts());
             auto *udp = dialog.findChild<QRadioButton *>(QStringLiteral("networkUdpRadio"));
             auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
+            auto *listenOn = dialog.findChild<QComboBox *>(QStringLiteral("networkListenOn"));
             auto *bind = dialog.findChild<QLineEdit *>(QStringLiteral("networkBindAddress"));
             const auto *buttons = dialog.findChild<QDialogButtonBox *>();
-            QVERIFY(udp != nullptr && format != nullptr && bind != nullptr && buttons != nullptr);
+            QVERIFY(
+                udp != nullptr && format != nullptr && listenOn != nullptr && bind != nullptr && buttons != nullptr
+            );
             udp->setChecked(true);
             format->setCurrentIndex(format->findData(static_cast<int>(NetworkStreamDialog::Format::Logfmt)));
-            bind->setText(QStringLiteral("127.0.0.1"));
+            listenOn->setCurrentIndex(2);
+            bind->setText(QStringLiteral("::1"));
             buttons->button(QDialogButtonBox::Ok)->click();
             QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
         }
         const NetworkStreamDialog::Config next = NetworkStreamDialog(TestPrompts()).Configuration();
         QCOMPARE(next.protocol, NetworkStreamDialog::Protocol::Udp);
         QCOMPARE(next.format, NetworkStreamDialog::Format::Logfmt);
-        QCOMPARE(next.bindAddress, QStringLiteral("127.0.0.1"));
+        QCOMPARE(next.bindAddress, QStringLiteral("::1"));
+    }
+
+    static void TestNetworkStreamListensOnThisComputerByDefault()
+    {
+        NetworkStreamDialog dialog(TestPrompts());
+        const auto label = [&dialog](const char *name) {
+            return dialog.findChild<QLabel *>(QString::fromLatin1(name));
+        };
+        auto *const listenOn = dialog.findChild<QComboBox *>(QStringLiteral("networkListenOn"));
+        auto *const address = dialog.findChild<QLineEdit *>(QStringLiteral("networkBindAddress"));
+        const auto *const ok = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+        const QLabel *const note = label("networkAddressNote");
+        const QLabel *const problem = label("networkAddressProblem");
+        dialog.show();
+        QCOMPARE(dialog.Configuration().bindAddress, QStringLiteral("127.0.0.1"));
+        QVERIFY(!address->isVisible() && !note->isVisible() && !problem->isVisible());
+
+        listenOn->setCurrentIndex(1);
+        QCOMPARE(dialog.Configuration().bindAddress, QStringLiteral("0.0.0.0"));
+        QVERIFY(note->isVisible());
+        QVERIFY(note->text().contains(QStringLiteral("not encrypted")));
+#ifdef LOGLIB_HAS_TLS
+        dialog.findChild<QCheckBox *>(QStringLiteral("networkTlsEnable"))->setChecked(true);
+        QVERIFY(!note->text().contains(QStringLiteral("not encrypted")));
+#endif
+
+        listenOn->setCurrentIndex(2);
+        QVERIFY(address->isVisible());
+        QVERIFY(!ok->isEnabled());
+        QTest::keyClicks(address, QStringLiteral("10.0.0"));
+        address->setText(QStringLiteral("not an address"));
+        QVERIFY(problem->isVisible() && !note->isVisible() && !ok->isEnabled());
+        address->setText(QStringLiteral(" 10.0.0.7 "));
+        QVERIFY(!problem->isVisible() && note->isVisible() && ok->isEnabled());
+        QCOMPARE(dialog.Configuration().bindAddress, QStringLiteral("10.0.0.7"));
+    }
+
+    static void TestSavedNetworkAddressIsKept_data()
+    {
+        QTest::addColumn<QString>("address");
+        QTest::addColumn<int>("choice");
+        QTest::newRow("this computer") << QStringLiteral("127.0.0.1") << 0;
+        QTest::newRow("all interfaces") << QStringLiteral("0.0.0.0") << 1;
+        QTest::newRow("all interfaces with IPv6") << QStringLiteral("::") << 2;
+        QTest::newRow("another address") << QStringLiteral("192.168.1.20") << 2;
+    }
+
+    static void TestSavedNetworkAddressIsKept()
+    {
+        QFETCH(const QString, address);
+        QFETCH(const int, choice);
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("networkStream/bindAddress")); });
+        QSettings().setValue(QStringLiteral("networkStream/bindAddress"), address);
+        NetworkStreamDialog dialog(TestPrompts());
+        QCOMPARE(dialog.findChild<QComboBox *>(QStringLiteral("networkListenOn"))->currentIndex(), choice);
+        QCOMPARE(dialog.Configuration().bindAddress, address);
+        dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        QCOMPARE(QSettings().value(QStringLiteral("networkStream/bindAddress")).toString(), address);
     }
 
     // A template file with a broken pattern is left out of the registry, but a save under its name would still replace
