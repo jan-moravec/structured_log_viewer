@@ -81,6 +81,14 @@ public:
     [[nodiscard]] QBrush BackgroundFor(loglib::LogLevel level) const noexcept;
 
     /**
+     * @brief Returns the color of a level in the histogram and the overview rail.
+     *
+     * Warnings and errors are strong and the other levels are pale, so that a few errors among many rows stand out. A
+     * theme can choose the colors. If it does not, they come from the text colors of the levels and the muted text.
+     */
+    [[nodiscard]] QColor ChartColorFor(loglib::LogLevel level) const noexcept;
+
+    /**
      * @brief Returns bold and italic of a level, as the theme sets them.
      *
      * Nothing else is set in the font, so a cell takes the family and the size from its table. A level without a style
@@ -113,11 +121,12 @@ public:
      */
     void FollowApplicationFont();
 
-    /// Cached anchor brush for @p colorIndex. @p role must be
-    /// `Qt::BackgroundRole` or `Qt::ForegroundRole`; foregrounds
-    /// are picked per slot for legible contrast. Out-of-range
-    /// returns an invalid brush so callers fall through to default
-    /// styling.
+    /**
+     * @brief Returns the row color of an anchor for the background role, and black or white for the foreground role.
+     *
+     * Any other role and a color that does not exist give a brush without a color, so that the caller goes on with its
+     * usual colors.
+     */
     [[nodiscard]] QBrush AnchorBrushFor(std::uint8_t colorIndex, int role) const noexcept;
 
     /// Cached highlight-rule brush for @p slotIndex (1-indexed:
@@ -156,14 +165,10 @@ public:
 
     /// Theme's header-text override (`Column::header` fallback when
     /// nullopt). Empty `QString` means "render no header text".
-    /// When a `headerIcon` is also set and this is nullopt,
-    /// `LogModel::headerData` suppresses the text so the icon
-    /// stands alone.
     [[nodiscard]] std::optional<QString> LevelColumnHeaderTextOverride() const;
 
-    /// Theme's header-icon override. Null when not set; callers
-    /// fall back to the existing warning > funnel > nothing
-    /// `DecorationRole` priority.
+    /// Theme's header-icon override. Null when not set. The header
+    /// shows it next to the text.
     [[nodiscard]] QIcon LevelColumnHeaderIcon() const;
 
     /// The theme that the user chose (empty = Auto). It is also
@@ -205,6 +210,27 @@ public:
     /// True iff @p color has an ITU-R BT.601 luma below mid-grey.
     /// Single source of truth for "is this surface dark?".
     [[nodiscard]] static bool IsDarkColor(const QColor &color) noexcept;
+
+    /**
+     * @brief Returns how well two colors stand out from each other, from 1 for equal ones to 21 for black on white.
+     *
+     * It is the contrast ratio of the WCAG guideline, which asks for 4.5 for text and for 3 for bars and lines.
+     * Transparency is ignored.
+     */
+    [[nodiscard]] static double ContrastRatio(const QColor &first, const QColor &second) noexcept;
+
+    /** @brief Returns black or white, whichever is easier to read. It has a contrast of at least 4.5 on any color. */
+    [[nodiscard]] static QColor ReadableTextOn(const QColor &background) noexcept;
+
+    /**
+     * @brief Returns the color, made lighter or darker until it has the wanted contrast to a surface.
+     *
+     * A color that has the contrast already stays as it is. If no lightness is enough, the result is black or white.
+     */
+    [[nodiscard]] static QColor WithContrast(const QColor &color, const QColor &surface, double contrast);
+
+    /** @brief The lowest contrast at which WCAG considers bars, frames and lines visible. */
+    static constexpr double SHAPE_CONTRAST = 3.0;
 
     /// The color for error text on @p surface, as `#RRGGBB` for a style
     /// sheet or rich text. It is readable on light and dark themes, so
@@ -305,6 +331,7 @@ private:
     static constexpr size_t LEVEL_SLOTS = 7;
     std::array<QBrush, LEVEL_SLOTS> mForeground;
     std::array<QBrush, LEVEL_SLOTS> mBackground;
+    std::array<QColor, LEVEL_SLOTS> mChartColors;
     std::array<QFont, LEVEL_SLOTS> mFonts;
     std::array<bool, LEVEL_SLOTS> mBold{};
     std::array<bool, LEVEL_SLOTS> mItalic{};

@@ -1,5 +1,6 @@
 #include "models/row_appearance.hpp"
 
+#include "models/column_alignment.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "theme/theme_control.hpp"
 
@@ -51,6 +52,8 @@ QVariant RowAppearance::Value(int row, int column, int role) const
         return LevelIcon(row, column);
     case Qt::ToolTipRole:
         return ToolTip(row, column);
+    case Qt::TextAlignmentRole:
+        return ColumnAlignment(mTable, column);
     default:
         return {};
     }
@@ -76,6 +79,12 @@ QVariant RowAppearance::Brush(int row, int role) const
         return {};
     }
     const QBrush brush = role == Qt::BackgroundRole ? mTheme->BackgroundFor(*level) : mTheme->ForegroundFor(*level);
+    return brush.style() != Qt::NoBrush ? QVariant(brush) : QVariant();
+}
+
+QVariant RowAppearance::AnchorColor(int row) const
+{
+    const QBrush brush = mTheme != nullptr ? AnchorBrush(row, Qt::BackgroundRole) : QBrush();
     return brush.style() != Qt::NoBrush ? QVariant(brush) : QVariant();
 }
 

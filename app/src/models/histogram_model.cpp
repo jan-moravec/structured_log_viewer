@@ -1,20 +1,27 @@
 #include "models/histogram_model.hpp"
 
+#include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/log_value.hpp>
+#include <loglib/query/level_counts.hpp>
 #include <loglib/query/time_histogram.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <QAbstractItemModel>
+#include <QAbstractProxyModel>
+#include <QModelIndex>
 #include <QTimer>
 
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <span>
+#include <vector>
 
 namespace
 {
@@ -24,6 +31,9 @@ namespace
  * causes at most one repaint.
  */
 constexpr int EMIT_COALESCE_MS = 50;
+
+/** With more new rows than this, counting all rows again is simpler than keeping a list of them. */
+constexpr std::size_t MAX_NEW_ROWS = 65'536;
 
 } // namespace
 
@@ -51,6 +61,8 @@ void HistogramModel::InstallSourceSubscriptions()
         mSourceConnections +=
             connect(mLogModel, &QAbstractItemModel::rowsRemoved, this, &HistogramModel::OnRowsRemoved);
         mSourceConnections += connect(mLogModel, &QAbstractItemModel::modelReset, this, &HistogramModel::OnModelReset);
+        // A log can end without a single row, and then nothing else tells that no more rows come.
+        mSourceConnections += connect(mLogModel, &LogModel::streamingFinished, this, &HistogramModel::ScheduleEmit);
         // A batch can move the time or the level column to its usual place, and rowsInserted does not tell.
         mSourceConnections += connect(
             mLogModel,
@@ -65,6 +77,19 @@ void HistogramModel::InstallSourceSubscriptions()
             });
     }
 
+    if (mFilter != nullptr)
+    {
+        // LogFilterModel announces a new filter as a changed layout.
+        mSourceConnections +=
+            connect(mFilter, &QAbstractItemModel::layoutChanged, this, &HistogramModel::OnShownRowsChanged);
+        mSourceConnections +=
+            connect(mFilter, &QAbstractItemModel::modelReset, this, &HistogramModel::OnShownRowsChanged);
+        mSourceConnections +=
+            connect(mFilter, &QAbstractItemModel::rowsRemoved, this, &HistogramModel::OnShownRowsChanged);
+        mSourceConnections +=
+            connect(mFilter, &QAbstractItemModel::rowsInserted, this, &HistogramModel::OnShownRowsInserted);
+    }
+
     if (mAnchors != nullptr)
     {
         mSourceConnections += connect(mAnchors, &AnchorManager::anchorChanged, this, &HistogramModel::OnAnchorChanged);
@@ -72,7 +97,7 @@ void HistogramModel::InstallSourceSubscriptions()
     }
 }
 
-void HistogramModel::BindSources(LogModel *logModel, AnchorManager *anchors, bool deferRebuild)
+void HistogramModel::BindSources(LogModel *logModel, LogFilterModel *filter, AnchorManager *anchors, bool deferRebuild)
 {
     // Cancel notification and disconnect before replacing borrowed
     // sources. Their bucket and anchor projections cannot be reused.
@@ -81,6 +106,7 @@ void HistogramModel::BindSources(LogModel *logModel, AnchorManager *anchors, boo
     mSourceConnections.Clear();
 
     mLogModel = logModel;
+    mFilter = filter;
     mAnchors = anchors;
 
     // Drop masks before exposing the new source geometry.
@@ -173,8 +199,150 @@ void HistogramModel::ResetBucketSizeToAuto()
     ApplyAutoBucketSize();
 }
 
+std::span<const loglib::LevelBucket> HistogramModel::Bars() const
+{
+    if (!LeavesOutRows() || mIndex.Empty())
+    {
+        return mIndex.Buckets();
+    }
+    CountShownRows();
+    return mShown.buckets;
+}
+
+void HistogramModel::CountShownRows() const
+{
+    const std::size_t bucketCount = mIndex.Buckets().size();
+    // A row with an earlier time moves the start of the axis, and a very late one makes the buckets wider.
+    const bool sameAxis = mShown.origin == mIndex.Origin() && mShown.bucketSize == mIndex.BucketSize() &&
+                          mShown.buckets.size() <= bucketCount;
+    std::vector<std::size_t> rows;
+    if (mShown.isStale || !sameAxis)
+    {
+        mShown.buckets.assign(bucketCount, {});
+        mShown.origin = mIndex.Origin();
+        mShown.bucketSize = mIndex.BucketSize();
+        mShown.isStale = false;
+        rows = mFilter->LogRowsInDisplayOrder();
+    }
+    else
+    {
+        mShown.buckets.resize(bucketCount);
+        rows.swap(mShown.newRows);
+    }
+    mShown.newRows.clear();
+    loglib::AddLevelCountsByTime(
+        mLogModel->Table(),
+        static_cast<std::size_t>(mTimeColumnIndex),
+        static_cast<std::size_t>(mLevelColumnIndex),
+        rows,
+        mIndex,
+        mShown.buckets
+    );
+    mShown.total = 0;
+    for (const loglib::LevelBucket &bucket : mShown.buckets)
+    {
+        mShown.total += bucket.Total();
+    }
+}
+
+void HistogramModel::SetCountsOnlyShownRows(bool onlyShown)
+{
+    if (onlyShown == mCountsOnlyShownRows)
+    {
+        return;
+    }
+    mCountsOnlyShownRows = onlyShown;
+    emit countsOnlyShownRowsChanged(onlyShown);
+    ScheduleEmit();
+}
+
+int HistogramModel::LogRows() const
+{
+    return mLogModel != nullptr ? mLogModel->rowCount() : 0;
+}
+
+int HistogramModel::CountedRows() const
+{
+    return LeavesOutRows() ? mFilter->rowCount() : LogRows();
+}
+
+int HistogramModel::CountedRowsWithoutTime() const
+{
+    if (Bars().empty())
+    {
+        return CountedRows();
+    }
+    return CountedRows() - static_cast<int>(LeavesOutRows() ? mShown.total : mIndex.TotalRowCount());
+}
+
+HistogramModel::Content HistogramModel::CurrentContent() const
+{
+    if (LogRows() == 0)
+    {
+        return mLogModel != nullptr && mLogModel->IsStreamingActive() ? Content::ReadingRows : Content::NoLog;
+    }
+    if (!HasTimeColumn())
+    {
+        return Content::NoTimeColumn;
+    }
+    if (CountedRows() == 0)
+    {
+        return Content::NoShownRows;
+    }
+    return CountedRowsWithoutTime() < CountedRows() ? Content::Bars : Content::NoTimes;
+}
+
+bool HistogramModel::HidesRows() const
+{
+    return mFilter != nullptr && mLogModel != nullptr && mFilter->rowCount() != mLogModel->rowCount();
+}
+
+bool HistogramModel::IsShown(int row) const
+{
+    if (!HidesRows())
+    {
+        return true;
+    }
+    // The model of the row order is between the log and the filter.
+    const auto *const order = qobject_cast<const QAbstractProxyModel *>(mFilter->sourceModel());
+    const QModelIndex logIndex = mLogModel->index(row, 0);
+    return mFilter->mapFromSource(order != nullptr ? order->mapFromSource(logIndex) : logIndex).isValid();
+}
+
+void HistogramModel::OnShownRowsChanged()
+{
+    mShown.isStale = true;
+    mShown.newRows.clear();
+    InvalidateFirstRowCache();
+    ScheduleEmit();
+}
+
+void HistogramModel::OnShownRowsInserted(const QModelIndex &parent, int first, int last)
+{
+    (void)parent;
+    const auto count = static_cast<std::size_t>(last - first) + 1;
+    // While every row is shown, the counts of the axis are used and these here are not kept up to date.
+    if (mShown.isStale || !HidesRows() || mShown.newRows.size() + count > MAX_NEW_ROWS)
+    {
+        OnShownRowsChanged();
+        return;
+    }
+    for (int row = first; row <= last; ++row)
+    {
+        QModelIndex index = mFilter->index(row, 0);
+        while (const auto *const proxy = qobject_cast<const QAbstractProxyModel *>(index.model()))
+        {
+            index = proxy->mapToSource(index);
+        }
+        mShown.newRows.push_back(static_cast<std::size_t>(index.row()));
+    }
+    InvalidateFirstRowCache();
+    ScheduleEmit();
+}
+
 void HistogramModel::Rebuild()
 {
+    mShown.isStale = true;
     InvalidateFirstRowCache();
     if (mLogModel == nullptr)
     {
@@ -212,6 +380,7 @@ int HistogramModel::FirstAnchoredRowInBucketRange(std::size_t bucketBegin, std::
     // is cheaper than maintaining a separate bucket->anchor row index.
     // Runtime-only anchors are included so in-memory streams still route.
     int bestRow = -1;
+    bool bestIsShown = false;
     for (const auto &entry : mAnchors->EntriesIncludingRuntimeOnly())
     {
         const AnchorManager::Key key{.locator = entry.pathKey, .lineId = entry.lineId};
@@ -235,9 +404,11 @@ int HistogramModel::FirstAnchoredRowInBucketRange(std::size_t bucketBegin, std::
         {
             continue;
         }
-        if (bestRow < 0 || row < bestRow)
+        const bool isShown = IsShown(row);
+        if (bestRow < 0 || (isShown && !bestIsShown) || (isShown == bestIsShown && row < bestRow))
         {
             bestRow = row;
+            bestIsShown = isShown;
         }
     }
     return bestRow;
@@ -339,6 +510,8 @@ void HistogramModel::OnRowsInserted(const QModelIndex &parent, int first, int la
 
     if (mTimeColumnIndex < 0)
     {
+        // There are no bars, but the reason for that can be another one now.
+        ScheduleEmit();
         return;
     }
     AppendRange(first, last);
@@ -554,9 +727,12 @@ std::vector<int> HistogramModel::BuildFirstRowCache() const
     Q_ASSERT(mLogModel != nullptr);
     Q_ASSERT(mTimeColumnIndex >= 0);
     std::vector<int> cache(mIndex.Buckets().size(), -1);
-    const int rowCount = mLogModel->rowCount();
-    for (int row = 0; row < rowCount; ++row)
+    const bool hidesRows = HidesRows();
+    const std::vector<std::size_t> shown = hidesRows ? mFilter->LogRowsInDisplayOrder() : std::vector<std::size_t>();
+    const int count = hidesRows ? mFilter->rowCount() : mLogModel->rowCount();
+    for (int i = 0; i < count; ++i)
     {
+        const int row = hidesRows ? static_cast<int>(shown[static_cast<std::size_t>(i)]) : i;
         const auto ts = TimeStampForRow(row);
         if (!ts.has_value())
         {
@@ -570,7 +746,8 @@ std::vector<int> HistogramModel::BuildFirstRowCache() const
             continue;
         }
         const std::size_t bucketIdx = *bucketOpt;
-        if (bucketIdx < cache.size() && cache[bucketIdx] == -1)
+        // The table can be sorted, so an earlier row can come later.
+        if (bucketIdx < cache.size() && (cache[bucketIdx] == -1 || row < cache[bucketIdx]))
         {
             cache[bucketIdx] = row;
         }

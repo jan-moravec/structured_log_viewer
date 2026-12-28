@@ -2,17 +2,17 @@
     "name": "Material Dark",
     "kind": "dark",
     "levels": {
-        "Trace": { "foreground": "#546E7A", "background": "#222D31" },
+        "Trace": { "foreground": "#5B7885", "background": "#222D31" },
         "Debug": { "foreground": "#82AAFF", "background": "#1F2A36" },
         "Info":  {},
         "Warn":  { "foreground": "#FFCB6B", "background": "#2C2E25" },
         "Error": { "foreground": "#F07178", "background": "#322830" },
-        "Fatal": { "foreground": "#FFCDD2", "background": "#421F2D", "bold": true }
+        "Fatal": { "foreground": "#FFCDD2", "background": "#421F2D", "chart": "#FF1F1F", "bold": true }
     },
     "levelsHighContrast": {
         "Warn":  { "foreground": "#FFCB6B", "background": "#3F320A" },
         "Error": { "foreground": "#F07178", "background": "#522028" },
-        "Fatal": { "foreground": "#FFCDD2", "background": "#7A1F2A", "bold": true }
+        "Fatal": { "foreground": "#FFCDD2", "background": "#7A1F2A", "chart": "#FF1F1F", "bold": true }
     },
     "table": {
         "background": "#263238",
@@ -36,7 +36,7 @@
         "text": "#EEFFFF",
         "button": "#314549",
         "buttonText": "#EEFFFF",
-        "placeholderText": "#546E7A",
+        "placeholderText": "#819BA8",
         "toolTipBase": "#314549",
         "toolTipText": "#EEFFFF"
     },

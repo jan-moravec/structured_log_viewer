@@ -20,7 +20,7 @@ class QMouseEvent;
 class QPaintEvent;
 class QWheelEvent;
 
-/// Bar-chart strip that renders `HistogramModel::Index()` and drives
+/// Bar-chart strip that renders `HistogramModel::Bars()` and drives
 /// two interactions:
 ///   - Single click on a bar -> `bucketClicked(bucketIndex)`.
 ///   - Horizontal click-drag -> `timeRangeSelected(fromUs, toUs)` on
@@ -38,8 +38,11 @@ public:
 
     /// Text of the details strip: the hovered column with its time
     /// range and level counts, or a summary of the plot when nothing
-    /// is hovered.
+    /// is hovered. Empty without a time axis.
     [[nodiscard]] QString DetailsText() const;
+
+    /** @brief Why there are no bars. Empty if there are some. */
+    [[nodiscard]] QString EmptyText() const;
 
     /// Widget-coord rect where bars are painted. Excludes the outer
     /// padding and the details strip along the bottom. The anchor
@@ -78,6 +81,9 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
+    /** @brief Says how many rows are counted and how much time a bar covers. */
+    [[nodiscard]] QString CountText() const;
+
     /** @brief Asks to show only the rows in a range of buckets. The end is not part of it. */
     void SelectTimeOf(std::size_t firstBucket, std::size_t endBucket);
 
@@ -91,9 +97,9 @@ private:
     /// agree with the paint layout.
     [[nodiscard]] std::optional<std::size_t> VisualColumnAtX(int x) const;
 
-    /// First non-empty raw bucket in the visual column @p columnIndex.
-    /// Falls back to the column's first bucket when every bucket is
-    /// empty (caller then surfaces a "no visible row" hint).
+    /// First raw bucket in the visual column @p columnIndex with a row
+    /// that the filter shows. Falls back to the column's first bucket
+    /// when there is none (caller then surfaces a "no visible row" hint).
     [[nodiscard]] std::size_t FirstNonEmptyBucketInColumn(std::size_t columnIndex) const;
 
     /// Half-open raw-bucket range `[begin, end)` merged into visual

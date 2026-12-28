@@ -3,16 +3,16 @@
     "kind": "light",
     "levels": {
         "Trace": { "foreground": "#8A8576", "background": "#EEE9D7" },
-        "Debug": { "foreground": "#4A6F8A", "background": "#E8EAE0" },
+        "Debug": { "foreground": "#496D88", "background": "#E8EAE0" },
         "Info":  {},
-        "Warn":  { "foreground": "#A06B00", "background": "#F3EFD3" },
+        "Warn":  { "foreground": "#936200", "background": "#F3EFD3" },
         "Error": { "foreground": "#A33232", "background": "#F0DACF" },
         "Fatal": { "foreground": "#6E1A1A", "background": "#E5B5AE", "bold": true }
     },
     "levelsHighContrast": {
-        "Warn":  { "foreground": "#A06B00", "background": "#F4E6B5" },
-        "Error": { "foreground": "#A33232", "background": "#EDA89E" },
-        "Fatal": { "foreground": "#6E1A1A", "background": "#D17068", "bold": true }
+        "Warn":  { "foreground": "#8D5E00", "background": "#F4E6B5" },
+        "Error": { "foreground": "#862929", "background": "#EDA89E" },
+        "Fatal": { "foreground": "#4A1111", "background": "#D17068", "bold": true }
     },
     "table": {
         "background": "#F2EEDE",
@@ -36,7 +36,7 @@
         "text": "#3A3A3A",
         "button": "#E0DBC4",
         "buttonText": "#3A3A3A",
-        "placeholderText": "#8A8576",
+        "placeholderText": "#6A665B",
         "toolTipBase": "#EAE5D2",
         "toolTipText": "#3A3A3A"
     },

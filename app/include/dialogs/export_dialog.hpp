@@ -9,6 +9,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -67,6 +68,10 @@ public:
      * @brief Returns the translated dropdown / toast label for @p format.
      */
     [[nodiscard]] static QString FormatLabel(loglib::ExportFormat format);
+
+protected:
+    /** @brief Gives the notes the colors of a new theme. */
+    void changeEvent(QEvent *event) override;
 
 private slots:
     void OnFormatChanged();

@@ -62,11 +62,6 @@ constexpr int RAIL_UNDERLAY_INSET = 1;
 /// row still paints as a visible tick.
 constexpr int MIN_BAR_WIDTH_PX = 2;
 
-/// Fallback alpha when the theme leaves a level unstyled.
-/// Composites over `QPalette::Base` so Info-heavy rails don't
-/// wash out.
-constexpr int LEVEL_FALLBACK_ALPHA = 96;
-
 /// Minimum width per severity segment. Keeps a rare level from
 /// rounding to zero; 1 px so the floor doesn't manufacture a
 /// bright band on the left edge.
@@ -112,27 +107,6 @@ constexpr int RAIL_WIDTH_PADDING = 2;
 /// would freeze the UI without coalescing. `showEvent` bypasses
 /// the timer.
 constexpr int BUCKET_SYNC_DEBOUNCE_MS = 100;
-
-QColor ColorForLevel(const ThemeControl *theme, loglib::LogLevel level, const QPalette &palette)
-{
-    // Row *background* wash (not foreground): foreground is tuned
-    // for contrast on top of this background and would read as a
-    // bright pastel band on the rail. Makes the rail a mini-map
-    // of the row-tinted table. `BackgroundFor` respects the
-    // "high contrast levels" preference through the style cache.
-    // Unstyled levels fall through to `QPalette::PlaceholderText`.
-    if (theme != nullptr)
-    {
-        const QBrush brush = theme->BackgroundFor(level);
-        if (brush.style() != Qt::NoBrush)
-        {
-            return brush.color();
-        }
-    }
-    QColor c = palette.color(QPalette::PlaceholderText);
-    c.setAlpha(LEVEL_FALLBACK_ALPHA);
-    return c;
-}
 
 QColor ColorForAnchorSlot(const ThemeControl *theme, std::uint8_t colorIndex, const QPalette &palette)
 {
@@ -192,7 +166,7 @@ OverviewRailWidget::OverviewRailWidget(
     : QWidget(parent), mModel(model), mTheme(theme), mTableView(tableView)
 {
     // Opaque `QPalette::Base` — same role the viewport and
-    // histogram paint on. Level colours are tuned for this
+    // histogram paint on. The chart colors are made for this
     // background. `WA_OpaquePaintEvent` skips Qt's auto-fill;
     // `paintEvent` does its own fill to avoid scroll-drag
     // artefacts.
@@ -327,6 +301,9 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
     }
 
     const QColor highlightColor = pal.color(QPalette::Highlight);
+    const auto colorOf = [this, &pal](loglib::LogLevel level) {
+        return mTheme != nullptr ? mTheme->ChartColorFor(level) : pal.color(QPalette::PlaceholderText);
+    };
 
     // Single content slot shared by bins + overlays. Paint order
     // anchors > matches > bins so a bucket with all three still
@@ -388,7 +365,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
                 {
                     firstBucketTotal = buckets[i].levels.Total();
                     firstDominant = mModel->DominantLevel(i);
-                    firstBarColor = ColorForLevel(mTheme, firstDominant, pal);
+                    firstBarColor = colorOf(firstDominant);
                     break;
                 }
             }
@@ -531,7 +508,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
                 {
                     break;
                 }
-                const QColor color = ColorForLevel(mTheme, SEVERITY_DESCENDING[s], pal);
+                const QColor color = colorOf(SEVERITY_DESCENDING[s]);
                 painter.fillRect(QRect(xCursor, y, w, height), color);
                 xCursor += w;
             }

@@ -671,11 +671,9 @@ private slots:
         QVERIFY(qvariant_cast<QFont>(fatalFont).bold());
     }
 
-    // Regression: a theme that ships only a `headerIcon` (no
-    // explicit `header` override) must paint the icon alone so
-    // the header doesn't read "<gauge> level". Funnel / warning
-    // priority and the tooltip are unchanged.
-    void TestLevelHeaderIconSuppressesDisplayText()
+    // A theme with a header icon and no text of its own for the
+    // header keeps the name of the column next to the icon.
+    void TestLevelHeaderShowsItsIconAndItsName()
     {
         QVERIFY(mTheme != nullptr);
         TestSettings().SetTheme(QStringLiteral("Light"));
@@ -683,7 +681,7 @@ private slots:
         QVERIFY2(!mTheme->LevelColumnHeaderIcon().isNull(), "shipped Light theme must ship a `headerIcon`");
         QVERIFY2(
             !mTheme->LevelColumnHeaderTextOverride().has_value(),
-            "shipped Light theme must not set an explicit `header` -- this test pins the implicit-blank rule"
+            "shipped Light theme must not set an explicit `header`"
         );
 
         const QStringList lines{
@@ -698,33 +696,8 @@ private slots:
         const int levelCol = ColumnByHeader(*run.model, QStringLiteral("level"));
         QVERIFY2(levelCol >= 0, "level column must resolve via configured Column::header");
 
-        const QString displayed = run.model->headerData(levelCol, Qt::Horizontal, Qt::DisplayRole).toString();
-        QVERIFY2(
-            displayed.isEmpty(),
-            qPrintable(
-                QStringLiteral("level header must render blank text when an icon is present, got '%1'").arg(displayed)
-            )
-        );
-
-        // Header icon centres so it lines up with the centred
-        // pills below.
-        const QVariant alignment = run.model->headerData(levelCol, Qt::Horizontal, Qt::TextAlignmentRole);
-        QVERIFY2(alignment.isValid(), "icon-only level header must report an explicit Qt::TextAlignmentRole");
-        QCOMPARE(alignment.toInt(), static_cast<int>(Qt::AlignCenter));
-
-        // Sibling text columns keep the default alignment.
-        for (int col = 0; col < run.model->columnCount(); ++col)
-        {
-            if (col == levelCol)
-            {
-                continue;
-            }
-            const QVariant siblingAlignment = run.model->headerData(col, Qt::Horizontal, Qt::TextAlignmentRole);
-            QVERIFY2(
-                !siblingAlignment.isValid(),
-                qPrintable(QStringLiteral("text column %1 must inherit the default header alignment").arg(col))
-            );
-        }
+        QCOMPARE(run.model->headerData(levelCol, Qt::Horizontal, Qt::DisplayRole).toString(), QStringLiteral("level"));
+        QVERIFY(!run.model->headerData(levelCol, Qt::Horizontal, Qt::DecorationRole).value<QIcon>().isNull());
 
         // Tooltip still names the column.
         const QString tooltip = run.model->headerData(levelCol, Qt::Horizontal, Qt::ToolTipRole).toString();
@@ -733,13 +706,9 @@ private slots:
             qPrintable(QStringLiteral("tooltip must keep naming the column, got '%1'").arg(tooltip))
         );
 
-        // Toggling icon mode off restores the configured header
-        // text and the default alignment.
         run.model->SetShowLevelIcons(false);
-        const QString restored = run.model->headerData(levelCol, Qt::Horizontal, Qt::DisplayRole).toString();
-        QCOMPARE(restored, QStringLiteral("level"));
-        const QVariant restoredAlignment = run.model->headerData(levelCol, Qt::Horizontal, Qt::TextAlignmentRole);
-        QVERIFY2(!restoredAlignment.isValid(), "level header must drop the centre alignment when icon mode is off");
+        QCOMPARE(run.model->headerData(levelCol, Qt::Horizontal, Qt::DisplayRole).toString(), QStringLiteral("level"));
+        QVERIFY(!run.model->headerData(levelCol, Qt::Horizontal, Qt::DecorationRole).isValid());
     }
 
     // Regression: `LevelCellDelegate::paint` must (1) actually

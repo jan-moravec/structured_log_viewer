@@ -7,12 +7,12 @@
         "Info":  {},
         "Warn":  { "foreground": "#FCD34D", "background": "#272620" },
         "Error": { "foreground": "#FCA5A5", "background": "#352121" },
-        "Fatal": { "foreground": "#FECACA", "background": "#4A1E1E", "bold": true }
+        "Fatal": { "foreground": "#FECACA", "background": "#4A1E1E", "chart": "#F5222D", "bold": true }
     },
     "levelsHighContrast": {
         "Warn":  { "foreground": "#FCD34D", "background": "#3F2F0A" },
         "Error": { "foreground": "#FCA5A5", "background": "#4C1D1D" },
-        "Fatal": { "foreground": "#FECACA", "background": "#7F1D1D", "bold": true }
+        "Fatal": { "foreground": "#FECACA", "background": "#7F1D1D", "chart": "#F5222D", "bold": true }
     },
     "table": {
         "background": "#222222",

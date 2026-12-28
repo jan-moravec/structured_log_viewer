@@ -20,6 +20,7 @@ constexpr char KEY_LOG_FONT_FAMILY[] = "ui/logFontFamily";
 constexpr char KEY_LOG_FONT_SIZE[] = "ui/logFontSize";
 constexpr char KEY_TABLE_ZOOM[] = "ui/tableZoom";
 constexpr char KEY_SHOW_OVERVIEW_RAIL[] = "ui/showOverviewRail";
+constexpr char KEY_HISTOGRAM_ONLY_SHOWN_ROWS[] = "ui/histogramCountsOnlyShownRows";
 constexpr char KEY_OVERVIEW_RAIL_WIDTH[] = "ui/overviewRailWidth";
 constexpr char KEY_AUTO_DETECT_ROTATED_HISTORY[] = "ui/autoDetectRotatedHistory";
 constexpr char KEY_RESTORE_LAST_SESSION[] = "recentSessions/restoreLastSessionOnLaunch";
@@ -252,6 +253,21 @@ void AppSettings::SetShowOverviewRail(bool show)
     }
     Write(KEY_SHOW_OVERVIEW_RAIL, show);
     emit showOverviewRailChanged(show);
+}
+
+bool AppSettings::HistogramCountsOnlyShownRows() const
+{
+    return ReadBool(KEY_HISTOGRAM_ONLY_SHOWN_ROWS, true);
+}
+
+void AppSettings::SetHistogramCountsOnlyShownRows(bool onlyShown)
+{
+    if (onlyShown == HistogramCountsOnlyShownRows())
+    {
+        return;
+    }
+    Write(KEY_HISTOGRAM_ONLY_SHOWN_ROWS, onlyShown);
+    emit histogramCountsOnlyShownRowsChanged(onlyShown);
 }
 
 OverviewRailWidthMode AppSettings::OverviewRailWidth() const

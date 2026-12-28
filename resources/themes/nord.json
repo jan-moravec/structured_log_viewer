@@ -2,17 +2,17 @@
     "name": "Nord",
     "kind": "dark",
     "levels": {
-        "Trace": { "foreground": "#4C566A", "background": "#262C36" },
+        "Trace": { "foreground": "#677590", "background": "#262C36" },
         "Debug": { "foreground": "#88C0D0", "background": "#27343C" },
         "Info":  {},
         "Warn":  { "foreground": "#EBCB8B", "background": "#312F32" },
-        "Error": { "foreground": "#BF616A", "background": "#322B36" },
-        "Fatal": { "foreground": "#ECEFF4", "background": "#48303C", "bold": true }
+        "Error": { "foreground": "#CB7F86", "background": "#322B36" },
+        "Fatal": { "foreground": "#ECEFF4", "background": "#48303C", "chart": "#FF1F1F", "bold": true }
     },
     "levelsHighContrast": {
         "Warn":  { "foreground": "#EBCB8B", "background": "#3B331E" },
-        "Error": { "foreground": "#BF616A", "background": "#52232A" },
-        "Fatal": { "foreground": "#ECEFF4", "background": "#7A2C36", "bold": true }
+        "Error": { "foreground": "#CE858C", "background": "#52232A" },
+        "Fatal": { "foreground": "#ECEFF4", "background": "#7A2C36", "chart": "#FF1F1F", "bold": true }
     },
     "table": {
         "background": "#2E3440",
@@ -36,7 +36,7 @@
         "text": "#D8DEE9",
         "button": "#434C5E",
         "buttonText": "#D8DEE9",
-        "placeholderText": "#4C566A",
+        "placeholderText": "#A5AEBF",
         "toolTipBase": "#3B4252",
         "toolTipText": "#D8DEE9"
     },

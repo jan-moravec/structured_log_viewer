@@ -1,5 +1,6 @@
 #include <loglib_test/tables.hpp>
 
+#include <loglib/config/column.hpp>
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/log_value.hpp>
@@ -9,13 +10,16 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace loglib;
@@ -65,6 +69,33 @@ void FillLevels(TableWithSource &fixture, size_t rowCount)
     );
     REQUIRE(fixture.table.RowCount() == rowCount);
     REQUIRE(fixture.table.LevelAt(2, 0) == LogLevel::Warn);
+}
+
+/** A table with a time and a level for each row. A row without a time has an empty cell. */
+void FillTimes(TableWithSource &fixture, const std::vector<std::optional<int>> &seconds)
+{
+    const std::vector<std::string> levels = {"info", "error", "warn"};
+    std::vector<std::vector<std::pair<std::string, LogValue>>> lines;
+    for (size_t row = 0; row < seconds.size(); ++row)
+    {
+        auto &line = lines.emplace_back();
+        if (seconds[row].has_value())
+        {
+            line.emplace_back("time", TimeStamp{std::chrono::seconds{*seconds[row]}});
+        }
+        line.emplace_back("level", levels[row % levels.size()]);
+    }
+    fixture.table.AppendBatch(BuildRowBatch(fixture.table.Keys(), *fixture.source, lines, 0, 1));
+    REQUIRE(fixture.table.RowCount() == seconds.size());
+    REQUIRE(fixture.table.LevelAt(1, 1) == LogLevel::Error);
+}
+
+std::vector<Column> TimeAndLevel()
+{
+    return {
+        {.header = "time", .keys = {"time"}, .printFormat = "{:%FT%T}", .type = ColumnType::Time},
+        {.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Enumeration},
+    };
 }
 
 std::vector<size_t> AllRows(const LogTable &table)
@@ -145,4 +176,54 @@ TEST_CASE("CountLevelsByPosition clears the buckets when there are no rows", "[l
     CountLevelsByPosition(fixture.table, 0, {}, buckets);
     CHECK(buckets[0].Total() == 0);
     CHECK(buckets[1].Total() == 0);
+}
+
+TEST_CASE("AddLevelCountsByTime counts rows on the axis of a histogram", "[level_counts]")
+{
+    TableWithSource fixture(TimeAndLevel());
+    FillTimes(fixture, {100, 101, 101, std::nullopt, 103, 90, 200});
+    TimeHistogram axis(HistogramBucketSize::OneSecond);
+    axis.AddRow(TimeStamp{std::chrono::seconds{100}}, LogLevel::Info);
+    axis.AddRow(TimeStamp{std::chrono::seconds{103}}, LogLevel::Info);
+
+    std::vector<LevelBucket> buckets(axis.Buckets().size());
+    REQUIRE(buckets.size() == 4);
+    AddLevelCountsByTime(fixture.table, 0, 1, std::vector<size_t>{0, 1, 2, 3}, axis, buckets);
+    CHECK(buckets[0].counts[static_cast<size_t>(LogLevel::Info)] == 1);
+    CHECK(buckets[1].counts[static_cast<size_t>(LogLevel::Error)] == 1);
+    CHECK(buckets[1].counts[static_cast<size_t>(LogLevel::Warn)] == 1);
+    CHECK(buckets[2].Total() == 0);
+    // The row without a time is in no bucket.
+    CHECK(buckets[0].Total() + buckets[1].Total() + buckets[3].Total() == 3);
+
+    // Later rows are added, and those outside the axis go to its ends.
+    AddLevelCountsByTime(fixture.table, 0, 1, std::vector<size_t>{4, 5, 6}, axis, buckets);
+    CHECK(buckets[0].Total() == 2);
+    CHECK(buckets[1].Total() == 2);
+    CHECK(buckets[3].Total() == 2);
+}
+
+TEST_CASE("AddLevelCountsByTime agrees with a histogram of the same rows", "[level_counts]")
+{
+    // Enough rows for several tasks, in no particular order.
+    constexpr size_t ROWS = 60'011;
+    constexpr size_t SPAN_SECONDS = 5'000;
+    std::vector<std::optional<int>> seconds(ROWS);
+    for (size_t row = 0; row < ROWS; ++row)
+    {
+        seconds[row] = static_cast<int>(row * 7'919 % SPAN_SECONDS);
+    }
+    TableWithSource fixture(TimeAndLevel());
+    FillTimes(fixture, seconds);
+    TimeHistogram expected(HistogramBucketSize::TenSeconds);
+    for (size_t row = 0; row < ROWS; ++row)
+    {
+        expected.AddRow(
+            TimeStamp{std::chrono::seconds{*seconds[row]}}, fixture.table.LevelAt(row, 1).value_or(LogLevel::Unknown)
+        );
+    }
+
+    std::vector<LevelBucket> buckets(expected.Buckets().size());
+    AddLevelCountsByTime(fixture.table, 0, 1, AllRows(fixture.table), expected, buckets);
+    CheckSameCounts(buckets, {expected.Buckets().begin(), expected.Buckets().end()});
 }

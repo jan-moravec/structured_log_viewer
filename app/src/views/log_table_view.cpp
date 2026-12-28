@@ -2,6 +2,7 @@
 
 #include "models/anchor_manager.hpp"
 #include "settings/shortcut_catalog.hpp"
+#include "theme/theme_control.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/log_cell_delegate.hpp"
 
@@ -11,11 +12,13 @@
 #include <QAbstractProxyModel>
 #include <QApplication>
 #include <QClipboard>
+#include <QColor>
 #include <QEvent>
 #include <QFont>
 #include <QFontMetrics>
 #include <QFontMetricsF>
 #include <QHeaderView>
+#include <QIcon>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QMainWindow>
@@ -30,6 +33,7 @@
 #include <QRect>
 #include <QResizeEvent>
 #include <QScrollBar>
+#include <QSize>
 #include <QString>
 #include <QStyle>
 #include <QStyleOptionHeader>
@@ -70,11 +74,6 @@ LogHeaderView::LogHeaderView(Qt::Orientation orientation, QWidget *parent)
 
 void LogHeaderView::CenterIconAlignmentForIconOnlySection(QStyleOptionHeader *option)
 {
-    // `iconAlignment` defaults to left-aligned, so an icon-only
-    // header (theme identity icon, no text) ends up hugging the
-    // section's left edge. Centre it so it lines up with the
-    // centred pills below. Sections with both icon and text keep
-    // the default left-of-text layout.
     if (option != nullptr && option->text.isEmpty() && !option->icon.isNull())
     {
         option->iconAlignment = Qt::AlignCenter;
@@ -84,7 +83,83 @@ void LogHeaderView::CenterIconAlignmentForIconOnlySection(QStyleOptionHeader *op
 void LogHeaderView::initStyleOptionForIndex(QStyleOptionHeader *option, int logicalIndex) const
 {
     QHeaderView::initStyleOptionForIndex(option, logicalIndex);
-    CenterIconAlignmentForIconOnlySection(option);
+    const QRect label = LabelArea(*option, QRect(0, 0, sectionSize(logicalIndex), height()));
+    int textWidth = label.width() - (option->icon.isNull() ? 0 : IconSize() + Margin());
+    if (const QIcon funnel = FunnelOf(logicalIndex); !funnel.isNull())
+    {
+        if (HasRoomForFunnel(label))
+        {
+            textWidth -= IconSize() + Margin();
+        }
+        else
+        {
+            // That the column is filtered matters more than its usual icon.
+            option->icon = funnel;
+        }
+    }
+    // The style can draw the header in bold.
+    QFont bold = font();
+    bold.setBold(true);
+    const QString text = QFontMetrics(bold).elidedText(option->text, Qt::ElideRight, std::max(textWidth, 0));
+    // Dots alone say nothing, so leave the place to the icon.
+    option->text = !option->icon.isNull() && text.size() <= 1 && text != option->text ? QString() : text;
+    if (FunnelOf(logicalIndex).isNull() || !HasRoomForFunnel(label))
+    {
+        CenterIconAlignmentForIconOnlySection(option);
+    }
+}
+
+void LogHeaderView::paintSection(QPainter *painter, const QRect &rect, int logicalIndex) const
+{
+    QHeaderView::paintSection(painter, rect, logicalIndex);
+    const QIcon funnel = FunnelOf(logicalIndex);
+    if (funnel.isNull())
+    {
+        return;
+    }
+    QStyleOptionHeader option;
+    initStyleOption(&option);
+    QHeaderView::initStyleOptionForIndex(&option, logicalIndex);
+    const QRect label = LabelArea(option, rect);
+    if (HasRoomForFunnel(label))
+    {
+        const QSize size(IconSize(), IconSize());
+        funnel.paint(painter, QStyle::alignedRect(layoutDirection(), Qt::AlignRight | Qt::AlignVCenter, size, label));
+    }
+}
+
+QSize LogHeaderView::sectionSizeFromContents(int logicalIndex) const
+{
+    const QSize size = QHeaderView::sectionSizeFromContents(logicalIndex);
+    return FunnelOf(logicalIndex).isNull() ? size : size + QSize(IconSize() + Margin(), 0);
+}
+
+QIcon LogHeaderView::FunnelOf(int logicalIndex) const
+{
+    return model() != nullptr
+               ? model()->headerData(logicalIndex, orientation(), LogModelItemDataRole::HeaderFunnelRole).value<QIcon>()
+               : QIcon();
+}
+
+QRect LogHeaderView::LabelArea(QStyleOptionHeader option, const QRect &section) const
+{
+    option.rect = section;
+    return style()->subElementRect(QStyle::SE_HeaderLabel, &option, this);
+}
+
+bool LogHeaderView::HasRoomForFunnel(const QRect &label) const
+{
+    return label.width() >= (2 * IconSize()) + Margin();
+}
+
+int LogHeaderView::IconSize() const
+{
+    return style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, this);
+}
+
+int LogHeaderView::Margin() const
+{
+    return style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, this);
 }
 
 LogTableView::LogTableView(QWidget *parent)
@@ -92,7 +167,6 @@ LogTableView::LogTableView(QWidget *parent)
 {
     setAcceptDrops(true);
 
-    // Custom header so icon-only sections centre their glyph;
     // Qt takes ownership and deletes the previous default header.
     setHorizontalHeader(new LogHeaderView(Qt::Horizontal, this));
     mCellDelegate = new LogCellDelegate(this);
@@ -360,9 +434,45 @@ bool LogTableView::ShowsStartCard() const
     return !mStartCardCondition || mStartCardCondition();
 }
 
+void LogTableView::currentChanged(const QModelIndex &current, const QModelIndex &previous)
+{
+    QTableView::currentChanged(current, previous);
+    for (const QModelIndex &index : {previous, current})
+    {
+        if (index.isValid())
+        {
+            viewport()->update(0, rowViewportPosition(index.row()), viewport()->width(), rowHeight(index.row()));
+        }
+    }
+}
+
+void LogTableView::PaintCurrentRowFrame()
+{
+    const QModelIndex current = currentIndex();
+    const int width = horizontalHeader()->length();
+    if (!current.isValid() || width <= 0 || isRowHidden(current.row()))
+    {
+        return;
+    }
+    // The frame goes around the cells and not around the view, so that it scrolls with them.
+    const int offset = horizontalHeader()->offset();
+    const int gridWidth = showGrid() ? 1 : 0;
+    // The grid line is at the end of a cell, which is the left side if the layout is mirrored.
+    const int left = isRightToLeft() ? viewport()->width() - width + offset + gridWidth : -offset;
+    const QRect row(left, rowViewportPosition(current.row()), width - gridWidth, rowHeight(current.row()) - gridWidth);
+    QPainter painter(viewport());
+    // Contrasts multiply, so the frame stands out from the selection as well as from the rows around it.
+    const QColor surface = palette().color(QPalette::Base);
+    const QColor selection = palette().color(QPalette::Active, QPalette::Highlight);
+    const double contrast = ThemeControl::SHAPE_CONTRAST * ThemeControl::ContrastRatio(selection, surface);
+    painter.setPen(ThemeControl::WithContrast(selection, surface, contrast));
+    painter.drawRect(row.adjusted(0, 0, -1, -1));
+}
+
 void LogTableView::paintEvent(QPaintEvent *event)
 {
     QTableView::paintEvent(event);
+    PaintCurrentRowFrame();
 
     if (!ShowsStartCard())
     {

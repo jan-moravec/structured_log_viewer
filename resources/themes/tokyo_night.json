@@ -2,17 +2,17 @@
     "name": "Tokyo Night",
     "kind": "dark",
     "levels": {
-        "Trace": { "foreground": "#565F89", "background": "#15161E" },
+        "Trace": { "foreground": "#58618C", "background": "#15161E" },
         "Debug": { "foreground": "#7DCFFF", "background": "#162735" },
         "Info":  {},
         "Warn":  { "foreground": "#E0AF68", "background": "#24221E" },
         "Error": { "foreground": "#F7768E", "background": "#28202A" },
-        "Fatal": { "foreground": "#FFDBE5", "background": "#48202F", "bold": true }
+        "Fatal": { "foreground": "#FFDBE5", "background": "#48202F", "chart": "#F5222D", "bold": true }
     },
     "levelsHighContrast": {
         "Warn":  { "foreground": "#E0AF68", "background": "#41330C" },
         "Error": { "foreground": "#F7768E", "background": "#52202A" },
-        "Fatal": { "foreground": "#FFDBE5", "background": "#7A1F3D", "bold": true }
+        "Fatal": { "foreground": "#FFDBE5", "background": "#7A1F3D", "chart": "#F5222D", "bold": true }
     },
     "table": {
         "background": "#1A1B26",
@@ -36,7 +36,7 @@
         "text": "#C0CAF5",
         "button": "#1F2335",
         "buttonText": "#C0CAF5",
-        "placeholderText": "#565F89",
+        "placeholderText": "#7981AB",
         "toolTipBase": "#16161E",
         "toolTipText": "#C0CAF5"
     },

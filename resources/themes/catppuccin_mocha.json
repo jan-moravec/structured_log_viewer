@@ -7,12 +7,12 @@
         "Info":  {},
         "Warn":  { "foreground": "#F9E2AF", "background": "#272828" },
         "Error": { "foreground": "#F38BA8", "background": "#2A222E" },
-        "Fatal": { "foreground": "#FFE5EC", "background": "#48253A", "bold": true }
+        "Fatal": { "foreground": "#FFE5EC", "background": "#48253A", "chart": "#F5222D", "bold": true }
     },
     "levelsHighContrast": {
         "Warn":  { "foreground": "#F9E2AF", "background": "#34301C" },
         "Error": { "foreground": "#F38BA8", "background": "#4A1F2D" },
-        "Fatal": { "foreground": "#FFE5EC", "background": "#7A2942", "bold": true }
+        "Fatal": { "foreground": "#FFE5EC", "background": "#7A2942", "chart": "#F5222D", "bold": true }
     },
     "table": {
         "background": "#1E1E2E",
@@ -36,7 +36,7 @@
         "text": "#CDD6F4",
         "button": "#313244",
         "buttonText": "#CDD6F4",
-        "placeholderText": "#6C7086",
+        "placeholderText": "#82859A",
         "toolTipBase": "#181825",
         "toolTipText": "#CDD6F4"
     },

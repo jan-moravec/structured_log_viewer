@@ -22,6 +22,7 @@
 #include <QPalette>
 #include <QRect>
 #include <QString>
+#include <QStringList>
 #include <QWheelEvent>
 #include <Qt>
 
@@ -35,27 +36,27 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace
 {
 
-/// Bar stacking order, bottom to top. Higher severity on top so
-/// error / fatal spikes dominate; `Unknown` at the bottom so unstyled
-/// rows stay visible without hiding meaningful segments. The
-/// `static_assert` below pins the size to catch a new canonical level
-/// being added to `loglib` without an entry here.
+/**
+ * The levels of a bar from bottom to top. The errors stand on the ground line, so that their heights are easy to
+ * compare from bar to bar.
+ */
 constexpr std::array<loglib::LogLevel, loglib::CANONICAL_LEVEL_COUNT + 1> STACK_ORDER = {
-    loglib::LogLevel::Unknown,
-    loglib::LogLevel::Trace,
-    loglib::LogLevel::Debug,
-    loglib::LogLevel::Info,
-    loglib::LogLevel::Warn,
-    loglib::LogLevel::Error,
     loglib::LogLevel::Fatal,
+    loglib::LogLevel::Error,
+    loglib::LogLevel::Warn,
+    loglib::LogLevel::Info,
+    loglib::LogLevel::Debug,
+    loglib::LogLevel::Trace,
+    loglib::LogLevel::Unknown,
 };
-static_assert(
-    STACK_ORDER.size() == loglib::CANONICAL_LEVEL_COUNT + 1, "STACK_ORDER must cover Unknown + every canonical LogLevel"
-);
+
+/** The least height of errors in a bar, so that one error among thousands of rows can be seen. */
+constexpr double MIN_ERROR_HEIGHT_PX = 2.0;
 
 /// Horizontal inset for `PlotRect` and `DetailsRect`. Wide enough
 /// to keep the plot-area frame (drawn one pixel outside `PlotRect`)
@@ -102,42 +103,8 @@ constexpr int BUCKET_PEN_WIDTH = 1;
 /// fill.
 constexpr double MIN_BUCKET_OUTLINE_WIDTH_PX = 3.0;
 
-/// Fallback colour for a level the active theme doesn't style.
-/// Mirrors the row-styling fallback.
-QColor FallbackColorFor(loglib::LogLevel level)
-{
-    switch (level)
-    {
-    case loglib::LogLevel::Fatal:
-        return {"#c0392b"};
-    case loglib::LogLevel::Error:
-        return {"#e74c3c"};
-    case loglib::LogLevel::Warn:
-        return {"#f1c40f"};
-    case loglib::LogLevel::Info:
-        return {"#3498db"};
-    case loglib::LogLevel::Debug:
-        return {"#95a5a6"};
-    case loglib::LogLevel::Trace:
-        return {"#7f8c8d"};
-    case loglib::LogLevel::Unknown:
-        break;
-    }
-    return {"#606060"};
-}
-
-QColor ColorForLevel(const ThemeControl *theme, loglib::LogLevel level)
-{
-    if (theme != nullptr)
-    {
-        const QBrush brush = theme->BackgroundFor(level);
-        if (brush.style() != Qt::NoBrush)
-        {
-            return brush.color();
-        }
-    }
-    return FallbackColorFor(level);
-}
+/** The outline would cover most of a bar that is lower than this. */
+constexpr double MIN_BUCKET_OUTLINE_HEIGHT_PX = 5.0;
 
 /** @brief The date format for a bucket size. Its precision matches the bucket width, so a one hour bucket does not
  * claim a finer time than it has. The parts are in the order of the default time print format of the table. */
@@ -176,6 +143,30 @@ QString BucketSizeLabelQt(loglib::HistogramBucketSize size)
 {
     const auto label = loglib::HistogramBucketSizeLabel(size);
     return QString::fromLatin1(label.data(), static_cast<qsizetype>(label.size()));
+}
+
+/** Returns how much time a bar covers, such as "10 s". Several buckets can share a bar, which gives "1 h 30 min". */
+QString BarWidthLabel(loglib::HistogramBucketSize size, std::size_t bucketsPerBar)
+{
+    if (bucketsPerBar <= 1)
+    {
+        return BucketSizeLabelQt(size);
+    }
+    const auto width = std::chrono::floor<std::chrono::seconds>(loglib::HistogramBucketWidth(size)) *
+                       static_cast<int64_t>(bucketsPerBar);
+    const std::chrono::hh_mm_ss time(width % std::chrono::days(1));
+    QStringList parts;
+    const auto add = [&parts](int64_t count, const char *unit) {
+        if (count > 0)
+        {
+            parts << QStringLiteral("%1 %2").arg(count).arg(QLatin1String(unit));
+        }
+    };
+    add(std::chrono::floor<std::chrono::days>(width).count(), "d");
+    add(time.hours().count(), "h");
+    add(time.minutes().count(), "min");
+    add(time.seconds().count(), "s");
+    return parts.join(QLatin1Char(' '));
 }
 
 QString CanonicalLevelNameQt(loglib::LogLevel level)
@@ -218,6 +209,33 @@ struct VisualLayout
     return {begin, end};
 }
 
+/** Returns how high each level of a bar is, in the order of STACK_ORDER. Together they fit into the plot. */
+[[nodiscard]] std::array<double, STACK_ORDER.size()> SegmentHeights(
+    const loglib::LevelBucket &bar, uint32_t maxTotal, double plotHeight
+) noexcept
+{
+    std::array<double, STACK_ORDER.size()> heights{};
+    double left = plotHeight;
+    for (std::size_t i = 0; i < STACK_ORDER.size(); ++i)
+    {
+        const loglib::LogLevel level = STACK_ORDER[i];
+        const uint32_t count = bar.counts[static_cast<std::size_t>(level)];
+        if (count == 0)
+        {
+            continue;
+        }
+        double height = plotHeight * (static_cast<double>(count) / static_cast<double>(maxTotal));
+        if (level == loglib::LogLevel::Fatal || level == loglib::LogLevel::Error)
+        {
+            height = std::max(height, MIN_ERROR_HEIGHT_PX);
+        }
+        // Raised errors take their room from the levels above them.
+        heights[i] = std::min(height, left);
+        left -= heights[i];
+    }
+    return heights;
+}
+
 /// Sum the raw buckets in `[begin, end)` into one merged column.
 [[nodiscard]] loglib::LevelBucket MergeBuckets(
     std::span<const loglib::LevelBucket> buckets, std::size_t begin, std::size_t end
@@ -256,6 +274,7 @@ HistogramWidget::HistogramWidget(HistogramModel *model, ThemeControl *theme, QWi
             mLastHoverBucket = -1;
             update();
         });
+        connect(mModel, &HistogramModel::countsOnlyShownRowsChanged, this, [this] { update(); });
         connect(mModel, &HistogramModel::timeColumnAvailabilityChanged, this, [this](bool /*hasTime*/) {
             mLastHoverBucket = -1;
             update();
@@ -335,7 +354,7 @@ QString HistogramWidget::DetailsText() const
         const auto [begin, end] = BucketRangeForVisualColumn(columnIdx);
         if (begin < end)
         {
-            const loglib::LevelBucket merged = MergeBuckets(idx.Buckets(), begin, end);
+            const loglib::LevelBucket merged = MergeBuckets(mModel->Bars(), begin, end);
             const auto start = idx.BucketStart(begin);
             // `end` is exclusive: the span reaches the *end* of the
             // last merged bucket.
@@ -360,22 +379,59 @@ QString HistogramWidget::DetailsText() const
         }
     }
 
-    // Idle branch: plot summary. Also shown when the index is empty
-    // so the strip explains what the bar area represents.
-    const QString bucketLabel = BucketSizeLabelQt(idx.BucketSize());
-    QString rangePart;
-    if (!idx.Empty())
+    if (idx.Empty())
     {
-        const auto first = idx.BucketStart(0);
-        const auto last = idx.BucketEnd(idx.Buckets().size() - 1);
-        rangePart = QStringLiteral("  %1 \u2013 %2")
-                        .arg(FormatLocalTimestampForZoom(first, idx.BucketSize(), timeZone))
-                        .arg(FormatLocalTimestampForZoom(last, idx.BucketSize(), timeZone));
+        return {};
     }
-    return QStringLiteral("bucket: %1  \u00b7  rows: %2%3")
-        .arg(bucketLabel)
-        .arg(locale.toString(static_cast<qulonglong>(idx.TotalRowCount())))
-        .arg(rangePart);
+    return QStringLiteral("%1  \u00b7  %2 \u2013 %3")
+        .arg(
+            CountText(),
+            FormatLocalTimestampForZoom(idx.BucketStart(0), idx.BucketSize(), timeZone),
+            FormatLocalTimestampForZoom(idx.BucketEnd(idx.Buckets().size() - 1), idx.BucketSize(), timeZone)
+        );
+}
+
+QString HistogramWidget::CountText() const
+{
+    const QLocale locale = QLocale::system();
+    const int counted = mModel->CountedRows();
+    const int all = mModel->LogRows();
+    QStringList parts;
+    if (counted != all)
+    {
+        parts << tr("%1 of %2 rows").arg(locale.toString(counted), locale.toString(all));
+    }
+    else
+    {
+        parts << (all == 1 ? tr("1 row") : tr("%1 rows").arg(locale.toString(all)));
+    }
+    if (const int withoutTime = mModel->CountedRowsWithoutTime(); withoutTime > 0)
+    {
+        parts << tr("%1 without a time").arg(locale.toString(withoutTime));
+    }
+    const VisualLayout layout = ComputeVisualLayout(mModel->Index().Buckets().size(), PlotRect().width());
+    parts << tr("%1 per bar").arg(BarWidthLabel(mModel->Index().BucketSize(), layout.stride));
+    return parts.join(QStringLiteral(", "));
+}
+
+QString HistogramWidget::EmptyText() const
+{
+    switch (mModel != nullptr ? mModel->CurrentContent() : HistogramModel::Content::NoLog)
+    {
+    case HistogramModel::Content::Bars:
+        break;
+    case HistogramModel::Content::NoLog:
+        return tr("Open a log to see its histogram.");
+    case HistogramModel::Content::ReadingRows:
+        return tr("Reading rows\u2026");
+    case HistogramModel::Content::NoTimeColumn:
+        return tr("This log has no time column.");
+    case HistogramModel::Content::NoShownRows:
+        return tr("No rows match the filter.");
+    case HistogramModel::Content::NoTimes:
+        return tr("None of these rows has a time.");
+    }
+    return {};
 }
 
 void HistogramWidget::PaintAnchorTickStrip(QPainter &painter)
@@ -480,32 +536,18 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
         painter.restore();
     }
 
-    // Empty-state placeholder: no model, no time column, empty
-    // index, or degenerate plot rect.
-    const bool empty = mModel == nullptr || !mModel->HasTimeColumn() || mModel->Index().Empty() ||
-                       plotRect.height() <= 0 || plotRect.width() <= 0;
-    if (empty)
+    if (plotRect.height() <= 0 || plotRect.width() <= 0)
+    {
+        return;
+    }
+    if (const QString reason = EmptyText(); !reason.isEmpty())
     {
         painter.setPen(palette().color(QPalette::PlaceholderText));
-        QString message;
-        if (mModel == nullptr)
-        {
-            message = tr("Histogram unavailable.");
-        }
-        else if (!mModel->HasTimeColumn())
-        {
-            message = tr("This log has no time column \u2014 histogram unavailable.");
-        }
-        else
-        {
-            message = tr("No rows to bucket yet.");
-        }
-        painter.drawText(plotRect, Qt::AlignCenter, message);
+        painter.drawText(plotRect, Qt::AlignCenter | Qt::TextWordWrap, reason);
         return;
     }
 
-    const auto &idx = mModel->Index();
-    const auto buckets = idx.Buckets();
+    const auto buckets = mModel->Bars();
     const std::size_t nBuckets = buckets.size();
 
     const double plotWidth = plotRect.width();
@@ -540,28 +582,23 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
     // Fill pass: paint each column's stacked level segments. Adjacent
     // columns share their boundary pixel; the outline pass below
     // separates them cleanly.
+    const auto colorOf = [this](loglib::LogLevel level) {
+        return mTheme != nullptr ? mTheme->ChartColorFor(level) : palette().color(QPalette::PlaceholderText);
+    };
+    const double groundLine = plotRect.bottom() + 1.0;
+    std::vector<double> barTops(layout.columnCount, groundLine);
     for (std::size_t col = 0; col < layout.columnCount; ++col)
     {
-        const uint32_t total = merged[col].Total();
-        if (total == 0)
-        {
-            continue;
-        }
         const double columnX = plotRect.left() + (static_cast<double>(col) * layout.columnWidth);
         const double columnPixelWidth = std::max(1.0, layout.columnWidth);
-        const double totalHeight = plotHeight * (static_cast<double>(total) / static_cast<double>(maxTotal));
-        double stackTop = plotRect.bottom() + 1.0 - totalHeight;
-        for (const loglib::LogLevel level : STACK_ORDER)
+        const auto heights = SegmentHeights(merged[col], maxTotal, plotHeight);
+        for (std::size_t i = 0; i < STACK_ORDER.size(); ++i)
         {
-            const uint32_t count = merged[col].counts[static_cast<std::size_t>(level)];
-            if (count == 0)
+            if (heights[i] > 0.0)
             {
-                continue;
+                barTops[col] -= heights[i];
+                painter.fillRect(QRectF(columnX, barTops[col], columnPixelWidth, heights[i]), colorOf(STACK_ORDER[i]));
             }
-            const double segmentHeight = plotHeight * (static_cast<double>(count) / static_cast<double>(maxTotal));
-            const QRectF segment(columnX, stackTop, columnPixelWidth, segmentHeight);
-            painter.fillRect(segment, ColorForLevel(mTheme, level));
-            stackTop += segmentHeight;
         }
     }
 
@@ -578,8 +615,8 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
         painter.setBrush(Qt::NoBrush);
         for (std::size_t col = 0; col < layout.columnCount; ++col)
         {
-            const uint32_t total = merged[col].Total();
-            if (total == 0)
+            const double barHeight = groundLine - barTops[col];
+            if (barHeight < MIN_BUCKET_OUTLINE_HEIGHT_PX)
             {
                 continue;
             }
@@ -589,9 +626,7 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
                 continue;
             }
             const double columnX = plotRect.left() + (static_cast<double>(col) * layout.columnWidth);
-            const double totalHeight = plotHeight * (static_cast<double>(total) / static_cast<double>(maxTotal));
-            const double stackTop = plotRect.bottom() + 1.0 - totalHeight;
-            const QRectF columnRect(columnX, stackTop, columnPixelWidth, totalHeight);
+            const QRectF columnRect(columnX, barTops[col], columnPixelWidth, barHeight);
             painter.drawRect(columnRect);
         }
         painter.restore();
@@ -669,15 +704,14 @@ std::size_t HistogramWidget::FirstNonEmptyBucketInColumn(std::size_t columnIndex
     {
         return begin;
     }
-    const auto buckets = mModel->Index().Buckets();
     for (std::size_t i = begin; i < end; ++i)
     {
-        if (buckets[i].Total() > 0)
+        if (mModel->FirstRowInBucket(i) >= 0)
         {
             return i;
         }
     }
-    // Every raw bucket empty. Return the column's first bucket so
+    // No bucket has a shown row. Return the column's first bucket so
     // the click still resolves; the caller then surfaces a "no
     // visible row" toast.
     return begin;
@@ -920,6 +954,17 @@ void HistogramWidget::contextMenuEvent(QContextMenuEvent *event)
         menu->addAction(tr("Show Only This Time Range"), this, [this, begin, end] { SelectTimeOf(begin, end); });
     show->setEnabled(begin < end);
     menu->addSeparator();
+
+    QAction *const onlyShown = menu->addAction(tr("Count Only Shown Rows"));
+    onlyShown->setObjectName(QStringLiteral("actionHistogramCountOnlyShownRows"));
+    onlyShown->setCheckable(true);
+    onlyShown->setChecked(mModel != nullptr && mModel->CountsOnlyShownRows());
+    onlyShown->setEnabled(mModel != nullptr);
+    onlyShown->setToolTip(tr("Leave out the rows that the filter hides."));
+    if (mModel != nullptr)
+    {
+        connect(onlyShown, &QAction::toggled, mModel, &HistogramModel::SetCountsOnlyShownRows);
+    }
 
     QMenu *const sizes = menu->addMenu(tr("Bucket Size"));
     // In the order of the enumeration.

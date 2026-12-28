@@ -185,6 +185,8 @@ set(PROJECT_SOURCES
     include/models/qt_streaming_log_sink.hpp
     src/models/row_anchors.cpp
     include/models/row_anchors.hpp
+    src/models/column_alignment.cpp
+    include/models/column_alignment.hpp
     src/models/row_appearance.cpp
     include/models/row_appearance.hpp
     include/models/row_batch_receiver.hpp

@@ -39,7 +39,7 @@ public:
 
     /**
      * @brief Binds the histogram to a session context.
-     * @param context Incoming session, model, and anchor sources.
+     * @param context Incoming session, models, and anchor sources.
      *
      * A changed binding saves the outgoing bucket-size pin, cancels
      * pending coalesced notification, swaps sources, and restores the

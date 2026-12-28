@@ -1,5 +1,7 @@
 #include "models/header_appearance.hpp"
 
+#include "models/column_alignment.hpp"
+#include "models/log_model.hpp"
 #include "support/column_type_name.hpp"
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
@@ -98,15 +100,13 @@ QVariant HeaderAppearance::Value(int column, int role, const std::optional<logli
     case Qt::DisplayRole:
         return Text(column);
     case Qt::TextAlignmentRole:
-        // An icon that stands alone is centered above the icons of the cells.
-        return mLevelColumn.ShowsIconsIn(column) && !mTheme->LevelColumnHeaderTextOverride().has_value() &&
-                       !mTheme->LevelColumnHeaderIcon().isNull()
-                   ? QVariant(static_cast<int>(Qt::AlignCenter))
-                   : QVariant();
+        return ColumnAlignment(mTable, column);
     case Qt::ToolTipRole:
         return ToolTip(column, health);
     case Qt::DecorationRole:
         return Icon(column, health);
+    case LogModelItemDataRole::HeaderFunnelRole:
+        return HasFilter(column) && HasLevelIcon(column) ? QVariant(Funnel()) : QVariant();
     default:
         return {};
     }
@@ -114,17 +114,12 @@ QVariant HeaderAppearance::Value(int column, int role, const std::optional<logli
 
 QVariant HeaderAppearance::Text(int column) const
 {
-    // The theme decides what the header above the icons shows: a text, which may be empty, or only an icon.
-    if (mLevelColumn.ShowsIconsIn(column))
+    // A theme can have another text above the icons, which may be empty.
+    const std::optional<QString> themeText =
+        mLevelColumn.ShowsIconsIn(column) ? mTheme->LevelColumnHeaderTextOverride() : std::nullopt;
+    if (themeText.has_value())
     {
-        if (const std::optional<QString> text = mTheme->LevelColumnHeaderTextOverride(); text.has_value())
-        {
-            return *text;
-        }
-        if (!mTheme->LevelColumnHeaderIcon().isNull())
-        {
-            return QString();
-        }
+        return *themeText;
     }
     return QString::fromStdString(mTable.ColumnHeader(static_cast<std::size_t>(column)));
 }
@@ -135,12 +130,16 @@ QVariant HeaderAppearance::Icon(int column, const std::optional<loglib::ColumnTy
     {
         return QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning);
     }
-    if (HasFilter(column))
+    if (HasLevelIcon(column))
     {
-        return Funnel();
+        return mTheme->LevelColumnHeaderIcon();
     }
-    const QIcon icon = mLevelColumn.ShowsIconsIn(column) ? mTheme->LevelColumnHeaderIcon() : QIcon();
-    return icon.isNull() ? QVariant() : QVariant(icon);
+    return HasFilter(column) ? QVariant(Funnel()) : QVariant();
+}
+
+bool HeaderAppearance::HasLevelIcon(int column) const
+{
+    return mLevelColumn.ShowsIconsIn(column) && !mTheme->LevelColumnHeaderIcon().isNull();
 }
 
 const QIcon &HeaderAppearance::Funnel() const

@@ -45,6 +45,12 @@ struct LevelStyle
 {
     std::optional<std::string> foreground;
     std::optional<std::string> background;
+
+    /**
+     * @brief The color of the level in charts, where no text is next to it. Without it the application derives one from
+     * the other colors.
+     */
+    std::optional<std::string> chart;
     bool bold = false;
     bool italic = false;
 
@@ -156,8 +162,8 @@ struct LevelColumnOverride
     std::optional<std::string> header;
 
     /**
-     * @brief An icon for the column header, as a resource path or a path relative to the theme folder. A warning icon
-     * or a filter icon takes precedence when one is shown.
+     * @brief An icon for the column header, as a resource path or a path relative to the theme folder. It is next to
+     * the text. A warning icon takes its place when one is shown.
      */
     std::optional<std::string> headerIcon;
 

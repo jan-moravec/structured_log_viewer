@@ -36,6 +36,9 @@ public:
     /** @brief Returns the value for a role such as Qt::BackgroundRole. The cell must exist. */
     [[nodiscard]] QVariant Value(int row, int column, int role) const;
 
+    /** @brief Returns the color of the anchor of a row as a brush, or an invalid variant if it has none. */
+    [[nodiscard]] QVariant AnchorColor(int row) const;
+
 private:
     /** @brief The color for Qt::BackgroundRole or Qt::ForegroundRole. */
     [[nodiscard]] QVariant Brush(int row, int role) const;

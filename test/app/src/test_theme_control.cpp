@@ -2,19 +2,25 @@
 // `QApplication` is alive and the production palette / style code
 // path runs under test.
 
+#include "dialogs/export_dialog.hpp"
 #include "test_window.hpp"
 #include "theme/dark_outline_style.hpp"
 #include "theme/system_color_scheme.hpp"
 #include "theme/theme_control.hpp"
 
+#include <loglib/config/anchor_entry.hpp>
+#include <loglib/config/highlight_rule.hpp>
+#include <loglib/core/log_level.hpp>
 #include <loglib/support/theme.hpp>
 
 #include <QApplication>
+#include <QBrush>
 #include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QLabel>
 #include <QPainter>
 #include <QPalette>
 #include <QScopedPointer>
@@ -31,9 +37,11 @@
 #include <Qt>
 
 #include <algorithm>
-#include <cmath>
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <string_view>
 
 using namespace apptest_support;
 
@@ -90,6 +98,25 @@ public:
 private:
     DesktopState &mState;
 };
+
+/** The lowest contrast that WCAG accepts for text of normal size. */
+constexpr double TEXT_CONTRAST = 4.5;
+
+constexpr std::array ALL_LEVELS = {
+    loglib::LogLevel::Unknown,
+    loglib::LogLevel::Trace,
+    loglib::LogLevel::Debug,
+    loglib::LogLevel::Info,
+    loglib::LogLevel::Warn,
+    loglib::LogLevel::Error,
+    loglib::LogLevel::Fatal,
+};
+
+QString NameOf(loglib::LogLevel level)
+{
+    const std::string_view name = loglib::CanonicalLevelName(level);
+    return QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()));
+}
 
 } // namespace
 
@@ -441,16 +468,6 @@ private slots:
     /** The outline of an empty checkbox has a contrast of at least 3:1 to its surroundings in every dark theme. */
     void TestCheckBoxOutlineIsVisibleInDarkThemes()
     {
-        const auto luminance = [](const QColor &color) {
-            const auto linear = [](double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
-            return (0.2126 * linear(color.redF())) + (0.7152 * linear(color.greenF())) +
-                   (0.0722 * linear(color.blueF()));
-        };
-        const auto contrast = [&](const QColor &a, const QColor &b) {
-            const double first = luminance(a);
-            const double second = luminance(b);
-            return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
-        };
         for (const char *name : {
                  "Dark",
                  "GitHub Dark",
@@ -478,7 +495,8 @@ private slots:
             qApp->style()->drawPrimitive(QStyle::PE_IndicatorCheckBox, &option, &painter);
             painter.end();
 
-            const double ratio = contrast(image.pixelColor(0, SIZE / 2), palette.color(QPalette::Window));
+            const double ratio =
+                ThemeControl::ContrastRatio(image.pixelColor(0, SIZE / 2), palette.color(QPalette::Window));
             QVERIFY2(ratio >= 3.0, qPrintable(QStringLiteral("%1: %2").arg(QLatin1String(name)).arg(ratio)));
         }
     }
@@ -935,26 +953,210 @@ private slots:
         QVERIFY(!mTheme->IconFor(loglib::LogLevel::Warn).isNull());
     }
 
-    /// 4.5 is the lowest contrast that WCAG accepts for text of normal size.
     static void TestErrorTextIsReadableOnLightAndDarkSurfaces()
     {
-        const auto luminance = [](const QColor &color) {
-            const auto channel = [](double value) {
-                return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
-            };
-            return (0.2126 * channel(color.redF())) + (0.7152 * channel(color.greenF())) +
-                   (0.0722 * channel(color.blueF()));
-        };
         for (const char *surface : {"#FFFFFF", "#F0F0F0", "#1E1E1E", "#2D2D30", "#000000"})
         {
-            const double back = luminance(QColor(QLatin1String(surface)));
-            const double text = luminance(QColor(ThemeControl::ErrorTextColorHex(QColor(QLatin1String(surface)))));
-            const double contrast = (std::max(back, text) + 0.05) / (std::min(back, text) + 0.05);
-            QVERIFY2(contrast >= 4.5, surface);
+            const QColor back{QLatin1String(surface)};
+            const QColor text(ThemeControl::ErrorTextColorHex(back));
+            QVERIFY2(ThemeControl::ContrastRatio(text, back) >= TEXT_CONTRAST, surface);
+        }
+    }
+
+    static void TestContrastRatioFollowsTheGuideline()
+    {
+        QCOMPARE(ThemeControl::ContrastRatio(Qt::black, Qt::white), 21.0);
+        QCOMPARE(ThemeControl::ContrastRatio(Qt::white, Qt::black), 21.0);
+        QCOMPARE(ThemeControl::ContrastRatio(Qt::red, Qt::red), 1.0);
+        // The lightest gray that is readable on white, a well-known value of the guideline.
+        QVERIFY(ThemeControl::ContrastRatio(QColor(0x76, 0x76, 0x76), Qt::white) >= TEXT_CONTRAST);
+        QVERIFY(ThemeControl::ContrastRatio(QColor(0x77, 0x77, 0x77), Qt::white) < TEXT_CONTRAST);
+    }
+
+    static void TestAnchorTextIsReadableOnAnyColor()
+    {
+        constexpr int STEP = 15;
+        for (int red = 0; red <= 255; red += STEP)
+        {
+            for (int green = 0; green <= 255; green += STEP)
+            {
+                for (int blue = 0; blue <= 255; blue += STEP)
+                {
+                    const QColor back(red, green, blue);
+                    const double contrast = ThemeControl::ContrastRatio(ThemeControl::ReadableTextOn(back), back);
+                    QVERIFY2(contrast >= TEXT_CONTRAST, qPrintable(back.name()));
+                }
+            }
+        }
+    }
+
+    void TestBuiltInThemesAreReadable()
+    {
+        QStringList problems;
+        for (const ThemeControl::ThemeListing &listing : mTheme->AvailableThemes())
+        {
+            TestSettings().SetTheme(listing.name);
+            for (const bool highContrast : {false, true})
+            {
+                TestSettings().SetHighContrastLevels(highContrast);
+                problems += WeakColors(highContrast ? listing.name + QStringLiteral(", high contrast") : listing.name);
+            }
+        }
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QStringLiteral("; "))));
+    }
+
+    /** The notes keep the muted color of the theme, also when the theme changes while the dialog is open. */
+    void TestNotesOfTheExportDialogFollowTheTheme()
+    {
+        TestSettings().SetTheme(QStringLiteral("Light"));
+        const ExportDialog dialog(TestPrompts(), 2, 0, QStringLiteral("log"), QString(), /*isLiveTail=*/true);
+        for (const char *theme : {"Light", "Nord", "Solarized Light", "Dark"})
+        {
+            TestSettings().SetTheme(QString::fromLatin1(theme));
+            QCoreApplication::processEvents();
+            const QColor muted = QApplication::palette().color(QPalette::PlaceholderText);
+            for (const char *name : {"exportLiveTailNote", "exportRowSizeWarning"})
+            {
+                const auto *const note = dialog.findChild<QLabel *>(QString::fromLatin1(name));
+                QVERIFY(note != nullptr);
+                QCOMPARE(note->palette().color(note->foregroundRole()), muted);
+            }
+        }
+    }
+
+    void TestChartShowsErrorsStrongerThanInfo()
+    {
+        for (const ThemeControl::ThemeListing &listing : mTheme->AvailableThemes())
+        {
+            TestSettings().SetTheme(listing.name);
+            const QColor table = QApplication::palette().color(QPalette::Base);
+            for (const bool highContrast : {false, true})
+            {
+                TestSettings().SetHighContrastLevels(highContrast);
+                const auto contrast = [&](loglib::LogLevel level) {
+                    return ThemeControl::ContrastRatio(mTheme->ChartColorFor(level), table);
+                };
+                const double info = contrast(loglib::LogLevel::Info);
+                for (const loglib::LogLevel level :
+                     {loglib::LogLevel::Warn, loglib::LogLevel::Error, loglib::LogLevel::Fatal})
+                {
+                    const QString what = QStringLiteral("%1, %2: %3, info: %4")
+                                             .arg(listing.name, NameOf(level))
+                                             .arg(contrast(level))
+                                             .arg(info);
+                    QVERIFY2(contrast(level) > info, qPrintable(what));
+                    QVERIFY2(contrast(level) >= ThemeControl::SHAPE_CONTRAST, qPrintable(what));
+                }
+                QVERIFY2(info > contrast(loglib::LogLevel::Debug), qPrintable(listing.name));
+                QVERIFY2(
+                    mTheme->ChartColorFor(loglib::LogLevel::Fatal) != mTheme->ChartColorFor(loglib::LogLevel::Error),
+                    qPrintable(listing.name)
+                );
+            }
+        }
+    }
+
+    void TestUserThemeWithoutChartColorsStillWorks()
+    {
+        WriteUserTheme(ThemeControl::UserThemesDir(), QStringLiteral("plain.json"), QStringLiteral(R"({
+            "name": "Plain",
+            "kind": "light",
+            "levels": {
+                "Warn": { "foreground": "#FFEE99" },
+                "Fatal": { "foreground": "#000000", "chart": "#123456" }
+            },
+            "table": { "background": "#FFFFFF" }
+        })"));
+        mTheme->ReloadAll();
+        TestSettings().SetTheme(QStringLiteral("Plain"));
+        QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Plain"));
+        const QColor table = QApplication::palette().color(QPalette::Base);
+        const auto contrast = [&](loglib::LogLevel level) {
+            return ThemeControl::ContrastRatio(mTheme->ChartColorFor(level), table);
+        };
+
+        QCOMPARE(mTheme->ChartColorFor(loglib::LogLevel::Fatal), QColor(QStringLiteral("#123456")));
+        // The text of the warning is too pale for a chart, and the error has no text color.
+        QVERIFY(contrast(loglib::LogLevel::Warn) >= ThemeControl::SHAPE_CONTRAST);
+        QVERIFY(contrast(loglib::LogLevel::Error) >= ThemeControl::SHAPE_CONTRAST);
+        QVERIFY(contrast(loglib::LogLevel::Info) < contrast(loglib::LogLevel::Error));
+        QVERIFY(contrast(loglib::LogLevel::Info) > 1.0);
+    }
+
+    static void TestAColorGetsTheWantedContrast()
+    {
+        const QColor strong(QStringLiteral("#B91C1C"));
+        QCOMPARE(ThemeControl::WithContrast(strong, Qt::white, 4.5), strong);
+        for (const QColor &surface : {QColor(Qt::white), QColor(Qt::black), QColor(0x77, 0x77, 0x77)})
+        {
+            for (const QColor &color : {QColor(Qt::yellow), QColor(Qt::blue), QColor(0x80, 0x80, 0x80), surface})
+            {
+                const QColor changed = ThemeControl::WithContrast(color, surface, ThemeControl::SHAPE_CONTRAST);
+                QVERIFY2(
+                    ThemeControl::ContrastRatio(changed, surface) >= ThemeControl::SHAPE_CONTRAST,
+                    qPrintable(color.name() + QStringLiteral(" on ") + surface.name())
+                );
+            }
         }
     }
 
 private:
+    /** Lists the colors of the active theme that are too close to what is behind them. */
+    [[nodiscard]] QStringList WeakColors(const QString &theme) const
+    {
+        QStringList weak;
+        const auto check = [&weak, &theme](const QString &what, const QColor &color, const QColor &back, double least) {
+            const double contrast = ThemeControl::ContrastRatio(color, back);
+            if (contrast < least)
+            {
+                weak << QStringLiteral("%1: %2 has %3 instead of %4").arg(theme, what).arg(contrast).arg(least);
+            }
+        };
+        const QPalette palette = QApplication::palette();
+        const QColor table = palette.color(QPalette::Base);
+        const QColor muted = palette.color(QPalette::PlaceholderText);
+        check(QStringLiteral("muted text on the table"), muted, table, TEXT_CONTRAST);
+        check(QStringLiteral("muted text on the window"), muted, palette.color(QPalette::Window), TEXT_CONTRAST);
+        check(
+            QStringLiteral("selected text"),
+            palette.color(QPalette::HighlightedText),
+            palette.color(QPalette::Highlight),
+            TEXT_CONTRAST
+        );
+        // Trace is meant to step back.
+        constexpr double TRACE_CONTRAST = 3.0;
+        for (const loglib::LogLevel level : ALL_LEVELS)
+        {
+            const QBrush text = mTheme->ForegroundFor(level);
+            const QBrush back = mTheme->BackgroundFor(level);
+            check(
+                NameOf(level),
+                text.style() != Qt::NoBrush ? text.color() : palette.color(QPalette::Text),
+                back.style() != Qt::NoBrush ? back.color() : table,
+                level == loglib::LogLevel::Trace ? TRACE_CONTRAST : TEXT_CONTRAST
+            );
+        }
+        for (std::uint8_t slot = 0; slot < loglib::ANCHOR_PALETTE_SIZE; ++slot)
+        {
+            check(
+                QStringLiteral("anchor %1").arg(slot),
+                mTheme->AnchorBrushFor(slot, Qt::ForegroundRole).color(),
+                mTheme->AnchorBrushFor(slot, Qt::BackgroundRole).color(),
+                TEXT_CONTRAST
+            );
+        }
+        for (std::uint8_t slot = 1; slot <= loglib::HIGHLIGHT_PALETTE_SIZE; ++slot)
+        {
+            check(
+                QStringLiteral("highlight %1").arg(slot),
+                mTheme->HighlightBrushFor(slot, Qt::ForegroundRole).color(),
+                mTheme->HighlightBrushFor(slot, Qt::BackgroundRole).color(),
+                TEXT_CONTRAST
+            );
+        }
+        return weak;
+    }
+
     void CreateTheme()
     {
         mTheme.reset(new ThemeControl(TestSettings(), std::make_unique<FakeColorScheme>(mDesktop)));

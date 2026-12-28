@@ -46,7 +46,7 @@ WindowDocks::WindowDocks(
     : QObject(window), mWindow(window), mTheme(theme), mToggleRecordDetails(showRecordDetails)
 {
     CreateAnchors();
-    CreateHistogram(filters);
+    CreateHistogram(filters, settings);
     CreateParseErrors();
     CreateRecordDetails(filters);
     CreateOverviewRailToggle(settings);
@@ -142,13 +142,22 @@ void WindowDocks::CreateAnchors()
     connect(mAnchors, &AnchorsDock::jumpToAnchorRequested, this, &WindowDocks::SelectRow);
 }
 
-void WindowDocks::CreateHistogram(FilterController *filters)
+void WindowDocks::CreateHistogram(FilterController *filters, AppSettings &settings)
 {
     mHistogram = new HistogramDock(mTheme, mWindow);
     mWindow->addDockWidget(Qt::BottomDockWidgetArea, mHistogram);
     mToggleHistogram =
         CreateToggle(tr("&Histogram"), QStringLiteral("actionToggleHistogram"), QKeySequence(Qt::CTRL | Qt::Key_H));
     Connect(mHistogram, mToggleHistogram, &HistogramDock::closed);
+
+    HistogramModel *const histogram = mHistogram->Model();
+    histogram->SetCountsOnlyShownRows(settings.HistogramCountsOnlyShownRows());
+    connect(
+        histogram, &HistogramModel::countsOnlyShownRowsChanged, &settings, &AppSettings::SetHistogramCountsOnlyShownRows
+    );
+    connect(
+        &settings, &AppSettings::histogramCountsOnlyShownRowsChanged, histogram, &HistogramModel::SetCountsOnlyShownRows
+    );
 
     connect(mHistogram, &HistogramDock::bucketClicked, this, [this](std::size_t bucket) {
         if (const int row = mHistogram->Model()->FirstRowInBucket(bucket); row >= 0)

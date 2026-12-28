@@ -543,7 +543,9 @@ Each anchor carries an optional one-line note — a place to jot down *"first er
 
 ### Anchor colours and themes
 
-The eight slots index into the active theme's `anchorPalette`. A theme that omits the field (or leaves a slot empty) falls back to a built-in palette with eight saturated, hue-distinct entries. The foreground text colour for each swatch is picked from the slot's luma so the label stays legible on custom user themes.
+The eight slots index into the active theme's `anchorPalette`. A theme that omits the field (or leaves a slot empty) falls back to a built-in palette with eight saturated, hue-distinct entries. The text on such a row is black or white, whichever has more contrast, so it is legible on any colour of a user theme.
+
+The selection hides the colour of an anchored row. So a selected row still shows it as a strip at its first visible cell. The current row also has a frame, because the selection colour alone is hard to see in some themes.
 
 ### Persistence
 
@@ -596,13 +598,13 @@ The dock is hidden by default; toggle it from **View → Histogram** (`Ctrl+H`),
 
 ### What the strip shows
 
-- **X axis** — time, using the values of the first `Type::Time` column in the current configuration. When the log has no time column the strip shows a "This log has no time column — histogram unavailable." placeholder; an empty log shows "No rows to bucket yet."
-- **Y axis** — row count per bucket. Bars are stacked segments, one per canonical `LogLevel` (`Trace` / `Debug` / `Info` / `Warn` / `Error` / `Fatal`, plus an "Unknown" segment for rows without a resolvable level). Segments use the active theme's level brushes so the histogram tracks the row-tint palette.
+- **X axis** — time, using the values of the first `Type::Time` column in the current configuration. The axis covers the whole log, also while a filter hides rows. If there is nothing to draw, the strip says why: no log is open, rows are still read, the log has no time column, no row matches the filter, or none of the rows has a time.
+- **Y axis** — row count per bucket. Bars are stacked segments, one per canonical `LogLevel` (`Trace` / `Debug` / `Info` / `Warn` / `Error` / `Fatal`, plus an "Unknown" segment for rows without a resolvable level). The most severe level is at the bottom, and even a single error in a tall bar stays visible. The colors come from the active [theme](#colors-of-the-charts): errors and warnings are strong, everything else is pale.
 - **Bucket size** — the strip auto-picks between `1 s`, `10 s`, `1 min`, `10 min`, `1 h`, and `1 d` based on the observed time range so ~500 buckets always cover the visible span.
-- **Details strip** — a single-line readout below the bars. Idle it shows the current bucket size, total row count, and full time range; hovering a bar switches it to that bar's time span, total, and per-level counts. Replaces the older `QToolTip` hover popup so the readout stays visible without racing pointer motion.
+- **Details strip** — a single-line readout below the bars. Idle it shows how many rows are counted, how much time a bar covers and the full time range, for example "360 of 5,000 rows, 12 without a time, 10 s per bar". Rows without a time are in no bar; hovering a bar switches it to that bar's time span, total, and per-level counts. Replaces the older `QToolTip` hover popup so the readout stays visible without racing pointer motion.
 - **Anchor tick strip** — a thin overlay along the top of the plot area. Each column that contains at least one [anchored](#anchors) row gets a coloured tick per anchor slot present in that bucket, so anchored spikes stand out even after zooming out. The overlay stays hidden when the session has no anchors, so unrelated logs pay no visual cost. Clicking on a tick jumps to the earliest anchored row inside the column (instead of the bucket's first row, which the plain bar-click path uses).
 
-The strip is computed from the raw parsed rows, not from the current filter view, so the shape stays stable while you narrow the visible table. That means a burst of errors is still visible as a red spike after you filter down to `level=info` — handy for triaging what got filtered out. To see a filter's effect on the histogram, drag on the strip itself to install a `Type::Time` range filter (see below).
+The bars count the rows that the table shows, so they follow every filter. The time axis stays where it is. To see all rows of the log while a filter is on, switch off **Right-click → Count Only Shown Rows**. The choice applies to all windows and is saved for the next launch.
 
 ### Zooming the bucket rung
 
@@ -616,11 +618,11 @@ Manual zoom pins the rung until you reset it, so appending new rows in a live st
 
 ### Click to jump, drag to filter
 
-- **Click a bar** — selects the first source-model row whose timestamp falls in the clicked bar and scrolls the table to it. When the strip is narrower than the raw bucket count several buckets fold into one visual column; a click resolves to the first non-empty bucket inside that column so you don't jump into a gap between visible bars. Sort and hidden columns are honoured. When the strip cannot find a row for the bucket (e.g. because retention has already evicted it, or a filter hides every row in that time range) the status bar surfaces `No visible row in the selected bucket.` instead of silently no-oping.
-- **Left-drag across bars** — brushes a time range. On mouse release the app installs (or replaces) a `Type::Time` filter on the timestamp column covering the selected span; the filter appears in the **Filters** menu under its time range and can be edited or removed like any other filter.
+- **Click a bar** — selects the first source-model row whose timestamp falls in the clicked bar and scrolls the table to it. When the strip is narrower than the raw bucket count several buckets fold into one visual column; a click resolves to the first bucket inside that column with a row that the filter shows, so you don't jump into a gap between visible bars. Sort and hidden columns are honoured. When the strip cannot find a row for the bucket (e.g. because retention has already evicted it, or a filter hides every row in that time range) the status bar surfaces `No visible row in the selected bucket.` instead of silently no-oping.
+- **Left-drag across bars** — brushes a time range. On mouse release the app installs (or replaces) a `Type::Time` filter on the timestamp column covering the selected span; the filter appears in the **Filters** menu under its time range and can be edited or removed like any other filter. The axis still covers the whole log, so you can drag another range right away.
 - **Right-click → Show Only This Time Range** — installs the same filter for the bar under the pointer.
 - **`Esc`** during a drag — cancels the brush without installing a filter.
-- **Filter removal** — deleting the time range in the **Filters** menu (or **Filters → Clear All Filters**) removes it and the strip returns to the unfiltered view.
+- **Filter removal** — deleting the time range in the **Filters** menu (or **Filters → Clear All Filters**) removes it and the strip counts all rows again.
 
 ### Streaming behaviour
 
@@ -636,7 +638,7 @@ Width is DPI-fluent (anchored to the system scrollbar extent) and selectable in 
 
 ### What the rail shows
 
-- **Level underlay** — every bucket is tinted with the dominant [canonical `LogLevel`](#automatic-column-detection) of the rows it covers, using the active theme's row-tint palette. A wall of red immediately says "errors down there".
+- **Level underlay** — every bucket shows the [canonical levels](#automatic-column-detection) of the rows it covers, in the same [colors](#colors-of-the-charts) as the histogram. A wall of red immediately says "errors down there".
 - **Match ticks** — while the [Find bar](#searching) is open, current-search matches are folded into their buckets and drawn as bright ticks. Closing the Find bar clears the ticks; reopening it restores them from the cached result set.
 - **Anchor bands** — buckets with any [anchored](#anchors) row show a coloured band in the anchor's slot colour along the rail's right edge. When a bucket carries anchors from multiple slots the lowest-index slot wins (deterministic, and rare given the rail's coarse bucketing).
 - **Viewport indicator** — a translucent rectangle marks the slice of the stream that is currently visible in the table, so scrolling the table slides the indicator up or down the rail.
@@ -774,7 +776,7 @@ Each filter entry in the Filters menu has these sub-actions:
 
 You can also right-click a column header for the same actions scoped to that column: **Add Filter on "\<col>"…** opens the Filter Editor preselected to the clicked column, and every existing filter targeting the column appears with the same sub-menu.
 
-Columns with one or more filters that are switched on carry a small funnel icon in their header; hovering shows a tooltip listing the filter values. The status bar also displays a **Clear Filters** button while any filter is active.
+Columns with one or more filters that are switched on carry a small funnel icon in their header; hovering shows a tooltip listing the filter values. The level column shows the funnel after its name, because it already has an icon. The status bar also displays a **Clear Filters** button while any filter is active.
 
 Filters are live: the table updates immediately when a filter is added, edited, or removed.
 
@@ -893,6 +895,33 @@ Two adjacent toggles tune how the active theme is rendered:
 
 - **Show level icons** — when on (default) the [level column](#automatic-column-detection) renders a themed glyph inside a coloured pill instead of the raw level text. The raw text is preserved for **Copy** and **Find** searches. Disabled if the active theme omits the optional `levelColumnOverride` block; every built-in supplies it.
 - **High contrast levels** — swaps the subtle per-level row colours for the theme's loud `levelsHighContrast` palette. Useful for triage screens where Warn / Error / Fatal rows need to jump out. Disabled if the active theme omits the `levelsHighContrast` block; every built-in supplies it.
+
+### Colors of the charts
+
+The [histogram](#histogram--activity-rate-strip) and the [overview rail](#match-overview-rail) need stronger colors than the rows, because their marks are small. A theme can set them with the optional `chart` field of a level, in `levels` and in `levelsHighContrast`:
+
+```json
+"levels": {
+  "Fatal": { "foreground": "#FFD6D6", "background": "#4C1D1D", "bold": true, "chart": "#FF3333" }
+}
+```
+
+Without it, Warn, Error and Fatal use the text color of the level, made lighter or darker if it is too close to the background of the table. Trace, Debug and Info use a pale gray made from `placeholderText`, so that they stay behind the errors.
+
+A version of the program that does not know `chart` refuses the whole theme file. Leave the field out of a theme that older versions have to read.
+
+### Contrast of a theme
+
+The built-in themes reach these contrast ratios, measured as in WCAG. They are a good aim for your own theme too:
+
+| Text                                                        | On                          | At least |
+| ----------------------------------------------------------- | --------------------------- | -------- |
+| Muted text (`placeholderText`)                              | Window and table background | 4.5      |
+| Debug, Info, Warn, Error and Fatal, also with high contrast | Background of the row       | 4.5      |
+| Trace, which is meant to step back                          | Background of the row       | 3.0      |
+| Text of anchored and highlighted rows                       | Color of the row            | 4.5      |
+| Selected text                                               | Selection background        | 4.5      |
+| Bars and marks of Warn, Error and Fatal in the charts       | Table background            | 3.0      |
 
 ## Preferences
 

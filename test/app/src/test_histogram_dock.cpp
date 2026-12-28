@@ -32,8 +32,11 @@
 #include <QAbstractProxyModel>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QColor>
 #include <QContextMenuEvent>
+#include <QImage>
 #include <QKeyEvent>
+#include <QList>
 #include <QMenu>
 #include <QModelIndex>
 #include <QMouseEvent>
@@ -46,6 +49,7 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
@@ -371,11 +375,9 @@ private slots:
         StreamJsonInto(model, fixture);
         WaitForBucketsChanged(hm);
 
-        // No hover dispatched -> idle mode. Plot summary starts with
-        // `bucket:` and lists the row count.
+        // No hover dispatched -> idle mode.
         const QString details = widget.DetailsText();
-        QVERIFY2(details.startsWith(QStringLiteral("bucket:")), qPrintable(details));
-        QVERIFY2(details.contains(QStringLiteral("rows:")), qPrintable(details));
+        QVERIFY2(details.startsWith(QStringLiteral("30 rows, 1 s per bar")), qPrintable(details));
     }
 
     /// Hover: pointing at a populated bar switches the details strip
@@ -408,9 +410,7 @@ private slots:
                 details.contains(QStringLiteral("Error:")) || details.contains(QStringLiteral("Debug:")),
             qPrintable(details)
         );
-        QVERIFY2(
-            !details.startsWith(QStringLiteral("bucket:")), "hover format must not fall back to the plot-summary prefix"
-        );
+        QVERIFY2(!details.contains(QStringLiteral("per bar")), "hover format must not fall back to the plot summary");
 
         // A follow-up move inside the same bar keeps its text.
         const QPoint nudge(centre.x() + 1, centre.y());
@@ -438,11 +438,11 @@ private slots:
         const QPoint centre(widget.width() / 2, widget.height() / 2);
         QMouseEvent hover(QEvent::MouseMove, centre, widget.mapToGlobal(centre), Qt::NoButton, Qt::NoButton, {});
         QApplication::sendEvent(&widget, &hover);
-        QVERIFY(!widget.DetailsText().startsWith(QStringLiteral("bucket:")));
+        QVERIFY(!widget.DetailsText().contains(QStringLiteral("per bar")));
 
         QEvent leave(QEvent::Leave);
         QApplication::sendEvent(&widget, &leave);
-        QVERIFY2(widget.DetailsText().startsWith(QStringLiteral("bucket:")), qPrintable(widget.DetailsText()));
+        QVERIFY2(widget.DetailsText().contains(QStringLiteral("per bar")), qPrintable(widget.DetailsText()));
     }
 
     /// A click on the widget with populated data emits
@@ -574,6 +574,54 @@ private slots:
         QKeyEvent z(QEvent::KeyPress, Qt::Key_Z, Qt::NoModifier);
         QApplication::sendEvent(&widget, &z);
         QVERIFY(hm.Index().BucketSize() < coarser);
+    }
+
+    /** One error in a bar of thousands would be far less than a pixel high. */
+    static void TestOneErrorIsVisibleAmongManyRows()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("one_error.jsonl"));
+        {
+            constexpr int ROWS = 5000;
+            std::ofstream stream(path.toStdString(), std::ios::binary);
+            for (int row = 0; row < ROWS; ++row)
+            {
+                const QString level = row == ROWS / 2 ? QStringLiteral("error") : QStringLiteral("info");
+                stream << QStringLiteral(R"({"time": "2026-01-01T00:00:0%1", "level": "%2"})")
+                              .arg((row * 4) / ROWS)
+                              .arg(level)
+                              .toStdString()
+                       << '\n';
+            }
+        }
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Dark"));
+        LogModel model;
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        StreamJsonPathInto(model, path);
+        WaitForBucketsChanged(hm);
+        HistogramWidget widget(&hm, &theme);
+        widget.resize(400, 200);
+
+        const QImage image = widget.grab().toImage();
+        const QColor error = theme.ChartColorFor(loglib::LogLevel::Error);
+        QList<int> heights;
+        for (int x = 0; x < image.width(); ++x)
+        {
+            int height = 0;
+            for (int y = 0; y < image.height(); ++y)
+            {
+                height += image.pixelColor(x, y) == error ? 1 : 0;
+            }
+            if (height > 0)
+            {
+                heights << height;
+            }
+        }
+        // The bar is a quarter of the width, without its outline.
+        QVERIFY2(heights.size() > 80 && heights.size() <= 100, qPrintable(QString::number(heights.size())));
+        QVERIFY(std::ranges::min(heights) >= 2);
+        QVERIFY(std::ranges::max(heights) <= 3);
     }
 
     static void TestDockPassesOnTheSignalsOfItsWidget()

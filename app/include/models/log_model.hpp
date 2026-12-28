@@ -60,6 +60,14 @@ enum LogModelItemDataRole
      * The filters do not use it. They read the LogTable.
      */
     EnumValueRole,
+    /** @brief The color of the anchor of a row as a QBrush, or an invalid variant if it has none. */
+    AnchorBrushRole,
+    /**
+     * @brief The funnel of a filtered column as a QIcon, if its header already shows the icon of the level column.
+     *
+     * Only headers answer this role. In every other header the funnel is the icon for Qt::DecorationRole.
+     */
+    HeaderFunnelRole,
 };
 
 /** @brief How a parse ended. Reported by LogModel::streamingFinished. */
@@ -451,6 +459,9 @@ private:
      * The watcher reports the end of the worker before the last batches have reached the GUI thread, so it cannot
      * answer this.
      */
+    /** @brief The columns that were last announced as number columns. */
+    std::vector<bool> mNumberColumns;
+
     bool mStreamingActive = false;
 
     mutable std::vector<loglib::ParseError> mStreamingErrors;
@@ -475,6 +486,8 @@ private:
     void AppendStreamingErrors(std::vector<loglib::ParseError> &errors);
 
     /** @brief Announces what an append or a type change did to the columns, in order. */
+    /** @brief Announces the columns that became a number column or stopped being one, because their text moves. */
+    void AnnounceAlignment();
     void EmitColumnEvents(const std::vector<loglib::ColumnEvent> &events);
 
     /** @brief Moves columns the way the library asks for. */

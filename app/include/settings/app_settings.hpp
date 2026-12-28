@@ -117,6 +117,10 @@ public:
     [[nodiscard]] OverviewRailWidthMode OverviewRailWidth() const;
     void SetOverviewRailWidth(OverviewRailWidthMode width);
 
+    /** @brief Whether the histogram leaves out the rows that the filter hides. */
+    [[nodiscard]] bool HistogramCountsOnlyShownRows() const;
+    void SetHistogramCountsOnlyShownRows(bool onlyShown);
+
     /** @brief Whether opening a log also loads its rotated files. */
     [[nodiscard]] bool AutoDetectRotatedHistory() const;
     void SetAutoDetectRotatedHistory(bool detect);
@@ -148,5 +152,6 @@ signals:
     void tableZoomChanged(int percent);
     void showOverviewRailChanged(bool show);
     void overviewRailWidthChanged(OverviewRailWidthMode width);
+    void histogramCountsOnlyShownRowsChanged(bool onlyShown);
     void autoDetectRotatedHistoryChanged(bool detect);
 };
