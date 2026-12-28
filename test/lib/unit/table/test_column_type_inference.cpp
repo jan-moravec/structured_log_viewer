@@ -16,6 +16,7 @@
 #include <catch2/catch_all.hpp>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string>
 #include <utility>
@@ -255,6 +256,70 @@ TEST_CASE("A column whose first values are too long for an enumeration is decide
     REQUIRE(table.ColumnCount() == 1);
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
     CHECK_FALSE(table.IsAwaitingDetection(0));
+}
+
+namespace
+{
+
+/**
+ * Rows of a file with one column that repeats three values. The row in the middle has a value that is too long for an
+ * enumeration, which is few enough to be tolerated while rows arrive.
+ */
+RowBatch MakeBatchWithALongValue(
+    const std::string &key, const std::array<std::string, 3> &values, KeyIndex &keys, LineSource &source
+)
+{
+    constexpr size_t ROWS = 400;
+    RowBatch batch;
+    batch.firstLineNumber = 1;
+    batch.newKeys.push_back(key);
+    for (size_t row = 0; row < ROWS; ++row)
+    {
+        const std::string text = row == ROWS / 2 ? std::string(MAX_ENUM_CANDIDATE_LEN + 1, 'x') : values.at(row % 3);
+        batch.lines.push_back(MakeLine({{key, LogValue{text}}}, keys, source));
+    }
+    return batch;
+}
+
+} // namespace
+
+TEST_CASE("A detected enumeration with a value over the length limit ends as String", "[column_type_inference]")
+{
+    auto source = MemorySource("");
+    FileLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    AppendFixtureBatch(
+        table, MakeBatchWithALongValue("message", {"started", "stopped", "failed"}, table.Keys(), sourceRef)
+    );
+    REQUIRE(table.ColumnCount() == 1);
+    // The type does not change while rows can still arrive.
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+
+    FinalizeFixture(table);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::String);
+    CHECK(table.FormattedValueAt(0, 0) == "started");
+    CHECK(table.FormattedValueAt(200, 0) == std::string(MAX_ENUM_CANDIDATE_LEN + 1, 'x'));
+
+    // Detecting the finished column again gives the same answer.
+    CHECK(table.SetColumnType(0, ColumnType::Any, true) == ColumnType::String);
+    // The user can still choose the type.
+    table.SetColumnType(0, ColumnType::Enumeration, false);
+    FinalizeFixture(table);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+}
+
+TEST_CASE("A level column keeps its type when a few values are too long", "[column_type_inference]")
+{
+    auto source = MemorySource("");
+    FileLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    AppendFixtureBatch(table, MakeBatchWithALongValue("level", {"info", "warn", "error"}, table.Keys(), sourceRef));
+    FinalizeFixture(table);
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
+    CHECK(table.SetColumnType(0, ColumnType::Any, true) == ColumnType::Level);
 }
 
 TEST_CASE("LogTable::IsAwaitingDetection follows what detection has settled", "[column_type_inference]")

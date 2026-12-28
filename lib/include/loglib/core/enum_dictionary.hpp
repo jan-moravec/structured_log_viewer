@@ -45,7 +45,7 @@ inline constexpr uint16_t DEFAULT_ENUM_VALUE_CAP = 64;
 
 /**
  * @brief Longest value, in bytes, that still looks like an enumeration value. Longer values count against the column's
- * health.
+ * health and are not encoded.
  */
 inline constexpr uint32_t MAX_ENUM_CANDIDATE_LEN = 64;
 

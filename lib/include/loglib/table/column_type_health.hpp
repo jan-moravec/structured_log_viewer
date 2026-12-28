@@ -35,7 +35,8 @@ struct ColumnTypeHealth
      *
      * Type::Any accepts every present value. For Enumeration and Level columns only encoded values fit, so a value
      * that is still plain text counts as present but not matching. That is how a column the user set to an enumeration
-     * shows values that were over the dictionary cap.
+     * shows values that were too long or over the dictionary cap. Detection accepts a few of them, so for a column with
+     * autoDetect on they are no reason to warn.
      */
     size_t matchingSlots = 0;
 

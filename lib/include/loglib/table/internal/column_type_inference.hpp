@@ -49,7 +49,8 @@ inline constexpr size_t ENUM_PROMOTION_MIN_ROWS = 2;
 
 /**
  * @brief Share of the values that may be wrong before a column loses its type: values that are too long or of the wrong
- * type in an enumeration column, and values that name no level in a Level column.
+ * type in an enumeration column, and values that name no level in a Level column. At the end of a parse a detected
+ * enumeration may have no value that is too long.
  */
 inline constexpr double ENUM_HEALTH_TOLERANCE_RATIO = 0.01;
 
@@ -251,6 +252,9 @@ public:
     /**
      * @brief Finishes detection at the end of a parse or stream. Repeating it changes nothing.
      *
+     * A detected enumeration with even one value that is too long becomes a String column. While rows arrive a few such
+     * values are tolerated, so that the type does not change back and forth.
+     *
      * Changes does not list promotions, so compare the column types before and after to learn which columns changed.
      */
     [[nodiscard]] Changes Finish(LogData &data, ColumnLayout &layout);
@@ -321,6 +325,15 @@ private:
      * the dictionary.
      */
     void DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, size_t columnIndex);
+
+    /**
+     * @brief True if the column is an enumeration, but not a Level column, and has a value that is too long for one.
+     *
+     * Values that long are text and not categories. A filter that lists the values of the column would miss them.
+     */
+    [[nodiscard]] bool HasLongEnumerationValues(
+        const LogData &data, const ColumnLayout &layout, size_t columnIndex
+    ) const;
 
     /**
      * @brief Makes an encoded column with a level key a Level column or an enumeration, whichever HoldsLevels says.

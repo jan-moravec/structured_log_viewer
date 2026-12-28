@@ -565,6 +565,19 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
     return TakeChanges();
 }
 
+bool ColumnTypeInference::HasLongEnumerationValues(
+    const LogData &data, const ColumnLayout &layout, size_t columnIndex
+) const
+{
+    const Column &column = layout.Columns()[columnIndex];
+    if (column.type != ColumnType::Enumeration)
+    {
+        return false;
+    }
+    const auto health = mColumnHealth.find(CanonicalKeyOf(data.Keys(), column));
+    return health != mColumnHealth.end() && health->second.longValueSlots > 0;
+}
+
 void ColumnTypeInference::Redetect(
     LogData &data, ColumnLayout &layout, const ColumnKeyIds &columnKeyIds, size_t columnIndex
 )
@@ -627,6 +640,10 @@ void ColumnTypeInference::Redetect(
     )
     {
         PromoteColumnToEnum(data, layout, columnIndex);
+        if (HasLongEnumerationValues(data, layout, columnIndex))
+        {
+            DemoteColumnFromEnum(data, layout, columnIndex);
+        }
     }
     else if (evidence.seen.empty() && evidence.presenceCount > 0)
     {
@@ -714,7 +731,8 @@ ColumnTypeInference::Changes ColumnTypeInference::Finish(LogData &data, ColumnLa
             {
                 continue;
             }
-            if (health.ShouldDemote(ENUM_HEALTH_TOLERANCE_RATIO, /*minSamples=*/1U))
+            if (health.ShouldDemote(ENUM_HEALTH_TOLERANCE_RATIO, /*minSamples=*/1U) ||
+                HasLongEnumerationValues(data, layout, columnIndex))
             {
                 DemoteColumnFromEnum(data, layout, columnIndex);
                 continue;
