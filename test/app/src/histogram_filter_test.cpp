@@ -286,7 +286,7 @@ private slots:
         mTab->session.Loader()->OpenLiveTail(mTab->PathOf(QStringLiteral("empty.jsonl")));
         QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("Reading rows\u2026"));
 
-        QVERIFY(mTab->Append(QStringLiteral("empty.jsonl"), "{\"n\":1,\"level\":\"info\"}\n"));
+        QVERIFY(mTab->Append(QStringLiteral("empty.jsonl"), "{\"n\":99,\"level\":\"info\"}\n"));
         QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("This log has no time column."));
 
         QVERIFY(mTab->Append(QStringLiteral("empty.jsonl"), Rows(0, ROWS)));
@@ -303,6 +303,11 @@ private slots:
         showNumber(-1);
         QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("No rows match the filter."));
         QVERIFY(mWidget->DetailsText().startsWith(QStringLiteral("0 of 61 rows, ")));
+        // The first row, which has no time.
+        showNumber(99);
+        QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("None of these rows has a time."));
+        showNumber(-1);
+        QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("No rows match the filter."));
         // The axis is still there, so a drag works.
         Drag(10, 14);
         QTRY_COMPARE(mTab->session.SimpleLeaves().size(), std::size_t{2});

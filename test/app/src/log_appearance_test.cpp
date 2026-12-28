@@ -23,6 +23,7 @@
 #include <QPalette>
 #include <QPoint>
 #include <QRect>
+#include <QRectF>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStyleOptionHeader>
@@ -331,6 +332,32 @@ private slots:
         TestSettings().SetShowLevelIcons(false);
         QVERIFY(!Header("level", HeaderFunnelRole).isValid());
         QVERIFY(Header("level", Qt::DecorationRole).isValid());
+    }
+
+    void TestTheFunnelIsDrawnAtTheEndOfTheLevelHeader()
+    {
+        const int column = Column("level");
+        LogHeaderView header(Qt::Horizontal);
+        header.setModel(Model());
+        std::vector<QStringList> titles(static_cast<std::size_t>(Model()->columnCount()));
+        titles[static_cast<std::size_t>(column)] = {QStringLiteral("a filter")};
+        Model()->SetColumnFilterDetails(titles);
+        header.resizeSection(column, header.sectionSizeHint(column) + 20);
+        header.resize(header.length(), header.sizeHint().height());
+        const QImage filtered = header.grab().toImage();
+        Model()->SetColumnFilterDetails({});
+        const QImage usual = header.grab().toImage();
+        QCOMPARE(filtered.size(), usual.size());
+
+        const int left = header.sectionViewportPosition(column);
+        const int width = header.sectionSize(column);
+        const int half = width / 2;
+        const auto part = [&](const QImage &image, int from, int length) {
+            const qreal ratio = image.devicePixelRatio();
+            return image.copy(QRectF(from * ratio, 0, length * ratio, image.height()).toRect());
+        };
+        QCOMPARE(part(filtered, left, half), part(usual, left, half));
+        QVERIFY(part(filtered, left + half, width - half) != part(usual, left + half, width - half));
     }
 
     void TestANarrowHeaderKeepsItsIcon()
