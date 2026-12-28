@@ -375,11 +375,9 @@ private slots:
         StreamJsonInto(model, fixture);
         WaitForBucketsChanged(hm);
 
-        // No hover dispatched -> idle mode. Plot summary starts with
-        // `bucket:` and lists the row count.
+        // No hover dispatched -> idle mode.
         const QString details = widget.DetailsText();
-        QVERIFY2(details.startsWith(QStringLiteral("bucket:")), qPrintable(details));
-        QVERIFY2(details.contains(QStringLiteral("rows:")), qPrintable(details));
+        QVERIFY2(details.startsWith(QStringLiteral("30 rows, 1 s per bar")), qPrintable(details));
     }
 
     /// Hover: pointing at a populated bar switches the details strip
@@ -412,9 +410,7 @@ private slots:
                 details.contains(QStringLiteral("Error:")) || details.contains(QStringLiteral("Debug:")),
             qPrintable(details)
         );
-        QVERIFY2(
-            !details.startsWith(QStringLiteral("bucket:")), "hover format must not fall back to the plot-summary prefix"
-        );
+        QVERIFY2(!details.contains(QStringLiteral("per bar")), "hover format must not fall back to the plot summary");
 
         // A follow-up move inside the same bar keeps its text.
         const QPoint nudge(centre.x() + 1, centre.y());
@@ -442,11 +438,11 @@ private slots:
         const QPoint centre(widget.width() / 2, widget.height() / 2);
         QMouseEvent hover(QEvent::MouseMove, centre, widget.mapToGlobal(centre), Qt::NoButton, Qt::NoButton, {});
         QApplication::sendEvent(&widget, &hover);
-        QVERIFY(!widget.DetailsText().startsWith(QStringLiteral("bucket:")));
+        QVERIFY(!widget.DetailsText().contains(QStringLiteral("per bar")));
 
         QEvent leave(QEvent::Leave);
         QApplication::sendEvent(&widget, &leave);
-        QVERIFY2(widget.DetailsText().startsWith(QStringLiteral("bucket:")), qPrintable(widget.DetailsText()));
+        QVERIFY2(widget.DetailsText().contains(QStringLiteral("per bar")), qPrintable(widget.DetailsText()));
     }
 
     /// A click on the widget with populated data emits

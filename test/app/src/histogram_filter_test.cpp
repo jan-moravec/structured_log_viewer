@@ -7,6 +7,8 @@
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_loader.hpp"
+#include "settings/app_settings.hpp"
 #include "support/time_zones.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
@@ -22,7 +24,9 @@
 #include <QAbstractItemModel>
 #include <QAbstractProxyModel>
 #include <QAction>
+#include <QApplication>
 #include <QByteArray>
+#include <QContextMenuEvent>
 #include <QMainWindow>
 #include <QMenu>
 #include <QModelIndex>
@@ -68,7 +72,7 @@ private:
     static constexpr int ROWS = 60;
 
     /** Shows the docks of a window for the tab, with the histogram open. */
-    void ShowHistogram()
+    void ShowDocks()
     {
         mFiltersMenu.emplace();
         mWindow.emplace();
@@ -82,6 +86,11 @@ private:
         QVERIFY(QTest::qWaitForWindowExposed(&*mWindow));
         mModel = mWindow->findChild<HistogramDock *>()->Model();
         mWidget = mWindow->findChild<HistogramWidget *>();
+    }
+
+    void ShowHistogram()
+    {
+        ShowDocks();
         QTRY_VERIFY(!mModel->Index().Empty());
     }
 
@@ -202,6 +211,103 @@ private slots:
         mTab->session.ClearFilters();
         QTRY_COMPARE(ShownRows(), ROWS);
         QCOMPARE(SumOfBars(), std::uint64_t{ROWS});
+    }
+
+    void TestTheMenuSwitchesToAllRows()
+    {
+        QVERIFY(mTab->Open(Rows(0, ROWS)));
+        ShowHistogram();
+        ShowOnlyErrors();
+        QTRY_COMPARE(ShownRows(), ROWS / 4);
+        QVERIFY(mWidget->DetailsText().startsWith(QStringLiteral("15 of 60 rows, 1 s per bar")));
+        const auto toggle = [this] {
+            QContextMenuEvent request(QContextMenuEvent::Mouse, PlaceOf(1), mWidget->mapToGlobal(PlaceOf(1)));
+            QApplication::sendEvent(mWidget, &request);
+            auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            auto *const entry = menu != nullptr
+                                    ? menu->findChild<QAction *>(QStringLiteral("actionHistogramCountOnlyShownRows"))
+                                    : nullptr;
+            if (entry != nullptr)
+            {
+                entry->trigger();
+                menu->close();
+            }
+            return entry != nullptr;
+        };
+        QVERIFY(TestSettings().HistogramCountsOnlyShownRows());
+        QVERIFY(toggle());
+        QVERIFY(!TestSettings().HistogramCountsOnlyShownRows());
+        QCOMPARE(SumOfBars(), std::uint64_t{ROWS});
+        QVERIFY(mWidget->DetailsText().startsWith(QStringLiteral("60 rows, 1 s per bar")));
+        // The table still shows only errors, so a click goes to one of them.
+        mModel->SetBucketSize(loglib::HistogramBucketSize::TenSeconds);
+        QTest::mouseClick(mWidget, Qt::LeftButton, {}, PlaceOf(1));
+        QCOMPARE(CurrentLogRow(), 13);
+
+        // Every window follows the setting.
+        QVERIFY(toggle());
+        QVERIFY(TestSettings().HistogramCountsOnlyShownRows());
+        TestSettings().SetHistogramCountsOnlyShownRows(false);
+        QVERIFY(!mModel->CountsOnlyShownRows());
+        TestSettings().SetHistogramCountsOnlyShownRows(true);
+        QVERIFY(mModel->CountsOnlyShownRows());
+    }
+
+    void TestTheCaptionSaysWhatIsCounted()
+    {
+        QVERIFY(mTab->Open(Rows(0, ROWS) + "{\"level\":\"error\",\"n\":60}\n{\"level\":\"info\",\"n\":61}\n"));
+        ShowHistogram();
+        QVERIFY2(
+            mWidget->DetailsText().startsWith(QStringLiteral("62 rows, 2 without a time, 1 s per bar")),
+            qPrintable(mWidget->DetailsText())
+        );
+        ShowOnlyErrors();
+        QTRY_COMPARE(ShownRows(), (ROWS / 4) + 1);
+        QVERIFY2(
+            mWidget->DetailsText().startsWith(QStringLiteral("16 of 62 rows, 1 without a time, 1 s per bar")),
+            qPrintable(mWidget->DetailsText())
+        );
+
+        // Two buckets share a bar when there is no room for all of them.
+        HistogramWidget narrow(mModel, nullptr);
+        narrow.resize(narrow.width() - narrow.PlotRect().width() + (ROWS / 2), 100);
+        QVERIFY2(narrow.DetailsText().contains(QStringLiteral(", 2 s per bar")), qPrintable(narrow.DetailsText()));
+    }
+
+    void TestHistogramExplainsWhyItIsEmpty()
+    {
+        QCOMPARE(HistogramWidget(nullptr, nullptr).EmptyText(), QStringLiteral("Open a log to see its histogram."));
+        ShowDocks();
+        QCOMPARE(mWidget->EmptyText(), QStringLiteral("Open a log to see its histogram."));
+        QVERIFY(mWidget->DetailsText().isEmpty());
+
+        // A live tail that has no rows yet.
+        QVERIFY(mTab->Append(QStringLiteral("empty.jsonl"), {}));
+        mTab->session.Loader()->OpenLiveTail(mTab->PathOf(QStringLiteral("empty.jsonl")));
+        QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("Reading rows\u2026"));
+
+        QVERIFY(mTab->Append(QStringLiteral("empty.jsonl"), "{\"n\":1,\"level\":\"info\"}\n"));
+        QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("This log has no time column."));
+
+        QVERIFY(mTab->Append(QStringLiteral("empty.jsonl"), Rows(0, ROWS)));
+        QTRY_COMPARE(mTab->Model()->rowCount(), ROWS + 1);
+        QTRY_VERIFY(mWidget->EmptyText().isEmpty());
+        const auto showNumber = [this](double number) {
+            SetFilter(
+                &mTab->session,
+                QStringLiteral("n"),
+                Column(QStringLiteral("n")),
+                loglib::NumberCondition{.min = number, .max = number}
+            );
+        };
+        showNumber(-1);
+        QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("No rows match the filter."));
+        QVERIFY(mWidget->DetailsText().startsWith(QStringLiteral("0 of 61 rows, ")));
+        // The axis is still there, so a drag works.
+        Drag(10, 14);
+        QTRY_COMPARE(mTab->session.SimpleLeaves().size(), std::size_t{2});
+        mTab->session.ClearFilters();
+        QTRY_VERIFY(mWidget->EmptyText().isEmpty());
     }
 
     void TestHistogramAxisStaysWhenTheFilterChanges()

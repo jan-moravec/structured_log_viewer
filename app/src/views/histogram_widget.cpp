@@ -22,6 +22,7 @@
 #include <QPalette>
 #include <QRect>
 #include <QString>
+#include <QStringList>
 #include <QWheelEvent>
 #include <Qt>
 
@@ -144,6 +145,30 @@ QString BucketSizeLabelQt(loglib::HistogramBucketSize size)
     return QString::fromLatin1(label.data(), static_cast<qsizetype>(label.size()));
 }
 
+/** Returns how much time a bar covers, such as "10 s". Several buckets can share a bar, which gives "1 h 30 min". */
+QString BarWidthLabel(loglib::HistogramBucketSize size, std::size_t bucketsPerBar)
+{
+    if (bucketsPerBar <= 1)
+    {
+        return BucketSizeLabelQt(size);
+    }
+    const auto width = std::chrono::floor<std::chrono::seconds>(loglib::HistogramBucketWidth(size)) *
+                       static_cast<int64_t>(bucketsPerBar);
+    const std::chrono::hh_mm_ss time(width % std::chrono::days(1));
+    QStringList parts;
+    const auto add = [&parts](int64_t count, const char *unit) {
+        if (count > 0)
+        {
+            parts << QStringLiteral("%1 %2").arg(count).arg(QLatin1String(unit));
+        }
+    };
+    add(std::chrono::floor<std::chrono::days>(width).count(), "d");
+    add(time.hours().count(), "h");
+    add(time.minutes().count(), "min");
+    add(time.seconds().count(), "s");
+    return parts.join(QLatin1Char(' '));
+}
+
 QString CanonicalLevelNameQt(loglib::LogLevel level)
 {
     const auto name = loglib::CanonicalLevelName(level);
@@ -249,6 +274,7 @@ HistogramWidget::HistogramWidget(HistogramModel *model, ThemeControl *theme, QWi
             mLastHoverBucket = -1;
             update();
         });
+        connect(mModel, &HistogramModel::countsOnlyShownRowsChanged, this, [this] { update(); });
         connect(mModel, &HistogramModel::timeColumnAvailabilityChanged, this, [this](bool /*hasTime*/) {
             mLastHoverBucket = -1;
             update();
@@ -353,22 +379,59 @@ QString HistogramWidget::DetailsText() const
         }
     }
 
-    // Idle branch: plot summary. Also shown when the index is empty
-    // so the strip explains what the bar area represents.
-    const QString bucketLabel = BucketSizeLabelQt(idx.BucketSize());
-    QString rangePart;
-    if (!idx.Empty())
+    if (idx.Empty())
     {
-        const auto first = idx.BucketStart(0);
-        const auto last = idx.BucketEnd(idx.Buckets().size() - 1);
-        rangePart = QStringLiteral("  %1 \u2013 %2")
-                        .arg(FormatLocalTimestampForZoom(first, idx.BucketSize(), timeZone))
-                        .arg(FormatLocalTimestampForZoom(last, idx.BucketSize(), timeZone));
+        return {};
     }
-    return QStringLiteral("bucket: %1  \u00b7  rows: %2%3")
-        .arg(bucketLabel)
-        .arg(locale.toString(static_cast<qulonglong>(idx.TotalRowCount())))
-        .arg(rangePart);
+    return QStringLiteral("%1  \u00b7  %2 \u2013 %3")
+        .arg(
+            CountText(),
+            FormatLocalTimestampForZoom(idx.BucketStart(0), idx.BucketSize(), timeZone),
+            FormatLocalTimestampForZoom(idx.BucketEnd(idx.Buckets().size() - 1), idx.BucketSize(), timeZone)
+        );
+}
+
+QString HistogramWidget::CountText() const
+{
+    const QLocale locale = QLocale::system();
+    const int counted = mModel->CountedRows();
+    const int all = mModel->LogRows();
+    QStringList parts;
+    if (counted != all)
+    {
+        parts << tr("%1 of %2 rows").arg(locale.toString(counted), locale.toString(all));
+    }
+    else
+    {
+        parts << (all == 1 ? tr("1 row") : tr("%1 rows").arg(locale.toString(all)));
+    }
+    if (const int withoutTime = mModel->CountedRowsWithoutTime(); withoutTime > 0)
+    {
+        parts << tr("%1 without a time").arg(locale.toString(withoutTime));
+    }
+    const VisualLayout layout = ComputeVisualLayout(mModel->Index().Buckets().size(), PlotRect().width());
+    parts << tr("%1 per bar").arg(BarWidthLabel(mModel->Index().BucketSize(), layout.stride));
+    return parts.join(QStringLiteral(", "));
+}
+
+QString HistogramWidget::EmptyText() const
+{
+    switch (mModel != nullptr ? mModel->CurrentContent() : HistogramModel::Content::NoLog)
+    {
+    case HistogramModel::Content::Bars:
+        break;
+    case HistogramModel::Content::NoLog:
+        return tr("Open a log to see its histogram.");
+    case HistogramModel::Content::ReadingRows:
+        return tr("Reading rows\u2026");
+    case HistogramModel::Content::NoTimeColumn:
+        return tr("This log has no time column.");
+    case HistogramModel::Content::NoShownRows:
+        return tr("No rows match the filter.");
+    case HistogramModel::Content::NoTimes:
+        return tr("None of these rows has a time.");
+    }
+    return {};
 }
 
 void HistogramWidget::PaintAnchorTickStrip(QPainter &painter)
@@ -473,27 +536,14 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
         painter.restore();
     }
 
-    // Empty-state placeholder: no model, no time column, empty
-    // index, or degenerate plot rect.
-    const bool empty = mModel == nullptr || !mModel->HasTimeColumn() || mModel->Index().Empty() ||
-                       plotRect.height() <= 0 || plotRect.width() <= 0;
-    if (empty)
+    if (plotRect.height() <= 0 || plotRect.width() <= 0)
+    {
+        return;
+    }
+    if (const QString reason = EmptyText(); !reason.isEmpty())
     {
         painter.setPen(palette().color(QPalette::PlaceholderText));
-        QString message;
-        if (mModel == nullptr)
-        {
-            message = tr("Histogram unavailable.");
-        }
-        else if (!mModel->HasTimeColumn())
-        {
-            message = tr("This log has no time column \u2014 histogram unavailable.");
-        }
-        else
-        {
-            message = tr("No rows to bucket yet.");
-        }
-        painter.drawText(plotRect, Qt::AlignCenter, message);
+        painter.drawText(plotRect, Qt::AlignCenter | Qt::TextWordWrap, reason);
         return;
     }
 
@@ -904,6 +954,17 @@ void HistogramWidget::contextMenuEvent(QContextMenuEvent *event)
         menu->addAction(tr("Show Only This Time Range"), this, [this, begin, end] { SelectTimeOf(begin, end); });
     show->setEnabled(begin < end);
     menu->addSeparator();
+
+    QAction *const onlyShown = menu->addAction(tr("Count Only Shown Rows"));
+    onlyShown->setObjectName(QStringLiteral("actionHistogramCountOnlyShownRows"));
+    onlyShown->setCheckable(true);
+    onlyShown->setChecked(mModel != nullptr && mModel->CountsOnlyShownRows());
+    onlyShown->setEnabled(mModel != nullptr);
+    onlyShown->setToolTip(tr("Leave out the rows that the filter hides."));
+    if (mModel != nullptr)
+    {
+        connect(onlyShown, &QAction::toggled, mModel, &HistogramModel::SetCountsOnlyShownRows);
+    }
 
     QMenu *const sizes = menu->addMenu(tr("Bucket Size"));
     // In the order of the enumeration.

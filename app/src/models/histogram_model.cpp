@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
@@ -60,6 +61,8 @@ void HistogramModel::InstallSourceSubscriptions()
         mSourceConnections +=
             connect(mLogModel, &QAbstractItemModel::rowsRemoved, this, &HistogramModel::OnRowsRemoved);
         mSourceConnections += connect(mLogModel, &QAbstractItemModel::modelReset, this, &HistogramModel::OnModelReset);
+        // A log can end without a single row, and then nothing else tells that no more rows come.
+        mSourceConnections += connect(mLogModel, &LogModel::streamingFinished, this, &HistogramModel::ScheduleEmit);
         // A batch can move the time or the level column to its usual place, and rowsInserted does not tell.
         mSourceConnections += connect(
             mLogModel,
@@ -198,7 +201,7 @@ void HistogramModel::ResetBucketSizeToAuto()
 
 std::span<const loglib::LevelBucket> HistogramModel::Bars() const
 {
-    if (!HidesRows() || mIndex.Empty())
+    if (!LeavesOutRows() || mIndex.Empty())
     {
         return mIndex.Buckets();
     }
@@ -235,6 +238,58 @@ void HistogramModel::CountShownRows() const
         mIndex,
         mShown.buckets
     );
+    mShown.total = 0;
+    for (const loglib::LevelBucket &bucket : mShown.buckets)
+    {
+        mShown.total += bucket.Total();
+    }
+}
+
+void HistogramModel::SetCountsOnlyShownRows(bool onlyShown)
+{
+    if (onlyShown == mCountsOnlyShownRows)
+    {
+        return;
+    }
+    mCountsOnlyShownRows = onlyShown;
+    emit countsOnlyShownRowsChanged(onlyShown);
+    ScheduleEmit();
+}
+
+int HistogramModel::LogRows() const
+{
+    return mLogModel != nullptr ? mLogModel->rowCount() : 0;
+}
+
+int HistogramModel::CountedRows() const
+{
+    return LeavesOutRows() ? mFilter->rowCount() : LogRows();
+}
+
+int HistogramModel::CountedRowsWithoutTime() const
+{
+    if (Bars().empty())
+    {
+        return CountedRows();
+    }
+    return CountedRows() - static_cast<int>(LeavesOutRows() ? mShown.total : mIndex.TotalRowCount());
+}
+
+HistogramModel::Content HistogramModel::CurrentContent() const
+{
+    if (LogRows() == 0)
+    {
+        return mLogModel != nullptr && mLogModel->IsStreamingActive() ? Content::ReadingRows : Content::NoLog;
+    }
+    if (!HasTimeColumn())
+    {
+        return Content::NoTimeColumn;
+    }
+    if (CountedRows() == 0)
+    {
+        return Content::NoShownRows;
+    }
+    return CountedRowsWithoutTime() < CountedRows() ? Content::Bars : Content::NoTimes;
 }
 
 bool HistogramModel::HidesRows() const
@@ -265,7 +320,7 @@ void HistogramModel::OnShownRowsChanged()
 void HistogramModel::OnShownRowsInserted(const QModelIndex &parent, int first, int last)
 {
     (void)parent;
-    const auto count = static_cast<std::size_t>(last - first + 1);
+    const auto count = static_cast<std::size_t>(last - first) + 1;
     // While every row is shown, the counts of the axis are used and these here are not kept up to date.
     if (mShown.isStale || !HidesRows() || mShown.newRows.size() + count > MAX_NEW_ROWS)
     {
@@ -455,6 +510,8 @@ void HistogramModel::OnRowsInserted(const QModelIndex &parent, int first, int la
 
     if (mTimeColumnIndex < 0)
     {
+        // There are no bars, but the reason for that can be another one now.
+        ScheduleEmit();
         return;
     }
     AppendRange(first, last);

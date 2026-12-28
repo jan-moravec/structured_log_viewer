@@ -38,8 +38,11 @@ public:
 
     /// Text of the details strip: the hovered column with its time
     /// range and level counts, or a summary of the plot when nothing
-    /// is hovered.
+    /// is hovered. Empty without a time axis.
     [[nodiscard]] QString DetailsText() const;
+
+    /** @brief Why there are no bars. Empty if there are some. */
+    [[nodiscard]] QString EmptyText() const;
 
     /// Widget-coord rect where bars are painted. Excludes the outer
     /// padding and the details strip along the bottom. The anchor
@@ -78,6 +81,9 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
+    /** @brief Says how many rows are counted and how much time a bar covers. */
+    [[nodiscard]] QString CountText() const;
+
     /** @brief Asks to show only the rows in a range of buckets. The end is not part of it. */
     void SelectTimeOf(std::size_t firstBucket, std::size_t endBucket);
 

@@ -109,7 +109,7 @@ private:
     void CreateParseErrors();
     void CreateRecordDetails(FilterController *filters);
     void CreateAnchors();
-    void CreateHistogram(FilterController *filters);
+    void CreateHistogram(FilterController *filters, AppSettings &settings);
     void CreateOverviewRailToggle(AppSettings &settings);
 
     /** @brief Selects a row in the table, given by its position in the model. */

@@ -67,6 +67,11 @@ public:
         return file.open(QIODevice::Append) && file.write(lines) == lines.size();
     }
 
+    [[nodiscard]] QString PathOf(const QString &name) const
+    {
+        return mDir.filePath(name);
+    }
+
     [[nodiscard]] LogModel *Model() const
     {
         return session.Model();

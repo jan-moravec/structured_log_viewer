@@ -24,6 +24,7 @@
 
 #include <bitset>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
@@ -62,6 +63,34 @@ public:
      * span is valid until the log or the filter changes.
      */
     [[nodiscard]] std::span<const loglib::LevelBucket> Bars() const;
+
+    /** @brief Whether Bars leaves out the rows that the filter hides, which is so from the start. */
+    [[nodiscard]] bool CountsOnlyShownRows() const noexcept
+    {
+        return mCountsOnlyShownRows;
+    }
+    void SetCountsOnlyShownRows(bool onlyShown);
+
+    /** @brief How many rows the bars stand for. It includes the rows without a time, which are in no bar. */
+    [[nodiscard]] int CountedRows() const;
+
+    /** @brief How many of the counted rows have no time. */
+    [[nodiscard]] int CountedRowsWithoutTime() const;
+
+    /** @brief How many rows the log has. */
+    [[nodiscard]] int LogRows() const;
+
+    /** @brief What there is to draw: bars, or the reason why there are none. */
+    enum class Content
+    {
+        Bars,
+        NoLog,
+        ReadingRows,
+        NoTimeColumn,
+        NoShownRows,
+        NoTimes,
+    };
+    [[nodiscard]] Content CurrentContent() const;
 
     /** @brief Sets the bucket size and keeps it until ResetBucketSizeToAuto. */
     void SetBucketSize(loglib::HistogramBucketSize size);
@@ -162,6 +191,8 @@ signals:
     /** @brief The log gained or lost its time column. */
     void timeColumnAvailabilityChanged(bool hasTimeColumn);
 
+    void countsOnlyShownRowsChanged(bool onlyShown);
+
     /** @brief Emitted immediately when per-bucket anchor masks change. */
     void anchorBucketsChanged();
 
@@ -178,6 +209,12 @@ private:
 
     /** @brief Whether the filter hides any row. */
     [[nodiscard]] bool HidesRows() const;
+
+    /** @brief Whether Bars differs from the buckets of Index. */
+    [[nodiscard]] bool LeavesOutRows() const
+    {
+        return mCountsOnlyShownRows && HidesRows();
+    }
 
     /** @brief Whether the filter shows a row of the log. */
     [[nodiscard]] bool IsShown(int row) const;
@@ -242,6 +279,9 @@ private:
     {
         std::vector<loglib::LevelBucket> buckets;
 
+        /** @brief The sum of the buckets. */
+        std::uint64_t total = 0;
+
         /** @brief The axis that the rows were counted on. */
         loglib::TimeStamp origin;
         loglib::HistogramBucketSize bucketSize = loglib::HistogramBucketSize::OneSecond;
@@ -257,6 +297,8 @@ private:
     int mTimeColumnIndex = -1;
     int mLevelColumnIndex = -1;
     QTimer *mEmitTimer = nullptr;
+
+    bool mCountsOnlyShownRows = true;
 
     // Suppresses automatic bucket-size selection after a user choice.
     bool mBucketSizePinned = false;
