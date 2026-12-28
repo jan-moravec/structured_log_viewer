@@ -217,7 +217,9 @@ set(PROJECT_SOURCES
     src/settings/remembered_state.cpp
     include/settings/remembered_state.hpp
     include/support/close_on_escape.hpp
+    include/support/content_window.hpp
     src/support/column_labels.cpp
+    src/support/content_window.cpp
     include/support/column_labels.hpp
     include/support/column_type_mismatch.hpp
     include/support/column_type_name.hpp

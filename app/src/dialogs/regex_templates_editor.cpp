@@ -2,6 +2,7 @@
 
 #include "settings/regex_template_registry.hpp"
 #include "support/close_on_escape.hpp"
+#include "support/content_window.hpp"
 #include "support/user_prompts.hpp"
 #include "theme/theme_control.hpp"
 
@@ -34,9 +35,8 @@
 
 namespace
 {
-constexpr int EDITOR_MIN_WIDTH_PX = 900;
-constexpr int EDITOR_MIN_HEIGHT_PX = 560;
-constexpr int LIST_INITIAL_WIDTH_PX = 280;
+/** Wide enough for the list and a pattern of ordinary length. */
+constexpr int COMFORTABLE_WIDTH_CHARS = 130;
 constexpr int STATUS_CLEAR_MS = 6000;
 
 /// Priority spinner bounds. Built-ins ship between 10 and 30; the
@@ -88,7 +88,6 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     Q_ASSERT(registry != nullptr);
     setWindowFlags(Qt::Window);
     setWindowTitle(tr("Regex Templates"));
-    setMinimumSize(EDITOR_MIN_WIDTH_PX, EDITOR_MIN_HEIGHT_PX);
     logapp::CloseOnEscape(this);
 
     // ------------------------------------------------------------
@@ -97,25 +96,30 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     // list they operate on.
     // ------------------------------------------------------------
     auto *topBar = new QHBoxLayout();
-    mNewButton = new QPushButton(tr("New Template"), this);
+    mNewButton = new QPushButton(tr("New\u2026"), this);
+    mNewButton->setObjectName(QStringLiteral("regexTemplateNewButton"));
     mNewButton->setToolTip(
         tr("Start a blank user template draft. Save it (or pick another row) to commit; "
            "discard by selecting another row.")
     );
-    mDuplicateButton = new QPushButton(tr("Duplicate Selected"), this);
+    mDuplicateButton = new QPushButton(tr("Duplicate"), this);
+    mDuplicateButton->setObjectName(QStringLiteral("regexTemplateDuplicateButton"));
     mDuplicateButton->setToolTip(
         tr("Copy the selected entry's pattern / samples / priority into a new draft. "
            "Works for both built-in and user templates -- the duplicate becomes a user "
            "template once you Save.")
     );
-    mDeleteButton = new QPushButton(tr("Delete User Template"), this);
+    mDeleteButton = new QPushButton(tr("Delete"), this);
+    mDeleteButton->setObjectName(QStringLiteral("regexTemplateDeleteButton"));
     mDeleteButton->setToolTip(
         tr("Delete the selected user template's JSON file. Built-in templates cannot be "
            "deleted; create a same-named user template to shadow one instead.")
     );
-    mOpenFolderButton = new QPushButton(tr("Open Templates Folder"), this);
+    mOpenFolderButton = new QPushButton(tr("Open Folder"), this);
+    mOpenFolderButton->setObjectName(QStringLiteral("regexTemplateOpenFolderButton"));
     mOpenFolderButton->setToolTip(tr("Reveal the user regex templates folder in the OS file manager."));
-    mReloadButton = new QPushButton(tr("Reload from Disk"), this);
+    mReloadButton = new QPushButton(tr("Reload"), this);
+    mReloadButton->setObjectName(QStringLiteral("regexTemplateReloadButton"));
     mReloadButton->setToolTip(tr("Re-scan the user templates folder. Use after editing a JSON file outside the app."));
 
     topBar->addWidget(mNewButton);
@@ -136,17 +140,20 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     mListWidget = new QListWidget(splitter);
     mListWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     mListWidget->setUniformItemSizes(true);
-    mListWidget->setMinimumWidth(LIST_INITIAL_WIDTH_PX / 2);
     mListWidget->setToolTip(
         tr("Every template in the merged catalog (built-ins from the binary + user files "
-           "from <AppData>/regex_templates/). The `(user)` badge marks files you can edit "
+           "from your templates folder). The (user) badge marks files you can edit "
            "in place; built-ins are read-only and must be duplicated to customise.")
     );
 
     // Right-pane form. `QFormLayout` keeps the label column tight;
     // multi-line fields use `QPlainTextEdit` so they scroll on
     // tall patterns. SetLogFont sets the font of regex / samples.
-    auto *formContainer = new QWidget(splitter);
+    auto *formPane = new QWidget(splitter);
+    auto *formArea = new logapp::ContentScrollArea(formPane);
+    formArea->setObjectName(QStringLiteral("regexTemplateFormArea"));
+    formArea->setFrameShape(QFrame::NoFrame);
+    auto *formContainer = new QWidget(formArea);
     auto *formLayout = new QFormLayout(formContainer);
 
     mNameEdit = new QLineEdit(formContainer);
@@ -270,29 +277,36 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     // so Save+Revert sit next to the fields their state applies to.
     // ------------------------------------------------------------
     auto *formButtonsRow = new QHBoxLayout();
-    mValidateButton = new QPushButton(tr("Validate"), formContainer);
+    mValidateButton = new QPushButton(tr("Validate"), formPane);
+    mValidateButton->setObjectName(QStringLiteral("regexTemplateValidateButton"));
     mValidateButton->setToolTip(
         tr("Compile the pattern and check every sample line matches. Reports first failure. "
            "Does not write to disk.")
     );
-    mSaveButton = new QPushButton(tr("Save"), formContainer);
+    mSaveButton = new QPushButton(tr("Save"), formPane);
+    mSaveButton->setObjectName(QStringLiteral("regexTemplateSaveButton"));
     mSaveButton->setToolTip(
-        tr("Write the template to <AppData>/regex_templates/<name>.json and refresh the "
-           "registry (so the parser's auto-detect probe sees it immediately).")
+        tr("Save the template as a file in your templates folder. Files you open from now on can use it.")
     );
-    mRevertButton = new QPushButton(tr("Revert"), formContainer);
+    mRevertButton = new QPushButton(tr("Revert"), formPane);
+    mRevertButton->setObjectName(QStringLiteral("regexTemplateRevertButton"));
     mRevertButton->setToolTip(tr("Discard unsaved edits and reload the form from the registry."));
     formButtonsRow->addStretch(1);
     formButtonsRow->addWidget(mValidateButton);
     formButtonsRow->addWidget(mRevertButton);
     formButtonsRow->addWidget(mSaveButton);
-    formLayout->addRow(QString{}, formButtonsRow);
+    formArea->setWidget(formContainer);
+
+    // The buttons stay outside the scroll area, so they are always visible.
+    auto *formPaneLayout = new QVBoxLayout(formPane);
+    formPaneLayout->setContentsMargins(0, 0, 0, 0);
+    formPaneLayout->addWidget(formArea, 1);
+    formPaneLayout->addLayout(formButtonsRow);
 
     splitter->addWidget(mListWidget);
-    splitter->addWidget(formContainer);
+    splitter->addWidget(formPane);
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({LIST_INITIAL_WIDTH_PX, EDITOR_MIN_WIDTH_PX - LIST_INITIAL_WIDTH_PX});
 
     // ------------------------------------------------------------
     // Status / close row (bottom).
@@ -372,6 +386,16 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     else if (mListWidget->count() == 0)
     {
         OnNewClicked();
+    }
+}
+
+void RegexTemplatesEditor::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    if (!mSizedToContent)
+    {
+        mSizedToContent = true;
+        logapp::FitToContent(*this, {fontMetrics().averageCharWidth() * COMFORTABLE_WIDTH_CHARS, 0});
     }
 }
 
@@ -766,7 +790,7 @@ void RegexTemplatesEditor::OnDeleteClicked()
         this,
         {
             .title = tr("Delete User Template"),
-            .text = tr("Delete the user template \"%1\"?\n\nThe file under <AppData>/regex_templates/ will be removed. "
+            .text = tr("Delete the user template \"%1\"?\n\nThe file in your templates folder will be removed. "
                        "If a built-in template shares the same name, it will reappear in the picker (unshadowed).")
                         .arg(mCurrentName),
             .accept = tr("Delete"),

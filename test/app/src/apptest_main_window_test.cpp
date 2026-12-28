@@ -4107,10 +4107,10 @@ private slots:
             }
             return nullptr;
         };
-        QPushButton *newButton = button(QStringLiteral("New Template"));
+        QPushButton *newButton = button(QStringLiteral("New\u2026"));
         QPushButton *saveButton = button(QStringLiteral("Save"));
-        const QPushButton *duplicateButton = button(QStringLiteral("Duplicate Selected"));
-        const QPushButton *deleteButton = button(QStringLiteral("Delete User Template"));
+        const QPushButton *duplicateButton = button(QStringLiteral("Duplicate"));
+        const QPushButton *deleteButton = button(QStringLiteral("Delete"));
         QVERIFY(newButton != nullptr);
         QVERIFY(saveButton != nullptr);
         QVERIFY(duplicateButton != nullptr);
@@ -4154,7 +4154,7 @@ private slots:
             }
             QFAIL(qPrintable(text));
         };
-        click(QStringLiteral("New Template"));
+        click(QStringLiteral("New\u2026"));
         QVERIFY(timer->isActive());
         editor.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("("));
         click(QStringLiteral("Save"));
