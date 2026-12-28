@@ -65,17 +65,20 @@ bool ViewActions::eventFilter(QObject *watched, QEvent *event)
 void ViewActions::Zoom(bool larger)
 {
     const int now = mSettings.TableZoom();
+    // The iterator of an array is a pointer only in some standard libraries.
+    // NOLINTBEGIN(readability-qualified-auto)
     if (larger)
     {
-        if (const auto *const step = std::ranges::upper_bound(ZOOM_STEPS, now); step != ZOOM_STEPS.end())
+        if (const auto step = std::ranges::upper_bound(ZOOM_STEPS, now); step != ZOOM_STEPS.end())
         {
             mSettings.SetTableZoom(*step);
         }
     }
-    else if (const auto *const step = std::ranges::lower_bound(ZOOM_STEPS, now); step != ZOOM_STEPS.begin())
+    else if (const auto step = std::ranges::lower_bound(ZOOM_STEPS, now); step != ZOOM_STEPS.begin())
     {
         mSettings.SetTableZoom(*(step - 1));
     }
+    // NOLINTEND(readability-qualified-auto)
 }
 
 void ViewActions::ShowZoom(int percent) const
