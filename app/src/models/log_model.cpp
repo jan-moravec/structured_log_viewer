@@ -1,8 +1,7 @@
 #include "models/log_model.hpp"
 
-#include "models/column_alignment.hpp"
-
 #include "models/anchor_manager.hpp"
+#include "models/column_alignment.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "support/qstring_path.hpp"

@@ -281,6 +281,11 @@ private slots:
         QCOMPARE(mWidget->EmptyText(), QStringLiteral("Open a log to see its histogram."));
         QVERIFY(mWidget->DetailsText().isEmpty());
 
+        // Open accepts only a log with rows, so load this one without it.
+        QVERIFY(mTab->Append(QStringLiteral("blank.jsonl"), "\n"));
+        mTab->session.Loader()->OpenFiles({mTab->PathOf(QStringLiteral("blank.jsonl"))});
+        QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("This log has no rows."));
+
         // A live tail that has no rows yet.
         QVERIFY(mTab->Append(QStringLiteral("empty.jsonl"), {}));
         mTab->session.Loader()->OpenLiveTail(mTab->PathOf(QStringLiteral("empty.jsonl")));

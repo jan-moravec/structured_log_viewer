@@ -459,10 +459,10 @@ private:
      * The watcher reports the end of the worker before the last batches have reached the GUI thread, so it cannot
      * answer this.
      */
+    bool mStreamingActive = false;
+
     /** @brief The columns that were last announced as number columns. */
     std::vector<bool> mNumberColumns;
-
-    bool mStreamingActive = false;
 
     mutable std::vector<loglib::ParseError> mStreamingErrors;
 
@@ -485,9 +485,10 @@ private:
     /** @brief Moves the errors to the end of the error list. */
     void AppendStreamingErrors(std::vector<loglib::ParseError> &errors);
 
-    /** @brief Announces what an append or a type change did to the columns, in order. */
     /** @brief Announces the columns that became a number column or stopped being one, because their text moves. */
     void AnnounceAlignment();
+
+    /** @brief Announces what an append or a type change did to the columns, in order. */
     void EmitColumnEvents(const std::vector<loglib::ColumnEvent> &events);
 
     /** @brief Moves columns the way the library asks for. */

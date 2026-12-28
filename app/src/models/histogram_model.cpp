@@ -279,7 +279,11 @@ HistogramModel::Content HistogramModel::CurrentContent() const
 {
     if (LogRows() == 0)
     {
-        return mLogModel != nullptr && mLogModel->IsStreamingActive() ? Content::ReadingRows : Content::NoLog;
+        if (mLogModel == nullptr || mLogModel->Data().Sources().empty())
+        {
+            return Content::NoLog;
+        }
+        return mLogModel->IsStreamingActive() ? Content::ReadingRows : Content::NoRows;
     }
     if (!HasTimeColumn())
     {

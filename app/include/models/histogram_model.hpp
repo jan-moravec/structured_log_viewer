@@ -86,6 +86,7 @@ public:
         Bars,
         NoLog,
         ReadingRows,
+        NoRows,
         NoTimeColumn,
         NoShownRows,
         NoTimes,
