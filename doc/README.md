@@ -109,7 +109,7 @@ Structured Log Viewer has four ingestion modes:
 | **Standard input** | `StructuredLogViewer -` or `--stdin`           | One pipe or redirected file                       | Live until EOF; never auto-saved                 |
 | **Network**        | `File → Open Network Stream…` (`Ctrl+Shift+L`) | One TCP or UDP listener                           | Live until stopped; auto-saved without the lines |
 
-All modes detect JSON Lines, logfmt, CSV, and registered regex templates. Network mode defaults to Auto-detect but also allows a manual format. Stream, stdin, and network modes share the retention cap and Pause / Follow Newest / Stop controls. **Stop** ends any live session; EOF ends stdin the same way. Rows remain as a static snapshot. **Save Configuration…**, **Save Session…**, **Load Configuration…**, and **Preferences** are disabled until the live source ends.
+All modes detect JSON Lines, logfmt, CSV, and registered regex templates. Network mode defaults to Auto-detect but also allows a manual format. Stream, stdin, and network modes share the retention cap and Pause / Follow Newest / Stop controls. **Stop** ends any live session; EOF ends stdin the same way. Rows remain as a static snapshot. **Save Configuration…**, **Save Session…**, and **Load Configuration…** are disabled until the live source ends.
 
 ## Static Mode (Open files)
 
@@ -167,7 +167,7 @@ A toolbar appears above the table while a stream is running, mirroring the **Str
 | Follow Newest  | `Ctrl+Shift+T` | Auto-scroll to the newest line. Auto-disengages when you scroll away to read history; re-engages on scroll-to-end. |
 | Stop           | `Ctrl+Shift+X` | Ends the session and leaves the rows visible as a static snapshot you can keep filtering, sorting, and copying.    |
 
-**Pause** and **Follow Newest** are independent toggles, and both reset to their defaults (un-paused, follow on) on every new session. Each tab keeps its own Pause and Follow Newest state.
+**Pause** and **Follow Newest** are independent toggles, and both reset to their defaults (un-paused, follow on) on every new session. Each tab keeps its own Pause and Follow Newest state. While an export runs, **Pause** and **Stop** are off, because the export pauses the stream itself and lets it go on afterwards.
 
 ### Status bar
 
@@ -177,9 +177,12 @@ The permanent status-bar label reflects the current state of the live tail:
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Streaming <file> — N lines, M errors`                      | Normal flow; updated on every batch.                                                                                                                                      |
 | `Paused — N lines, K buffered`                              | Stream is paused. `K` is the number of lines that arrived during the pause; **Resume** drains them in one go.                                                             |
+| `Paused for export — N lines, K buffered`                   | An export reads the rows. The stream goes on by itself when it has finished.                                                                                              |
 | `Source unavailable — last seen <file> — N lines, M errors` | The watched file disappeared (e.g. mid-rotation). The viewer keeps the rows it has and waits for it to reappear.                                                          |
 | `Streaming <file> — … — rotated`                            | Briefly appended (~3 s) right after a log rotation is detected.                                                                                                           |
 | `Streaming <file> — … , X dropped while paused`             | At least `X` lines arrived while paused and overflowed the retention cap, so they were FIFO-evicted from the paused buffer. The counter is sticky until the session ends. |
+
+While rows arrive, this label has the only count of lines. A second label appears next to it only if a filter hides rows, for example `360 of 5,000 shown`. After the stream has ended, the second label shows the count.
 
 ### Retention cap
 
@@ -195,7 +198,7 @@ By default new lines are appended to the *bottom* of the table, which matches ho
 
 ### Jump-to-tail pill
 
-When **Follow Newest** is off and you have scrolled away from the tail edge, a floating "↓ N new lines" pill (or "↑ N new lines" in newest-first mode) appears in the corner of the table whenever new lines arrive. Click it to jump to the newest row and re-engage **Follow Newest**. The pill fades out automatically once you reach the tail edge or follow is re-engaged from any other surface.
+When **Follow Newest** is off and you have scrolled away from the tail edge, a floating "N new lines" pill with an arrow that points to the newest row appears in the corner of the table whenever new lines arrive. Click it to jump to the newest row and re-engage **Follow Newest**. The pill fades out automatically once you reach the tail edge or follow is re-engaged from any other surface.
 
 ### File rotation
 
@@ -210,7 +213,12 @@ When a rotation is detected, the viewer keeps every line already in memory, swit
 
 ### Stop semantics and configuration menus
 
-While a stream is active the **Configuration** menus (Save / Load) and **Settings → Preferences…** are disabled — the running parser holds an immutable snapshot of the configuration, and editing it would race the worker. **Stop** ends the session, joins the background tailing thread within ~500 ms, and re-enables those menus. Closing the application while a stream is active stops cleanly via the same teardown path.
+While a stream is active, the parser works with a copy of the columns, so these must not change:
+
+- **Save Configuration…**, **Load Configuration…** and **Save Session…** are disabled.
+- **Edit Column** in the menu of a column header is disabled, and columns cannot be moved with the mouse. The other entries of that menu, which hide, filter and sort, work as usual.
+
+Every disabled command says why in its tooltip. **Settings → Preferences…** and both exports work during a stream. **Stop** ends the session, joins the background tailing thread within ~500 ms, and enables the commands again. Closing the application while a stream is active stops cleanly via the same teardown path.
 
 ### Non-goals
 
@@ -225,7 +233,7 @@ The following are **out of scope** for the current Stream Mode implementation:
 
 ## Reading from standard input
 
-Pipe a producer's stdout into `StructuredLogViewer -`, or use `--stdin`. The launch opens a live-tail session with the same retention cap, toolbar, search, and filters as [Stream Mode](#stream-mode-live-tail). **Save Configuration…**, **Save Session…**, **Load Configuration…**, and **Preferences** remain disabled until EOF or **Stop**.
+Pipe a producer's stdout into `StructuredLogViewer -`, or use `--stdin`. The launch opens a live-tail session with the same retention cap, toolbar, search, and filters as [Stream Mode](#stream-mode-live-tail). **Save Configuration…**, **Save Session…**, and **Load Configuration…** remain disabled until EOF or **Stop**.
 
 ```sh
 # JSON Lines producer piped directly
@@ -261,7 +269,7 @@ CMD, WSL, and macOS/Linux shells preserve raw bytes end-to-end and need no speci
 
 ## Network Stream Mode (TCP / UDP)
 
-Network Stream Mode listens on a local TCP or UDP port and ingests structured logs pushed to it by your application. It is intended for distributed services that cannot redirect their stdout/stderr to a file you can tail, and for "firehose into the GUI" loops during development. Each `\n`-terminated record becomes a row exactly the same way Stream Mode does, with the same toolbar, retention cap, search, and filters. Configuration actions and Preferences remain disabled while the listener is active.
+Network Stream Mode listens on a local TCP or UDP port and ingests structured logs pushed to it by your application. It is intended for distributed services that cannot redirect their stdout/stderr to a file you can tail, and for "firehose into the GUI" loops during development. Each `\n`-terminated record becomes a row exactly the same way Stream Mode does, with the same toolbar, retention cap, search, and filters. **Save Configuration…**, **Save Session…**, and **Load Configuration…** remain disabled while the listener is active.
 
 ### Opening a network stream
 
@@ -323,7 +331,9 @@ The first time you open a file (in either mode), Structured Log Viewer builds th
 
   > **Note:** the heuristic is **destructive** for streaming opens. If a key matching the heuristic appears mid-parse, the corresponding column is flipped from `any` to `time` in-place and every row already in the table is back-filled with the parsed `TimeStamp`. The original raw string variant is replaced by the parsed value, so disabling the column's `time` type later (via a saved configuration) does not bring the original textual value back without re-opening the file.
 
-- Columns drawn from a small, stable set of strings (e.g. `service`, `host`, `module`) are auto-promoted to **enumeration columns** as soon as 2 values have been seen, as long as the column holds at most 64 distinct values. Files and streams behave the same, and an end-of-parse sweep catches columns that appear only once. Enum columns are stored compactly as dictionary references and unlock the value-picker filter UI (see [Filtering an enumeration column](#filtering-an-enumeration-column)). A column may be optional: rows without the key, with a `null` or with an empty logfmt value do not count, however many there are. A 1 % tolerance for values that do not fit (numbers, booleans, and text longer than 64 bytes; evaluated after 50 values) governs both promotion and demotion; a column that breaches the budget or outgrows 64 distinct values is demoted to text and stays demoted for the session.
+- Columns drawn from a small, stable set of strings (e.g. `service`, `host`, `module`) are auto-promoted to **enumeration columns** as soon as 2 values have been seen, as long as the column holds at most 64 distinct values. Files and streams behave the same, and an end-of-parse sweep catches columns that appear only once. Enum columns are stored compactly as dictionary references and unlock the value-picker filter UI (see [Filtering an enumeration column](#filtering-an-enumeration-column)). A column may be optional: rows without the key, with a `null` or with an empty logfmt value do not count, however many there are. A 1 % tolerance for values that do not fit (numbers, booleans, and text longer than 64 bytes; evaluated after 50 values) governs both promotion and demotion; a column that breaches the budget or outgrows 64 distinct values is demoted to text and stays demoted for the session. At the end of a file the check is stricter: an enumeration column that holds even one text longer than 64 bytes becomes a text column, because values that long are messages and not categories. A log-level column keeps its type.
+
+- The app warns about values that do not match the type of a column only if the type was chosen, by you or by a configuration. The header then has a warning icon, the status bar counts the column, and sorting by it is off. A type that the app detected never causes a warning. **Configuration Diagnostics** still shows the counts for every column.
 
 - An enumeration column whose key matches a known log-level field name becomes a **log-level column** when its values are log levels (`Trace`, `Debug`, `Info`, `Warn`, `Error`, `Fatal`, or a recognised alias). At least one value must be a level, and one of these must hold:
 
@@ -438,6 +448,8 @@ The dialog:
 
 Exports run on a worker thread with a deferred-appearance `QProgressDialog` — quick exports never flash a dialog, longer ones show progress and a **Cancel** button. Cancelling is safe: the writer streams into `<destination>.tmp` and atomically renames on success, so a cancelled export leaves neither the destination nor the temp file behind. The same guarantee applies to write failures mid-export.
 
+You can export while a stream runs. The stream pauses when the dialog opens, and the status bar says **Paused for export**. The file gets exactly the rows that the dialog counted. When the export ends, is cancelled or fails, the lines that arrived meanwhile appear in the table. A stream that you paused yourself stays paused. If more lines arrive during the export than the retention cap allows, the oldest of them are lost, and the message about the export says how many.
+
 ### Exporting a Session Bundle
 
 **File → Export Session Bundle…** (`Ctrl+Shift+E`) packages every retained source-model row plus the current configuration (columns, filters, sort, anchors + notes, and highlight rules) into one `.slvbundle` file. The scope is always "everything retained": the current filter, sort, and selection do not change which rows are written because that view state is embedded for the recipient.
@@ -450,7 +462,7 @@ A v1 bundle is a standard checksummed zstd stream. Its decompressed content is J
 All original sources are deliberately flattened into that single JSONL source. Original file paths, source boundaries, raw formatting, parser settings, and original line IDs are discarded. Anchors are remapped to dense flattened row IDs and rebased to the bundle path; moving the bundle before opening it rebases the embedded source and anchors again to the new location. To inspect a bundle outside the app, run `zstd -d bundle.slvbundle -o bundle.jsonl` (or `unzstd`) and use any text or `jq` JSONL workflow.
 
 - The export dialog only asks for a destination path. Encoder knobs (compression level and worker threads) live under an **Advanced options** disclosure that stays collapsed by default; sensible defaults (zstd level 3, worker count matched to the machine's cores up to 8) are used unless you open the section and change them.
-- Exporting an active live-tail or network session asks for confirmation, stops the producer, and captures the rows retained at that point. Reopening the bundle does not restart the producer.
+- A running stream is paused while the dialog is open and until the bundle is written, and then goes on. Lines that arrive meanwhile are not in the bundle. Reopening the bundle does not start the stream again.
 - Export is unavailable while a static or compressed file is still loading.
 - A deferred progress dialog reports rows written and supports cancellation. The writer uses a unique sibling staging file, enables the zstd frame checksum, flushes it to disk, and then atomically replaces the destination. Cancellation or failure removes the staging file without changing the destination.
 
@@ -598,7 +610,7 @@ The dock is hidden by default; toggle it from **View → Histogram** (`Ctrl+H`),
 
 ### What the strip shows
 
-- **X axis** — time, using the values of the first `Type::Time` column in the current configuration. The axis covers the whole log, also while a filter hides rows. If there is nothing to draw, the strip says why: no log is open, rows are still read, the log has no time column, no row matches the filter, or none of the rows has a time.
+- **X axis** — time, using the values of the first `Type::Time` column in the current configuration. The axis covers the whole log, also while a filter hides rows. If there is nothing to draw, the strip says why: no log is open, rows are still read, the log has no rows or no time column, no row matches the filter, or none of the rows has a time.
 - **Y axis** — row count per bucket. Bars are stacked segments, one per canonical `LogLevel` (`Trace` / `Debug` / `Info` / `Warn` / `Error` / `Fatal`, plus an "Unknown" segment for rows without a resolvable level). The most severe level is at the bottom, and even a single error in a tall bar stays visible. The colors come from the active [theme](#colors-of-the-charts): errors and warnings are strong, everything else is pale.
 - **Bucket size** — the strip auto-picks between `1 s`, `10 s`, `1 min`, `10 min`, `1 h`, and `1 d` based on the observed time range so ~500 buckets always cover the visible span.
 - **Details strip** — a single-line readout below the bars. Idle it shows how many rows are counted, how much time a bar covers and the full time range, for example "360 of 5,000 rows, 12 without a time, 10 s per bar". Rows without a time are in no bar; hovering a bar switches it to that bar's time span, total, and per-level counts. Replaces the older `QToolTip` hover popup so the readout stays visible without racing pointer motion.
@@ -638,7 +650,7 @@ Width is DPI-fluent (anchored to the system scrollbar extent) and selectable in 
 
 ### What the rail shows
 
-- **Level underlay** — every bucket shows the [canonical levels](#automatic-column-detection) of the rows it covers, in the same [colors](#colors-of-the-charts) as the histogram. A wall of red immediately says "errors down there".
+- **Level underlay** — every bucket shows the [canonical levels](#automatic-column-detection) of the rows it covers, in the same [colors](#colors-of-the-charts) as the histogram. A wall of red immediately says "errors down there". Errors are always drawn large enough to see, even a single one among many thousands of rows.
 - **Match ticks** — while the [Find bar](#searching) is open, current-search matches are folded into their buckets and drawn as bright ticks. Closing the Find bar clears the ticks; reopening it restores them from the cached result set.
 - **Anchor bands** — buckets with any [anchored](#anchors) row show a coloured band in the anchor's slot colour along the rail's right edge. When a bucket carries anchors from multiple slots the lowest-index slot wins (deterministic, and rare given the rail's coarse bucketing).
 - **Viewport indicator** — a translucent rectangle marks the slice of the stream that is currently visible in the table, so scrolling the table slides the indicator up or down the rail.
@@ -922,6 +934,7 @@ The built-in themes reach these contrast ratios, measured as in WCAG. They are a
 | Text of anchored and highlighted rows                       | Color of the row            | 4.5      |
 | Selected text                                               | Selection background        | 4.5      |
 | Bars and marks of Warn, Error and Fatal in the charts       | Table background            | 3.0      |
+| Bars and marks of Warn in the charts, for color blindness   | Those of Error              | 1.25     |
 
 ## Preferences
 
@@ -956,7 +969,7 @@ Open **Settings → Preferences…** to change application-wide settings. The di
 
 Changes apply to every tab of every open window. Click **OK** to keep them (stored via `QSettings` under the organization `jan-moravec` / application `StructuredLogViewer`), or **Cancel** to return to the values from before you opened the dialog. The previous configuration is automatically restored the next time you launch the application.
 
-> Preferences are disabled while a stream is active because the parser holds an immutable snapshot of the configuration. Stop the stream to edit them.
+Preferences can be changed while a stream runs, and apply to it at once. A smaller **Stream retention (lines)** drops the oldest rows right away. Only a running export delays that until it has finished.
 
 ## Keyboard Shortcuts
 

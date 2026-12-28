@@ -62,6 +62,8 @@ set(PROJECT_SOURCES
     include/window/session_tabs.hpp
     src/window/status_panel.cpp
     include/window/status_panel.hpp
+    src/window/disabled_reason.cpp
+    include/window/disabled_reason.hpp
     src/window/stream_controls.cpp
     include/window/stream_controls.hpp
     src/window/themed_icons.cpp
@@ -149,6 +151,8 @@ set(PROJECT_SOURCES
     include/session/live_stream.hpp
     src/session/removed_anchors.cpp
     include/session/removed_anchors.hpp
+    src/session/stream_pause_scope.cpp
+    include/session/stream_pause_scope.hpp
     src/session/log_session.cpp
     include/session/log_session.hpp
     src/session/log_session_presentation.cpp
@@ -211,12 +215,15 @@ set(PROJECT_SOURCES
     include/support/close_on_escape.hpp
     src/support/column_labels.cpp
     include/support/column_labels.hpp
+    include/support/column_type_mismatch.hpp
     include/support/column_type_name.hpp
     include/support/diagnostics_loggers.hpp
     include/support/log_warning.hpp
     src/support/keyboard_menu.cpp
     include/support/keyboard_menu.hpp
     include/support/menu_text.hpp
+    src/support/muted_label.cpp
+    include/support/muted_label.hpp
     include/support/qstring_path.hpp
     include/support/readable_amount.hpp
     include/support/scoped_connections.hpp

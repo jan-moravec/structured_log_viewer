@@ -33,7 +33,7 @@ namespace loglib
  * - Floating: only floating-point numbers were seen.
  * - Number: a mix of integers and floating-point numbers.
  * - Time: timestamps.
- * - Enumeration: a small set of values, stored as ids into a dictionary.
+ * - Enumeration: a small set of values, stored as ids into a dictionary. Detection chooses it only for short values.
  * - Level: an enumeration of log levels. It sorts, filters and is styled by severity.
  */
 enum class ColumnType
@@ -102,8 +102,8 @@ struct Column
 
     /**
      * @brief True when the detector owns the column: it classifies new Any columns and demotes enumerations that
-     * overflow. False when the user fixed the type, and then it never changes by itself. The default is true. A file
-     * written without a type for a column loads it with this flag on.
+     * overflow or turn out to hold text. False when the user fixed the type, and then it never changes by itself. The
+     * default is true. A file written without a type for a column loads it with this flag on.
      */
     bool autoDetect = true;
 };

@@ -499,6 +499,37 @@ TEST_CASE(
     CHECK_FALSE(test_common::HasTempSiblings(bundle));
 }
 
+TEST_CASE("A session bundle that several threads compress in parts reads back complete", "[session_bundle]")
+{
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    std::string rows;
+    std::size_t rowCount = 0;
+    // More than two parts of 1 MiB.
+    while (rows.size() < 2'500'000)
+    {
+        rows += R"({"i":)" + std::to_string(rowCount) + R"(,"msg":"request )" + std::to_string(rowCount * 7919) +
+                " done\"}\n";
+        ++rowCount;
+    }
+    test_common::WriteFile(source, rows);
+    const LogTable table = ParseTable(source);
+
+    // The levels stand for the different settings of the compressor.
+    for (const int level : {3, 16, 22})
+    {
+        CAPTURE(level);
+        const std::filesystem::path bundle = ScratchPath(".slvbundle");
+        SessionBundleWriteOptions options;
+        options.compressionLevel = level;
+        options.totalWorkers = 3;
+        WriteSessionBundle(table, LogConfiguration{.columns = table.Layout().Columns()}, bundle, options);
+
+        const OpenedFile opened = DecodeBundle(bundle);
+        CHECK(opened.bundle.value().rowCount == rowCount);
+        CHECK(test_common::ReadFile(opened.effectivePath) == rows);
+    }
+}
+
 TEST_CASE("A successful session bundle write replaces the destination in one step", "[session_bundle]")
 {
     const std::filesystem::path source = ScratchPath(".jsonl");

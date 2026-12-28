@@ -1,14 +1,18 @@
 /** Tests for the actions that pause, follow and stop the live tail of the selected tab. */
 
 #include "models/qt_streaming_log_sink.hpp"
+#include "session/session_exporter.hpp"
 #include "test_tab.hpp"
+#include "window/disabled_reason.hpp"
 #include "window/stream_controls.hpp"
 #include "window/themed_icons.hpp"
 
 #include <QAction>
 #include <QMainWindow>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
+#include <QThreadPool>
 #include <QToolBar>
 
 #include <optional>
@@ -116,6 +120,32 @@ private slots:
         const QSignalSpy ticks(mControls, &StreamControls::ticked);
         QVERIFY(mFirst->Follow("{\"n\":1}\n"));
         QTRY_VERIFY_WITH_TIMEOUT(ticks.count() > 0, TestTab::TIMEOUT_MS);
+    }
+
+    void TestAnExportLocksPauseAndStop()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QVERIFY(mFirst->Follow("{\"n\":0}\n"));
+        QVERIFY(mActions.stop->isEnabled());
+
+        QThreadPool &pool = *QThreadPool::globalInstance();
+        const int threads = pool.maxThreadCount();
+        pool.setMaxThreadCount(0);
+        mFirst->session.Exporter()->ExportBundle(folder.filePath(QStringLiteral("a.slvbundle")), 1, 1);
+        const bool isPauseEnabled = mActions.pause->isEnabled();
+        const bool isPauseChecked = mActions.pause->isChecked();
+        const bool isStopEnabled = mActions.stop->isEnabled();
+        const QString reason = logapp::DisabledReason(mActions.stop);
+        pool.setMaxThreadCount(threads);
+
+        QVERIFY(!isPauseEnabled);
+        // Only the user checks this button.
+        QVERIFY(!isPauseChecked);
+        QVERIFY(!isStopEnabled);
+        QCOMPARE(reason, QStringLiteral("Wait until the export has finished."));
+        QTRY_VERIFY_WITH_TIMEOUT(mActions.stop->isEnabled(), TestTab::TIMEOUT_MS);
+        QVERIFY(mActions.pause->isEnabled());
     }
 };
 

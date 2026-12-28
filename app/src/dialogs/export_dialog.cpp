@@ -1,11 +1,10 @@
 #include "dialogs/export_dialog.hpp"
 
 #include "settings/remembered_state.hpp"
+#include "support/muted_label.hpp"
 #include "support/user_prompts.hpp"
 
-#include <QApplication>
 #include <QCheckBox>
-#include <QColor>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -16,7 +15,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QPalette>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -103,26 +101,12 @@ bool StripKnownExtension(QString &path)
     return false;
 }
 
-/** Gives a label the color of muted text. It asks the program, because the label may still have the old color. */
-void UseMutedColor(QLabel *label)
-{
-    const QColor muted = QApplication::palette().color(QPalette::PlaceholderText);
-    // Setting a palette sends the event that this answers, so stop when the color is right.
-    if (label->palette().color(label->foregroundRole()) == muted)
-    {
-        return;
-    }
-    QPalette palette = label->palette();
-    palette.setColor(label->foregroundRole(), muted);
-    label->setPalette(palette);
-}
-
 void ShowAsNote(QLabel *label)
 {
     QFont font = label->font();
     font.setItalic(true);
     label->setFont(font);
-    UseMutedColor(label);
+    logapp::UseMutedColor(label);
 }
 
 } // namespace
@@ -257,14 +241,8 @@ ExportDialog::ExportDialog(
     mRowSizeWarning->setVisible(false);
     layout->addWidget(mRowSizeWarning);
 
-    // Live-tail exports require Stop, not Pause: a paused sink
-    // still buffers producer batches that would flush on resume
-    // and race the export worker's `LogTable` read.
     mLiveTailNote = new QLabel(
-        tr("Note: live-tail streaming must be stopped (Ctrl+Shift+X) before an "
-           "export can start. The exported view is a snapshot of the currently "
-           "visible rows."),
-        this
+        tr("The stream stands still during the export. Lines that arrive meanwhile are not in the file."), this
     );
     mLiveTailNote->setWordWrap(true);
     mLiveTailNote->setObjectName(QStringLiteral("exportLiveTailNote"));
@@ -293,8 +271,8 @@ void ExportDialog::changeEvent(QEvent *event)
     // The event can arrive before the constructor has created the notes.
     if (event->type() == QEvent::PaletteChange && mRowSizeWarning != nullptr && mLiveTailNote != nullptr)
     {
-        UseMutedColor(mRowSizeWarning);
-        UseMutedColor(mLiveTailNote);
+        logapp::UseMutedColor(mRowSizeWarning);
+        logapp::UseMutedColor(mLiveTailNote);
     }
 }
 

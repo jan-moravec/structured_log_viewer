@@ -73,8 +73,9 @@ QString DescribeSource(const LogSession &session)
     }
     if (const QtStreamingLogSink *sink = session.Model()->Sink(); sink != nullptr && sink->IsPaused())
     {
-        return StatusPanel::tr("Paused - %1 lines, %2 buffered")
-            .arg(lines, FormatCount(static_cast<qlonglong>(sink->PausedLineCount())));
+        const QString text = sink->IsPausedByUser() ? StatusPanel::tr("Paused - %1 lines, %2 buffered")
+                                                    : StatusPanel::tr("Paused for export - %1 lines, %2 buffered");
+        return text.arg(lines, FormatCount(static_cast<qlonglong>(sink->PausedLineCount())));
     }
     return StatusPanel::tr("Streaming %1 - %2 lines, %3 errors").arg(name, lines, errors);
 }
@@ -177,7 +178,11 @@ void StatusPanel::Bind(LogSession *session)
     const LogFilterModel *const shownRows = session->FilterProxy();
 
     // The session follows its model first, so its values are up to date here.
-    mConnections += connect(session, &LogSession::presentationChanged, this, &StatusPanel::RefreshSource);
+    mConnections += connect(session, &LogSession::presentationChanged, this, [this] {
+        RefreshSource();
+        // The end of a stream brings the count back.
+        RefreshRows();
+    });
     mConnections += connect(session, &LogSession::rotationFlashChanged, this, &StatusPanel::RefreshSource);
     mConnections += connect(model, &LogModel::errorCountChanged, this, &StatusPanel::RefreshSource);
     mConnections += connect(model, &LogModel::sourceStatusChanged, this, &StatusPanel::RefreshSource);
@@ -261,8 +266,9 @@ void StatusPanel::RefreshRows()
     {
         text = tr("%1 of %2 shown").arg(FormatCount(shownRows), FormatCount(allRows));
     }
-    else
+    else if (!mSession->IsSessionActive())
     {
+        // Until then, RefreshSource shows the same number.
         text = tr("%Ln lines", nullptr, allRows);
     }
     // Every batch of a stream comes here more than once, and setting the same text would still lay out the bar.
@@ -270,7 +276,7 @@ void StatusPanel::RefreshRows()
     {
         mRowsLabel->setText(text);
     }
-    mRowsLabel->show();
+    mRowsLabel->setVisible(!text.isEmpty());
 
     // A filter that accepts every row is still a filter that the user may want to remove. The expression also has the
     // parts that only the advanced editor can show.

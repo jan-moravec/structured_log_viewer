@@ -2,12 +2,18 @@
 
 #include "dialogs/column_editor.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
+#include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "models/log_filter_model.hpp"
 #include "test_tab.hpp"
 #include "window/column_menus.hpp"
 #include "window/filter_controller.hpp"
+#include "window/status_panel.hpp"
+
+#include <loglib/config/column.hpp>
+#include <loglib/table/log_table.hpp>
 
 #include <QAction>
+#include <QByteArray>
 #include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLineEdit>
@@ -15,6 +21,10 @@
 #include <QPoint>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QStatusBar>
+#include <QStringList>
+#include <QTableWidget>
+#include <QTableWidgetItem>
 #include <QTest>
 #include <QTimer>
 #include <QWidget>
@@ -55,6 +65,22 @@ QAction *Entry(const QMenu &menu, const QString &text)
     return actions.value(index);
 }
 
+/** Rows with few different values. Two of the values are too long for an enumeration, one for each column. */
+QByteArray LinesWithTwoLongValues()
+{
+    constexpr int ROWS = 400;
+    constexpr int LONG_ROW = 200;
+    const QString longValue(70, QLatin1Char('x'));
+    QByteArray lines;
+    for (int row = 0; row < ROWS; ++row)
+    {
+        const QString level = row == LONG_ROW ? longValue : QStringLiteral("info");
+        const QString text = row == LONG_ROW + 1 ? longValue : QStringLiteral("text %1").arg(row % 3);
+        lines += QStringLiteral("{\"level\":\"%1\",\"note\":\"%2\"}\n").arg(level, text).toUtf8();
+    }
+    return lines;
+}
+
 } // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
@@ -66,6 +92,44 @@ private:
     [[nodiscard]] int Column(const char *key) const
     {
         return mTab->session.FindColumnIndexByKeys({key});
+    }
+
+    [[nodiscard]] loglib::ColumnType TypeOf(const char *key) const
+    {
+        return mTab->Model()->Layout().Columns().at(static_cast<std::size_t>(Column(key))).type;
+    }
+
+    /** Checks that the header, the sort entries and the status bar warn about these columns and no others. */
+    void CheckWarnings(const QStringList &expected)
+    {
+        mTab->Model()->RefreshColumnHealth();
+        QStringList withIcon;
+        QStringList withoutSorting;
+        for (const char *const key : {"level", "note"})
+        {
+            const int column = Column(key);
+            const QString name = QString::fromLatin1(key);
+            const QString toolTip = mTab->Model()->headerData(column, Qt::Horizontal, Qt::ToolTipRole).toString();
+            const bool hasIcon = mTab->Model()->headerData(column, Qt::Horizontal, Qt::DecorationRole).isValid();
+            QCOMPARE(toolTip.contains(QStringLiteral("do not match")), hasIcon);
+            if (hasIcon)
+            {
+                withIcon << name;
+            }
+            const std::unique_ptr<QMenu> menu(mMenus->CreateHeaderMenu(column));
+            if (!Entry(*menu, QStringLiteral("Sort Ascending by \"%1\"").arg(name))->isEnabled())
+            {
+                withoutSorting << name;
+            }
+        }
+        QCOMPARE(withIcon, expected);
+        QCOMPARE(withoutSorting, expected);
+
+        QStatusBar bar;
+        StatusPanel panel(&bar);
+        panel.Bind(&mTab->session);
+        QCOMPARE(bar.findChild<QPushButton *>(QStringLiteral("diagnosticsButton"))->isHidden(), expected.isEmpty());
+        panel.Bind(nullptr);
     }
 
     std::optional<TestTab> mTab;
@@ -133,6 +197,41 @@ private slots:
         mClearSort->trigger();
         QCOMPARE(rows->SortColumn(), -1);
         QVERIFY(!mClearSort->isEnabled());
+    }
+
+    void TestDetectedTypeNeverWarns()
+    {
+        // While the log grows, both columns are of a type that their long value does not fit.
+        QVERIFY(mTab->Follow(LinesWithTwoLongValues()));
+        QTRY_COMPARE_WITH_TIMEOUT(mTab->Model()->rowCount(), 400, TestTab::TIMEOUT_MS);
+        mMenus->Bind(&mTab->session, &mTab->view);
+        QCOMPARE(TypeOf("level"), loglib::ColumnType::Level);
+        QCOMPARE(TypeOf("note"), loglib::ColumnType::Enumeration);
+        CheckWarnings({});
+
+        // The counts are still there for who wants to know them.
+        const ConfigurationDiagnosticsDialog dialog(mTab->Model());
+        const auto *const table = dialog.findChild<QTableWidget *>(QStringLiteral("diagnosticsTable"));
+        const QList<QTableWidgetItem *> found = table->findItems(QStringLiteral("level"), Qt::MatchExactly);
+        QVERIFY(!found.isEmpty());
+        QCOMPARE(table->item(found.front()->row(), 6)->text(), QStringLiteral("1"));
+        QVERIFY(found.front()->icon().isNull());
+        QCOMPARE(found.front()->background().style(), Qt::NoBrush);
+    }
+
+    void TestChosenTypeStillWarns()
+    {
+        QVERIFY(mTab->Append(QStringLiteral("long.jsonl"), LinesWithTwoLongValues()));
+        mTab->session.Loader()->ReplaceWithFiles({mTab->PathOf(QStringLiteral("long.jsonl"))});
+        QTRY_VERIFY_WITH_TIMEOUT(
+            mTab->Model()->rowCount() == 400 && !mTab->session.IsSessionActive(), TestTab::TIMEOUT_MS
+        );
+        CheckWarnings({});
+        QCOMPARE(TypeOf("note"), loglib::ColumnType::String);
+        mTab->Model()->Table().SetColumnType(
+            static_cast<std::size_t>(Column("note")), loglib::ColumnType::Enumeration, false
+        );
+        CheckWarnings({QStringLiteral("note")});
     }
 
     void TestSortMenuSaysWhyItIsEmpty()

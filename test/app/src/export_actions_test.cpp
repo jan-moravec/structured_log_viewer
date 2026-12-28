@@ -3,23 +3,39 @@
 #include "dialogs/export_dialog.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "filter_conditions.hpp"
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
+#include "session/session_loader.hpp"
+#include "settings/app_settings.hpp"
 #include "test_tab.hpp"
 #include "window/export_actions.hpp"
 
+#include <loglib/core/stream_line_source.hpp>
+
 #include <QApplication>
+#include <QByteArray>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThreadPool>
 #include <QTimer>
 #include <QWidget>
 
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <thread>
 
 using namespace apptest_support;
 
@@ -61,6 +77,47 @@ void AcceptExport(const QString &destination)
     });
 }
 
+/** Rows with a number that counts up. */
+QByteArray NumberedLines(int first, int count)
+{
+    QByteArray lines;
+    for (int n = first; n < first + count; ++n)
+    {
+        lines += "{\"n\":" + QByteArray::number(n) + "}\n";
+    }
+    return lines;
+}
+
+/** The default format writes one line for each row, and no line break after the last one. */
+[[nodiscard]] int CountLines(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? static_cast<int>(file.readAll().trimmed().count('\n')) + 1 : -1;
+}
+
+/** Lets no worker start while it exists, so that an export runs for as long as a test needs. */
+class HeldThreadPool
+{
+public:
+    HeldThreadPool()
+    {
+        QThreadPool::globalInstance()->setMaxThreadCount(0);
+    }
+
+    ~HeldThreadPool()
+    {
+        QThreadPool::globalInstance()->setMaxThreadCount(mThreads);
+    }
+
+    HeldThreadPool(const HeldThreadPool &) = delete;
+    HeldThreadPool &operator=(const HeldThreadPool &) = delete;
+    HeldThreadPool(HeldThreadPool &&) = delete;
+    HeldThreadPool &operator=(HeldThreadPool &&) = delete;
+
+private:
+    int mThreads = QThreadPool::globalInstance()->maxThreadCount();
+};
+
 [[nodiscard]] bool CreateFile(const QString &path)
 {
     return QFile(path).open(QIODevice::WriteOnly);
@@ -78,6 +135,14 @@ private:
     std::optional<QWidget> mWindow;
     ExportActions *mActions = nullptr;
 
+    /** Follows a file and waits for all of its rows. */
+    [[nodiscard]] bool FollowAll(const QByteArray &lines, const QString &name = QStringLiteral("tail.jsonl"))
+    {
+        const auto count = static_cast<int>(lines.count('\n'));
+        return mTab->Follow(lines, name) &&
+               QTest::qWaitFor([this, count] { return mTab->Model()->rowCount() >= count; }, TestTab::TIMEOUT_MS);
+    }
+
 private slots:
     static void initTestCase()
     {
@@ -87,6 +152,7 @@ private slots:
     void init()
     {
         TestPrompts().Clear();
+        TestSettings().SetRetentionLines(loglib::DEFAULT_RETENTION_LINES);
         mTab.emplace();
         mWindow.emplace();
         mActions = new ExportActions(TestPrompts(), &*mWindow);
@@ -138,26 +204,301 @@ private slots:
         QVERIFY(!QFile::exists(path));
     }
 
-    void TestALiveTailIsStoppedOnlyForABundle()
+    void TestExportDuringALiveTailWritesTheRowsShownAtThePause()
     {
-        QVERIFY(mTab->Follow(LINES));
-        mActions->ExportRows();
-        QCOMPARE(TestPrompts().Messages().size(), 1);
-        QVERIFY(TestPrompts().Messages().first().text.contains(QStringLiteral("live-tail")));
-        QVERIFY(mTab->session.IsLiveTailSession());
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        TestSettings().SetRetentionLines(loglib::MAX_RETENTION_LINES);
+        QVERIFY(FollowAll(NumberedLines(0, 100)));
+        const LogModel *const model = mTab->Model();
 
-        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        mActions->ExportBundle();
-        QCOMPARE(TestPrompts().Questions().size(), 1);
-        QVERIFY(mTab->Model()->IsStreamingActive());
+        // Writes all the time, as a busy program does.
+        std::atomic<int> written = 100;
+        std::atomic<bool> stop = false;
+        std::thread producer([&written, &stop, path = mTab->PathOf(QStringLiteral("tail.jsonl"))] {
+            constexpr int LINES_PER_WRITE = 20;
+            QFile file(path);
+            const bool isOpen = file.open(QIODevice::Append);
+            while (isOpen && !stop)
+            {
+                file.write(NumberedLines(written, LINES_PER_WRITE));
+                file.flush();
+                written += LINES_PER_WRITE;
+                // Paces the writer.
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        });
 
-        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        const auto endProducer = [&stop, &producer] {
+            stop = true;
+            if (producer.joinable())
+            {
+                producer.join();
+            }
+        };
+        const auto guard = qScopeGuard(endProducer);
+
+        for (int round = 0; round < 5; ++round)
+        {
+            const int before = model->rowCount();
+            QTRY_VERIFY_WITH_TIMEOUT(model->rowCount() > before, TestTab::TIMEOUT_MS);
+            const bool isBundle = round % 2 == 1;
+            const QString path =
+                folder.filePath(QStringLiteral("%1.%2").arg(round).arg(isBundle ? "slvbundle" : "csv"));
+            int counted = 0;
+            QTimer::singleShot(0, qApp, [&counted, model, path] {
+                const auto *const dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog != nullptr);
+                counted = model->rowCount();
+                // The dialog stays open for a while, and the rows that it counted stay the same.
+                QTest::qWait(50);
+                QCOMPARE(model->rowCount(), counted);
+                SetDestination(*dialog, path);
+                Accept(*dialog);
+            });
+            isBundle ? mActions->ExportBundle() : mActions->ExportRows();
+            QVERIFY(counted > 0);
+            QVERIFY(mTab->session.Exporter()->IsRunning());
+            QCOMPARE(model->rowCount(), counted);
+            QTRY_VERIFY_WITH_TIMEOUT(!mTab->session.Exporter()->IsRunning(), TestTab::TIMEOUT_MS);
+            QVERIFY(QFile::exists(path));
+            if (isBundle)
+            {
+                TestTab opened;
+                opened.session.Loader()->OpenFiles({path});
+                QTRY_COMPARE_WITH_TIMEOUT(opened.Model()->rowCount(), counted, TestTab::TIMEOUT_MS);
+            }
+            else
+            {
+                QCOMPARE(CountLines(path), counted);
+            }
+        }
+
+        endProducer();
+        // No row is lost, none is there twice, and the order is right.
+        QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), written.load(), TestTab::TIMEOUT_MS);
+        const int column = mTab->session.FindColumnIndexByKeys({"n"});
+        for (int row = 0; row < model->rowCount(); ++row)
+        {
+            QCOMPARE(model->index(row, column).data().toString().toInt(), row);
+        }
+        QVERIFY(TestPrompts().Messages().isEmpty());
+        QVERIFY(TestPrompts().Questions().isEmpty());
+    }
+
+    void TestExportResumesTheStreamItPaused()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QVERIFY(FollowAll(LINES));
+        const QtStreamingLogSink *const sink = mTab->Model()->Sink();
+        int rows = 2;
+        const auto goesOn = [&] {
+            ++rows;
+            return !sink->IsPaused() && mTab->Append(QStringLiteral("tail.jsonl"), "{\"n\":2}\n") &&
+                   QTest::qWaitFor([&] { return mTab->Model()->rowCount() == rows; }, TestTab::TIMEOUT_MS);
+        };
+
         int shown = 0;
+        CancelDialog<ExportDialog>(shown);
+        mActions->ExportRows();
+        QVERIFY(goesOn());
         CancelDialog<SessionBundleDialog>(shown);
         mActions->ExportBundle();
-        QCOMPARE(shown, 1);
-        QVERIFY(!mTab->Model()->IsStreamingActive());
+        QVERIFY(goesOn());
+        QCOMPARE(shown, 2);
+
+        SessionExporter *const exporter = mTab->session.Exporter();
+        std::optional<ExportResult> result;
+        connect(exporter, &SessionExporter::finished, this, [&result](const ExportResult &ended) { result = ended; });
+        const auto exportTo = [&](const QString &path, bool stop) {
+            result.reset();
+            const HeldThreadPool pool;
+            AcceptExport(path);
+            mActions->ExportRows();
+            QVERIFY(exporter->IsRunning());
+            QVERIFY(sink->IsPaused());
+            QVERIFY(!sink->IsPausedByUser());
+            if (stop)
+            {
+                exporter->RequestStop();
+            }
+        };
+        exportTo(folder.filePath(QStringLiteral("a.csv")), false);
+        QTRY_VERIFY_WITH_TIMEOUT(result.has_value(), TestTab::TIMEOUT_MS);
+        QVERIFY(result->error.isEmpty());
+        QVERIFY(goesOn());
+
+        exportTo(folder.filePath(QStringLiteral("b.csv")), true);
+        QTRY_VERIFY_WITH_TIMEOUT(result.has_value(), TestTab::TIMEOUT_MS);
+        QVERIFY(result->cancelled);
+        QVERIFY(goesOn());
+
+        // The folder disappears after the dialog has checked it.
+        QVERIFY(QDir(folder.path()).mkdir(QStringLiteral("gone")));
+        {
+            const HeldThreadPool pool;
+            AcceptExport(folder.filePath(QStringLiteral("gone/c.csv")));
+            result.reset();
+            mActions->ExportRows();
+            QVERIFY(QDir(folder.path()).rmdir(QStringLiteral("gone")));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(result.has_value(), TestTab::TIMEOUT_MS);
+        QVERIFY(!result->error.isEmpty());
+        QVERIFY(goesOn());
+    }
+
+    void TestExportLeavesAPausedStreamPaused()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QVERIFY(FollowAll(LINES));
+        mTab->session.SetPaused(true);
+        const QtStreamingLogSink *const sink = mTab->Model()->Sink();
+        QVERIFY(mTab->Append(QStringLiteral("tail.jsonl"), "{\"n\":2}\n"));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->PausedLineCount(), std::size_t{1}, TestTab::TIMEOUT_MS);
+
+        const QString path = folder.filePath(QStringLiteral("a.csv"));
+        AcceptExport(path);
+        mActions->ExportRows();
+        QTRY_VERIFY_WITH_TIMEOUT(!mTab->session.Exporter()->IsRunning(), TestTab::TIMEOUT_MS);
+        QCOMPARE(CountLines(path), 2);
+        QVERIFY(sink->IsPausedByUser());
+        QCOMPARE(sink->PausedLineCount(), std::size_t{1});
         QCOMPARE(mTab->Model()->rowCount(), 2);
+
+        mTab->session.SetPaused(false);
+        QCOMPARE(mTab->Model()->rowCount(), 3);
+    }
+
+    void TestClosingATabDuringItsExportIsSafe()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QVERIFY(FollowAll(LINES));
+        const QString path = folder.filePath(QStringLiteral("a.csv"));
+        {
+            const HeldThreadPool pool;
+            AcceptExport(path);
+            mActions->ExportRows();
+            QVERIFY(mTab->session.Exporter()->IsRunning());
+            // Rows wait when the tab goes away.
+            QVERIFY(mTab->Append(QStringLiteral("tail.jsonl"), "{\"n\":2}\n"));
+            QTRY_COMPARE_WITH_TIMEOUT(mTab->Model()->Sink()->PausedLineCount(), std::size_t{1}, TestTab::TIMEOUT_MS);
+            mTab.reset();
+        }
+        QVERIFY(!QFile::exists(path));
+
+        // The tab can also close while the dialog is open.
+        for (const bool isBundle : {false, true})
+        {
+            mTab.emplace();
+            QVERIFY(FollowAll(LINES));
+            mActions->Bind(&mTab->session, &mTab->view);
+            QTimer::singleShot(0, qApp, [this, path] {
+                const auto *const dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog != nullptr);
+                mTab.reset();
+                SetDestination(*dialog, path);
+                Accept(*dialog);
+            });
+            isBundle ? mActions->ExportBundle() : mActions->ExportRows();
+            QVERIFY(!mTab.has_value());
+        }
+        QVERIFY(!QFile::exists(path));
+    }
+
+    void TestStoppingTheStreamEndsAnExport()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QVERIFY(FollowAll(LINES));
+        const QString path = folder.filePath(QStringLiteral("a.csv"));
+        {
+            const HeldThreadPool pool;
+            AcceptExport(path);
+            mActions->ExportRows();
+            QVERIFY(mTab->Append(QStringLiteral("tail.jsonl"), "{\"n\":2}\n"));
+            QTRY_COMPARE_WITH_TIMEOUT(mTab->Model()->Sink()->PausedLineCount(), std::size_t{1}, TestTab::TIMEOUT_MS);
+            mTab->session.StopStreaming();
+            QVERIFY(!mTab->session.Exporter()->IsRunning());
+        }
+        QCOMPARE(mTab->Model()->rowCount(), 3);
+        QVERIFY(!QFile::exists(path));
+
+        // A stream that stops while the dialog is open has other rows than the dialog has counted.
+        QVERIFY(FollowAll(LINES, QStringLiteral("other.jsonl")));
+        QTimer::singleShot(0, qApp, [this, path] {
+            const auto *const dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog != nullptr);
+            mTab->session.StopStreaming();
+            SetDestination(*dialog, path);
+            Accept(*dialog);
+        });
+        mActions->ExportRows();
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QVERIFY(TestPrompts().Messages().first().text.contains(QStringLiteral("rows changed")));
+        QVERIFY(!mTab->session.Exporter()->IsRunning());
+    }
+
+    void TestABundleIsRefusedIfTheStreamStopsWhileTheDialogIsOpen()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QVERIFY(FollowAll(LINES));
+        const QString path = folder.filePath(QStringLiteral("a.slvbundle"));
+        QTimer::singleShot(0, qApp, [this, path] {
+            const auto *const dialog = qobject_cast<SessionBundleDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog != nullptr);
+            mTab->session.StopStreaming();
+            SetDestination(*dialog, path);
+            Accept(*dialog);
+        });
+        mActions->ExportBundle();
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QVERIFY(TestPrompts().Messages().first().text.contains(QStringLiteral("rows changed")));
+        QVERIFY(!mTab->session.Exporter()->IsRunning());
+        QVERIFY(!QFile::exists(path));
+    }
+
+    void TestRowLimitChangeWaitsForTheExport()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        TestSettings().SetRetentionLines(2000);
+        QVERIFY(FollowAll(NumberedLines(0, 1500)));
+        QTRY_COMPARE_WITH_TIMEOUT(mTab->Model()->rowCount(), 1500, TestTab::TIMEOUT_MS);
+        const QString path = folder.filePath(QStringLiteral("a.csv"));
+        {
+            const HeldThreadPool pool;
+            AcceptExport(path);
+            mActions->ExportRows();
+            TestSettings().SetRetentionLines(1000);
+            QCOMPARE(mTab->Model()->rowCount(), 1500);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!mTab->session.Exporter()->IsRunning(), TestTab::TIMEOUT_MS);
+        QCOMPARE(CountLines(path), 1500);
+        QCOMPARE(mTab->Model()->rowCount(), 1000);
+    }
+
+    void TestRowsThatDoNotFitDuringAnExportAreCounted()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        TestSettings().SetRetentionLines(1000);
+        QVERIFY(FollowAll(LINES));
+        const QSignalSpy messages(&mTab->session, &LogSession::statusMessage);
+        {
+            const HeldThreadPool pool;
+            AcceptExport(folder.filePath(QStringLiteral("a.csv")));
+            mActions->ExportRows();
+            QVERIFY(mTab->Append(QStringLiteral("tail.jsonl"), NumberedLines(2, 1003)));
+            QTRY_COMPARE_WITH_TIMEOUT(mTab->Model()->Sink()->PausedDropCount(), std::uint64_t{3}, TestTab::TIMEOUT_MS);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(messages.count(), 1, TestTab::TIMEOUT_MS);
+        const QString message = messages.first().first().toString();
+        QVERIFY2(message.startsWith(QStringLiteral("3 new lines did not fit")), qPrintable(message));
+        QCOMPARE(mTab->Model()->rowCount(), 1000);
     }
 
     static void TestTheExportDialogChecksTheDestination()

@@ -5,12 +5,12 @@
         "Trace": { "foreground": "#7A8C8C", "background": "#F4EDD3" },
         "Debug": { "foreground": "#1E6FA8", "background": "#EAEDDC" },
         "Info":  {},
-        "Warn":  { "foreground": "#8C6A00", "background": "#FBF3D1" },
+        "Warn":  { "foreground": "#8C6A00", "background": "#FBF3D1", "chart": "#AF8500" },
         "Error": { "foreground": "#C92522", "background": "#F8E4D6" },
         "Fatal": { "foreground": "#7F1B1A", "background": "#F2B9B6", "bold": true }
     },
     "levelsHighContrast": {
-        "Warn":  { "foreground": "#7B5D00", "background": "#F2DE7A" },
+        "Warn":  { "foreground": "#7B5D00", "background": "#F2DE7A", "chart": "#AF8500" },
         "Error": { "foreground": "#A11D1B", "background": "#F8B5AF" },
         "Fatal": { "foreground": "#6E1717", "background": "#E78680", "bold": true }
     },

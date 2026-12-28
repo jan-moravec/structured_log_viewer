@@ -563,7 +563,24 @@ public:
     /** @brief Pauses or resumes the running stream. Does nothing when there is none. */
     void SetPaused(bool paused);
 
-    /** @brief Ends the running stream and keeps the rows it delivered. Does nothing when there is none. */
+    /**
+     * @brief Keeps the rows of a running live tail as they are until ReleaseRows. Use a StreamPauseScope for this.
+     *
+     * @return The value for ReleaseRows, or nothing if no live tail runs.
+     */
+    [[nodiscard]] std::optional<std::uint64_t> HoldRows();
+
+    /** @brief Ends a hold, so that the rows that waited reach the table. Does nothing if the stream is another one. */
+    void ReleaseRows(std::uint64_t hold);
+
+    /** @brief Whether the rows of a live tail are held for an export. */
+    [[nodiscard]] bool AreRowsHeld() const;
+
+    /**
+     * @brief Ends the running stream and keeps the rows it delivered. Does nothing when there is none.
+     *
+     * This cancels a running export, because the last rows of the stream would change what it reads.
+     */
     void StopStreaming();
 
     /** @brief Shows errors in the parse errors dock, by emitting errorsReported. No errors show nothing. */
@@ -829,6 +846,9 @@ signals:
      * It is not emitted for the number of rows, because the model reports that itself.
      */
     void presentationChanged();
+
+    /** @brief The rows of a live tail can change again after a hold. The ones that waited are in the table. */
+    void rowsReleased();
 
     /** @brief HasUnsavedChanges may have changed. */
     void filtersDirtyChanged(bool dirty);

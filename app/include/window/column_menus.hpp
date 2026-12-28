@@ -53,7 +53,11 @@ public:
     /** @brief Opens the table that shows how well the values fit the type of each column. */
     void ShowDiagnostics();
 
-    /** @brief Lets the user edit a column, and returns when the editor is closed. */
+    /**
+     * @brief Lets the user edit a column, and returns when the editor is closed.
+     *
+     * While rows are read or exported the columns must not change, so the user only gets a message then.
+     */
     void EditColumn(int column);
 
 signals:
@@ -61,12 +65,15 @@ signals:
     void columnEdited();
 
 private:
+    /** @brief Returns why the columns must not change now, or an empty text if they may. */
+    [[nodiscard]] QString ReasonNotToEdit() const;
+
     void ShowHeaderMenu(const QPoint &position);
 
     void AppendSortMenus(QMenu *menu);
     void AppendSortMenu(QMenu *menu, Qt::SortOrder order, const QString &name, const QString &text);
 
-    /** @brief Adds an entry that sorts by a column. It is off if the values do not have the type of the column. */
+    /** @brief Adds an entry that sorts by a column. It is off if the values do not have the type chosen for it. */
     void AppendSortEntry(QMenu *menu, std::size_t column, Qt::SortOrder order, const QString &text);
 
     /** @brief Runs an action on a column when the user picks an entry, wherever the column is by then. */

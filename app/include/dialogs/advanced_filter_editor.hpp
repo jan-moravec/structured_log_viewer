@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <optional>
 
+class QEvent;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
@@ -55,8 +56,14 @@ public:
     void SetQueryText(const QString &text);
     [[nodiscard]] QString QueryText() const;
 
+protected:
+    /** @brief Keeps the help text readable when the theme changes. */
+    void changeEvent(QEvent *event) override;
+
 private:
     void SetupLayout();
+    /** @brief Makes the dialog high enough for the whole help text. */
+    void GrowToFitHelp();
     /// `textChanged` slot: reparse and refresh status label + OK button.
     void ReparseAndUpdate();
     /// Wavy-underline the character at @p byteOffset (a

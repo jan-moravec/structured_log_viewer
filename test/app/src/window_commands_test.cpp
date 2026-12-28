@@ -3,6 +3,7 @@
 #include "dialogs/about_dialog.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/export_dialog.hpp"
+#include "dialogs/preferences_editor.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
@@ -20,6 +21,7 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
+#include "window/disabled_reason.hpp"
 #include "window/row_actions.hpp"
 #include "window/session_tabs.hpp"
 #include "window/tab_menus.hpp"
@@ -36,6 +38,7 @@
 #include <QByteArray>
 #include <QChar>
 #include <QClipboard>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDesktopServices>
 #include <QDir>
@@ -57,6 +60,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QSpinBox>
+#include <QStringList>
 #include <QStyle>
 #include <QStyleOption>
 #include <QTabBar>
@@ -141,6 +146,21 @@ private:
         return QTest::qWaitFor(
             [session] { return session->Model()->rowCount() > 0 && !session->IsSessionActive(); }, TIMEOUT_MS
         );
+    }
+
+    /** Writes lines of JSON to a file, follows it in the selected tab and waits for the rows. */
+    [[nodiscard]] bool Follow(const QByteArray &lines) const
+    {
+        QFile file(mDir->filePath(QStringLiteral("tail.jsonl")));
+        if (!file.open(QIODevice::WriteOnly) || file.write(lines) != lines.size())
+        {
+            return false;
+        }
+        file.close();
+        LogSession *const session = mWindow->activeSession();
+        session->Loader()->OpenLiveTail(file.fileName());
+        const qsizetype rows = lines.count('\n');
+        return QTest::qWaitFor([session, rows] { return session->Model()->rowCount() == rows; }, TIMEOUT_MS);
     }
 
     [[nodiscard]] LogTableView *Table() const
@@ -854,6 +874,132 @@ private slots:
             QVERIFY(!url.hasQuery());
             QVERIFY(mWindow->Action(name)->toolTip().contains(url.toString()));
         }
+    }
+
+    void TestDisabledCommandsSayWhy()
+    {
+        const auto checkAll = [this] {
+            // Some menus make new submenus then, so only the ones in the bar are kept in the loop.
+            for (const QAction *const entry : mWindow->menuBar()->actions())
+            {
+                emit entry->menu()->aboutToShow();
+            }
+            int disabled = 0;
+            for (const QAction *const action : mWindow->findChildren<QAction *>())
+            {
+                // Text fields have actions of their own, and an entry that is only a note is its own explanation.
+                if (action->isEnabled() || action->isSeparator() || action->objectName().isEmpty() ||
+                    qobject_cast<QLineEdit *>(action->parent()) != nullptr)
+                {
+                    continue;
+                }
+                ++disabled;
+                const QString reason = logapp::DisabledReason(action);
+                QVERIFY2(!reason.isEmpty(), qPrintable(action->objectName()));
+                QVERIFY2(action->toolTip().endsWith(QLatin1Char('\n') + reason), qPrintable(action->toolTip()));
+                QCOMPARE(action->statusTip(), reason);
+            }
+            QVERIFY(disabled > 0);
+        };
+        checkAll();
+        const QAction *const save = mWindow->Action("actionSaveSession");
+        const QString normal = save->toolTip();
+        QVERIFY(save->isEnabled());
+
+        QVERIFY(Follow(LINES));
+        checkAll();
+        for (const char *const name : {"actionLoadConfiguration", "actionSaveConfiguration", "actionSaveSession"})
+        {
+            QCOMPARE(logapp::DisabledReason(mWindow->Action(name)), QStringLiteral("Stop the stream first."));
+        }
+        for (const char *const name : {"actionExportFilteredRows", "actionExportSessionBundle", "actionPreferences"})
+        {
+            QVERIFY2(mWindow->Action(name)->isEnabled(), name);
+        }
+        for (const QMenu *const menu : mWindow->menuBar()->findChildren<QMenu *>())
+        {
+            QVERIFY2(menu->toolTipsVisible(), qPrintable(menu->title()));
+        }
+
+        // The header can still hide, filter and sort, but not edit a column.
+        QHeaderView *const header = Table()->horizontalHeader();
+        QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
+        QVERIFY(!header->sectionsMovable());
+        const auto headerToolTip = [this] {
+            return mWindow->activeSession()->Model()->headerData(0, Qt::Horizontal, Qt::ToolTipRole).toString();
+        };
+        QVERIFY(headerToolTip().contains(QStringLiteral("cannot be moved")));
+        emit header->customContextMenuRequested(QPoint(header->sectionViewportPosition(0) + 1, header->height() / 2));
+        auto *const menu = Table()->findChild<QMenu *>();
+        QVERIFY(menu != nullptr);
+        QStringList disabled;
+        for (const QAction *const entry : EntriesOf(menu))
+        {
+            if (!entry->isEnabled() && !entry->isSeparator() && entry != mWindow->Action("actionClearSort"))
+            {
+                disabled << logapp::DisabledReason(entry);
+            }
+        }
+        QCOMPARE(disabled, QStringList{QStringLiteral("Stop the stream to change a column.")});
+        QVERIFY(menu->toolTipsVisible());
+        menu->close();
+
+        mWindow->Trigger("actionStopStream");
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->IsSessionActive(), TIMEOUT_MS);
+        QVERIFY(save->isEnabled());
+        QCOMPARE(save->toolTip(), normal);
+        QVERIFY(header->sectionsMovable());
+        QVERIFY(!headerToolTip().contains(QStringLiteral("cannot be moved")));
+        checkAll();
+    }
+
+    void TestPreferencesOpenDuringALiveTail()
+    {
+        QByteArray lines;
+        for (int row = 0; row < 1500; ++row)
+        {
+            lines += "{\"level\":\"info\",\"n\":" + QByteArray::number(row) + "}\n";
+        }
+        QVERIFY(Follow(lines));
+        mWindow->Trigger("actionPreferences");
+        auto *const editor = mWindow->findChild<PreferencesEditor *>();
+        QVERIFY(editor != nullptr);
+        QVERIFY(editor->isVisible());
+
+        auto *const themes = editor->findChild<QComboBox *>(QStringLiteral("themeCombo"));
+        const QString before = mTheme->ActiveSelection();
+        themes->setCurrentIndex(themes->currentIndex() == 1 ? 2 : 1);
+        // Only a choice of the user counts, which sends this signal.
+        emit themes->activated(themes->currentIndex());
+        auto *const retention = editor->findChild<QSpinBox *>(QStringLiteral("retentionLines"));
+        QVERIFY(retention != nullptr);
+        retention->setValue(1000);
+        editor->findChild<QPushButton *>(QStringLiteral("preferencesOkButton"))->click();
+        QVERIFY(!editor->isVisible());
+        QVERIFY(mTheme->ActiveSelection() != before);
+
+        // The other preferences are saved by the same button. Here they only have to leave the stream alone.
+        AppSettings &settings = TestSettings();
+        settings.SetShowLevelIcons(!settings.ShowLevelIcons());
+        settings.SetHighContrastLevels(!settings.HighContrastLevels());
+        settings.SetOverviewRailWidth(OverviewRailWidthMode::Wide);
+        settings.SetStreamNewestFirst(true);
+        settings.SetFileNewestFirst(true);
+        settings.SetAutoDetectRotatedHistory(!settings.AutoDetectRotatedHistory());
+        settings.SetMaxRecentSessions(5);
+
+        const LogModel *const model = mWindow->activeSession()->Model();
+        QCOMPARE(model->rowCount(), 1000);
+        QVERIFY(model->IsStreamingActive());
+        QFile file(mDir->filePath(QStringLiteral("tail.jsonl")));
+        QVERIFY(file.open(QIODevice::Append));
+        file.write("{\"level\":\"info\",\"n\":1500}\n");
+        file.close();
+        const int column = mWindow->activeSession()->FindColumnIndexByKeys({"n"});
+        QTRY_COMPARE_WITH_TIMEOUT(
+            Table()->model()->index(0, column).data().toString(), QStringLiteral("1500"), TIMEOUT_MS
+        );
+        QCOMPARE(model->rowCount(), 1000);
     }
 
     void TestPluralTextsHaveNoBrackets()

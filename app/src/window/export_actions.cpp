@@ -6,6 +6,7 @@
 #include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
+#include "session/stream_pause_scope.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
 #include "views/log_session_view.hpp"
@@ -67,6 +68,12 @@ void ExportActions::Refuse(const QString &title, const QString &reason)
     mPrompts.Show(mWindow, UserPrompts::Severity::Information, title, reason);
 }
 
+bool ExportActions::IsLoadingFile() const
+{
+    return mSession->Loader()->IsOpeningFile() ||
+           (mSession->Model()->IsStreamingActive() && !mSession->IsLiveTailSession());
+}
+
 void ExportActions::ExportRows()
 {
     // The shortcut can be pressed again before the progress of an export appears.
@@ -81,16 +88,13 @@ void ExportActions::ExportRows()
         Refuse(title, tr("No rows are currently loaded."));
         return;
     }
-    // The worker reads the table, so nothing may add rows to it. A paused live tail still does when it goes on.
-    if (model->IsStreamingActive() || mSession->Loader()->IsOpeningFile())
+    if (IsLoadingFile())
     {
-        Refuse(
-            title,
-            mSession->IsLiveTailSession() ? tr("Stop the live-tail session (Ctrl+Shift+X) before exporting.")
-                                          : tr("Wait for the current file load to finish, then retry.")
-        );
+        Refuse(title, tr("Wait for the current file load to finish, then retry."));
         return;
     }
+    // The dialog shows how many rows there are, so a live tail stands still from here on.
+    const StreamPauseScope pause(*mSession);
 
     const QString name = NameOfLog(*mSession);
     const LogTableView *const table = mView->TableView();
@@ -105,6 +109,11 @@ void ExportActions::ExportRows()
     );
     if (dialog.exec() != QDialog::Accepted || mView.isNull())
     {
+        return;
+    }
+    if (!pause.IsIntact())
+    {
+        Refuse(title, tr("The rows changed while the dialog was open. Try again."));
         return;
     }
     const auto choice = dialog.Configuration();
@@ -149,32 +158,12 @@ void ExportActions::ExportBundle()
         Refuse(title, tr("No rows are currently loaded."));
         return;
     }
-    const bool isFollowing = model->IsStreamingActive() && mSession->IsLiveTailSession();
-    if (mSession->Loader()->IsOpeningFile() || (model->IsStreamingActive() && !isFollowing))
+    if (IsLoadingFile())
     {
         Refuse(title, tr("Wait for the current file load to finish, then retry."));
         return;
     }
-    if (isFollowing)
-    {
-        const UserPrompts::Answer answer = mPrompts.Ask(
-            mWindow,
-            {
-                .title = title,
-                .text =
-                    tr("Exporting a bundle will stop the live-tail session. Existing rows are captured "
-                       "in the bundle, but new lines from the tailed source are not preserved. Continue?"),
-                .accept = tr("Export"),
-                .acceptIsDefault = true,
-            }
-        );
-        if (answer != UserPrompts::Answer::Accept || mSession.isNull())
-        {
-            return;
-        }
-        // The bundle must not change while it is written.
-        mSession->StopStreaming();
-    }
+    const StreamPauseScope pause(*mSession);
 
     QString name = NameOfLog(*mSession);
     if (name.isEmpty())
@@ -192,6 +181,11 @@ void ExportActions::ExportBundle()
     );
     if (dialog.exec() != QDialog::Accepted || mSession.isNull())
     {
+        return;
+    }
+    if (!pause.IsIntact())
+    {
+        Refuse(title, tr("The rows changed while the dialog was open. Try again."));
         return;
     }
     const auto choice = dialog.Configuration();

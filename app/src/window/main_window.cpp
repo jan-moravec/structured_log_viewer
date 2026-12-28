@@ -18,6 +18,7 @@
 #include "views/log_table_view.hpp"
 #include "window/action_hints.hpp"
 #include "window/column_menus.hpp"
+#include "window/disabled_reason.hpp"
 #include "window/export_actions.hpp"
 #include "window/filter_controller.hpp"
 #include "window/find_controller.hpp"
@@ -215,7 +216,10 @@ void MainWindow::ConnectFileMenu()
 {
     connect(mUi->actionNewWindow, &QAction::triggered, this, &MainWindow::newWindowRequested);
     // Without a history, windows would not be restored together.
-    mUi->actionNewWindow->setEnabled(mServices.history != nullptr);
+    if (mServices.history == nullptr)
+    {
+        logapp::SetDisabledReason(mUi->actionNewWindow, tr("The recent sessions are not available."));
+    }
     connect(mUi->actionNewSession, &QAction::triggered, this, [this] { ClearTab(activeSession()); });
 
     connect(mUi->actionOpen, &QAction::triggered, mOpener, &SessionOpener::ChooseFiles);
@@ -322,8 +326,7 @@ void MainWindow::ConnectSettingsMenu()
     connect(mUi->actionRegexTemplates, &QAction::triggered, this, &MainWindow::ShowRegexTemplates);
     if (mServices.templates == nullptr)
     {
-        mUi->actionRegexTemplates->setEnabled(false);
-        mUi->actionRegexTemplates->setToolTip(tr("Your own regex templates are not available."));
+        logapp::SetDisabledReason(mUi->actionRegexTemplates, tr("Your own regex templates are not available."));
     }
 }
 
@@ -530,13 +533,21 @@ void MainWindow::UpdateTitle()
 
 void MainWindow::UpdateActions()
 {
-    const bool isIdle = !activeSession()->IsSessionActive();
-    for (QAction *const action :
-         {mUi->actionLoadConfiguration, mUi->actionSaveConfiguration, mUi->actionSaveSession, mUi->actionPreferences})
+    // The parser works with a copy of the columns, so they are neither replaced nor saved before it ends.
+    QString reason;
+    if (activeSession()->IsSessionActive())
     {
-        action->setEnabled(isIdle);
+        reason = activeSession()->IsLiveTailSession() ? tr("Stop the stream first.")
+                                                      : tr("Wait until the log has been read.");
     }
-    mUi->actionChangeAddress->setEnabled(activeSession()->IsNetworkStream());
+    for (QAction *const action : {mUi->actionLoadConfiguration, mUi->actionSaveConfiguration, mUi->actionSaveSession})
+    {
+        logapp::SetDisabledReason(action, reason);
+    }
+    logapp::SetDisabledReason(
+        mUi->actionChangeAddress,
+        activeSession()->IsNetworkStream() ? QString() : tr("This tab does not listen on an address.")
+    );
 }
 
 void MainWindow::FillViewMenu()

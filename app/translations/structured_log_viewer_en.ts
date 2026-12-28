@@ -134,6 +134,16 @@
     </message>
 </context>
 <context>
+    <name>SessionExporter</name>
+    <message numerus="yes">
+        <source>%Ln new lines did not fit in the row limit. </source>
+        <translation>
+            <numerusform>%Ln new line did not fit in the row limit. </numerusform>
+            <numerusform>%Ln new lines did not fit in the row limit. </numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>SessionLoader</name>
     <message numerus="yes">
         <source>Loaded %n rotated companions alongside %1. Undo with File ▸ Undo Rotated History.</source>

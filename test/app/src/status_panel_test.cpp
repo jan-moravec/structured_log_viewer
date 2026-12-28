@@ -1,6 +1,7 @@
 /** Tests for what the status bar of a window says about the selected tab. */
 
 #include "models/log_filter_model.hpp"
+#include "session/stream_pause_scope.hpp"
 #include "test_tab.hpp"
 #include "window/status_panel.hpp"
 
@@ -105,6 +106,32 @@ private slots:
         QVERIFY(Button("clearFiltersStatusButton")->isHidden());
     }
 
+    void TestStreamingShowsTheRowCountOnce()
+    {
+        QVERIFY(mFirst->Follow(
+            R"({"level":"info"})"
+            "\n"
+            R"({"level":"warn"})"
+            "\n"
+        ));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            LabelText("streamingStatusLabel").contains(QStringLiteral("2 lines")), TestTab::TIMEOUT_MS
+        );
+        QVERIFY(LabelText("rowsShownLabel").isEmpty());
+
+        // Only the other label knows about a filter.
+        mFirst->session.SetFilter("f", LevelIs("warn"));
+        QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("1 of 2 shown"), TestTab::TIMEOUT_MS);
+        QVERIFY(!Button("clearFiltersStatusButton")->isHidden());
+        mFirst->session.ClearFilters();
+        QTRY_VERIFY_WITH_TIMEOUT(LabelText("rowsShownLabel").isEmpty(), TestTab::TIMEOUT_MS);
+
+        // The count of the stream goes away with the stream.
+        mFirst->session.StopStreaming();
+        QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("2 lines"), TestTab::TIMEOUT_MS);
+        QVERIFY(LabelText("streamingStatusLabel").isEmpty());
+    }
+
     void TestTheSortNamesItsColumn()
     {
         QVERIFY(mFirst->Open(
@@ -142,6 +169,25 @@ private slots:
 
         mFirst->session.StopStreaming();
         QTRY_VERIFY_WITH_TIMEOUT(LabelText("streamingStatusLabel").isEmpty(), TestTab::TIMEOUT_MS);
+    }
+
+    void TestThePauseOfAnExportIsNamed()
+    {
+        QVERIFY(mFirst->Follow("{\"n\":0}\n"));
+        {
+            const StreamPauseScope pause(mFirst->session);
+            QTRY_VERIFY_WITH_TIMEOUT(
+                LabelText("streamingStatusLabel").startsWith(QStringLiteral("Paused for export")), TestTab::TIMEOUT_MS
+            );
+            mFirst->session.SetPaused(true);
+            QTRY_VERIFY_WITH_TIMEOUT(
+                LabelText("streamingStatusLabel").startsWith(QStringLiteral("Paused - ")), TestTab::TIMEOUT_MS
+            );
+            mFirst->session.SetPaused(false);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(
+            LabelText("streamingStatusLabel").startsWith(QStringLiteral("Streaming")), TestTab::TIMEOUT_MS
+        );
     }
 
     void TestOnlyTheBoundTabIsShown()

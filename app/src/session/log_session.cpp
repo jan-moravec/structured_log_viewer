@@ -1317,12 +1317,45 @@ void LogSession::SetPaused(bool paused)
     emit presentationChanged();
 }
 
+std::optional<std::uint64_t> LogSession::HoldRows()
+{
+    if (!IsLiveTailSession() || !mModel->IsStreamingActive())
+    {
+        return std::nullopt;
+    }
+    const std::uint64_t hold = mModel->Sink()->Hold();
+    emit presentationChanged();
+    return hold;
+}
+
+void LogSession::ReleaseRows(std::uint64_t hold)
+{
+    QtStreamingLogSink *const sink = mModel->Sink();
+    if (!sink->IsHeldBy(hold))
+    {
+        return;
+    }
+    sink->Release(hold);
+    if (!sink->IsHeld())
+    {
+        emit rowsReleased();
+        emit presentationChanged();
+    }
+}
+
+bool LogSession::AreRowsHeld() const
+{
+    const QtStreamingLogSink *const sink = mModel->Sink();
+    return sink != nullptr && sink->IsHeld();
+}
+
 void LogSession::StopStreaming()
 {
     if (mModel == nullptr || !mModel->IsStreamingActive())
     {
         return;
     }
+    mExporter->Cancel();
     mModel->StopAndKeepRows();
     // The model can report the end before the paused rows are flushed, so the pause is over only now.
     emit presentationChanged();

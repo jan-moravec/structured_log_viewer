@@ -15,7 +15,9 @@
 #include <zstd.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -47,11 +49,36 @@ void PollStop(const StopToken &token)
     }
 }
 
+/**
+ * How much text one compression thread takes at once. A stop has to wait for the threads to finish theirs. At high
+ * levels zstd would choose up to 512 MiB, so one thread would do all the work and a stop would take as long as the rest
+ * of the export.
+ */
+constexpr int JOB_BYTES = 1024 * 1024;
+
+/**
+ * How much of the text before its own a thread reads first, as a value of ZSTD_c_overlapLog. By default the high levels
+ * read many times the size of a job, and zstd makes a job at least as large as this. These values stand for at most
+ * JOB_BYTES. Zero is the default of zstd, which is small enough for the lower levels.
+ */
+int OverlapLogFor(int compressionLevel) noexcept
+{
+    constexpr int FIRST_HIGH_LEVEL = 16;
+    // For the levels 16 to 22.
+    constexpr std::array HIGH_LEVELS{6, 6, 6, 6, 4, 3, 2};
+    if (compressionLevel < FIRST_HIGH_LEVEL)
+    {
+        return 0;
+    }
+    const auto index = static_cast<std::size_t>(compressionLevel - FIRST_HIGH_LEVEL);
+    return HIGH_LEVELS[std::min(index, HIGH_LEVELS.size() - 1)];
+}
+
 class ZstdWriter
 {
 public:
     ZstdWriter(internal::TempFile &file, const SessionBundleWriteOptions &options)
-        : mFile(file), mContext(ZSTD_createCCtx()), mOutput(ZSTD_CStreamOutSize())
+        : mFile(file), mStopToken(options.stopToken), mContext(ZSTD_createCCtx()), mOutput(ZSTD_CStreamOutSize())
     {
         if (mContext == nullptr)
         {
@@ -67,13 +94,9 @@ public:
                 : static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1U, DEFAULT_WORKERS));
         if (workers > 0)
         {
-            const std::size_t result = ZSTD_CCtx_setParameter(mContext, ZSTD_c_nbWorkers, workers);
-            if (ZSTD_isError(result))
-            {
-                throw IoError(
-                    std::string("Session bundle: zstd worker configuration failed: ") + ZSTD_getErrorName(result)
-                );
-            }
+            SetParameter(ZSTD_c_nbWorkers, workers);
+            SetParameter(ZSTD_c_jobSize, JOB_BYTES);
+            SetParameter(ZSTD_c_overlapLog, OverlapLogFor(options.compressionLevel));
         }
     }
 
@@ -119,6 +142,8 @@ private:
 
     std::size_t Drain(ZSTD_inBuffer &input, ZSTD_EndDirective directive)
     {
+        // High levels take many seconds, most of them in Finish.
+        PollStop(mStopToken);
         ZSTD_outBuffer output{.dst = mOutput.data(), .size = mOutput.size(), .pos = 0};
         const std::size_t result = ZSTD_compressStream2(mContext, &output, &input, directive);
         if (ZSTD_isError(result))
@@ -130,6 +155,7 @@ private:
     }
 
     internal::TempFile &mFile;
+    StopToken mStopToken;
     ZSTD_CCtx *mContext = nullptr;
     std::vector<char> mOutput;
 };

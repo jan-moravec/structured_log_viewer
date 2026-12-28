@@ -45,6 +45,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace
@@ -66,6 +67,13 @@ constexpr int MIN_BAR_WIDTH_PX = 2;
 /// rounding to zero; 1 px so the floor doesn't manufacture a
 /// bright band on the left edge.
 constexpr int MIN_SEGMENT_WIDTH_PX = 1;
+
+/**
+ * The least size of the part of a bar that shows errors, so that one error among many thousands of rows can be seen.
+ * The width is a part of the bar. The histogram draws errors at least as high too.
+ */
+constexpr int MIN_ERROR_WIDTH_DIVISOR = 4;
+constexpr int MIN_ERROR_HEIGHT_PX = 2;
 
 /// Alpha for the 1 px separator at the rail's left edge.
 constexpr int SEPARATOR_ALPHA = 255;
@@ -418,8 +426,17 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
         loglib::LogLevel::Trace,
         loglib::LogLevel::Unknown,
     };
+    // Fatal and Error come first, so their parts are the left end of a bar.
+    constexpr std::size_t ERROR_LEVEL_COUNT = 2;
     if (contentWidth > 0)
     {
+        const auto hasErrors = [&buckets](std::size_t i) {
+            const auto &counts = buckets[i].levels.counts;
+            return counts[static_cast<std::size_t>(loglib::LogLevel::Fatal)] > 0 ||
+                   counts[static_cast<std::size_t>(loglib::LogLevel::Error)] > 0;
+        };
+        // The lower ends of errors that need more height than their bucket has. They cover a part of the next bucket.
+        std::vector<std::pair<QRect, QColor>> errorEnds;
         for (std::size_t i = 0; i < nBuckets; ++i)
         {
             const auto &bucket = buckets[i];
@@ -496,6 +513,17 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
                 }
             }
 
+            const int errorWidth = segWidths[0] + segWidths[1];
+            const int missing = (barWidth / MIN_ERROR_WIDTH_DIVISOR) - errorWidth;
+            if (errorWidth > 0 && missing > 0)
+            {
+                // The widest other part has enough room, because the errors have less than their share.
+                int &widest = *std::max_element(segWidths.begin() + ERROR_LEVEL_COUNT, segWidths.end());
+                const int moved = std::clamp(widest - MIN_SEGMENT_WIDTH_PX, 0, missing);
+                widest -= moved;
+                segWidths[segWeights[1] > segWeights[0] ? 1 : 0] += moved;
+            }
+
             int xCursor = contentLeft;
             for (std::size_t s = 0; s < SEVERITY_DESCENDING.size(); ++s)
             {
@@ -510,8 +538,16 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
                 }
                 const QColor color = colorOf(SEVERITY_DESCENDING[s]);
                 painter.fillRect(QRect(xCursor, y, w, height), color);
+                if (s < ERROR_LEVEL_COUNT && height < MIN_ERROR_HEIGHT_PX && i + 1 < nBuckets && !hasErrors(i + 1))
+                {
+                    errorEnds.emplace_back(QRect(xCursor, y + height, w, MIN_ERROR_HEIGHT_PX - height), color);
+                }
                 xCursor += w;
             }
+        }
+        for (const auto &[end, color] : errorEnds)
+        {
+            painter.fillRect(end, color);
         }
     }
 

@@ -3,6 +3,7 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
+#include "window/disabled_reason.hpp"
 #include "window/session_archive.hpp"
 
 #include <QAction>
@@ -33,7 +34,10 @@ void RotationActions::Bind(LogSession *session)
 void RotationActions::Refresh()
 {
     mAddHistory->setChecked(mSession->EffectiveAutoDetectRotationHistory());
-    mUndo->setEnabled(!mSession->Loader()->FilesBeforeRotation().isEmpty());
+    logapp::SetDisabledReason(
+        mUndo,
+        mSession->Loader()->FilesBeforeRotation().isEmpty() ? tr("No rotated files were added to this tab.") : QString()
+    );
 }
 
 void RotationActions::SetAddHistory(bool add)

@@ -266,6 +266,130 @@ private slots:
         QCOMPARE(model.rowCount(), 0);
     }
 
+    // Two readers hold the rows, and the user pauses meanwhile. The rows change only when nobody needs them any more.
+    static void TestHoldKeepsTheRowsUntilTheLastRelease()
+    {
+        LogModel model;
+        loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *const sink = model.Sink();
+        const loglib::KeyId key = sink->Keys().GetOrInsert("value");
+
+        // This batch still waits in the queue, so it belongs to the rows that are held.
+        sink->OnBatch(MakeSyntheticBatch(source, key, 1, 2, true));
+        QCOMPARE(model.rowCount(), 0);
+        const std::uint64_t first = sink->Hold();
+        QCOMPARE(model.rowCount(), 2);
+        QVERIFY(sink->IsPaused());
+        QVERIFY(!sink->IsPausedByUser());
+        const std::uint64_t second = sink->Hold();
+
+        sink->OnBatch(MakeSyntheticBatch(source, key, 3, 3, false));
+        sink->Pause();
+        sink->Resume();
+        sink->Release(first);
+        QCoreApplication::processEvents();
+        QCOMPARE(model.rowCount(), 2);
+        QVERIFY(sink->IsHeldBy(second));
+
+        sink->Pause();
+        sink->Release(second);
+        QVERIFY(!sink->IsHeld());
+        QVERIFY(sink->IsPaused());
+        QCOMPARE(model.rowCount(), 2);
+        sink->Resume();
+        QVERIFY(!sink->IsPaused());
+        QCOMPARE(model.rowCount(), 5);
+        QCOMPARE(model.Table().Data().Lines().back().LineId(), size_t{5});
+
+        // A release that comes too late does nothing.
+        sink->Release(second);
+        QVERIFY(!sink->IsHeld());
+        model.EndStreaming(false);
+    }
+
+    // The parse can end while an export reads the rows. The model hears of it only afterwards, and gets all rows.
+    static void TestEndOfTheStreamWaitsForTheRelease()
+    {
+        LogModel model;
+        const QSignalSpy finished(&model, &LogModel::streamingFinished);
+        loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *const sink = model.Sink();
+        const loglib::KeyId key = sink->Keys().GetOrInsert("value");
+
+        const std::uint64_t hold = sink->Hold();
+        sink->OnBatch(MakeSyntheticBatch(source, key, 1, 4, true));
+        sink->OnFinished(false);
+        QCoreApplication::processEvents();
+        QCOMPARE(finished.count(), 0);
+        QCOMPARE(model.rowCount(), 0);
+        QVERIFY(model.IsStreamingActive());
+
+        sink->Release(hold);
+        QCOMPARE(model.rowCount(), 4);
+        QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(!model.IsStreamingActive());
+    }
+
+    // Nobody can press Resume after the end, so the rows of the pause must not be lost.
+    static void TestEndOfAPausedStreamShowsItsRows()
+    {
+        LogModel model;
+        loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *const sink = model.Sink();
+        const loglib::KeyId key = sink->Keys().GetOrInsert("value");
+
+        sink->Pause();
+        sink->OnBatch(MakeSyntheticBatch(source, key, 1, 4, true));
+        sink->OnFinished(false);
+        QTRY_VERIFY(!model.IsStreamingActive());
+        QCOMPARE(model.rowCount(), 4);
+        QVERIFY(!sink->IsPaused());
+    }
+
+    // A parser announces a new key once. The column has to come even if the row limit drops the row that had the key.
+    static void TestDroppedRowsStillBringTheirColumns()
+    {
+        LogModel model;
+        loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *const sink = model.Sink();
+        const loglib::KeyId key = sink->Keys().GetOrInsert("value");
+
+        sink->Pause();
+        sink->OnBatch(MakeSyntheticBatch(source, key, 1, 4, true));
+        sink->OnBatch(MakeSyntheticBatch(source, key, 5, 4, false));
+        sink->TrimPausedBufferTo(3);
+        QCOMPARE(sink->PausedLineCount(), size_t{3});
+        sink->Resume();
+        QCOMPARE(model.rowCount(), 3);
+        QCOMPARE(model.columnCount(), 1);
+
+        sink->Pause();
+        sink->TrimPausedBufferTo(0);
+        sink->Resume();
+        QCOMPARE(model.rowCount(), 3);
+        model.EndStreaming(false);
+    }
+
+    static void TestAPauseThatDropsEveryRowStillBringsTheColumns()
+    {
+        LogModel model;
+        loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *const sink = model.Sink();
+        const loglib::KeyId key = sink->Keys().GetOrInsert("value");
+
+        sink->Pause();
+        sink->OnBatch(MakeSyntheticBatch(source, key, 1, 4, true));
+        sink->TrimPausedBufferTo(0);
+        QCOMPARE(sink->PausedLineCount(), size_t{0});
+        sink->Resume();
+        QCOMPARE(model.rowCount(), 0);
+        QCOMPARE(model.columnCount(), 1);
+
+        sink->OnBatch(MakeSyntheticBatch(source, key, 5, 2, false));
+        QTRY_COMPARE(model.rowCount(), 2);
+        model.EndStreaming(false);
+    }
+
     // Sink Pause/Resume: while paused, `OnBatch` redirects into the paused
     // buffer instead of posting per-batch QueuedConnection lambdas; on
     // Resume the buffer is coalesced into a single batch and posted to
@@ -1362,6 +1486,23 @@ private slots:
         QVERIFY2(pill != nullptr, "log table view must construct the jump-to-tail pill");
         QVERIFY2(pill->isHidden(), "pill must be hidden on a fresh idle window");
         QCOMPARE(pill->Count(), 0);
+    }
+
+    static void TestJumpToTailPillHasOneArrow()
+    {
+        // The icon is the arrow, and it turns with the order. The text has none.
+        JumpToTailPill pill(nullptr);
+        pill.SetCount(1);
+        QCOMPARE(pill.text(), QStringLiteral("1 new line"));
+        pill.SetCount(5);
+        QCOMPARE(pill.text(), QStringLiteral("5 new lines"));
+        QVERIFY(!pill.icon().isNull());
+        const QImage down = pill.icon().pixmap(pill.iconSize()).toImage();
+        pill.SetArrowDirection(JumpToTailPill::ArrowDirection::Up);
+        QCOMPARE(pill.text(), QStringLiteral("5 new lines"));
+        QVERIFY(pill.icon().pixmap(pill.iconSize()).toImage() != down);
+        pill.SetCount(5000);
+        QCOMPARE(pill.text(), QStringLiteral("999+ new lines"));
     }
 
     // While the user is at the tail edge, inserted rows must not
@@ -2977,12 +3118,10 @@ private slots:
         QVERIFY2(!decoration.value<QIcon>().isNull(), "funnel decoration must render at the post-move section index");
     }
 
-    // A running session must lock down both
-    // column-management entry points (header drag + right-click
-    // menu). Otherwise a drag mid-stream would race with
-    // `AppendKeys` mutating `columns`. The end of the session
-    // restores both.
-    void TestStreamingDisablesColumnReorderAndContextMenu()
+    // The parser of a running session has a copy of the columns, so
+    // they cannot be moved. The menu of the header stays, because it
+    // also hides, filters and sorts.
+    void TestStreamingDisablesOnlyColumnReorder()
     {
         QVERIFY(StreamFixtureForColumnTests() >= 0);
         auto *tableView = mWindow->findChild<LogTableView *>();
@@ -2995,12 +3134,11 @@ private slots:
 
         // Streaming-armed: gate fires on every open path.
         mWindow->activeSession()->SetMode(LogSession::Mode::Static);
-        QVERIFY2(!header->sectionsMovable(), "drag must be disabled while configuration UI is gated");
-        QCOMPARE(header->contextMenuPolicy(), Qt::NoContextMenu);
+        QVERIFY2(!header->sectionsMovable(), "drag must be disabled while rows arrive");
+        QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
 
-        // Streaming finished: the same gate flips both back on.
         mWindow->activeSession()->SetMode(LogSession::Mode::Idle);
-        QVERIFY2(header->sectionsMovable(), "drag must re-enable when configuration UI is ungated");
+        QVERIFY2(header->sectionsMovable(), "drag must be possible again at the end");
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
     }
 

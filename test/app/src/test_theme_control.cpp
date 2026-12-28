@@ -2,6 +2,7 @@
 // `QApplication` is alive and the production palette / style code
 // path runs under test.
 
+#include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "test_window.hpp"
 #include "theme/dark_outline_style.hpp"
@@ -21,6 +22,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QLabel>
+#include <QLayout>
 #include <QPainter>
 #include <QPalette>
 #include <QScopedPointer>
@@ -1024,6 +1026,25 @@ private slots:
         }
     }
 
+    static void TestHelpOfTheAdvancedFilterIsReadable()
+    {
+        TestSettings().SetTheme(QStringLiteral("Light"));
+        AdvancedFilterEditor editor{loglib::TimeZoneContext()};
+        const auto *const help = editor.findChild<QLabel *>(QStringLiteral("advancedFilterHelpLabel"));
+        QVERIFY(help != nullptr);
+        for (const char *theme : {"Light", "Nord"})
+        {
+            TestSettings().SetTheme(QString::fromLatin1(theme));
+            QCoreApplication::processEvents();
+            QCOMPARE(
+                help->palette().color(help->foregroundRole()), QApplication::palette().color(QPalette::PlaceholderText)
+            );
+        }
+        // The last lines of the help are not cut off.
+        editor.layout()->activate();
+        QVERIFY(help->height() >= help->heightForWidth(help->width()));
+    }
+
     void TestChartShowsErrorsStrongerThanInfo()
     {
         for (const ThemeControl::ThemeListing &listing : mTheme->AvailableThemes())
@@ -1052,6 +1073,12 @@ private slots:
                     mTheme->ChartColorFor(loglib::LogLevel::Fatal) != mTheme->ChartColorFor(loglib::LogLevel::Error),
                     qPrintable(listing.name)
                 );
+                // Red and yellow look alike to many people with color blindness, so the brightness has to differ too.
+                constexpr double BRIGHTNESS_RATIO = 1.25;
+                const double ratio = ThemeControl::ContrastRatio(
+                    mTheme->ChartColorFor(loglib::LogLevel::Warn), mTheme->ChartColorFor(loglib::LogLevel::Error)
+                );
+                QVERIFY2(ratio >= BRIGHTNESS_RATIO, qPrintable(QStringLiteral("%1: %2").arg(listing.name).arg(ratio)));
             }
         }
     }

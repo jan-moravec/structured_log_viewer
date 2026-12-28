@@ -116,9 +116,9 @@ SessionBundleDialog::SessionBundleDialog(
 
     mLiveTailNote = new QLabel(this);
     mLiveTailNote->setText(
-        tr("Live-tail snapshot: the tail session stops when the export starts. Existing rows are "
-           "captured in the bundle, but subsequent streaming from the tailed source is not preserved.")
+        tr("The stream stands still during the export. Lines that arrive meanwhile are not in the bundle.")
     );
+    mLiveTailNote->setObjectName(QStringLiteral("bundleLiveTailNote"));
     mLiveTailNote->setWordWrap(true);
     mLiveTailNote->setVisible(isLiveTail);
     form->addRow(mLiveTailNote);

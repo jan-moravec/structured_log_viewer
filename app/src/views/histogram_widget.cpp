@@ -424,6 +424,8 @@ QString HistogramWidget::EmptyText() const
         return tr("Open a log to see its histogram.");
     case HistogramModel::Content::ReadingRows:
         return tr("Reading rows\u2026");
+    case HistogramModel::Content::NoRows:
+        return tr("This log has no rows.");
     case HistogramModel::Content::NoTimeColumn:
         return tr("This log has no time column.");
     case HistogramModel::Content::NoShownRows:

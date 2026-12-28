@@ -225,7 +225,8 @@ public:
     /**
      * @brief Returns the color, made lighter or darker until it has the wanted contrast to a surface.
      *
-     * A color that has the contrast already stays as it is. If no lightness is enough, the result is black or white.
+     * A color that has the contrast already stays as it is. If no lightness is enough, the result is black or white,
+     * whichever can be read. It is so as well for black and white themselves, which have no color to keep.
      */
     [[nodiscard]] static QColor WithContrast(const QColor &color, const QColor &surface, double contrast);
 

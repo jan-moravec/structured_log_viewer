@@ -99,6 +99,9 @@ private:
     void RebuildFiltersMenu();
     void MarkFilteredColumns();
 
+    /** @brief Returns why a condition cannot be edited, or an empty text if there are rows to choose values from. */
+    [[nodiscard]] QString ReasonWithoutRows() const;
+
     /** @brief Adds the entries of the submenu that a filter has in every menu, and returns the one that edits it. */
     QAction *AppendFilterEntries(QMenu *menu, const QString &id);
 

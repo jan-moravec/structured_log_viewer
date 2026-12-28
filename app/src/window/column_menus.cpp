@@ -6,11 +6,14 @@
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_exporter.hpp"
 #include "support/column_labels.hpp"
+#include "support/column_type_mismatch.hpp"
 #include "support/menu_text.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
+#include "window/disabled_reason.hpp"
 #include "window/filter_controller.hpp"
 
 #include <loglib/config/column_layout.hpp>
@@ -48,7 +51,7 @@ ColumnMenus::ColumnMenus(
 )
     : QObject(window), mClearSort(clearSort), mFilters(filters), mTheme(theme), mWindow(window)
 {
-    clearSort->setEnabled(false);
+    logapp::SetDisabledReason(clearSort, tr("The rows are not sorted."));
     connect(clearSort, &QAction::triggered, this, [this] {
         if (!mView.isNull())
         {
@@ -75,7 +78,9 @@ void ColumnMenus::Bind(LogSession *session, LogSessionView *view)
     }
 
     const LogFilterModel *const rows = session->FilterProxy();
-    const auto updateClearSort = [this, rows] { mClearSort->setEnabled(rows->SortColumn() >= 0); };
+    const auto updateClearSort = [this, rows] {
+        logapp::SetDisabledReason(mClearSort, rows->SortColumn() >= 0 ? QString() : tr("The rows are not sorted."));
+    };
     mConnections += connect(rows, &QAbstractItemModel::layoutChanged, this, updateClearSort);
     mConnections += connect(rows, &QAbstractItemModel::modelReset, this, updateClearSort);
     updateClearSort();
@@ -106,18 +111,21 @@ void ColumnMenus::AppendSortEntry(QMenu *menu, std::size_t column, Qt::SortOrder
     entry->setCheckable(true);
     entry->setChecked(rows->SortColumn() == index && rows->SortOrder() == order);
 
-    // Values of another type have no sensible order.
-    const auto health = model->ColumnHealth(index);
-    const bool mismatched = health.has_value() && health->presentSlots > health->matchingSlots;
-    entry->setEnabled(model->rowCount() > 0 && !mismatched);
+    // Values of another type have no sensible order. A detected type has at most a few of them, and they come last.
+    const bool mismatched = logapp::HasTypeMismatch(model->Layout().Columns()[column], model->ColumnHealth(index));
+    QString reason;
     if (mismatched)
     {
-        entry->setToolTip(
+        reason =
             tr("This column's data does not match its configured type, so sorting is disabled. "
-               "Open Configuration Diagnostics to inspect or change the type.")
-        );
-        menu->setToolTipsVisible(true);
+               "Open Configuration Diagnostics to inspect or change the type.");
     }
+    else if (model->rowCount() == 0)
+    {
+        reason = tr("There are no rows yet.");
+    }
+    logapp::SetDisabledReason(entry, reason);
+    menu->setToolTipsVisible(true);
     OnTriggered(entry, model->Layout().Columns()[column], [view = mView, order](int current) {
         view->TableView()->sortByColumn(current, order);
     });
@@ -182,9 +190,9 @@ QMenu *ColumnMenus::CreateHeaderMenu(int column)
             view->SetColumnVisible(current, false);
         });
     }
-    OnTriggered(menu->addAction(tr("Edit Column \"%1\"\u2026").arg(name)), clicked, [this](int current) {
-        EditColumn(current);
-    });
+    QAction *const edit = menu->addAction(tr("Edit Column \"%1\"\u2026").arg(name));
+    logapp::SetDisabledReason(edit, ReasonNotToEdit());
+    OnTriggered(edit, clicked, [this](int current) { EditColumn(current); });
     mFilters->AppendColumnEntries(menu, column);
     if (clicked.visible)
     {
@@ -251,10 +259,25 @@ void ColumnMenus::ShowDiagnostics()
     mDiagnostics->activateWindow();
 }
 
+QString ColumnMenus::ReasonNotToEdit() const
+{
+    if (mSession->IsSessionActive())
+    {
+        return mSession->IsLiveTailSession() ? tr("Stop the stream to change a column.")
+                                             : tr("Wait until the log has been read.");
+    }
+    return mSession->Exporter()->IsRunning() ? tr("Wait until the export has finished.") : QString();
+}
+
 void ColumnMenus::EditColumn(int column)
 {
     if (mSession.isNull() || mView.isNull())
     {
+        return;
+    }
+    if (const QString reason = ReasonNotToEdit(); !reason.isEmpty())
+    {
+        mSession->ShowStatus(reason);
         return;
     }
     LogModel *const model = mSession->Model();
