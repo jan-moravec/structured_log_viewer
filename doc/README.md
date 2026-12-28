@@ -188,7 +188,7 @@ While rows arrive, this label has the only count of lines. A second label appear
 
 ### Retention cap
 
-Stream Mode keeps at most `N` lines in memory; older lines are evicted in FIFO order so the resident set stays bounded across long-running tails. The default cap is **10 000 lines**. To change it, open **Settings → Preferences…** → **Streaming** → **Stream retention (lines)** (range 1 000 .. 1 000 000).
+Stream Mode keeps at most `N` lines in memory; older lines are evicted in FIFO order so the resident set stays bounded across long-running tails. The default cap is **10 000 lines**. To change it, open **Settings → Preferences…** → **Streaming** → **Lines to keep** (range 1 000 .. 1 000 000).
 
 The setting is persisted via `QSettings` and applies to future sessions and to the open tabs of all windows: lowering the cap on a running stream FIFO-trims existing rows immediately; lowering it while paused trims the paused buffer first (visible rows are preserved, per the pause-suspends-eviction rule). Raising the cap takes effect from the next batch onward — already-evicted lines are not pulled back.
 
@@ -651,7 +651,7 @@ The **Overview Rail** is a thin vertical strip along the right edge of the log t
 
 The rail is on by default; toggle it from **View → Overview Rail** (`Ctrl+Shift+R`) or the toolbar's rail icon. A right-click on the rail offers **Hide Overview Rail**. The preference is application-wide: every tab of every window shows or hides the rail together, including tabs opened after the toggle. It is saved for the next launch.
 
-Width is DPI-fluent (anchored to the system scrollbar extent) and selectable in **Settings → Preferences** as **Narrow**, **Medium** (default), or **Wide**. Medium is about 1.5× the compact Narrow strip; Wide is 2× — useful when stacked severity bands need more room on Hi-DPI displays.
+Width is DPI-fluent (anchored to the system scrollbar extent) and selectable in **Settings → Preferences… → Appearance** as **Narrow**, **Medium** (default), or **Wide**. Medium is about 1.5× the compact Narrow strip; Wide is 2× — useful when stacked severity bands need more room on Hi-DPI displays.
 
 ### What the rail shows
 
@@ -829,7 +829,7 @@ The lines that came over the network are not part of a session. To keep them, us
 - **File → Open…**, drag and drop, and the command line also reopen the files of a saved session. They keep the log of the current tab and use a new tab for the session. If the tab shows the same files already, the saved view is applied to it.
 - A session file of a network stream does not open a port on its own. The tab shows the address and waits until you press **Start Listening**.
 - A session file that names files on another computer (`\\server\share\…`) asks before it opens them.
-- **File → Recent Sessions** lists the most recently auto-saved sessions. Click an entry to re-open it. The list is bounded by **Settings → Preferences… → Session History → Maximum Recent Sessions entries** (default 20); **Clear Recent Sessions** at the bottom of the submenu drops every entry.
+- **File → Recent Sessions** lists the most recently auto-saved sessions. Click an entry to re-open it. The list is bounded by **Settings → Preferences… → Sessions → Number of recent sessions** (default 20); **Clear Recent Sessions** at the bottom of the submenu drops every entry.
 
 Recent Sessions lists every session whose source can be opened again. Followed files and network streams have an icon and the word *(live)*, for example `app.log (live)` or `TCP 0.0.0.0:5514 (live)`. Each followed file and each address has one entry, which is updated when you open it again. The entry is written when the source opens and again when you close the tab or quit, so it has the filters that you used last.
 
@@ -889,7 +889,7 @@ Close Tab, Close Window, quit, **Clear Tab**, and a destructive file replace sha
 - On the next launch, the application restores saved windows, tab order, and the selected tab. Up to 25 windows restore immediately; any extras stay deferred and are kept across a later normal quit so they can restore on a following launch.
 - File-backed sessions reopen from their saved session when the files are still available.
 - A tab that follows a file with **File → Open Log Stream…** follows it again, with the filters, sort and highlight rules it had, even if the tail was stopped before you quit. The file is read again as it is now: if it was rotated in between, its rotated files are loaded first, and lines that are in none of these files are gone. If the file no longer exists, the tab reports that and stays empty, and the next launch tries again.
-- A tab with a network stream listens on its address again at once, with the filters, sort and highlight rules it had. The table starts empty. If you turn off **Settings → Preferences… → Session History → Listen again at start**, the tab waits until you press **Start Listening**. A tab whose session file you never started also waits.
+- A tab with a network stream listens on its address again at once, with the filters, sort and highlight rules it had. The table starts empty. If you turn off **Settings → Preferences… → Sessions → Listen again at start**, the tab waits until you press **Start Listening**. A tab whose session file you never started also waits.
 - A stdin tab restores as an empty tab that keeps its last automatic name. Relaunch with `-` or `--stdin` to attach standard input again.
 - A tab that fails to reopen does not stop restoration of the remaining tabs or windows.
 
@@ -897,17 +897,17 @@ Close Tab, Close Window, quit, **Clear Tab**, and a destructive file replace sha
 
 Structured Log Viewer ships a built-in theme catalogue covering both Light and Dark variants, plus high-contrast triage skins. The active theme drives the palette, optional Qt style override, fonts, level row tints (subtle by default; loud when **High contrast levels** is on), the level column icon-pill (when **Show level icons** is on), the eight [anchor](#anchors) swatches, and the sixteen-slot [highlight rules](#highlight-rules) palette.
 
-Switch themes via **Settings → Preferences…** → **Theme → Active theme**:
+Switch themes via **Settings → Preferences…** → **Appearance** → **Theme**:
 
 - **Auto (follow system)** — picks a Light or Dark theme to match the OS palette and re-resolves on the fly when the OS flips. This is the default.
 - Any built-in theme by name — pins the theme regardless of OS scheme.
-- Any user theme — `*.json` files dropped into `<AppData>/themes/` (button **Open themes folder** reveals the directory in your OS file manager). User files **shadow built-ins of the same name**, so you can override a built-in by saving a file with a matching `name` field.
+- Any user theme — `*.json` files dropped into `<AppData>/themes/` (button **Open Themes Folder** reveals the directory in your OS file manager). User files **shadow built-ins of the same name**, so you can override a built-in by saving a file with a matching `name` field.
 
-Three buttons next to the combo manage user themes:
+Three buttons below the list manage user themes:
 
-- **Open themes folder** opens `<AppData>/themes/` so you can edit JSON files directly.
-- **Duplicate active theme…** copies the currently resolved theme into `<AppData>/themes/<name>-copy.json` and opens the folder so you can edit it.
-- **Reload themes from disk** re-scans the built-in catalogue and the user folder, then re-applies the active selection. Use after editing a JSON file outside the app.
+- **Open Themes Folder** opens `<AppData>/themes/` so you can edit JSON files directly.
+- **Duplicate Active Theme** copies the currently resolved theme into `<AppData>/themes/<name>-copy.json` and opens the folder so you can edit it.
+- **Reload Themes** re-scans the built-in catalogue and the user folder, then re-applies the active selection. Use after editing a JSON file outside the app.
 
 A theme can name a font for the whole program (`fontFamily` and `fontSize` in its `app` block). Logs use that font too, as long as **Log font** in [Preferences](#preferences) is on **Default**. The built-in themes name no font, so with them logs are shown in Roboto Mono, which comes with the program.
 
@@ -946,11 +946,11 @@ The built-in themes reach these contrast ratios, measured as in WCAG. They are a
 
 ## Preferences
 
-Open **Settings → Preferences…** to change application-wide settings. The dialog is split into four groups:
+Open **Settings → Preferences…** to change application-wide settings. The list on the left has four pages. While the program runs, the dialog opens on the page that you used last.
 
-**Theme** — previewed live; reverted on Cancel.
+**Appearance** — previewed live; reverted on Cancel.
 
-- **Active theme** — see [Themes](#themes) above.
+- **Theme** — see [Themes](#themes) above.
 - **Log font** — the font of the log table, of the values and the raw record in Record Details, and of the fields for expressions and queries. Menus and dialogs keep the font of the system.
   - **Default** is Roboto Mono, or the font of the theme if it names one. The entry says which.
   - **Same as Menus** uses the font of the menus. Messages take less room in it, but letters such as `l`, `I` and `1` can look alike.
@@ -960,24 +960,24 @@ Open **Settings → Preferences…** to change application-wide settings. The di
 - **High contrast levels** — use the theme's loud row tints for Warn / Error / Fatal.
 - **Overview rail width** — pick the width preset for the [Overview Rail](#match-overview-rail): *Narrow*, *Medium* (default), or *Wide*. All three scale with the system scrollbar / DPI.
 
-**Streaming** — applied transactionally on **OK**.
+**Streaming** — applied on **OK**.
 
-- **Stream retention (lines)** — the cap on how many lines [Stream Mode](#retention-cap) keeps in memory (range 1 000 .. 1 000 000, default 10 000).
+- **Lines to keep** — the cap on how many lines [Stream Mode](#retention-cap) keeps in memory (range 1 000 .. 1 000 000, default 10 000).
 - **Show newest lines first** — orient new stream lines at the top of the table instead of the bottom (see [Newest lines first](#newest-lines-first)).
 
-**Static (file mode)** — applied transactionally on **OK**.
+**Files** — applied on **OK**.
 
-- **Show newest lines first** — display files opened in static mode (`File → Open…`, drag & drop) with the last line at the top and the first line at the bottom. The flag is independent of the Streaming group's setting, so you can keep static files oldest-first while streaming sessions are newest-first (or the other way around). Alternating row colours are disabled while this is enabled, for the same reason as in Stream Mode.
+- **Show newest lines first** — display files opened in static mode (`File → Open…`, drag & drop) with the last line at the top and the first line at the bottom. The flag is independent of the one on the Streaming page, so you can keep static files oldest-first while streaming sessions are newest-first (or the other way around). Alternating row colours are disabled while this is enabled, for the same reason as in Stream Mode.
 
-**Session History** — applied transactionally on **OK**.
+**Sessions** — applied on **OK**.
 
-- **Restore last session on launch** — when on, the most recent auto-saved [session](#sessions-and-recent-sessions) is reopened automatically on startup. Skipped for command-line files, `-` / `--stdin`, and new-instance launches.
-- **Listen again at start** — when on, which is the default, the restored tabs of network streams listen on their addresses again at once. When off, they come back with a **Start Listening** button. Needs **Restore last session on launch**.
-- **Maximum Recent Sessions entries** — cap on how many entries appear in **File → Recent Sessions**. Older entries are evicted as new sessions are saved.
+- **Restore the last session at start** — when on, the most recent auto-saved [session](#sessions-and-recent-sessions) is reopened automatically on startup. Skipped for command-line files, `-` / `--stdin`, and new-instance launches.
+- **Listen again at start** — when on, which is the default, the restored tabs of network streams listen on their addresses again at once. When off, they come back with a **Start Listening** button. Needs **Restore the last session at start**.
+- **Number of recent sessions** — cap on how many entries appear in **File → Recent Sessions**. Older entries are evicted as new sessions are saved.
 
 Changes apply to every tab of every open window. Click **OK** to keep them (stored via `QSettings` under the organization `jan-moravec` / application `StructuredLogViewer`), or **Cancel** to return to the values from before you opened the dialog. The previous configuration is automatically restored the next time you launch the application.
 
-Preferences can be changed while a stream runs, and apply to it at once. A smaller **Stream retention (lines)** drops the oldest rows right away. Only a running export delays that until it has finished.
+Preferences can be changed while a stream runs, and apply to it at once. A smaller number of **Lines to keep** drops the oldest rows right away. Only a running export delays that until it has finished.
 
 ## Keyboard Shortcuts
 

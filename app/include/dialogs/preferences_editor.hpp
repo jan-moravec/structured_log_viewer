@@ -1,8 +1,9 @@
 /**
  * @brief The Preferences dialog.
  *
- * It shows the values of AppSettings and changes them there. It does not know who uses a value, because everything that
- * depends on a preference listens to AppSettings itself. Regular expression templates have a dialog of their own.
+ * It shows the values of AppSettings on four pages and changes them there. It does not know who uses a value, because
+ * everything that depends on a preference listens to AppSettings itself. Regular expression templates have a dialog of
+ * their own.
  */
 #pragma once
 
@@ -19,10 +20,12 @@
 
 class LogFontPicker;
 class QCloseEvent;
-class UserPrompts;
-class QScrollArea;
+class QListWidget;
 class QShowEvent;
+class QStackedWidget;
+class QVBoxLayout;
 class ThemeControl;
+class UserPrompts;
 
 /**
  * @brief Edits the preferences.
@@ -63,10 +66,11 @@ protected:
     /**
      * @brief Sizes the window to its content on the first show.
      *
-     * The height is capped at 90% of the screen's available height and the window is moved up when needed, so Ok and
-     * Cancel stay on screen. The settings above them scroll.
+     * It stays within the screen, so Ok and Cancel are always visible. The settings above them scroll.
      */
     void showEvent(QShowEvent *event) override;
+
+    void changeEvent(QEvent *event) override;
 
 private:
     /** @brief The preferences that change while the user tries them out. */
@@ -78,6 +82,12 @@ private:
         bool highContrastLevels = false;
         OverviewRailWidthMode railWidth = OverviewRailWidthMode::Medium;
     };
+
+    /** @brief Adds an empty page with an entry in the list, and returns the layout for its settings. */
+    [[nodiscard]] QVBoxLayout *AddPage(const QString &name);
+
+    /** @brief Makes the list of pages as wide as its entries. */
+    void FitPageList();
 
     /** @brief Remembers the look before the first change, so that it can come back. */
     void RememberLook();
@@ -123,7 +133,8 @@ private:
     QCheckBox *mRestoreLastSessionCheckBox;
     QCheckBox *mListenAgainCheckBox;
     QSpinBox *mRecentSessionsMaxSpinBox;
-    QScrollArea *mScrollArea = nullptr;
+    QListWidget *mPageList;
+    QStackedWidget *mPageStack;
 
     bool mSizedToScreen = false;
 

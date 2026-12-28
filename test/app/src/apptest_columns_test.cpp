@@ -94,6 +94,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QList>
 #include <QListView>
 #include <QListWidget>
 #include <QListWidgetItem>
@@ -115,6 +116,7 @@
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
+#include <QSpinBox>
 #include <QStackedWidget>
 #include <QStandardItem>
 #include <QStandardItemModel>
@@ -3535,10 +3537,91 @@ private slots:
         PreferencesEditor editor(TestSettings(), TestPrompts(), mTheme.data(), mWindow);
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
-        const auto *area = editor.findChild<QScrollArea *>(QStringLiteral("preferencesScrollArea"));
-        QVERIFY(area != nullptr);
-        QVERIFY(editor.rect().contains(area->geometry()));
-        QVERIFY(area->widget()->width() <= area->viewport()->width());
+        auto *const pages = editor.findChild<QListWidget *>(QStringLiteral("preferencesPages"));
+        const auto *const stack = editor.findChild<QStackedWidget *>();
+        for (int page = 0; page < stack->count(); ++page)
+        {
+            pages->setCurrentRow(page);
+            QCoreApplication::processEvents();
+            const auto *const area = qobject_cast<QScrollArea *>(stack->currentWidget());
+            QVERIFY(area != nullptr);
+            QVERIFY(editor.rect().contains(QRect(area->mapTo(&editor, QPoint(0, 0)), area->size())));
+            QVERIFY(area->widget()->width() <= area->viewport()->width());
+        }
+        pages->setCurrentRow(0);
+    }
+
+    /** What can be tried out comes back, and the rest was never saved. */
+    void TestPreferencesCancelRestoresEveryPage()
+    {
+        TestSettings().SetTheme(QStringLiteral("Dark"));
+        auto *const editor = mWindow->findChild<PreferencesEditor *>();
+        QVERIFY(editor != nullptr);
+        editor->UpdateFields();
+        editor->show();
+        auto *const pages = editor->findChild<QListWidget *>(QStringLiteral("preferencesPages"));
+        const auto *const stack = editor->findChild<QStackedWidget *>();
+        QVERIFY(pages != nullptr && stack != nullptr);
+        QCOMPARE(pages->count(), 4);
+        QCOMPARE(stack->count(), 4);
+
+        const auto toggled = [editor] {
+            QList<bool> states;
+            for (const char *const name : {
+                     "showLevelIcons",
+                     "highContrastLevels",
+                     "streamNewestFirst",
+                     "fileNewestFirst",
+                     "restoreLastSession",
+                     "listenAgainAtStart",
+                 })
+            {
+                states.append(editor->findChild<QCheckBox *>(QString::fromLatin1(name))->isChecked());
+            }
+            return states;
+        };
+        const auto numbers = [editor] {
+            return QList<int>{
+                editor->findChild<QSpinBox *>(QStringLiteral("retentionLines"))->value(),
+                editor->findChild<QSpinBox *>(QStringLiteral("maxRecentSessions"))->value(),
+                editor->findChild<QComboBox *>(QStringLiteral("overviewRailWidthCombo"))->currentIndex(),
+            };
+        };
+        const QList<bool> togglesBefore = toggled();
+        const QList<int> numbersBefore = numbers();
+        const bool iconsBefore = TestSettings().ShowLevelIcons();
+        for (int page = 0; page < pages->count(); ++page)
+        {
+            pages->setCurrentRow(page);
+            QCOMPARE(stack->currentIndex(), page);
+            // Restoring the session last, because it decides whether the box after it can be used.
+            for (QCheckBox *const box : stack->currentWidget()->findChildren<QCheckBox *>())
+            {
+                if (box->objectName() != QStringLiteral("logFontShowAllCheck"))
+                {
+                    box->toggle();
+                }
+            }
+            for (QSpinBox *const box : stack->currentWidget()->findChildren<QSpinBox *>())
+            {
+                box->stepUp();
+            }
+        }
+        QVERIFY(toggled() != togglesBefore);
+        QVERIFY(TestSettings().ShowLevelIcons() != iconsBefore);
+
+        const LogFontChoice changedFont = TestSettings().LogFont();
+        editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Cancel)->click();
+        QVERIFY(!editor->isVisible());
+        QVERIFY(TestSettings().LogFont() != changedFont);
+        QCOMPARE(TestSettings().ShowLevelIcons(), iconsBefore);
+        editor->UpdateFields();
+        QCOMPARE(toggled(), togglesBefore);
+        QCOMPARE(numbers(), numbersBefore);
+        // The next dialog opens on the page that was used last.
+        PreferencesEditor other(TestSettings(), TestPrompts(), mTheme.data());
+        QCOMPARE(other.findChild<QListWidget *>(QStringLiteral("preferencesPages"))->currentRow(), pages->count() - 1);
+        pages->setCurrentRow(0);
     }
 
     void TestEscapeClosesPreferences()
