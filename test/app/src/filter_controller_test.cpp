@@ -10,6 +10,7 @@
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
+#include <loglib/config/log_configuration.hpp>
 #include <loglib/core/log_value.hpp>
 
 #include <QAction>
@@ -275,6 +276,45 @@ private slots:
         mFilters->AppendValueEntries(&menu, 2, Column("msg"));
         mFilters->AppendValueEntries(&menu, 5, Column("msg"));
         QVERIFY(menu.isEmpty());
+    }
+
+    void TestDisabledFilterStaysInTheMenuAndInTheFile()
+    {
+        SetFilter(&mTab->session, QStringLiteral("a"), Column("n"), loglib::NumberCondition{.max = 1});
+        const int shown = ShownRows();
+        QVERIFY(shown < 3);
+        const auto enabled = [this]() -> QAction * {
+            for (const QAction *const entry : mFiltersMenu->actions())
+            {
+                if (mTab->session.SimpleLeafOrder().front() == entry->data().toString().toStdString())
+                {
+                    return Entry(*entry->menu(), QStringLiteral("Enabled"));
+                }
+            }
+            return nullptr;
+        };
+        QVERIFY(enabled()->isChecked());
+        enabled()->trigger();
+        QCOMPARE(ShownRows(), 3);
+        QVERIFY(!enabled()->isChecked());
+        QVERIFY(mClearAll->isEnabled());
+        QVERIFY(mTab->session.IsFiltersDirty());
+
+        // The advanced editor does not show it, so it cannot remove it.
+        mTab->session.SetFilterExpression({});
+        QCOMPARE(mTab->session.SimpleLeaves().size(), std::size_t{1});
+
+        const std::string saved = loglib::SerializeConfiguration(mTab->session.BuildConfiguration());
+        QVERIFY(saved.contains("disabledFilters"));
+        mTab->session.ClearFilters();
+        QVERIFY(!loglib::SerializeConfiguration(mTab->session.BuildConfiguration()).contains("disabledFilters"));
+        mTab->session.SetView(loglib::ParseConfiguration(saved).view);
+        QVERIFY(mTab->session.RestoreFilters().empty());
+        QCOMPARE(ShownRows(), 3);
+        QVERIFY(!enabled()->isChecked());
+        enabled()->trigger();
+        QCOMPARE(ShownRows(), shown);
+        QVERIFY(mTab->session.View().disabledFilters.empty());
     }
 
     void TestHideValueKeepsTheOtherFilters()

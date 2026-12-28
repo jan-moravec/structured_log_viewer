@@ -427,8 +427,41 @@ template <> struct glz::meta<loglib::internal::ConfigurationDocument>
 template <> struct glz::meta<loglib::SessionView> : loglib::internal::AllKeysOptional
 {
     using T = loglib::SessionView;
+
+    /** @brief The key is written only if there are such filters, so that an older program can read other sessions. */
+    static constexpr auto readDisabled = [](T &self, std::vector<loglib::internal::AnyConditionDocument> documents) {
+        self.disabledFilters.clear();
+        for (loglib::internal::AnyConditionDocument &document : documents)
+        {
+            self.disabledFilters.push_back(loglib::internal::MakeCondition(std::move(document)));
+        }
+    };
+    static constexpr auto writeDisabled =
+        [](const T &self) -> std::optional<std::vector<loglib::internal::AnyConditionDocument>> {
+        if (self.disabledFilters.empty())
+        {
+            return std::nullopt;
+        }
+        std::vector<loglib::internal::AnyConditionDocument> documents;
+        documents.reserve(self.disabledFilters.size());
+        for (const loglib::FilterCondition &condition : self.disabledFilters)
+        {
+            documents.push_back(loglib::internal::MakeConditionDocument(condition));
+        }
+        return documents;
+    };
+
     static constexpr auto value = object(
-        "expression", &T::expression, "sort", &T::sort, "highlightRules", &T::highlightRules, "anchors", &T::anchors
+        "expression",
+        &T::expression,
+        "disabledFilters",
+        glz::custom<readDisabled, writeDisabled>,
+        "sort",
+        &T::sort,
+        "highlightRules",
+        &T::highlightRules,
+        "anchors",
+        &T::anchors
     );
 };
 

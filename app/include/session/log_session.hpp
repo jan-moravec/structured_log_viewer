@@ -33,6 +33,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -270,7 +271,7 @@ public:
 
     /**
      * @brief Adds a filter to the Filters menu, or replaces the one with the same id. A replaced filter moves to the
-     * end.
+     * end. The filter is switched on.
      *
      * Like the other functions that change the filters, it compiles and applies them, marks the session as changed and
      * emits filtersChanged.
@@ -279,6 +280,19 @@ public:
 
     /** @brief Removes one filter of the Filters menu. An unknown id removes nothing. */
     void RemoveFilter(const std::string &id);
+
+    /**
+     * @brief Switches one filter of the Filters menu on or off.
+     *
+     * A filter that is off stays in the menu and is saved, but it hides nothing and the advanced editor does not show
+     * it.
+     */
+    void SetFilterEnabled(const std::string &id, bool enabled);
+
+    [[nodiscard]] bool IsFilterEnabled(const std::string &id) const
+    {
+        return !mDisabledFilters.contains(id);
+    }
 
     /**
      * @brief Adds a condition that the filter editor cannot show, such as a negated one. All other filters stay.
@@ -297,7 +311,7 @@ public:
      * @brief Replaces every filter with an expression from the advanced editor.
      *
      * The conditions that the filter editor can show go to the Filters menu. The rest of the expression is kept as it
-     * is.
+     * is. Filters that are switched off stay, because the editor did not show them.
      */
     void SetFilterExpression(loglib::FilterExpression expression);
 
@@ -873,7 +887,7 @@ private:
     void OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex);
 
     /** @brief Adds a condition to the ones the Filters menu lists, under a new id. */
-    void AppendSimpleLeaf(loglib::FilterCondition condition);
+    void AppendSimpleLeaf(loglib::FilterCondition condition, bool enabled = true);
 
     /** @brief Removes a condition from the ones the Filters menu lists. */
     void EraseSimpleLeaf(const std::string &id);
@@ -913,6 +927,8 @@ private:
     // The filters of the Filters menu by id, and the order in which it lists them.
     std::unordered_map<std::string, loglib::FilterCondition> mSimpleLeaves;
     std::vector<std::string> mSimpleLeafOrder;
+    // The ones that are switched off.
+    std::unordered_set<std::string> mDisabledFilters;
 
     // Set while the filter follows a dictionary, so that a nested signal does not see a half-updated filter.
     bool mApplyingEnumRebuild = false;

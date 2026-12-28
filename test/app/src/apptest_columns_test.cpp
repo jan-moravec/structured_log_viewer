@@ -4781,67 +4781,31 @@ private slots:
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
 
-    // The Sort dropdown lists every visible column as two
-    // checkable rows: ▲ asc and ▼ desc, each followed by the
-    // disambiguated column label in quotes. Hiding a column
-    // drops its rows on the next open.
+    // Both submenus of the Sort dropdown list the visible columns by
+    // name. Hiding a column drops its entries on the next open.
     void TestSortByDropdownListsVisibleColumns()
     {
-        // The fixture helper returns the `category` column
-        // index; bind to a clearer name.
-        const int categoryCol = StreamFixtureForColumnTests();
-        QVERIFY2(categoryCol >= 0, "fixture must produce columns");
-
-        auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("sortBySplitMenu"));
-        QVERIFY2(menu != nullptr, "sort dropdown must exist");
-        // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
-        emit menu->aboutToShow();
-
-        const QList<QAction *> entries = menu->actions();
-        QVERIFY2(!entries.isEmpty(), "dropdown must list at least one column after streaming a fixture");
-        int ascCount = 0;
-        int descCount = 0;
-        for (const QAction *act : entries)
-        {
-            QVERIFY2(act != nullptr, "dropdown entry must not be null");
-            QVERIFY2(act->menu() == nullptr, "flat entries must not carry submenus");
-            QVERIFY2(act->isCheckable(), "every dropdown row must be checkable");
-            const QString text = act->text();
-            QVERIFY2(text.contains(QStringLiteral("\"")), "every dropdown row must carry the column label in quotes");
-            QVERIFY2(
-                !text.contains(QStringLiteral("Sort by")),
-                "row text is just glyph + quoted column name; the host menu carries the verb"
-            );
-            if (text.startsWith(QString::fromUtf8(u8"\u25B2")))
+        QVERIFY(StreamFixtureForColumnTests() >= 0);
+        auto *const menu = mWindow->findChild<QMenu *>(QStringLiteral("sortBySplitMenu"));
+        const auto columns = [menu](const char *submenu) {
+            emit menu->aboutToShow();
+            QStringList names;
+            for (const QAction *const entry : menu->findChild<QMenu *>(QString::fromLatin1(submenu))->actions())
             {
-                ++ascCount;
+                names.append(entry->text());
             }
-            else if (text.startsWith(QString::fromUtf8(u8"\u25BC")))
-            {
-                ++descCount;
-            }
-            else
-            {
-                QFAIL("every dropdown row must start with the asc / desc triangle glyph");
-            }
-        }
-        QVERIFY2(ascCount > 0 && ascCount == descCount, "every column must contribute both an Asc and a Desc row");
+            return names;
+        };
+        QVERIFY(columns("sortAscendingMenu").contains(QStringLiteral("msg")));
+        QVERIFY(columns("sortAscendingMenu").contains(QStringLiteral("category")));
+        QCOMPARE(columns("sortDescendingMenu"), columns("sortAscendingMenu"));
+        QCOMPARE(menu->actions().size(), 2);
 
-        // Hide `msg` and re-open: its rows must drop.
-        auto *model = mWindow->activeSession()->Model();
-        const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
-        QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
+        const int msgCol = ColumnByHeader(*mWindow->activeSession()->Model(), QStringLiteral("msg"));
+        QVERIFY(msgCol >= 0);
         mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
-        emit menu->aboutToShow();
-
-        for (const QAction *act : menu->actions())
-        {
-            QVERIFY2(
-                !act->text().contains(QStringLiteral("\"msg\"")),
-                "hidden column must not surface in the dropdown after hide"
-            );
-        }
-        // NOLINTEND(clang-analyzer-core.CallAndMessage)
+        QVERIFY(!columns("sortAscendingMenu").contains(QStringLiteral("msg")));
+        QVERIFY(!columns("sortDescendingMenu").contains(QStringLiteral("msg")));
     }
 
     // Triggering a desc row installs the matching sort on the
@@ -4857,10 +4821,9 @@ private slots:
         emit menu->aboutToShow();
 
         QAction *categoryDesc = nullptr;
-        for (QAction *act : menu->actions())
+        for (QAction *act : menu->findChild<QMenu *>(QStringLiteral("sortDescendingMenu"))->actions())
         {
-            if (act != nullptr && act->text().contains(QStringLiteral("\"category\"")) &&
-                act->text().startsWith(QString::fromUtf8(u8"\u25BC")))
+            if (act->text() == QStringLiteral("category"))
             {
                 categoryDesc = act;
                 break;
@@ -4907,18 +4870,18 @@ private slots:
             "placeholder must explain why the dropdown is empty"
         );
 
-        // Top-level Sort menu: Clear-sort + separator +
-        // placeholder.
+        // Top-level Sort menu: placeholder, separator and
+        // Clear Sort.
         auto *sortMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuSort"));
         QVERIFY2(sortMenu != nullptr, "Sort menu must exist");
         emit sortMenu->aboutToShow();
         const QList<QAction *> sortActions = sortMenu->actions();
         QCOMPARE(sortActions.size(), 3);
-        QCOMPARE(sortActions[0]->objectName(), QStringLiteral("actionClearSort"));
+        QCOMPARE(sortActions[2]->objectName(), QStringLiteral("actionClearSort"));
         QVERIFY2(sortActions[1]->isSeparator(), "second slot must be the separator");
-        QVERIFY2(!sortActions[2]->isEnabled(), "placeholder must be disabled");
+        QVERIFY2(!sortActions[0]->isEnabled(), "placeholder must be disabled");
         QVERIFY2(
-            sortActions[2]->text().contains(QStringLiteral("every column is hidden")),
+            sortActions[0]->text().contains(QStringLiteral("every column is hidden")),
             "placeholder must explain why the menu has no per-column entries"
         );
         // NOLINTEND(clang-analyzer-core.CallAndMessage)

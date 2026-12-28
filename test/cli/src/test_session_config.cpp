@@ -590,6 +590,24 @@ namespace
 
 } // namespace
 
+TEST_CASE("slp query --config ignores the filters that are switched off", "[cli][session][e2e]")
+{
+    const auto logPath = ScratchRoot() / "disabled_filters.jsonl";
+    {
+        std::ofstream output(logPath, std::ios::binary | std::ios::trunc);
+        output << "{\"msg\":\"one\"}\n{\"msg\":\"two\"}\n";
+    }
+    const std::string config = WriteConfigText(
+        "disabled_filters.json",
+        R"({"version":1,"columns":[{"header":"msg","keys":["msg"]}],"view":{"disabledFilters":)"
+        R"([{"kind":"text","columnKeys":["msg"],"match":"exactly","pattern":"one"}]}})"
+    );
+    const auto shown = RunSlp({"query", "--config", config, logPath.string()});
+    CHECK(shown.exitCode == 0);
+    CHECK(shown.out.contains("one"));
+    CHECK(shown.out.contains("two"));
+}
+
 TEST_CASE("slp query --config parses a configured time column", "[cli][session][e2e]")
 {
     const auto logPath = ScratchRoot() / "configured_time.jsonl";

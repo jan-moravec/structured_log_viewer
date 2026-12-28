@@ -3,17 +3,21 @@ Lucide icons -- https://lucide.dev
 
 The 24 SVG files under `resources/icons/` (registered through
 `resources/resources.qrc` and rendered by `app/src/theme/icon_loader.cpp`)
-are taken verbatim from the Lucide project's icon set:
+are taken verbatim from the Lucide project's icon set, except for the
+two that are named after the list:
 
     arrow-down-to-line, arrow-down-up, bookmark, circle-x,
     file-clock, folder-open, funnel, funnel-plus, funnel-x,
-    panel-right-open, pause, radio-tower,
-    search, settings-2, square-play, square,
+    panel-right-open, pause, play, radio-tower,
+    scroll-text, search, settings-2,
     gauge (level-column header indicator),
     level-trace (chevron-right), level-debug (bug),
     level-info (info), level-warn (triangle-alert),
     level-error (circle-x), level-fatal (octagon-alert),
     level-unknown (circle-help)
+
+`square-filled` is `square` with a fill, and `minimap` is `panel-right`
+with dots in the panel.
 
 `search` and `square` are derived from the Feather project and
 fall under Feather's MIT license (included below); the remaining

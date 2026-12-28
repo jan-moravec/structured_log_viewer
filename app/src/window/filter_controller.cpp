@@ -217,7 +217,9 @@ std::vector<FilterController::Entry> FilterController::SortedEntries() const
 void FilterController::ShowFilters()
 {
     RebuildFiltersMenu();
-    mClearAll->setEnabled(!loglib::AcceptsEverything(mSession->View().expression));
+    mClearAll->setEnabled(
+        !loglib::AcceptsEverything(mSession->View().expression) || !mSession->SimpleLeafOrder().empty()
+    );
     MarkFilteredColumns();
 }
 
@@ -250,7 +252,8 @@ void FilterController::MarkFilteredColumns()
     std::vector<QStringList> titles(static_cast<std::size_t>(model->columnCount()));
     for (const Entry &entry : SortedEntries())
     {
-        if (entry.column.has_value() && *entry.column < titles.size())
+        const bool enabled = mSession->IsFilterEnabled(entry.id.toStdString());
+        if (enabled && entry.column.has_value() && *entry.column < titles.size())
         {
             titles[*entry.column].append(entry.title);
         }
@@ -261,6 +264,13 @@ void FilterController::MarkFilteredColumns()
 QAction *FilterController::AppendFilterEntries(QMenu *menu, const QString &id)
 {
     menu->setObjectName(id);
+    QAction *const enabled = menu->addAction(tr("Enabled"));
+    enabled->setCheckable(true);
+    enabled->setChecked(mSession->IsFilterEnabled(id.toStdString()));
+    connect(enabled, &QAction::triggered, this, [this, id](bool checked) {
+        mSession->SetFilterEnabled(id.toStdString(), checked);
+    });
+    menu->addSeparator();
     QAction *const edit = menu->addAction(tr("Edit\u2026"));
     connect(edit, &QAction::triggered, this, [this, id] { EditFilter(id); });
     connect(menu->addAction(tr("Remove")), &QAction::triggered, this, [this, id] {

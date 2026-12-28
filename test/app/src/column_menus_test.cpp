@@ -106,18 +106,21 @@ private slots:
     void TestSortMenuSortsAndClears()
     {
         QVERIFY(!mClearSort->isEnabled());
+        const auto entry = [this](const char *menu) {
+            emit mSortMenu->aboutToShow();
+            return Entry(*mSortMenu->findChild<QMenu *>(QString::fromLatin1(menu)), QStringLiteral("n"));
+        };
         emit mSortMenu->aboutToShow();
-        QCOMPARE(mSortMenu->actions().front(), mClearSort);
-        QCOMPARE(Texts(*mSortMenu).size(), 5);
+        QCOMPARE(mSortMenu->actions().size(), 4);
+        QCOMPARE(mSortMenu->actions().last(), mClearSort);
 
-        Entry(*mSortMenu, QStringLiteral("▼ \"n\""))->trigger();
+        entry("sortDescendingMenu")->trigger();
         const LogFilterModel *const rows = mTab->session.FilterProxy();
         QCOMPARE(rows->SortColumn(), Column("n"));
         QCOMPARE(rows->SortOrder(), Qt::DescendingOrder);
         QVERIFY(mClearSort->isEnabled());
-        emit mSortMenu->aboutToShow();
-        QVERIFY(Entry(*mSortMenu, QStringLiteral("▼ \"n\""))->isChecked());
-        QVERIFY(!Entry(*mSortMenu, QStringLiteral("▲ \"n\""))->isChecked());
+        QVERIFY(entry("sortDescendingMenu")->isChecked());
+        QVERIFY(!entry("sortAscendingMenu")->isChecked());
 
         // Another tab has its own sorting.
         TestTab other;

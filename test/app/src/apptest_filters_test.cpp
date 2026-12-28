@@ -4009,64 +4009,39 @@ private slots:
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
 
-    // The Sort menu must lead with `actionClearSort` + a
-    // separator, then two checkable rows (▲ asc, ▼ desc) per
-    // visible column. Sort is single-column / single-direction,
-    // so at most one row is ever checked.
+    // The Sort menu has a submenu for each direction that lists the
+    // visible columns by name, and Clear Sort at the end. There is one
+    // sort at a time, so at most one entry is checked.
     void TestSortMenuShapeAndCheckmarks()
     {
         const int categoryCol = StreamFixtureForColumnTests();
-        QVERIFY2(categoryCol >= 0, "fixture must expose `category` column");
-
-        auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("menuSort"));
-        QVERIFY2(menu != nullptr, "Sort menu must exist");
-        // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
-
-        // Asc-sort `category` so the rebuild has a checked
-        // entry to mark.
+        QVERIFY(categoryCol >= 0);
+        auto *const menu = mWindow->findChild<QMenu *>(QStringLiteral("menuSort"));
         mWindow->findChild<LogTableView *>()->sortByColumn(categoryCol, Qt::AscendingOrder);
         QCoreApplication::processEvents();
 
         emit menu->aboutToShow();
         const QList<QAction *> entries = menu->actions();
-        QVERIFY2(entries.size() >= 3, "Sort menu must have Clear + separator + at least one column row");
-        QCOMPARE(entries[0]->objectName(), QStringLiteral("actionClearSort"));
-        QVERIFY2(entries[1]->isSeparator(), "second slot must be the separator");
-        QVERIFY2(entries[0]->isEnabled(), "actionClearSort must be enabled while a sort is active");
+        QCOMPARE(entries.size(), 4);
+        QCOMPARE(entries[0]->menu()->objectName(), QStringLiteral("sortAscendingMenu"));
+        QCOMPARE(entries[1]->menu()->objectName(), QStringLiteral("sortDescendingMenu"));
+        QVERIFY(entries[2]->isSeparator());
+        QCOMPARE(entries[3]->objectName(), QStringLiteral("actionClearSort"));
+        QVERIFY(entries[3]->isEnabled());
 
-        // Walk the per-column rows and find the `category` Asc /
-        // Desc pair. Asc must be checked, Desc unchecked.
-        const QAction *ascCategory = nullptr;
-        const QAction *descCategory = nullptr;
-        int totalChecked = 0;
-        for (const QAction *act : entries)
+        QStringList checked;
+        for (const QAction *const submenu : {entries[0], entries[1]})
         {
-            if (act == nullptr || act->isSeparator() || act->objectName() == QStringLiteral("actionClearSort"))
+            for (const QAction *const entry : submenu->menu()->actions())
             {
-                continue;
-            }
-            QVERIFY2(act->menu() == nullptr, "Sort menu rows must be flat (no submenus)");
-            if (act->isChecked())
-            {
-                ++totalChecked;
-            }
-            if (act->text().contains(QStringLiteral("\"category\"")))
-            {
-                if (act->text().startsWith(QString::fromUtf8(u8"\u25B2")))
+                QVERIFY(entry->isCheckable());
+                if (entry->isChecked())
                 {
-                    ascCategory = act;
-                }
-                else if (act->text().startsWith(QString::fromUtf8(u8"\u25BC")))
-                {
-                    descCategory = act;
+                    checked.append(submenu->menu()->objectName() + entry->text());
                 }
             }
         }
-        QVERIFY2(ascCategory != nullptr && descCategory != nullptr, "menu must carry both `category` rows");
-        QVERIFY2(ascCategory->isChecked(), "active asc-sort row must be checked");
-        QVERIFY2(!descCategory->isChecked(), "non-active desc-sort row must be unchecked");
-        QCOMPARE(totalChecked, 1);
-        // NOLINTEND(clang-analyzer-core.CallAndMessage)
+        QCOMPARE(checked, QStringList{QStringLiteral("sortAscendingMenucategory")});
     }
 
     // Header right-click on a sorted column must mark the
@@ -4215,26 +4190,26 @@ private slots:
             "fixture precondition: msg column must report a type mismatch after the Integer pin"
         );
 
-        const auto findRow = [](QMenu *menu, const QString &columnQuoted, const QString &glyph) -> QAction * {
-            for (QAction *act : menu->actions())
+        const auto findRow = [](const QMenu *menu, const QString &column, const QString &submenu) -> QAction * {
+            for (QAction *act : menu->findChild<QMenu *>(submenu)->actions())
             {
-                if (act != nullptr && act->text().contains(columnQuoted) && act->text().startsWith(glyph))
+                if (act->text() == column)
                 {
                     return act;
                 }
             }
             return nullptr;
         };
-        const QString ascGlyph = QString::fromUtf8(u8"\u25B2");
-        const QString descGlyph = QString::fromUtf8(u8"\u25BC");
+        const QString ascending = QStringLiteral("sortAscendingMenu");
+        const QString descending = QStringLiteral("sortDescendingMenu");
 
         auto *splitMenu = mWindow->findChild<QMenu *>(QStringLiteral("sortBySplitMenu"));
         QVERIFY2(splitMenu != nullptr, "sort split menu must exist");
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
         emit splitMenu->aboutToShow();
 
-        const QAction *msgAsc = findRow(splitMenu, QStringLiteral("\"msg\""), ascGlyph);
-        const QAction *msgDesc = findRow(splitMenu, QStringLiteral("\"msg\""), descGlyph);
+        const QAction *msgAsc = findRow(splitMenu, QStringLiteral("msg"), ascending);
+        const QAction *msgDesc = findRow(splitMenu, QStringLiteral("msg"), descending);
         QVERIFY2(msgAsc != nullptr && msgDesc != nullptr, "sort dropdown must carry msg asc/desc rows");
         QVERIFY2(!msgAsc->isEnabled(), "asc row must be disabled on a type-mismatched column");
         QVERIFY2(!msgDesc->isEnabled(), "desc row must be disabled on a type-mismatched column");
@@ -4246,10 +4221,13 @@ private slots:
             msgDesc->toolTip().contains(QStringLiteral("does not match")),
             "disabled desc row must explain the type-mismatch cause via tooltip"
         );
-        QVERIFY2(splitMenu->toolTipsVisible(), "sort dropdown must opt into per-action tooltips");
+        QVERIFY2(
+            splitMenu->findChild<QMenu *>(ascending)->toolTipsVisible(),
+            "sort dropdown must opt into per-action tooltips"
+        );
 
-        const QAction *categoryAsc = findRow(splitMenu, QStringLiteral("\"category\""), ascGlyph);
-        const QAction *categoryDesc = findRow(splitMenu, QStringLiteral("\"category\""), descGlyph);
+        const QAction *categoryAsc = findRow(splitMenu, QStringLiteral("category"), ascending);
+        const QAction *categoryDesc = findRow(splitMenu, QStringLiteral("category"), descending);
         QVERIFY2(
             categoryAsc != nullptr && categoryDesc != nullptr,
             "sort dropdown must carry category asc/desc rows (control)"
@@ -4263,8 +4241,8 @@ private slots:
         auto *sortMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuSort"));
         QVERIFY2(sortMenu != nullptr, "Sort menu must exist");
         emit sortMenu->aboutToShow();
-        const QAction *sortMsgAsc = findRow(sortMenu, QStringLiteral("\"msg\""), ascGlyph);
-        const QAction *sortMsgDesc = findRow(sortMenu, QStringLiteral("\"msg\""), descGlyph);
+        const QAction *sortMsgAsc = findRow(sortMenu, QStringLiteral("msg"), ascending);
+        const QAction *sortMsgDesc = findRow(sortMenu, QStringLiteral("msg"), descending);
         QVERIFY2(
             sortMsgAsc != nullptr && sortMsgDesc != nullptr, "top-level Sort menu must also carry the msg asc/desc rows"
         );

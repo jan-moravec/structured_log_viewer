@@ -16,7 +16,6 @@
 #include <loglib/config/column_layout.hpp>
 
 #include <QAction>
-#include <QChar>
 #include <QDialog>
 #include <QHeaderView>
 #include <QMenu>
@@ -27,10 +26,6 @@
 
 namespace
 {
-
-/** The triangles that the table header shows. They are not part of a translated text, so that they stay the same. */
-constexpr QChar ASCENDING_MARK(u'\u25B2');
-constexpr QChar DESCENDING_MARK(u'\u25BC');
 
 /** Closes a dialog that shows the columns of another tab. */
 template <class Dialog> void CloseDialog(QPointer<Dialog> &dialog)
@@ -61,10 +56,9 @@ ColumnMenus::ColumnMenus(
         }
     });
     connect(sortMenu, &QMenu::aboutToShow, this, [this, sortMenu] {
-        sortMenu->clear();
-        sortMenu->addAction(mClearSort);
+        FillSortMenu(sortMenu);
         sortMenu->addSeparator();
-        AppendSortEntries(sortMenu);
+        sortMenu->addAction(mClearSort);
     });
 }
 
@@ -132,31 +126,37 @@ void ColumnMenus::AppendSortEntry(QMenu *menu, std::size_t column, Qt::SortOrder
 void ColumnMenus::FillSortMenu(QMenu *menu)
 {
     menu->clear();
-    AppendSortEntries(menu);
+    qDeleteAll(menu->findChildren<QMenu *>(Qt::FindDirectChildrenOnly));
+    AppendSortMenus(menu);
 }
 
-void ColumnMenus::AppendSortEntries(QMenu *menu)
+void ColumnMenus::AppendSortMenus(QMenu *menu)
 {
     if (mSession.isNull())
     {
         return;
     }
-    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
-    if (const QString note = logapp::NoVisibleColumnNote(columns); !note.isEmpty())
+    if (const QString note = logapp::NoVisibleColumnNote(mSession->Model()->Layout().Columns()); !note.isEmpty())
     {
         menu->addAction(note)->setEnabled(false);
         return;
     }
+    AppendSortMenu(menu, Qt::AscendingOrder, QStringLiteral("sortAscendingMenu"), tr("Sort &Ascending by"));
+    AppendSortMenu(menu, Qt::DescendingOrder, QStringLiteral("sortDescendingMenu"), tr("Sort &Descending by"));
+}
+
+void ColumnMenus::AppendSortMenu(QMenu *menu, Qt::SortOrder order, const QString &name, const QString &text)
+{
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
     const std::vector<QString> labels = logapp::ColumnLabels(columns);
+    QMenu *const submenu = menu->addMenu(text);
+    submenu->setObjectName(name);
     for (std::size_t i = 0; i < columns.size(); ++i)
     {
-        if (!columns[i].visible)
+        if (columns[i].visible)
         {
-            continue;
+            AppendSortEntry(submenu, i, order, logapp::LiteralMenuText(labels[i]));
         }
-        const QString name = tr("\"%1\"").arg(logapp::LiteralMenuText(labels[i]));
-        AppendSortEntry(menu, i, Qt::AscendingOrder, QString(ASCENDING_MARK) + QLatin1Char(' ') + name);
-        AppendSortEntry(menu, i, Qt::DescendingOrder, QString(DESCENDING_MARK) + QLatin1Char(' ') + name);
     }
 }
 
