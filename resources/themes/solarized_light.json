@@ -2,17 +2,17 @@
     "name": "Solarized Light",
     "kind": "light",
     "levels": {
-        "Trace": { "foreground": "#93A1A1", "background": "#F4EDD3" },
-        "Debug": { "foreground": "#268BD2", "background": "#EAEDDC" },
+        "Trace": { "foreground": "#7A8C8C", "background": "#F4EDD3" },
+        "Debug": { "foreground": "#1E6FA8", "background": "#EAEDDC" },
         "Info":  {},
-        "Warn":  { "foreground": "#B58900", "background": "#FBF3D1" },
-        "Error": { "foreground": "#DC322F", "background": "#F8E4D6" },
+        "Warn":  { "foreground": "#8C6A00", "background": "#FBF3D1" },
+        "Error": { "foreground": "#C92522", "background": "#F8E4D6" },
         "Fatal": { "foreground": "#7F1B1A", "background": "#F2B9B6", "bold": true }
     },
     "levelsHighContrast": {
-        "Warn":  { "foreground": "#B58900", "background": "#F2DE7A" },
-        "Error": { "foreground": "#DC322F", "background": "#F8B5AF" },
-        "Fatal": { "foreground": "#7F1B1A", "background": "#E78680", "bold": true }
+        "Warn":  { "foreground": "#7B5D00", "background": "#F2DE7A" },
+        "Error": { "foreground": "#A11D1B", "background": "#F8B5AF" },
+        "Fatal": { "foreground": "#6E1717", "background": "#E78680", "bold": true }
     },
     "table": {
         "background": "#FDF6E3",
@@ -36,7 +36,7 @@
         "text": "#586E75",
         "button": "#E0D9C0",
         "buttonText": "#586E75",
-        "placeholderText": "#93A1A1",
+        "placeholderText": "#5E6B6B",
         "toolTipBase": "#EEE8D5",
         "toolTipText": "#586E75"
     },

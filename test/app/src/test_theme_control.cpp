@@ -2,6 +2,7 @@
 // `QApplication` is alive and the production palette / style code
 // path runs under test.
 
+#include "dialogs/export_dialog.hpp"
 #include "test_window.hpp"
 #include "theme/dark_outline_style.hpp"
 #include "theme/system_color_scheme.hpp"
@@ -19,6 +20,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QLabel>
 #include <QPainter>
 #include <QPalette>
 #include <QScopedPointer>
@@ -990,29 +992,9 @@ private slots:
 
     void TestBuiltInThemesAreReadable()
     {
-        // The themes whose colors are still too weak.
-        const QStringList knownToFail = {
-            QStringLiteral("Catppuccin Mocha"),
-            QStringLiteral("Dracula"),
-            QStringLiteral("GitHub Light"),
-            QStringLiteral("Light"),
-            QStringLiteral("Material Dark"),
-            QStringLiteral("Material Light"),
-            QStringLiteral("Monokai Dark"),
-            QStringLiteral("Monokai Light"),
-            QStringLiteral("Nord"),
-            QStringLiteral("Paper Light"),
-            QStringLiteral("Solarized Dark"),
-            QStringLiteral("Solarized Light"),
-            QStringLiteral("Tokyo Night"),
-        };
         QStringList problems;
         for (const ThemeControl::ThemeListing &listing : mTheme->AvailableThemes())
         {
-            if (knownToFail.contains(listing.name))
-            {
-                continue;
-            }
             TestSettings().SetTheme(listing.name);
             for (const bool highContrast : {false, true})
             {
@@ -1021,6 +1003,25 @@ private slots:
             }
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QStringLiteral("; "))));
+    }
+
+    /** The notes keep the muted color of the theme, also when the theme changes while the dialog is open. */
+    void TestNotesOfTheExportDialogFollowTheTheme()
+    {
+        TestSettings().SetTheme(QStringLiteral("Light"));
+        const ExportDialog dialog(TestPrompts(), 2, 0, QStringLiteral("log"), QString(), /*isLiveTail=*/true);
+        for (const char *theme : {"Light", "Nord", "Solarized Light", "Dark"})
+        {
+            TestSettings().SetTheme(QString::fromLatin1(theme));
+            QCoreApplication::processEvents();
+            const QColor muted = QApplication::palette().color(QPalette::PlaceholderText);
+            for (const char *name : {"exportLiveTailNote", "exportRowSizeWarning"})
+            {
+                const auto *const note = dialog.findChild<QLabel *>(QString::fromLatin1(name));
+                QVERIFY(note != nullptr);
+                QCOMPARE(note->palette().color(note->foregroundRole()), muted);
+            }
+        }
     }
 
 private:

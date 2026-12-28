@@ -3,15 +3,20 @@
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QColor>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
+#include <QFont>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPalette>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -96,6 +101,28 @@ bool StripKnownExtension(QString &path)
         }
     }
     return false;
+}
+
+/** Gives a label the color of muted text. It asks the program, because the label may still have the old color. */
+void UseMutedColor(QLabel *label)
+{
+    const QColor muted = QApplication::palette().color(QPalette::PlaceholderText);
+    // Setting a palette sends the event that this answers, so stop when the color is right.
+    if (label->palette().color(label->foregroundRole()) == muted)
+    {
+        return;
+    }
+    QPalette palette = label->palette();
+    palette.setColor(label->foregroundRole(), muted);
+    label->setPalette(palette);
+}
+
+void ShowAsNote(QLabel *label)
+{
+    QFont font = label->font();
+    font.setItalic(true);
+    label->setFont(font);
+    UseMutedColor(label);
 }
 
 } // namespace
@@ -224,8 +251,9 @@ ExportDialog::ExportDialog(
     layout->addWidget(mPreviewLabel);
 
     mRowSizeWarning = new QLabel(this);
+    mRowSizeWarning->setObjectName(QStringLiteral("exportRowSizeWarning"));
     mRowSizeWarning->setWordWrap(true);
-    mRowSizeWarning->setStyleSheet(QStringLiteral("color: palette(shadow); font-style: italic;"));
+    ShowAsNote(mRowSizeWarning);
     mRowSizeWarning->setVisible(false);
     layout->addWidget(mRowSizeWarning);
 
@@ -239,7 +267,8 @@ ExportDialog::ExportDialog(
         this
     );
     mLiveTailNote->setWordWrap(true);
-    mLiveTailNote->setStyleSheet(QStringLiteral("color: palette(shadow); font-style: italic;"));
+    mLiveTailNote->setObjectName(QStringLiteral("exportLiveTailNote"));
+    ShowAsNote(mLiveTailNote);
     mLiveTailNote->setVisible(isLiveTail);
     layout->addWidget(mLiveTailNote);
 
@@ -256,6 +285,17 @@ ExportDialog::ExportDialog(
 
     UpdateOptionVisibility();
     RefreshPreview();
+}
+
+void ExportDialog::changeEvent(QEvent *event)
+{
+    QDialog::changeEvent(event);
+    // The event can arrive before the constructor has created the notes.
+    if (event->type() == QEvent::PaletteChange && mRowSizeWarning != nullptr && mLiveTailNote != nullptr)
+    {
+        UseMutedColor(mRowSizeWarning);
+        UseMutedColor(mLiveTailNote);
+    }
 }
 
 ExportDialog::Config ExportDialog::Configuration() const

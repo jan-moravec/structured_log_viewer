@@ -3,16 +3,16 @@
     "kind": "light",
     "levels": {
         "Trace": { "foreground": "#7C7361", "background": "#F5EFCA" },
-        "Debug": { "foreground": "#1C8CA8", "background": "#EAEFD0" },
+        "Debug": { "foreground": "#17748B", "background": "#EAEFD0" },
         "Info":  {},
-        "Warn":  { "foreground": "#B8740A", "background": "#FAEEC8" },
-        "Error": { "foreground": "#E14775", "background": "#F8E0CF" },
+        "Warn":  { "foreground": "#986008", "background": "#FAEEC8" },
+        "Error": { "foreground": "#C42051", "background": "#F8E0CF" },
         "Fatal": { "foreground": "#9E1F4E", "background": "#F4C9C9", "bold": true }
     },
     "levelsHighContrast": {
-        "Warn":  { "foreground": "#CC7A0A", "background": "#F4CF7B" },
-        "Error": { "foreground": "#E14775", "background": "#F3B5C4" },
-        "Fatal": { "foreground": "#9E1F4E", "background": "#F2A0B8", "bold": true }
+        "Warn":  { "foreground": "#854F06", "background": "#F4CF7B" },
+        "Error": { "foreground": "#9F1A42", "background": "#F3B5C4" },
+        "Fatal": { "foreground": "#8A1B44", "background": "#F2A0B8", "bold": true }
     },
     "table": {
         "background": "#FAF4CE",
@@ -36,7 +36,7 @@
         "text": "#2C232E",
         "button": "#F0E9C9",
         "buttonText": "#2C232E",
-        "placeholderText": "#7C7361",
+        "placeholderText": "#776E5D",
         "toolTipBase": "#F0E9C9",
         "toolTipText": "#2C232E"
     },

@@ -2,16 +2,16 @@
     "name": "Light",
     "kind": "light",
     "levels": {
-        "Trace": { "foreground": "#94A3B8", "background": "#FAFBFD" },
-        "Debug": { "foreground": "#64748B", "background": "#F4F6FA" },
+        "Trace": { "foreground": "#8293AC", "background": "#FAFBFD" },
+        "Debug": { "foreground": "#627289", "background": "#F4F6FA" },
         "Info":  {},
-        "Warn":  { "foreground": "#B16B00", "background": "#FFFBEC" },
+        "Warn":  { "foreground": "#A66500", "background": "#FFFBEC" },
         "Error": { "foreground": "#B91C1C", "background": "#FCE4E4" },
         "Fatal": { "foreground": "#7F1D1D", "background": "#FACBCB", "bold": true }
     },
     "levelsHighContrast": {
-        "Warn":  { "foreground": "#D97706", "background": "#FFE49E" },
-        "Error": { "foreground": "#B91C1C", "background": "#FEB2B2" },
+        "Warn":  { "foreground": "#9C5504", "background": "#FFE49E" },
+        "Error": { "foreground": "#A31919", "background": "#FEB2B2" },
         "Fatal": { "foreground": "#7F1D1D", "background": "#FCA5A5", "bold": true }
     },
     "table": {

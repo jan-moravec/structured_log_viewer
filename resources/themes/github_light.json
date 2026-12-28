@@ -11,7 +11,7 @@
     },
     "levelsHighContrast": {
         "Warn":  { "foreground": "#9A6700", "background": "#FFF8C5" },
-        "Error": { "foreground": "#CF222E", "background": "#FFC9C5" },
+        "Error": { "foreground": "#B51E28", "background": "#FFC9C5" },
         "Fatal": { "foreground": "#82071E", "background": "#FFAEAA", "bold": true }
     },
     "table": {
@@ -36,7 +36,7 @@
         "text": "#1F2328",
         "button": "#F6F8FA",
         "buttonText": "#1F2328",
-        "placeholderText": "#6E7781",
+        "placeholderText": "#6B737D",
         "toolTipBase": "#F6F8FA",
         "toolTipText": "#1F2328"
     },

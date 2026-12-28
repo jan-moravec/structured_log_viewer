@@ -2,7 +2,7 @@
     "name": "Tokyo Night",
     "kind": "dark",
     "levels": {
-        "Trace": { "foreground": "#565F89", "background": "#15161E" },
+        "Trace": { "foreground": "#58618C", "background": "#15161E" },
         "Debug": { "foreground": "#7DCFFF", "background": "#162735" },
         "Info":  {},
         "Warn":  { "foreground": "#E0AF68", "background": "#24221E" },
@@ -36,7 +36,7 @@
         "text": "#C0CAF5",
         "button": "#1F2335",
         "buttonText": "#C0CAF5",
-        "placeholderText": "#565F89",
+        "placeholderText": "#7981AB",
         "toolTipBase": "#16161E",
         "toolTipText": "#C0CAF5"
     },
