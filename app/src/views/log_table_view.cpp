@@ -2,6 +2,7 @@
 
 #include "models/anchor_manager.hpp"
 #include "settings/shortcut_catalog.hpp"
+#include "theme/theme_control.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/log_cell_delegate.hpp"
 
@@ -11,6 +12,7 @@
 #include <QAbstractProxyModel>
 #include <QApplication>
 #include <QClipboard>
+#include <QColor>
 #include <QEvent>
 #include <QFont>
 #include <QFontMetrics>
@@ -360,9 +362,45 @@ bool LogTableView::ShowsStartCard() const
     return !mStartCardCondition || mStartCardCondition();
 }
 
+void LogTableView::currentChanged(const QModelIndex &current, const QModelIndex &previous)
+{
+    QTableView::currentChanged(current, previous);
+    for (const QModelIndex &index : {previous, current})
+    {
+        if (index.isValid())
+        {
+            viewport()->update(0, rowViewportPosition(index.row()), viewport()->width(), rowHeight(index.row()));
+        }
+    }
+}
+
+void LogTableView::PaintCurrentRowFrame()
+{
+    const QModelIndex current = currentIndex();
+    const int width = horizontalHeader()->length();
+    if (!current.isValid() || width <= 0 || isRowHidden(current.row()))
+    {
+        return;
+    }
+    // The frame goes around the cells and not around the view, so that it scrolls with them.
+    const int offset = horizontalHeader()->offset();
+    const int gridWidth = showGrid() ? 1 : 0;
+    // The grid line is at the end of a cell, which is the left side if the layout is mirrored.
+    const int left = isRightToLeft() ? viewport()->width() - width + offset + gridWidth : -offset;
+    const QRect row(left, rowViewportPosition(current.row()), width - gridWidth, rowHeight(current.row()) - gridWidth);
+    QPainter painter(viewport());
+    // Contrasts multiply, so the frame stands out from the selection as well as from the rows around it.
+    const QColor surface = palette().color(QPalette::Base);
+    const QColor selection = palette().color(QPalette::Active, QPalette::Highlight);
+    const double contrast = ThemeControl::SHAPE_CONTRAST * ThemeControl::ContrastRatio(selection, surface);
+    painter.setPen(ThemeControl::WithContrast(selection, surface, contrast));
+    painter.drawRect(row.adjusted(0, 0, -1, -1));
+}
+
 void LogTableView::paintEvent(QPaintEvent *event)
 {
     QTableView::paintEvent(event);
+    PaintCurrentRowFrame();
 
     if (!ShowsStartCard())
     {

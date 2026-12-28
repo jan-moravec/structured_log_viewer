@@ -60,6 +60,8 @@ enum LogModelItemDataRole
      * The filters do not use it. They read the LogTable.
      */
     EnumValueRole,
+    /** @brief The color of the anchor of a row as a QBrush, or an invalid variant if it has none. */
+    AnchorBrushRole,
 };
 
 /** @brief How a parse ended. Reported by LogModel::streamingFinished. */

@@ -220,10 +220,11 @@ signals:
     void jumpToTailRequested();
 
 protected:
-    /**
-     * @brief Draws the start card with the shortcuts while nothing is open.
-     */
+    /** @brief Draws a frame around the current row, or the start card with the shortcuts while nothing is open. */
     void paintEvent(QPaintEvent *event) override;
+
+    /** @brief Also paints the whole rows again, because the frame goes around them. */
+    void currentChanged(const QModelIndex &current, const QModelIndex &previous) override;
 
     /// Mark the next `valueChanged` as user-initiated.
     void wheelEvent(QWheelEvent *event) override;
@@ -259,6 +260,12 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    /**
+     * @brief Draws a frame around the current row. The selection color alone is hard to see in some themes, and the
+     * current row need not be selected.
+     */
+    void PaintCurrentRowFrame();
+
     /// Refresh the reserved right margin from the currently
     /// attached rail's `sizeHint().width()` and reposition it to
     /// span the viewport height. No-op when no rail is attached.

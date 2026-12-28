@@ -218,6 +218,7 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     }
 
     painter->restore();
+    PaintAnchorStrip(painter, option, index);
 }
 
 QSize LevelCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const

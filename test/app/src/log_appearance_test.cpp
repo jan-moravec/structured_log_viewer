@@ -6,14 +6,23 @@
 #include "models/row_anchors.hpp"
 #include "test_tab.hpp"
 #include "theme/theme_control.hpp"
+#include "views/log_table_view.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/highlight_rule.hpp>
 #include <loglib/core/log_level.hpp>
 
+#include <QApplication>
 #include <QBrush>
+#include <QColor>
 #include <QFont>
 #include <QIcon>
+#include <QImage>
+#include <QItemSelectionModel>
+#include <QPalette>
+#include <QPoint>
+#include <QRect>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -145,6 +154,83 @@ private slots:
         TestSettings().SetShowLevelIcons(false);
         QVERIFY(!Cell(ERROR_ROW, Qt::DecorationRole, "level").isValid());
         QVERIFY(!Cell(ERROR_ROW, Qt::ToolTipRole, "level").isValid());
+    }
+
+    void TestSelectedAnchoredRowKeepsItsColor()
+    {
+        LogTableView *const table = mTab->Table();
+        mTab->view.resize(600, 300);
+        mTab->view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&mTab->view));
+        Anchor(ERROR_ROW, 3);
+        table->selectRow(ERROR_ROW);
+        const QColor anchor = mTheme->AnchorBrushFor(3, Qt::BackgroundRole).color();
+        const QColor selection = table->palette().color(QPalette::Highlight);
+        QVERIFY(anchor != selection);
+
+        // The strip is four pixels wide. The frame of the current row covers the first one.
+        const auto colorAt = [table](int row, int x) {
+            const QRect cell = table->visualRect(table->FirstShownCell(row));
+            const QImage image = table->viewport()->grab().toImage();
+            // The grid line is at the left of a mirrored cell, which visualRect does not know.
+            const int pixel = table->isRightToLeft() ? cell.right() + 1 - x : cell.left() + x;
+            return image.pixelColor(QPoint(pixel, cell.center().y()) * image.devicePixelRatio());
+        };
+        const auto checkStrip = [&] {
+            QCOMPARE(colorAt(ERROR_ROW, 2), anchor);
+            QCOMPARE(colorAt(ERROR_ROW, 3), anchor);
+            QVERIFY(colorAt(ERROR_ROW, 4) != anchor);
+        };
+        checkStrip();
+        table->selectRow(ODD_ROW);
+        QVERIFY(colorAt(ODD_ROW, 2) != anchor);
+
+        // The strip is in the first column that the user sees, which can be the one with the icons.
+        table->selectRow(ERROR_ROW);
+        const int first = table->FirstShownCell(0).column();
+        table->setColumnHidden(first, true);
+        QVERIFY(table->FirstShownCell(0).column() != first);
+        checkStrip();
+        table->setColumnHidden(first, false);
+
+        QApplication::setLayoutDirection(Qt::RightToLeft);
+        const QScopeGuard restore([] { QApplication::setLayoutDirection(Qt::LeftToRight); });
+        QTRY_VERIFY(table->isRightToLeft());
+        checkStrip();
+    }
+
+    void TestTheCurrentRowHasAFrame()
+    {
+        LogTableView *const table = mTab->Table();
+        mTab->view.resize(600, 300);
+        mTab->view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&mTab->view));
+        const auto topLineOf = [table](int row) {
+            const QImage image = table->viewport()->grab().toImage();
+            const QPoint place(
+                table->visualRect(table->FirstShownCell(row)).center().x(), table->rowViewportPosition(row)
+            );
+            return image.pixelColor(place * image.devicePixelRatio());
+        };
+        for (const ThemeControl::ThemeListing &theme : mTheme->AvailableThemes())
+        {
+            TestSettings().SetTheme(theme.name);
+            table->selectRow(ODD_ROW);
+            for (const QPalette::ColorRole surface : {QPalette::Base, QPalette::Highlight})
+            {
+                const double contrast =
+                    ThemeControl::ContrastRatio(topLineOf(ODD_ROW), table->palette().color(surface));
+                QVERIFY2(
+                    contrast >= ThemeControl::SHAPE_CONTRAST,
+                    qPrintable(QStringLiteral("%1: %2 on %3").arg(theme.name).arg(contrast).arg(surface))
+                );
+            }
+            // It moves along, also if the row is not selected.
+            const QColor frame = topLineOf(ODD_ROW);
+            table->selectionModel()->setCurrentIndex(table->FirstShownCell(INFO_ROW), QItemSelectionModel::NoUpdate);
+            QCOMPARE(topLineOf(INFO_ROW), frame);
+            QVERIFY(topLineOf(ODD_ROW) != frame);
+        }
     }
 
     void TestAnchorNoteIsEscapedInTheTooltip()

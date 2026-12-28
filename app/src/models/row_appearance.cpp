@@ -79,6 +79,12 @@ QVariant RowAppearance::Brush(int row, int role) const
     return brush.style() != Qt::NoBrush ? QVariant(brush) : QVariant();
 }
 
+QVariant RowAppearance::AnchorColor(int row) const
+{
+    const QBrush brush = mTheme != nullptr ? AnchorBrush(row, Qt::BackgroundRole) : QBrush();
+    return brush.style() != Qt::NoBrush ? QVariant(brush) : QVariant();
+}
+
 QBrush RowAppearance::AnchorBrush(int row, int role) const
 {
     const auto color = mAnchors.ColorOf(row);

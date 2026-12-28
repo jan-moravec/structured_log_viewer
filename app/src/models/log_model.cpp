@@ -992,6 +992,9 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
         return QVariant::fromValue<qint32>(static_cast<qint32>(*enumId));
     }
 
+    case LogModelItemDataRole::AnchorBrushRole:
+        return mRowAppearance.AnchorColor(index.row());
+
     default:
         return mRowAppearance.Value(index.row(), index.column(), role);
     }

@@ -1,21 +1,27 @@
 #include "views/log_cell_delegate.hpp"
 
+#include "models/log_model.hpp"
 #include "theme/theme_control.hpp"
+#include "views/log_table_view.hpp"
 
 #include <QApplication>
 #include <QBrush>
 #include <QFontMetrics>
+#include <QModelIndex>
 #include <QPainter>
 #include <QPalette>
 #include <QPointF>
+#include <QRect>
 #include <QRectF>
 #include <QRegion>
+#include <QSize>
 #include <QString>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QTextLayout>
 #include <QTextLine>
 #include <QTextOption>
+#include <QVariant>
 #include <QWidget>
 #include <QtMath>
 
@@ -24,6 +30,8 @@
 
 namespace
 {
+
+constexpr int ANCHOR_STRIP_PX = 4;
 
 const QStyle *StyleOf(const QStyleOptionViewItem &option)
 {
@@ -40,6 +48,30 @@ void LogCellDelegate::SetFindMatcher(const FindMatcher &matcher)
 void LogCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
     QStyledItemDelegate::paint(painter, option, index);
+    PaintFindMarks(painter, option, index);
+    PaintAnchorStrip(painter, option, index);
+}
+
+void LogCellDelegate::PaintAnchorStrip(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index)
+{
+    const auto *const table = qobject_cast<const LogTableView *>(option.widget);
+    if (table == nullptr || table->FirstShownCell(index.row()).column() != index.column())
+    {
+        return;
+    }
+    const QVariant color = index.data(LogModelItemDataRole::AnchorBrushRole);
+    if (!color.isValid())
+    {
+        return;
+    }
+    const QRect strip(option.rect.topLeft(), QSize(ANCHOR_STRIP_PX, option.rect.height()));
+    painter->fillRect(QStyle::visualRect(option.direction, option.rect, strip), color.value<QBrush>());
+}
+
+void LogCellDelegate::PaintFindMarks(
+    QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index
+) const
+{
     if (mMatcher.IsEmpty())
     {
         return;
