@@ -392,8 +392,12 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
     buttonRow->addWidget(mCopyJsonButton);
     buttonRow->addWidget(mCopyKvButton);
     buttonRow->addStretch(1);
-    buttonRow->addWidget(mOpenInNewWindowButton);
     layout->addLayout(buttonRow);
+    // A row of its own, so that the panel can be narrow.
+    auto *openRow = new QHBoxLayout();
+    openRow->addStretch(1);
+    openRow->addWidget(mOpenInNewWindowButton);
+    layout->addLayout(openRow);
 
     connect(mCopyJsonButton, &QPushButton::clicked, this, &RecordDetailWidget::CopyAsJsonClicked);
     connect(mCopyKvButton, &QPushButton::clicked, this, &RecordDetailWidget::CopyAsKeyValueClicked);

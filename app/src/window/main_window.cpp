@@ -654,7 +654,11 @@ void MainWindow::ApplyWindowChrome(const QByteArray &geometry, const QByteArray 
     {
         restoreGeometry(geometry);
     }
-    if (dockState.isEmpty() || !restoreState(dockState))
+    if (!dockState.isEmpty() && restoreState(dockState))
+    {
+        mDocks->KeepRestoredWidths();
+    }
+    else
     {
         mDocks->ArrangeByDefault();
     }

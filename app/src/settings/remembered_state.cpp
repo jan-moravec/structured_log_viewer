@@ -9,6 +9,7 @@ namespace
 {
 constexpr char KEY_WINDOW_GEOMETRY[] = "ui/mainWindow/geometry";
 constexpr char KEY_WINDOW_STATE[] = "ui/mainWindow/state";
+constexpr char KEY_SIDES_WITH_WIDTH[] = "ui/mainWindow/sidesWithWidth";
 constexpr char KEY_OPEN_FOLDER[] = "ui/lastOpenDir";
 constexpr char KEY_EXPORT_FOLDER[] = "ui/lastExportDir";
 constexpr char KEY_EXPORT_FORMAT[] = "ui/lastExportFormat";
@@ -76,6 +77,18 @@ void SaveWindowChrome(const WindowChrome &chrome)
     QSettings settings;
     settings.setValue(KEY_WINDOW_GEOMETRY, chrome.geometry);
     settings.setValue(KEY_WINDOW_STATE, chrome.dockState);
+}
+
+Qt::DockWidgetAreas SidesWithWidth()
+{
+    const QSettings settings;
+    return Qt::DockWidgetAreas::fromInt(ReadInt(settings, KEY_SIDES_WITH_WIDTH, 0)) & Qt::AllDockWidgetAreas;
+}
+
+void RememberSideWithWidth(Qt::DockWidgetArea side)
+{
+    QSettings settings;
+    settings.setValue(KEY_SIDES_WITH_WIDTH, (SidesWithWidth() | side).toInt());
 }
 
 QString OpenFolder()

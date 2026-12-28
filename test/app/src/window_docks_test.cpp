@@ -1,12 +1,15 @@
 /** Tests for the docks of a window and the actions that show and hide them. */
 
 #include "dialogs/record_detail_window.hpp"
+#include "docks/anchors_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
 #include "models/histogram_model.hpp"
 #include "session/log_session.hpp"
 #include "test_tab.hpp"
+#include "test_window.hpp"
+#include "views/log_session_view.hpp"
 #include "window/filter_controller.hpp"
 #include "window/record_details.hpp"
 #include "window/window_docks.hpp"
@@ -15,9 +18,11 @@
 
 #include <QAction>
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QDockWidget>
 #include <QMainWindow>
 #include <QMenu>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -146,6 +151,60 @@ private slots:
         QCOMPARE(mWindow->dockWidgetArea(Find<ParseErrorsDock>()), Qt::BottomDockWidgetArea);
         QVERIFY(Find<RecordDetailDock>()->isHidden());
         QVERIFY(Toggle(QStringLiteral("actionToggleParseErrors"))->isChecked());
+    }
+
+    void TestPanelsLeaveRoomForTheTable_data()
+    {
+        QTest::addColumn<QString>("action");
+        QTest::newRow("anchors") << QStringLiteral("actionToggleAnchors");
+        QTest::newRow("record details") << QStringLiteral("actionToggleRecordDetails");
+        QTest::newRow("parse errors") << QStringLiteral("actionToggleParseErrors");
+    }
+
+    static void TestPanelsLeaveRoomForTheTable()
+    {
+        QFETCH(const QString, action);
+        QSettings().remove(QStringLiteral("ui/mainWindow"));
+        TestWindow window;
+        window.resize(900, 600);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.Trigger(action.toLatin1().constData());
+        QCoreApplication::processEvents();
+        const int width = window.activeSessionView()->width();
+        QVERIFY2(width >= 900 * 0.6, qPrintable(QString::number(width)));
+    }
+
+    /** The first width is only a start. What the user chooses comes back, also in the next window. */
+    static void TestAPanelKeepsTheWidthOfTheUser()
+    {
+        QSettings().remove(QStringLiteral("ui/mainWindow"));
+        constexpr int WIDTH = 370;
+        {
+            TestWindow window;
+            window.resize(1200, 700);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *const anchors = window.findChild<AnchorsDock *>();
+            window.Trigger("actionToggleAnchors");
+            QTRY_COMPARE(anchors->width(), 1200 / 4);
+            window.resizeDocks({anchors}, {WIDTH}, Qt::Horizontal);
+            QTRY_COMPARE(anchors->width(), WIDTH);
+            window.Trigger("actionToggleAnchors");
+            window.Trigger("actionToggleAnchors");
+            QTRY_COMPARE(anchors->width(), WIDTH);
+            window.Trigger("actionToggleAnchors");
+            window.close();
+        }
+        TestWindow next;
+        next.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&next));
+        auto *const anchors = next.findChild<AnchorsDock *>();
+        QVERIFY(anchors->isHidden());
+        next.Trigger("actionToggleAnchors");
+        QCoreApplication::processEvents();
+        QCOMPARE(anchors->width(), WIDTH);
+        QSettings().remove(QStringLiteral("ui/mainWindow"));
     }
 
     void TestErrorsOfAnotherTabWaitForIt()
