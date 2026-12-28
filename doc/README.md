@@ -77,7 +77,7 @@ Regex templates and logfmt can fold several physical lines into one row.
 - **None** keeps strict line-per-record behavior and is the default for templates without `continuationMode`.
 - **Logfmt** uses the indented rule by default and appends to the previous record's last source-order key.
 
-Built-ins show these settings read-only; duplicate one under **Settings → Regex templates...** to customize it. *Header anchor* is available only for *Until next header*; leave it empty to reuse the main pattern. Continuations append to the last named capture. If that capture is absent or parsed as a number / boolean on a header, its continuation lines are dropped and reported.
+Built-ins show these settings read-only; duplicate one under **Settings → Regex Templates…** to customize it. *Header anchor* is available only for *Until next header*; leave it empty to reuse the main pattern. Continuations append to the last named capture. If that capture is absent or parsed as a number / boolean on a header, its continuation lines are dropped and reported.
 
 A continuation line that cannot be kept is dropped and reported. It is orphaned when no record is open: before the first header of the input, or in a live stream after a record was published by the time limit below. Otherwise it is dropped because the last capture is not in the record, is not text, or, in a live stream, because the record reached the line size limit. Consecutive dropped lines with the same reason are reported as one error, from the first to the last of them, with the number of lines. Blank lines inside such a run do not end it and are not counted. A header, a line that does not parse, a skipped line or the end of the input ends it. Files and live streams follow the same rules, except that in a very large file a run of dropped lines that crosses a parse batch of about 1 MiB can be reported as two errors. Blank lines are retained inside raw record text only when a later continuation proves they belong to that record. Live streams publish a pending record after at most 500 ms even if no later header arrives.
 
@@ -109,7 +109,7 @@ Structured Log Viewer has four ingestion modes:
 | **Standard input** | `StructuredLogViewer -` or `--stdin`           | One pipe or redirected file                       | Live until EOF; never auto-saved                 |
 | **Network**        | `File → Open Network Stream…` (`Ctrl+Shift+L`) | One TCP or UDP listener                           | Live until stopped; auto-saved without the lines |
 
-All modes detect JSON Lines, logfmt, CSV, and registered regex templates. Network mode defaults to Auto-detect but also allows a manual format. Stream, stdin, and network modes share the retention cap and Pause / Follow newest / Stop controls. **Stop** ends any live session; EOF ends stdin the same way. Rows remain as a static snapshot. **Save Configuration…**, **Save Session…**, **Load Configuration…**, and **Preferences** are disabled until the live source ends.
+All modes detect JSON Lines, logfmt, CSV, and registered regex templates. Network mode defaults to Auto-detect but also allows a manual format. Stream, stdin, and network modes share the retention cap and Pause / Follow Newest / Stop controls. **Stop** ends any live session; EOF ends stdin the same way. Rows remain as a static snapshot. **Save Configuration…**, **Save Session…**, **Load Configuration…**, and **Preferences** are disabled until the live source ends.
 
 ## Static Mode (Open files)
 
@@ -139,9 +139,9 @@ Static Mode merges the resulting files in that order. Stream Mode first loads th
 
 **Opting out.**
 
-- **Settings → Auto-detect rotated log history** is on by default and sets the application-wide preference. Saved full sessions also remember their choice; a restored opt-out remains off even when the application default is on. Toggling the menu updates both the default and the current session.
+- **Settings → Auto-Detect Rotated Log History** is on by default and sets the application-wide preference. Saved full sessions also remember their choice; a restored opt-out remains off even when the application default is on. Toggling the menu updates both the default and the current session.
 - `StructuredLogViewer --no-rotation-history app.log` disables expansion for that launched window. The flag is preserved when a running primary instance opens a peer window, and remains active until the menu setting is changed. Combine it with `--new-instance` (or `LOGAPP_NEW_INSTANCE=1`) to bypass the single-instance guard.
-- When an open expands or derotates a family, **Settings → Undo rotated history expansion** reopens the logs of the tab without the auto-added companions. Other logs in the tab stay open, and a Stream Mode undo remains a live tail unless you added other files to it.
+- When an open expands or derotates a family, **File → Undo Rotated History** reopens the logs of the tab without the auto-added companions. Other logs in the tab stay open, and a Stream Mode undo remains a live tail unless you added other files to it.
 
 Full static-session saves record the expanded paths in load order and reopen that exact list without rescanning the directory. Older sessions that do not contain the opt-out field default to auto-loading history.
 
@@ -164,10 +164,10 @@ A toolbar appears above the table while a stream is running, mirroring the **Str
 | Action         | Shortcut       | Notes                                                                                                              |
 | -------------- | -------------- | ------------------------------------------------------------------------------------------------------------------ |
 | Pause / Resume | `Ctrl+Shift+P` | Pause freezes the visible table; new lines accumulate in memory until you Resume or Stop.                          |
-| Follow newest  | `Ctrl+Shift+T` | Auto-scroll to the newest line. Auto-disengages when you scroll away to read history; re-engages on scroll-to-end. |
+| Follow Newest  | `Ctrl+Shift+T` | Auto-scroll to the newest line. Auto-disengages when you scroll away to read history; re-engages on scroll-to-end. |
 | Stop           | `Ctrl+Shift+X` | Ends the session and leaves the rows visible as a static snapshot you can keep filtering, sorting, and copying.    |
 
-**Pause** and **Follow newest** are independent toggles, and both reset to their defaults (un-paused, follow on) on every new session. Each tab keeps its own Pause and Follow newest state.
+**Pause** and **Follow Newest** are independent toggles, and both reset to their defaults (un-paused, follow on) on every new session. Each tab keeps its own Pause and Follow Newest state.
 
 ### Status bar
 
@@ -189,13 +189,13 @@ The setting is persisted via `QSettings` and applies to future sessions and to t
 
 ### Newest lines first
 
-By default new lines are appended to the *bottom* of the table, which matches how most terminal log viewers behave. **Settings → Preferences… → Streaming → Show newest lines first** flips the orientation: the most-recently-arrived line is shown at row 0, older lines below it. **Follow newest** then keeps the top of the view pinned to the latest line. The setting is persisted via `QSettings` and applies to all open and future streams.
+By default new lines are appended to the *bottom* of the table, which matches how most terminal log viewers behave. **Settings → Preferences… → Streaming → Show newest lines first** flips the orientation: the most-recently-arrived line is shown at row 0, older lines below it. **Follow Newest** then keeps the top of the view pinned to the latest line. The setting is persisted via `QSettings` and applies to all open and future streams.
 
 > Alternating row colours are disabled in newest-first mode because Qt's CSS-based striping is keyed off the visual row index, which would flicker every time a new line shifts the rows down.
 
 ### Jump-to-tail pill
 
-When **Follow newest** is off and you have scrolled away from the tail edge, a floating "↓ N new lines" pill (or "↑ N new lines" in newest-first mode) appears in the corner of the table whenever new lines arrive. Click it to jump to the newest row and re-engage **Follow newest**. The pill fades out automatically once you reach the tail edge or follow is re-engaged from any other surface.
+When **Follow Newest** is off and you have scrolled away from the tail edge, a floating "↓ N new lines" pill (or "↑ N new lines" in newest-first mode) appears in the corner of the table whenever new lines arrive. Click it to jump to the newest row and re-engage **Follow Newest**. The pill fades out automatically once you reach the tail edge or follow is re-engaged from any other surface.
 
 ### File rotation
 
@@ -298,7 +298,7 @@ If the program cannot listen, for example because another program uses the port 
 
 ### Status bar and toolbar
 
-Network sessions reuse the Stream Mode toolbar (Pause / Follow newest / Stop) and status-bar labels. The "filename" shown in the label is the listener URL — for example `Streaming tcp://0.0.0.0:5141 — N lines, M errors` or `Streaming udp://127.0.0.1:5142 — …`. Until the first byte arrives the label shows `Listening on tcp://… — waiting for the first sender` (or the matching UDP URL) and the tab reads **Listening**, which makes a misconfigured client side obvious. Both protocols flip to `Streaming` on the first byte / datagram and never fall back, since there is no connection state to track on either side.
+Network sessions reuse the Stream Mode toolbar (Pause / Follow Newest / Stop) and status-bar labels. The "filename" shown in the label is the listener URL — for example `Streaming tcp://0.0.0.0:5141 — N lines, M errors` or `Streaming udp://127.0.0.1:5142 — …`. Until the first byte arrives the label shows `Listening on tcp://… — waiting for the first sender` (or the matching UDP URL) and the tab reads **Listening**, which makes a misconfigured client side obvious. Both protocols flip to `Streaming` on the first byte / datagram and never fall back, since there is no connection state to track on either side.
 
 ### Stop semantics
 
@@ -383,11 +383,13 @@ You can persist a customized column layout and filter set via [configurations](#
 ## Navigating the Table
 
 - **Sorting**: click a column header to sort ascending, again to flip direction, a third time to clear. The initial load is unsorted (records appear in file order). The same sort is available from four other surfaces, all kept in lock-step:
-  - The **Sort** menu lists every visible column twice (`▲ "<col>"` / `▼ "<col>"`) with the active sort checked. The first row is **Clear Sort**.
-  - The main toolbar carries a **Sort** split button (mirroring the menu) and a plain **Clear Sort** button next to it.
-  - **Right-clicking a column header** offers `Sort ascending by "<col>"`, `Sort descending by "<col>"`, and `Clear sort`.
-  - The status bar shows a **Clear sort** indicator while a sort is active.
+  - The **Sort** menu has the submenus **Sort Ascending by** and **Sort Descending by**. Each lists the visible columns, and the active sort is checked. **Clear Sort** is below them.
+  - The main toolbar carries a **Sort by** button with the same submenus and a plain **Clear Sort** button next to it.
+  - **Right-clicking a column header** offers **Sort Ascending by "\<col>"**, **Sort Descending by "\<col>"**, and **Clear Sort**.
+  - The status bar shows a **Clear Sort** indicator while a sort is active.
 - **Column resizing**: drag the column header dividers. The last column stretches automatically to fill remaining space.
+- **Zoom**: **View → Zoom In** (`Ctrl++`) and **View → Zoom Out** (`Ctrl+-`) change the size of the text in the table, in every tab and window. **View → Reset Zoom** goes back to the size from the [Preferences](#preferences).
+- **Full screen**: **View → Full Screen** (`F11`).
 - **Smooth scrolling** is enabled by default (per-pixel) both vertically and horizontally.
 - **Alternating row colors** improve readability on dense logs. The table respects the application's light/dark palette.
 
@@ -396,17 +398,25 @@ You can persist a customized column layout and filter set via [configurations](#
 You can rearrange and hide columns to fit your view:
 
 - **Reorder**: drag a column header sideways to a new position. Filters and the sort indicator track the column to its new index, and the new order is preserved by [configurations](#configurations).
-- **Hide a column**: right-click the header and choose **Hide "\<col>"**, or uncheck the column in the **View** menu. Hidden columns stay in the model — data, sort, search, and filters keep working — only the header section is hidden.
-- **Show a hidden column**: re-check the column in the **View** menu. The **View** menu is the only way back, and stays reachable even when *every* column is hidden (no header section is left to right-click).
+- **Hide a column**: right-click the header and choose **Hide "\<col>"**, or uncheck the column in **View → Manage Columns…**. Hidden columns stay in the model — data, sort, search, and filters keep working — only the header section is hidden.
+- **Show a hidden column**: check the column in **View → Manage Columns…**. This stays reachable even when *every* column is hidden (no header section is left to right-click).
 
-Duplicate header names are disambiguated as `header [key]` in both menus so columns sharing a header are still individually addressable.
+Duplicate header names are disambiguated as `header [key]` in the menus so columns sharing a header are still individually addressable.
 
 > Hiding the column the table is currently sorted by clears the sort, since the sort glyph would otherwise live on a hidden section with no way to undo it.
 
 ### Selecting and Copying Rows
 
 - Click a row to select it. Hold `Ctrl`/`Shift` to extend the selection.
-- **Edit → Copy** (`Ctrl+C`) copies each selected row's raw source text, regardless of input format. Cell-level copy is not performed. A single multi-line record is copied verbatim; multi-row copy escapes `\`, CR, and LF inside each record before joining records with LF.
+- **Edit → Copy** (`Ctrl+C`) copies each selected row's raw source text, regardless of input format. A single multi-line record is copied verbatim; multi-row copy escapes `\`, CR, and LF inside each record before joining records with LF.
+- **Edit → Copy Cell** copies the text of the current cell only.
+
+Right-click a cell for what you can do with it. The menu also opens with the menu key or `Shift+F10`, at the current row:
+
+- **Copy**, **Copy Cell** and **Show Record Details**.
+- **Show Only "\<value>"** and **Hide "\<value>"** filter by the value of the cell, see [Filtering by a value](#filtering-by-a-value).
+- **Show Only Newer** and **Show Only Older** hide the rows before or after the time of this row.
+- **Anchor** marks the row, see [Anchors](#anchors).
 
 See [Anchors](#anchors) for marking and navigating between specific rows.
 
@@ -464,17 +474,18 @@ Inside the pane:
 - A two-column **Field / Value** table lists **every configured column** for the record — a complete view that isn't filtered by the main table's reorder, hide, or sort state. Fields are listed in the parser's original column order so the layout stays stable even as you customise the main view. Values are the same formatted output the table cells show, but without single-line compaction so nested objects stay readable. Present-but-empty fields render as a muted em-dash (`—`) so the row still has visual weight; the original empty value is what gets written to the clipboard.
 - A collapsible **Raw JSON** section reveals the source record, pretty-printed via `QJsonDocument` when it is JSON and shown verbatim otherwise. Multi-line records include their continuations. When the raw bytes are unavailable (for example, after stream eviction), the section is disabled and labelled *Raw JSON (unavailable)*.
 - The pane refreshes automatically whenever the pinned record itself changes underneath you: a column rename via the columns manager, an enum-column promotion, or any other `dataChanged` notification covering the pinned row. New rows being appended to a live stream don't trigger a refresh because the pinned record's data is unaffected; the persistent pin keeps tracking the same record across FIFO eviction shifts and falls back to a placeholder if the pinned line is itself evicted.
-- **Copy raw JSON** copies the source record exactly as ingested, including joined continuations. To copy the pretty-printed text instead, select inside the Raw JSON edit and press `Ctrl+C`. The button is disabled when the raw bytes are unavailable.
-- **Copy as key/value** copies the field table as `header: value` lines. Embedded newlines, tabs, and backslashes inside values are escaped C-style (`\n`, `\r`, `\t`, `\\`) so each field always lands on a single line and the format round-trips unambiguously.
+- **Copy Raw JSON** copies the source record exactly as ingested, including joined continuations. To copy the pretty-printed text instead, select inside the Raw JSON edit and press `Ctrl+C`. The button is disabled when the raw bytes are unavailable.
+- **Copy as Key/Value** copies the field table as `header: value` lines. Embedded newlines, tabs, and backslashes inside values are escaped C-style (`\n`, `\r`, `\t`, `\\`) so each field always lands on a single line and the format round-trips unambiguously.
 - Inside the Field/Value table, `Ctrl+C` copies the selected cells as tab-separated values. Selection is extended (Ctrl-click to toggle individual cells, Shift-click for a range), matching standard spreadsheet behaviour.
+- Right-click a field for **Copy Value**, **Copy Name and Value**, **Show Only "\<value>"** and **Hide "\<value>"**.
 
-To pin a record for side-by-side comparison, click **Open in new window** inside the pane. That spawns a top-level snapshot window with a frozen copy of the displayed content — you can open as many as you like, and each one survives streaming-mode FIFO eviction, sort, filter, or even a full `File → Open…` reset because its strings are deep-copied at creation. Close each snapshot with the window's normal close button when you're done.
+To pin a record for side-by-side comparison, click **Open in New Window** inside the pane. That spawns a top-level snapshot window with a frozen copy of the displayed content — you can open as many as you like, and each one survives streaming-mode FIFO eviction, sort, filter, or even a full `File → Open…` reset because its strings are deep-copied at creation. Close each snapshot with the window's normal close button when you're done.
 
 ### Jumping to a Line or Timestamp
 
 Two entries in the **Edit** menu let you jump to a specific row without scrolling or searching:
 
-- **Edit → Go to Line…** (`Ctrl+G`) — enter a 1-based row number and land on that row. Line 1 is always the earliest row currently retained by the model; in newest-first display mode it sits at the bottom of the visible list, not the top. Line numbers do **not** always match the source file's line numbers because streaming-mode FIFO eviction may have dropped older rows. The dialog validates the input against the *live* row count, so a value that was in-range while the dialog was open but that has since been evicted is rejected with an "out of range" hint. Filtered-out targets surface a specific "line N is currently filtered out" message rather than a generic "row not visible" fallback. The last-entered value is pre-populated on the next open (cleared on **File → New Session**).
+- **Edit → Go to Line…** (`Ctrl+G`) — enter a 1-based row number and land on that row. Line 1 is always the earliest row currently retained by the model; in newest-first display mode it sits at the bottom of the visible list, not the top. Line numbers do **not** always match the source file's line numbers because streaming-mode FIFO eviction may have dropped older rows. The dialog validates the input against the *live* row count, so a value that was in-range while the dialog was open but that has since been evicted is rejected with an "out of range" hint. Filtered-out targets surface a specific "line N is currently filtered out" message rather than a generic "row not visible" fallback. The last-entered value is pre-populated on the next open (cleared on **File → Clear Tab**).
 
 - **Edit → Go to Timestamp…** (`Ctrl+Shift+G`) — enter an absolute or relative time and land on the first row at or after it. Accepted forms:
 
@@ -483,7 +494,7 @@ Two entries in the **Edit** menu let you jump to a specific row without scrollin
   - Zoned inputs with an explicit offset (`…+02:00`) or `Z` suffix.
   - Relative shortcuts `-Nh` and `-Nm` (case-insensitive, whitespace-tolerant; also `+Nh` and bare `Nh` — the sign is decorative and always means "N units ago", matching lnav / less).
 
-  Naive inputs (no offset / no `Z`) are interpreted in the **display time zone** — the same zone the table renders — so the string you type matches what you read on screen. Users pasting a raw `Z`-suffixed value from the file get the zoned parser branch and are not double-shifted. When the timestamp column is monotonic in file order (the usual case for a single log source), the search is O(log N); multi-file **Append** opens and rotation flip an internal flag that switches the search to an O(N_visible) proxy walk which picks the chronologically earliest visible match. Overflowing relative shortcuts (`-Nh` beyond `int64_t` microseconds) are rejected rather than wrapped. The last-entered value is pre-populated on the next open (cleared on **File → New Session**).
+  Naive inputs (no offset / no `Z`) are interpreted in the **display time zone** — the same zone the table renders — so the string you type matches what you read on screen. Users pasting a raw `Z`-suffixed value from the file get the zoned parser branch and are not double-shifted. When the timestamp column is monotonic in file order (the usual case for a single log source), the search is O(log N); multi-file **Append** opens and rotation flip an internal flag that switches the search to an O(N_visible) proxy walk which picks the chronologically earliest visible match. Overflowing relative shortcuts (`-Nh` beyond `int64_t` microseconds) are rejected rather than wrapped. The last-entered value is pre-populated on the next open (cleared on **File → Clear Tab**).
 
 Both dialogs surface any failure ("no log loaded", "log has no timestamp column", "could not parse timestamp", "no visible row at or after that time") in the status bar and leave the current selection untouched.
 
@@ -493,41 +504,41 @@ Anchors let you mark notable rows with one of eight colours, attach a short free
 
 ### Marking a row
 
-- Right-click a row → **Anchor** → "Colour N" to colour it.
+- Right-click a row → **Anchor**, or open **Anchors → Set Color**, and pick a color by its name.
 - Or press `Ctrl+1` … `Ctrl+8` with one or more rows selected to apply that slot to every selected row.
 - The same chord on an already-anchored row re-colours it. Any [note](#anchor-notes) attached to the anchor is preserved across a recolour, so `Ctrl+1..8` is non-destructive.
 
 ### Clearing
 
-- Right-click a row → **Anchor** → **Remove anchor**, or `Ctrl+0` on the selection.
+- Right-click a row → **Anchor** → **Remove**, or `Ctrl+0` on the selection.
 - In the [Anchors panel](#anchors-panel), select one or more entries and press `Delete`.
-- **Edit → Clear All Anchors**, or **Clear all** in the Anchors panel.
+- **Anchors → Clear All Anchors**, or **Clear All** in the Anchors panel.
 
-Removing an anchor also removes its note, so every removal can be undone. For 30 seconds the status bar says how many anchors were removed and offers **Undo**. **Edit → Undo Remove Anchors** works for longer, and when it is used again it brings back the removal before that. It ends when you add an anchor, open another log in the tab, or close the tab.
+Removing an anchor also removes its note, so every removal can be undone. For 30 seconds the status bar says how many anchors were removed and offers **Undo**. **Anchors → Undo Clear Anchors** works for longer, and when it is used again it brings back the removal before that. It ends when you add an anchor, open another log in the tab, or close the tab.
 
 ### Navigating between anchors
 
-- `F8` jumps to the next anchored row in the current visible order (sort + filter + [newest-first](#newest-lines-first) orientation are honoured).
-- `Shift+F8` jumps to the previous one. Both wrap at the visible bounds.
+- `F8` (**Anchors → Next Anchor**) jumps to the next anchored row in the current visible order (sort + filter + [newest-first](#newest-lines-first) orientation are honoured).
+- `Shift+F8` (**Anchors → Previous Anchor**) jumps to the previous one. Both wrap at the visible bounds.
 - Anchors filtered out of the visible table are skipped; the status bar shows an explanation if every anchor is currently filtered.
 
 ### Anchor notes
 
 Each anchor carries an optional one-line note — a place to jot down *"first error of the incident"* or *"customer report starts here"* instead of relying on the swatch colour alone to carry meaning.
 
-- Right-click an anchored row → **Anchor** → **Edit note…** opens a one-line editor pre-populated with the current note. `F4` on the focused anchored row does the same. The `F4` shortcut is guarded against firing while a text editor (inline note editor, search bar, filter dialog) holds focus, so an in-flight edit is never dropped by an accidental key repeat.
+- Right-click an anchored row → **Anchor** → **Edit Note…** opens a one-line editor pre-populated with the current note. `F4` on the focused anchored row does the same. The `F4` shortcut is guarded against firing while a text editor (inline note editor, search bar, filter dialog) holds focus, so an in-flight edit is never dropped by an accidental key repeat.
 - In the [Anchors panel](#anchors-panel) each row has an inline-editable **Note** column: double-click it, or press `F2` anywhere in the entry, to edit; **Enter** commits, **Escape** cancels.
 - Notes are one-liners by contract: newlines and tabs are collapsed to spaces and edge whitespace is trimmed on commit, so a multi-line paste still lands as a single tidy line.
 - User text is rendered literally throughout — a note like `retry <failed>` or `A & B` shows exactly those characters, not HTML markup.
-- The [Record Details](#inspecting-a-record) pane surfaces the note as an italic subline directly under the summary; **Copy as key/value** prepends a synthetic `anchor.note: <note>` line to the payload so the annotation travels with the record.
+- The [Record Details](#inspecting-a-record) pane surfaces the note as an italic subline directly under the summary; **Copy as Key/Value** prepends a synthetic `anchor.note: <note>` line to the payload so the annotation travels with the record.
 - Hovering any cell in an anchored row shows the note as a tooltip.
 
 ### Anchors panel
 
 - **View → Anchors** (`Ctrl+K`) toggles a dock listing every anchored row with its colour swatch, line number (counted from 1), source filename, and inline-editable [note](#anchor-notes) column.
 - Double-click an entry's **Anchor** column (or press `Enter`) to jump to it. Double-click the **Note** column, or press `F2`, to start inline editing; **Enter** commits, **Escape** cancels.
-- Right-click for **Jump to anchor** / **Edit note** / **Remove anchor**. `Delete` removes the selected entries.
-- The header **Clear all** button drops every anchor at once, which can be [undone](#clearing). It is disabled while no anchors exist.
+- Right-click for **Jump to Anchor**, **Edit Note…**, **Set Color**, **Copy Note** and **Remove**. `Delete` removes the selected entries.
+- The header **Clear All** button drops every anchor at once, which can be [undone](#clearing). It is disabled while no anchors exist.
 - The panel is a regular Qt dock — drag the title bar to redock it to another edge, or drop it outside the window to float it.
 
 ### Anchor colours and themes
@@ -548,7 +559,7 @@ Highlight rules let you paint whole rows in a custom foreground / background col
 
 ### Opening the editor
 
-**Settings → Highlight rules…** opens a modeless editor: the rule list on the left, an inline form for the selected rule on the right, and top-bar controls for **New**, **Duplicate**, **Delete**, and **Move ↑ / ↓**. The window survives close/reopen so a half-typed rule is not lost when you flip back to the table. Only one editor exists per window; a second **Highlight rules…** invocation raises the same instance.
+**Filters → Highlight Rules…** opens a modeless editor: the rule list on the left, an inline form for the selected rule on the right, and top-bar controls for **New**, **Duplicate**, **Delete**, and **Move ↑ / ↓**. The window survives close/reopen so a half-typed rule is not lost when you flip back to the table. Only one editor exists per window; a second **Highlight Rules…** invocation raises the same instance.
 
 ### What a rule matches
 
@@ -598,7 +609,8 @@ The strip is computed from the raw parsed rows, not from the current filter view
 - **`Z`** — zoom in one step (finer bucket, e.g. `1 h` → `10 min`).
 - **`Shift+Z`** — zoom out one step.
 - **`Ctrl+wheel`** — same effect from the pointer.
-- **Right-click → Reset zoom (auto)** — returns the rung to the auto-picked size for the current range.
+- **Right-click → Bucket Size** — picks a size from a list. The one in use is checked.
+- **Right-click → Reset Zoom** — returns the rung to the auto-picked size for the current range.
 
 Manual zoom pins the rung until you reset it, so appending new rows in a live stream doesn't secretly change the granularity under you.
 
@@ -606,8 +618,9 @@ Manual zoom pins the rung until you reset it, so appending new rows in a live st
 
 - **Click a bar** — selects the first source-model row whose timestamp falls in the clicked bar and scrolls the table to it. When the strip is narrower than the raw bucket count several buckets fold into one visual column; a click resolves to the first non-empty bucket inside that column so you don't jump into a gap between visible bars. Sort and hidden columns are honoured. When the strip cannot find a row for the bucket (e.g. because retention has already evicted it, or a filter hides every row in that time range) the status bar surfaces `No visible row in the selected bucket.` instead of silently no-oping.
 - **Left-drag across bars** — brushes a time range. On mouse release the app installs (or replaces) a `Type::Time` filter on the timestamp column covering the selected span; the filter appears in the **Filters** menu under its time range and can be edited or removed like any other filter.
+- **Right-click → Show Only This Time Range** — installs the same filter for the bar under the pointer.
 - **`Esc`** during a drag — cancels the brush without installing a filter.
-- **Filter removal** — deleting the time range in the **Filters** menu (or **Filters → Clear All**) removes it and the strip returns to the unfiltered view.
+- **Filter removal** — deleting the time range in the **Filters** menu (or **Filters → Clear All Filters**) removes it and the strip returns to the unfiltered view.
 
 ### Streaming behaviour
 
@@ -617,7 +630,7 @@ In [Stream Mode](#stream-mode-live-tail) and [Network Stream Mode](#network-stre
 
 The **Overview Rail** is a thin vertical strip along the right edge of the log table. It condenses the whole proxy-filtered stream into ~one row of pixels per bucket, so you can see where matches, anchors, and clusters of high-severity rows sit without scrolling.
 
-The rail is on by default; toggle it from **View → Overview Rail** (`Ctrl+Shift+R`) or the toolbar's rail icon. The preference is application-wide: every tab of every window shows or hides the rail together, including tabs opened after the toggle. It is saved for the next launch.
+The rail is on by default; toggle it from **View → Overview Rail** (`Ctrl+Shift+R`) or the toolbar's rail icon. A right-click on the rail offers **Hide Overview Rail**. The preference is application-wide: every tab of every window shows or hides the rail together, including tabs opened after the toggle. It is saved for the next launch.
 
 Width is DPI-fluent (anchored to the system scrollbar extent) and selectable in **Settings → Preferences** as **Narrow**, **Medium** (default), or **Wide**. Medium is about 1.5× the compact Narrow strip; Wide is 2× — useful when stacked severity bands need more room on Hi-DPI displays.
 
@@ -666,23 +679,23 @@ Structured Log Viewer supports two ways to filter rows: a **simple mode** (any n
 
 ### Adding a Filter
 
-1. Choose **Filters → Add** to open the **Filter Editor** dialog.
+1. Choose **Filters → Add Filter…** (`Ctrl+L`) to open the **Filter Editor** dialog.
 1. Pick the column in the **Column to filter** dropdown.
 1. Depending on the column type:
    - **Text columns** — enter a filter string and pick a match mode: *Exactly*, *Contains*, *Regular Expression*, or *Wildcards*.
    - **Timestamp columns** — pick a **Begin** and **End** date/time. The dialog constrains the two so Begin ≤ End, and pre-fills them with the range of values present in the table.
    - **Enumeration columns** — see [Filtering an enumeration column](#filtering-an-enumeration-column).
-1. Click **Ok**. The active filter is added as an entry in the **Filters** menu, titled with its value (or range, or comma-separated list of enum values). In a number range, a round bracket marks a bound that does not match itself: `latency > 100` is titled `(100, +inf]`, and `latency >= 100` is titled `[100, +inf]`.
+1. Click **OK**. The active filter is added as an entry in the **Filters** menu, titled with its value (or range, or comma-separated list of enum values). In a number range, a round bracket marks a bound that does not match itself: `latency > 100` is titled `(100, +inf]`, and `latency >= 100` is titled `[100, +inf]`.
 
 Multiple simple-mode filters combine with **AND** — a row shows only if every filter matches. To introduce **OR** or **NOT**, switch to the [advanced filter query](#advanced-filter-query-syntax).
 
 ### Advanced filter query syntax
 
-**Filters → Advanced Filter…** opens a text editor for boolean filter expressions. Compared to the simple-mode entry that only combines rules with AND, the advanced editor accepts `AND` / `OR` / `NOT` in any nesting, plus a small query language that mirrors what you would type in a Kibana / Grafana / lnav filter box.
+**Filters → Advanced Filter…** (`Ctrl+Shift+F`) opens a text editor for boolean filter expressions. Compared to the simple-mode entry that only combines rules with AND, the advanced editor accepts `AND` / `OR` / `NOT` in any nesting, plus a small query language that mirrors what you would type in a Kibana / Grafana / lnav filter box.
 
 - Every keystroke re-parses. The status label beneath the field shows either **Parsed OK.** (or **Parsed OK — will save as: …** when the pretty-printer normalises the input, e.g. lower-cases `in` to `IN` or trims whitespace), or **Parse error at position N: …** with a caret offset into the text.
 - **OK** is enabled only when the query parses. On accept the expression replaces the current filter tree wholesale. Top-level leaves the simple editor can represent (a plain per-column rule) reappear as individual entries in the Filters menu, so Edit / Remove still work on them; any `OR` / `NOT` structure that the simple menu can't represent stays under **Advanced Filter…** and roundtrips through save/load.
-- Leave the field empty to match every row (equivalent to **Filters → Clear All**).
+- Leave the field empty to match every row (equivalent to **Filters → Clear All Filters**).
 - The same syntax drives `slp --filter` on the command line (see [Companion CLI](#companion-cli)).
 
 **Leaves** — the atoms of a query — pair a column with an operator and a value:
@@ -733,7 +746,7 @@ When the **Column to filter** dropdown points at an [enumeration column](#automa
 - The list shows every distinct value seen so far, sorted alphabetically.
 - Tick the values to keep — rows whose value is ticked pass the filter.
 - A count such as `2 of 5 selected` plus **Select All** / **Clear All** buttons make bulk selection easy.
-- **Ok** stays disabled until at least one value is ticked.
+- **OK** stays disabled until at least one value is ticked.
 
 If a column is demoted back to text mid-session, saved enum filters fall back to comparing the row's text value against the saved selection. A saved text filter on a column that later auto-promotes to enum continues to match by text; re-edit it to switch to the value picker.
 
@@ -741,17 +754,27 @@ A filter that names levels (`Info`, `Warn`, …) on a **log-level column** keeps
 
 The value list of an enumeration column shows each spelling on its own. If you tick `info` there, `INFO` does not pass while the column is an enumeration. If the column becomes a log-level column, the ticked values stand for their levels.
 
+### Filtering by a value
+
+Right-click a cell in the table, or a field in [Record Details](#inspecting-a-record):
+
+- **Show Only "\<value>"** adds a filter that keeps the rows with this value. It is listed in the **Filters** menu.
+- **Hide "\<value>"** hides the rows with this value and keeps all other filters. It is a `NOT` condition, so you find it in **Filters → Advanced Filter…**.
+
+The menu shows long values shortened, but the filter uses the whole value. An empty cell has no such entries, and the time column has **Show Only Newer** and **Show Only Older** instead.
+
 ### Editing or Removing a Filter
 
-Each filter entry in the Filters menu has **Edit** and **Remove** sub-actions:
+Each filter entry in the Filters menu has these sub-actions:
 
-- **Edit** re-opens the Filter Editor pre-populated with the current values.
+- **Enabled** switches the filter off and on again. A filter that is off hides nothing, but stays in the menu and is saved with the session. The advanced editor does not show it.
+- **Edit…** re-opens the Filter Editor pre-populated with the current values.
 - **Remove** drops just that filter.
-- **Filters → Clear All** removes every filter at once.
+- **Filters → Clear All Filters** removes every filter at once.
 
-You can also right-click a column header for the same actions scoped to that column: **Add filter on "\<col>"…** opens the Filter Editor preselected to the clicked column, and every existing filter targeting the column appears with its own **Edit** / **Remove** sub-menu.
+You can also right-click a column header for the same actions scoped to that column: **Add Filter on "\<col>"…** opens the Filter Editor preselected to the clicked column, and every existing filter targeting the column appears with the same sub-menu.
 
-Columns with one or more active filters carry a small funnel icon in their header; hovering shows a tooltip listing the filter values. The status bar also displays a **Clear filters** button while any filter is active.
+Columns with one or more filters that are switched on carry a small funnel icon in their header; hovering shows a tooltip listing the filter values. The status bar also displays a **Clear Filters** button while any filter is active.
 
 Filters are live: the table updates immediately when a filter is added, edited, or removed.
 
@@ -759,7 +782,7 @@ Filters are live: the table updates immediately when a filter is added, edited, 
 
 A *configuration* captures the current column layout — headers, keys, print format, timestamp parse formats, column type, per-column log-level alias overrides (`levelMapping`), **column order**, **per-column visibility**. A column type is saved only when you chose it in the column editor; a type that the detector found is found again when you open the logs. Configurations are saved as JSON files with a `version` and can be loaded into future sessions to enforce a consistent layout across teammates. A file with an unknown key or another version is rejected, and the message names the file and the key. A *session* adds the **active filter set**, the sort, the current [anchors](#anchors), the highlight rules and the source.
 
-- **File → Save Configuration…** (`Ctrl+S`) — writes the current column layout to a `.json` file.
+- **File → Save Configuration…** — writes the current column layout to a `.json` file.
 - **File → Load Configuration or Session…** — loads a configuration (or [session](#sessions-and-recent-sessions)) file into the current tab and clears the log that is open there. After loading a configuration, open the log again to apply the layout.
 
 `Open…`, drag and drop, and the command line recognise configurations too. They apply the layout to the log that is open in the current tab and keep its rows.
@@ -779,7 +802,7 @@ A *session* stores the configuration, the sort and the source. Opening it opens 
 
 The lines that came over the network are not part of a session. To keep them, use **File → Export Session Bundle…**. For an encrypted stream, the session stores the paths of the certificate and key files, never their content.
 
-- **File → Save Session…** (`Ctrl+Shift+S`) writes the current view state and any reusable source to a `.json` file.
+- **File → Save Session…** (`Ctrl+S`) writes the current view state and any reusable source to a `.json` file.
 - **File → Load Configuration or Session…** auto-detects the file type and replaces the current tab, after asking about unsaved changes. A configuration and a session of standard input leave the table empty.
 - **File → Open…**, drag and drop, and the command line also reopen the files of a saved session. They keep the log of the current tab and use a new tab for the session. If the tab shows the same files already, the saved view is applied to it.
 - A session file of a network stream does not open a port on its own. The tab shows the address and waits until you press **Start Listening**.
@@ -792,10 +815,10 @@ If the source cannot be opened, because the file is gone, the port is in use or 
 
 A version of the program that does not know live sessions cannot read their files, and drops such an entry when you choose it.
 
-### New Window vs New Session
+### New Window vs Clear Tab
 
 - **File → New Window** (`Ctrl+Shift+N`) opens a second top-level window with an empty session. The two windows share the same Recent Sessions list and global preferences but each holds its own logs, filters, anchors, and panels. Useful for side-by-side comparison of two sources.
-- **File → New Session** (`Ctrl+N`) resets the current tab to an empty view. It uses the same Save / Discard / Cancel decision as **Close Tab**; **Cancel** leaves the current tab selected. Other tabs in the window are unchanged. Holding `Shift` while dragging or opening a file is the in-place replace equivalent for static sessions.
+- **File → Clear Tab** resets the current tab to an empty view. It uses the same Save / Discard / Cancel decision as **Close Tab**; **Cancel** leaves the current tab selected. Other tabs in the window are unchanged. Holding `Shift` while dragging or opening a file is the in-place replace equivalent for static sessions.
 
 ## Tabs
 
@@ -805,11 +828,13 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 
 ### Opening and closing tabs
 
-- **File → New Tab** (`Ctrl+T`) opens an empty tab.
+- **File → New Tab** (`Ctrl+T` or `Ctrl+N`) opens an empty tab.
 - **File → Rename Tab** (`F2`, or right-click the tab) assigns a custom title. Clear the name to restore automatic naming. Custom titles persist with the workspace.
 - **File → Close Tab** (`Ctrl+W`) closes the current tab. Closing the last tab uses the same close decision as any other tab and then leaves a blank window. Use **File → Exit** or the close button of the window to close it.
 - **File → Open in New Tab…** loads selected files into a new foreground tab.
 - A **Recent Sessions** entry opens in a foreground tab, reusing the active tab when it is empty. Files forwarded from the OS or another app instance follow the same empty-tab behavior in the most-recently-focused window.
+- Right-click a tab for **Rename Tab**, **Clear Tab**, **Copy Path**, **Open Containing Folder**, **Close**, **Close Others** and **Close Tabs to the Right**. The path and the folder are available for files only. When several tabs close, you are asked about each one that needs it, and **Cancel** keeps that tab and the ones after it.
+- Right-click the empty part of the tab strip for **New Tab** and **Open in New Tab…**.
 - Drag tabs to reorder them. Files dropped anywhere on the window target the active tab: the default appends, while holding `Shift` replaces.
 
 ### Switching tabs
@@ -827,7 +852,7 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 
 ### Closing tabs safely
 
-Close Tab, Close Window, quit, **New Session**, and a destructive file replace share one decision model:
+Close Tab, Close Window, quit, **Clear Tab**, and a destructive file replace share one decision model:
 
 - A clean tab closes or resets silently.
 - A dirty tab whose source can be opened again — files, a followed file, or a network stream — autosaves silently. The snapshot is used for Recent Sessions and the next launch. If that write fails, the tab stays open and an error explains that the session could not be saved.
@@ -885,69 +910,79 @@ Open **Settings → Preferences…** to change application-wide settings. The di
 - **High contrast levels** — use the theme's loud row tints for Warn / Error / Fatal.
 - **Overview rail width** — pick the width preset for the [Overview Rail](#match-overview-rail): *Narrow*, *Medium* (default), or *Wide*. All three scale with the system scrollbar / DPI.
 
-**Streaming** — applied transactionally on **Ok**.
+**Streaming** — applied transactionally on **OK**.
 
 - **Stream retention (lines)** — the cap on how many lines [Stream Mode](#retention-cap) keeps in memory (range 1 000 .. 1 000 000, default 10 000).
 - **Show newest lines first** — orient new stream lines at the top of the table instead of the bottom (see [Newest lines first](#newest-lines-first)).
 
-**Static (file mode)** — applied transactionally on **Ok**.
+**Static (file mode)** — applied transactionally on **OK**.
 
 - **Show newest lines first** — display files opened in static mode (`File → Open…`, drag & drop) with the last line at the top and the first line at the bottom. The flag is independent of the Streaming group's setting, so you can keep static files oldest-first while streaming sessions are newest-first (or the other way around). Alternating row colours are disabled while this is enabled, for the same reason as in Stream Mode.
 
-**Session History** — applied transactionally on **Ok**.
+**Session History** — applied transactionally on **OK**.
 
 - **Restore last session on launch** — when on, the most recent auto-saved [session](#sessions-and-recent-sessions) is reopened automatically on startup. Skipped for command-line files, `-` / `--stdin`, and new-instance launches.
 - **Listen again at start** — when on, which is the default, the restored tabs of network streams listen on their addresses again at once. When off, they come back with a **Start Listening** button. Needs **Restore last session on launch**.
 - **Maximum Recent Sessions entries** — cap on how many entries appear in **File → Recent Sessions**. Older entries are evicted as new sessions are saved.
 
-Changes apply to every tab of every open window. Click **Ok** to keep them (stored via `QSettings` under the organization `jan-moravec` / application `StructuredLogViewer`), or **Cancel** to return to the values from before you opened the dialog. The previous configuration is automatically restored the next time you launch the application.
+Changes apply to every tab of every open window. Click **OK** to keep them (stored via `QSettings` under the organization `jan-moravec` / application `StructuredLogViewer`), or **Cancel** to return to the values from before you opened the dialog. The previous configuration is automatically restored the next time you launch the application.
 
 > Preferences are disabled while a stream is active because the parser holds an immutable snapshot of the configuration. Stop the stream to edit them.
 
 ## Keyboard Shortcuts
 
-| Action                         | Shortcut                       |
-| ------------------------------ | ------------------------------ |
-| New tab                        | `Ctrl+T`                       |
-| Rename tab                     | `F2`                           |
-| Close tab                      | `Ctrl+W`                       |
-| Next tab                       | `Ctrl+Tab` / `Ctrl+PgDown`     |
-| Previous tab                   | `Ctrl+Shift+Tab` / `Ctrl+PgUp` |
-| New session                    | `Ctrl+N`                       |
-| New window                     | `Ctrl+Shift+N`                 |
-| Open file(s)                   | `Ctrl+O`                       |
-| Open log stream                | `Ctrl+Shift+O`                 |
-| Open network stream            | `Ctrl+Shift+L`                 |
-| Save configuration             | `Ctrl+S`                       |
-| Save session                   | `Ctrl+Shift+S`                 |
-| Export filtered rows           | `Ctrl+E`                       |
-| Export session bundle          | `Ctrl+Shift+E`                 |
-| Find                           | `Ctrl+F`                       |
-| Find next match                | `F3`                           |
-| Find previous match            | `Shift+F3`                     |
-| Go to Line                     | `Ctrl+G`                       |
-| Go to Timestamp                | `Ctrl+Shift+G`                 |
-| Copy selected rows             | `Ctrl+C`                       |
-| Toggle Record Details pane     | `Ctrl+I`                       |
-| Toggle Anchors panel           | `Ctrl+K`                       |
-| Toggle Histogram panel         | `Ctrl+H`                       |
-| Toggle Overview Rail           | `Ctrl+Shift+R`                 |
-| Anchor selection (colour 1..8) | `Ctrl+1` … `Ctrl+8`            |
-| Remove anchor from selection   | `Ctrl+0`                       |
-| Remove selected anchors        | `Delete` (Anchors panel)       |
-| Jump to next anchor            | `F8`                           |
-| Jump to previous anchor        | `Shift+F8`                     |
-| Edit anchor note               | `F4`, or `F2` in the panel     |
-| Pause / Resume stream          | `Ctrl+Shift+P`                 |
-| Toggle Follow newest           | `Ctrl+Shift+T`                 |
-| Stop stream                    | `Ctrl+Shift+X`                 |
-| Next part of the window        | `F6`                           |
-| Previous part of the window    | `Shift+F6`                     |
-| Show keyboard shortcuts        | `Ctrl+/`                       |
+| Action                        | Shortcut                       |
+| ----------------------------- | ------------------------------ |
+| New tab                       | `Ctrl+T` / `Ctrl+N`            |
+| Rename tab                    | `F2`                           |
+| Close tab                     | `Ctrl+W`                       |
+| Next tab                      | `Ctrl+Tab` / `Ctrl+PgDown`     |
+| Previous tab                  | `Ctrl+Shift+Tab` / `Ctrl+PgUp` |
+| New window                    | `Ctrl+Shift+N`                 |
+| Open file(s)                  | `Ctrl+O`                       |
+| Open log stream               | `Ctrl+Shift+O`                 |
+| Open network stream           | `Ctrl+Shift+L`                 |
+| Save session                  | `Ctrl+S` / `Ctrl+Shift+S`      |
+| Export filtered rows          | `Ctrl+E`                       |
+| Export session bundle         | `Ctrl+Shift+E`                 |
+| Find                          | `Ctrl+F`                       |
+| Find next match               | `F3`                           |
+| Find previous match           | `Shift+F3`                     |
+| Go to Line                    | `Ctrl+G`                       |
+| Go to Timestamp               | `Ctrl+Shift+G`                 |
+| Copy selected rows            | `Ctrl+C`                       |
+| Select all rows               | `Ctrl+A`                       |
+| Add filter                    | `Ctrl+L`                       |
+| Advanced filter               | `Ctrl+Shift+F`                 |
+| Toggle Record Details pane    | `Ctrl+I`                       |
+| Toggle Anchors panel          | `Ctrl+K`                       |
+| Toggle Histogram panel        | `Ctrl+H`                       |
+| Toggle Overview Rail          | `Ctrl+Shift+R`                 |
+| Zoom in                       | `Ctrl++` / `Ctrl+=`            |
+| Zoom out                      | `Ctrl+-`                       |
+| Full screen                   | `F11`                          |
+| Anchor selection (color 1..8) | `Ctrl+1` … `Ctrl+8`            |
+| Remove anchor from selection  | `Ctrl+0`                       |
+| Remove selected anchors       | `Delete` (Anchors panel)       |
+| Jump to next anchor           | `F8`                           |
+| Jump to previous anchor       | `Shift+F8`                     |
+| Edit anchor note              | `F4`, or `F2` in the panel     |
+| Pause / Resume stream         | `Ctrl+Shift+P`                 |
+| Toggle Follow Newest          | `Ctrl+Shift+T`                 |
+| Stop stream                   | `Ctrl+Shift+X`                 |
+| Next part of the window       | `F6`                           |
+| Previous part of the window   | `Shift+F6`                     |
+| Open the right-click menu     | Menu key / `Shift+F10`         |
+| Preferences                   | `Ctrl+,`                       |
+| Show keyboard shortcuts       | `Ctrl+/`                       |
+| Documentation                 | `F1`                           |
+| Exit                          | `Ctrl+Q`                       |
 
 `F6` goes from one part of the window to the next: the tabs, the find bar, the table, each open panel, and the toolbar. Parts that are hidden are skipped, and so is a panel behind another one. `Tab` leads from the table to the next control, and the arrow keys move inside the table.
 
 A panel that you open with its shortcut gets the focus, so you can use it right away. When you close it, the focus returns to the table.
+
+**Help → Keyboard Shortcuts** lists all shortcuts in the program, and **Help → Documentation** (`F1`) opens this guide.
 
 On Windows and Linux, the menus and their entries can also be opened with `Alt` and the underlined letters, for example `Alt+F`, `O` for **File → Open…**.
 

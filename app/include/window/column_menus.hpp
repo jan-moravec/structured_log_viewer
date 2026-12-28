@@ -1,9 +1,9 @@
 /**
  * @brief The menus and dialogs of a window that sort, hide and edit columns.
  *
- * ColumnMenus fills the Sort menu, the column part of the View menu and the menu of the table header, and opens the
- * columns manager and the column editor. All of them act on the tab that is selected. The view of the tab shows and
- * hides its columns, and FilterController adds the filter entries.
+ * ColumnMenus fills the Sort menu and the menu of the table header, and opens the columns manager and the column
+ * editor. All of them act on the tab that is selected. The view of the tab shows and hides its columns, and
+ * FilterController adds the filter entries.
  */
 #pragma once
 
@@ -40,11 +40,8 @@ public:
     /** @brief Acts on a tab until the next call. This closes dialogs that show the columns of another tab. */
     void Bind(LogSession *session, LogSessionView *view);
 
-    /** @brief Fills a menu with an ascending and a descending entry for each visible column. */
+    /** @brief Fills a menu with a submenu for each direction. Both list the visible columns. */
     void FillSortMenu(QMenu *menu);
-
-    /** @brief Adds an entry per column that shows or hides it. */
-    void AppendColumnToggles(QMenu *menu);
 
     /** @brief Creates the menu for the header of a column. The caller deletes it. Returns null if there is no column.
      */
@@ -66,7 +63,8 @@ signals:
 private:
     void ShowHeaderMenu(const QPoint &position);
 
-    void AppendSortEntries(QMenu *menu);
+    void AppendSortMenus(QMenu *menu);
+    void AppendSortMenu(QMenu *menu, Qt::SortOrder order, const QString &name, const QString &text);
 
     /** @brief Adds an entry that sorts by a column. It is off if the values do not have the type of the column. */
     void AppendSortEntry(QMenu *menu, std::size_t column, Qt::SortOrder order, const QString &text);

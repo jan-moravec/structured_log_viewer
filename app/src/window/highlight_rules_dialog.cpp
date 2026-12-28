@@ -91,7 +91,7 @@ void HighlightRulesDialog::CreateEditor()
         if (const std::size_t inactive = mSession->Highlights()->InactiveCount(); inactive > 0)
         {
             mSession->ShowStatus(
-                tr("%1 highlight rule(s) inactive against current columns.").arg(static_cast<qulonglong>(inactive))
+                tr("%n highlight rules inactive against current columns.", nullptr, static_cast<int>(inactive))
             );
         }
         mSession->SetHighlightEditorDraft(mEditor->CaptureDraft());

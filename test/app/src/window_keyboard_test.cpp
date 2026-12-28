@@ -395,18 +395,14 @@ private slots:
         AnchorList()->topLevelItem(1)->setSelected(true);
         AnchorList()->topLevelItem(2)->setSelected(true);
 
-        // The menu waits for the user, so the choice has to come from its own event loop.
-        QString chosen;
-        QTimer::singleShot(0, &*mWindow, [&chosen] {
-            auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-            QAction *const remove = menu->actions().constLast();
-            chosen = remove->text();
-            menu->setActiveAction(remove);
-            QTest::keyClick(menu, Qt::Key_Return);
-        });
         emit AnchorList()
             -> customContextMenuRequested(AnchorList()->visualItemRect(AnchorList()->topLevelItem(1)).center());
-        QCOMPARE(chosen, QStringLiteral("Remove 2 anchors"));
+        auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu != nullptr);
+        QAction *const remove = menu->actions().constLast();
+        QCOMPARE(remove->text(), QStringLiteral("Remove 2 Anchors"));
+        menu->setActiveAction(remove);
+        QTest::keyClick(menu, Qt::Key_Return);
         QCOMPARE(Anchors()->Count(), 3);
         mWindow->Trigger("actionUndoRemoveAnchors");
         QCOMPARE(Anchors()->Count(), 5);

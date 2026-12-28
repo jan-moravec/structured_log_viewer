@@ -8,6 +8,7 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
+#include "support/keyboard_menu.hpp"
 #include "support/qstring_path.hpp"
 #include "theme/theme_control.hpp"
 #include "views/level_cell_delegate.hpp"
@@ -21,6 +22,8 @@
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
+#include <QApplication>
+#include <QClipboard>
 #include <QDebug>
 #include <QDialog>
 #include <QEvent>
@@ -193,6 +196,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
     mTableView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTableView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTableView->setContextMenuPolicy(Qt::CustomContextMenu);
+    logapp::OpenMenuWithKeys(mTableView);
     ApplyHeaderStyle(theme);
 
     if (auto *header = mTableView->horizontalHeader())
@@ -212,10 +216,10 @@ void LogSessionView::Initialise(ThemeControl *theme)
     {
         const auto setCellFont = [this, theme] {
             const bool follows = mSession != nullptr && mSession->IsLiveTailSession() && mSession->FollowsNewest();
-            mTableView->SetCellFont(theme->LogFont(), follows);
+            mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
         };
         setCellFont();
-        connect(theme, &ThemeControl::logFontChanged, this, setCellFont);
+        connect(theme, &ThemeControl::tableFontChanged, this, setCellFont);
         mLevelCellDelegate = new LevelCellDelegate(theme, this);
     }
     if (mSession != nullptr)
@@ -275,6 +279,7 @@ void LogSessionView::ConnectAppearance(const ThemeControl *theme)
     // The table reserves the margin when the rail is attached, so the width comes first.
     mOverviewRailWidget->SetWidthMode(settings.OverviewRailWidth());
     SetOverviewRailVisible(settings.ShowOverviewRail());
+    connect(mOverviewRailWidget, &OverviewRailWidget::hideRequested, this, &LogSessionView::hideOverviewRailRequested);
 }
 
 void LogSessionView::SetOverviewRailVisible(bool visible)
@@ -326,7 +331,7 @@ void LogSessionView::SelectSourceRow(int sourceRow)
         emit rowNotVisible();
         return;
     }
-    const QModelIndex proxyIdx = filterProxy->mapFromSource(midIdx);
+    const QModelIndex proxyIdx = mTableView->FirstShownCell(filterProxy->mapFromSource(midIdx).row());
     if (!proxyIdx.isValid())
     {
         emit rowNotVisible();
@@ -358,7 +363,7 @@ void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
         // scrub stays smooth during insert / filter races.
         return;
     }
-    const QModelIndex proxyIdx = filterProxy->index(proxyRow, 0);
+    const QModelIndex proxyIdx = mTableView->FirstShownCell(proxyRow);
     if (!proxyIdx.isValid())
     {
         return;
@@ -379,6 +384,19 @@ void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
     }
     // Drag scrub: scroll only, leave selection + current index
     // untouched so exploration doesn't clobber the last-clicked row.
+}
+
+void LogSessionView::CopyCurrentCell() const
+{
+    const QModelIndex cell = mTableView->currentIndex();
+    if (const int row = SourceRowOf(cell); row >= 0)
+    {
+        // The table shows long values on one line, so the text comes from the log.
+        const std::string text = mSession->Model()->Table().FormattedValueAt(
+            static_cast<std::size_t>(row), static_cast<std::size_t>(cell.column())
+        );
+        QApplication::clipboard()->setText(QString::fromStdString(text));
+    }
 }
 
 int LogSessionView::SourceRowOf(const QModelIndex &row) const
@@ -939,7 +957,7 @@ void LogSessionView::JumpToNewestRow()
     // New rows reach the scroll bar's range only in the next layout pass.
     // Without this, `scrollTo` stops at the old maximum, one batch short.
     mTableView->doItemsLayout();
-    mTableView->scrollTo(proxyIndex, position);
+    mTableView->scrollTo(mTableView->FirstShownCell(proxyIndex.row()), position);
 }
 
 void LogSessionView::JumpToAnchor(bool forward)
@@ -1045,7 +1063,7 @@ void LogSessionView::JumpToAnchor(bool forward)
         targetProxyRow = (it != anchoredProxyRows.begin()) ? *(it - 1) : anchoredProxyRows.back();
     }
 
-    const QModelIndex proxyIdx = proxyModel->index(targetProxyRow, 0);
+    const QModelIndex proxyIdx = mTableView->FirstShownCell(targetProxyRow);
     if (!proxyIdx.isValid())
     {
         return;
@@ -1137,7 +1155,7 @@ void LogSessionView::EnsureListenStrip()
     mListenLabel->setWordWrap(true);
     auto *const start = new QPushButton(tr("Start Listening"), mListenStrip);
     start->setObjectName(QStringLiteral("startListeningButton"));
-    auto *const change = new QPushButton(tr("Change Address..."), mListenStrip);
+    auto *const change = new QPushButton(tr("Change Address\u2026"), mListenStrip);
     change->setObjectName(QStringLiteral("changeAddressButton"));
     connect(start, &QPushButton::clicked, this, &LogSessionView::startListeningRequested);
     connect(change, &QPushButton::clicked, this, &LogSessionView::changeAddressRequested);

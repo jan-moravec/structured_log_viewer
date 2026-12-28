@@ -18,6 +18,7 @@ constexpr char KEY_HIGH_CONTRAST_LEVELS[] = "ui/highContrastLevels";
 constexpr char KEY_LOG_FONT[] = "ui/logFont";
 constexpr char KEY_LOG_FONT_FAMILY[] = "ui/logFontFamily";
 constexpr char KEY_LOG_FONT_SIZE[] = "ui/logFontSize";
+constexpr char KEY_TABLE_ZOOM[] = "ui/tableZoom";
 constexpr char KEY_SHOW_OVERVIEW_RAIL[] = "ui/showOverviewRail";
 constexpr char KEY_OVERVIEW_RAIL_WIDTH[] = "ui/overviewRailWidth";
 constexpr char KEY_AUTO_DETECT_ROTATED_HISTORY[] = "ui/autoDetectRotatedHistory";
@@ -216,6 +217,26 @@ void AppSettings::SetLogFont(const LogFontChoice &choice)
     Write(KEY_LOG_FONT_FAMILY, allowed.family);
     Write(KEY_LOG_FONT_SIZE, allowed.pointSize);
     emit logFontChanged(allowed);
+}
+
+int AppSettings::TableZoom() const
+{
+    constexpr int ACTUAL_SIZE = 100;
+    const QSettings settings;
+    bool ok = false;
+    const int percent = settings.value(QLatin1String(KEY_TABLE_ZOOM)).toInt(&ok);
+    return ok ? std::clamp(percent, LOWEST_TABLE_ZOOM, HIGHEST_TABLE_ZOOM) : ACTUAL_SIZE;
+}
+
+void AppSettings::SetTableZoom(int percent)
+{
+    const int allowed = std::clamp(percent, LOWEST_TABLE_ZOOM, HIGHEST_TABLE_ZOOM);
+    if (allowed == TableZoom())
+    {
+        return;
+    }
+    Write(KEY_TABLE_ZOOM, allowed);
+    emit tableZoomChanged(allowed);
 }
 
 bool AppSettings::ShowOverviewRail() const

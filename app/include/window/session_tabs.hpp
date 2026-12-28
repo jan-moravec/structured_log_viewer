@@ -22,7 +22,6 @@ class LogSession;
 class LogSessionView;
 class QEvent;
 class QLineEdit;
-class QPoint;
 class QStackedWidget;
 class QWidget;
 
@@ -95,7 +94,6 @@ signals:
     void activeTabChanged();
 
 private:
-    void ShowTabMenu(const QPoint &position);
     void OnCurrentChanged();
 
     /** @brief Updates the title and the tooltip of the tab with a session. */

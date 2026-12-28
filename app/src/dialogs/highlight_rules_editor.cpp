@@ -148,7 +148,7 @@ HighlightRulesEditor::HighlightRulesEditor(
       mLocalRules(std::move(rules)),
       mBaseline(mLocalRules)
 {
-    setWindowTitle(tr("Highlight rules"));
+    setWindowTitle(tr("Highlight Rules"));
     setAttribute(Qt::WA_DeleteOnClose, false);
     resize(DIALOG_INITIAL_WIDTH_PX, DIALOG_INITIAL_HEIGHT_PX);
     logapp::CloseOnEscape(this);
@@ -162,8 +162,8 @@ HighlightRulesEditor::HighlightRulesEditor(
     mNewButton = new QPushButton(tr("&New"), this);
     mDuplicateButton = new QPushButton(tr("D&uplicate"), this);
     mDeleteButton = new QPushButton(tr("&Delete"), this);
-    mMoveUpButton = new QPushButton(tr("Move u&p"), this);
-    mMoveDownButton = new QPushButton(tr("Move do&wn"), this);
+    mMoveUpButton = new QPushButton(tr("Move U&p"), this);
+    mMoveDownButton = new QPushButton(tr("Move Do&wn"), this);
     connect(mNewButton, &QPushButton::clicked, this, &HighlightRulesEditor::OnNewClicked);
     connect(mDuplicateButton, &QPushButton::clicked, this, &HighlightRulesEditor::OnDuplicateClicked);
     connect(mDeleteButton, &QPushButton::clicked, this, &HighlightRulesEditor::OnDeleteClicked);

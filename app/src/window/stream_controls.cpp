@@ -31,9 +31,9 @@ StreamControls::StreamControls(const Actions &actions, ThemedIcons &icons, QMain
     mToolbar->hide();
 
     // The button shows what a click does, so a paused stream has the icon for playing.
-    icons.Add(actions.pause, mToolbar, QStringLiteral(":/icons/pause.svg"), QStringLiteral(":/icons/square-play.svg"));
+    icons.Add(actions.pause, mToolbar, QStringLiteral(":/icons/pause.svg"), QStringLiteral(":/icons/play.svg"));
     icons.Add(actions.follow, mToolbar, QStringLiteral(":/icons/arrow-down-to-line.svg"));
-    icons.Add(actions.stop, mToolbar, QStringLiteral(":/icons/square.svg"));
+    icons.Add(actions.stop, mToolbar, QStringLiteral(":/icons/square-filled.svg"));
 
     mTicker.setInterval(std::chrono::seconds(1));
     connect(&mTicker, &QTimer::timeout, this, &StreamControls::ticked);

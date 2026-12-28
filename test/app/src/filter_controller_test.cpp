@@ -10,9 +10,11 @@
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
+#include <loglib/config/log_configuration.hpp>
 #include <loglib/core/log_value.hpp>
 
 #include <QAction>
+#include <QByteArray>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
@@ -22,7 +24,10 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <cstddef>
 #include <optional>
+#include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -157,10 +162,10 @@ private slots:
         QMenu menu;
         mFilters->FillAddMenu(&menu);
         QCOMPARE(menu.actions().size(), 3);
-        QVERIFY(Entry(menu, QStringLiteral("Add filter on \"flag\"")) == nullptr);
+        QVERIFY(Entry(menu, QStringLiteral("Add Filter on \"flag\"")) == nullptr);
 
         // The column moves while the menu is open.
-        QAction *const add = Entry(menu, QStringLiteral("Add filter on \"msg\""));
+        QAction *const add = Entry(menu, QStringLiteral("Add Filter on \"msg\""));
         QVERIFY(add != nullptr);
         mTab->Model()->MoveColumn(Column("msg"), 0);
         add->trigger();
@@ -191,10 +196,145 @@ private slots:
         QMenu menu;
         mFilters->AppendTimeEntries(&menu, 1);
         QCOMPARE(Texts(menu).size(), 2);
-        Entry(menu, QStringLiteral("Show only newer logs"))->trigger();
+        Entry(menu, QStringLiteral("Show Only Newer"))->trigger();
         QCOMPARE(ShownRows(), 2);
-        Entry(menu, QStringLiteral("Show only older logs"))->trigger();
+        Entry(menu, QStringLiteral("Show Only Older"))->trigger();
         QCOMPARE(ShownRows(), 1);
+    }
+
+    void TestShowOnlyValueFiltersEveryColumnType()
+    {
+        // The values of kind repeat, so its column becomes an enumeration.
+        QString lines;
+        for (int i = 0; i < 40; ++i)
+        {
+            lines += QStringLiteral(
+                         R"({"time":"2024-05-01T10:00:%1Z","flag":%2,"n":%3,"part":%4,"level":"%5",)"
+                         R"("kind":"%6","msg":"text & %7\nmore"})"
+                     )
+                         .arg(i + 10)
+                         .arg(i % 2 == 0 ? QStringLiteral("true") : QStringLiteral("false"))
+                         .arg(i % 4)
+                         .arg((i % 5) + 0.5)
+                         .arg(i % 8 == 0 ? QStringLiteral("ERROR") : QStringLiteral("INFO"))
+                         .arg(i % 2 == 0 ? QStringLiteral("web") : QStringLiteral("db"))
+                         .arg(i) +
+                     QLatin1Char('\n');
+        }
+        mTab.emplace();
+        QVERIFY(mTab->Open(lines.toUtf8()));
+        mFilters->Bind(&mTab->session);
+
+        using loglib::ColumnType;
+        const std::vector<std::tuple<const char *, ColumnType, QString, int>> cases{
+            {"flag", ColumnType::Boolean, QStringLiteral("true"), 20},
+            {"n", ColumnType::Integer, QStringLiteral("0"), 10},
+            {"part", ColumnType::Floating, QStringLiteral("0.5"), 8},
+            {"level", ColumnType::Level, QStringLiteral("ERROR"), 5},
+            {"kind", ColumnType::Enumeration, QStringLiteral("web"), 20},
+            {"msg", ColumnType::String, QStringLiteral("text && 0 more"), 1},
+        };
+        for (const auto &[key, type, text, rows] : cases)
+        {
+            const int column = Column(key);
+            QVERIFY2(mTab->Model()->Layout().Columns().at(static_cast<std::size_t>(column)).type == type, key);
+            QMenu menu;
+            mFilters->AppendValueEntries(&menu, 0, column);
+            QCOMPARE(
+                Texts(menu),
+                (QStringList{QStringLiteral("Show Only \"%1\"").arg(text), QStringLiteral("Hide \"%1\"").arg(text)})
+            );
+            menu.actions().at(1)->trigger();
+            QCOMPARE(ShownRows(), rows);
+            QCOMPARE(mTab->session.SimpleLeaves().size(), std::size_t{1});
+            mTab->session.ClearFilters();
+            menu.actions().at(2)->trigger();
+            QCOMPARE(ShownRows(), 40 - rows);
+            QVERIFY(mTab->session.SimpleLeaves().empty());
+            mTab->session.ClearFilters();
+        }
+        // Newer and Older are for times.
+        QMenu menu;
+        mFilters->AppendValueEntries(&menu, 0, Column("time"));
+        QVERIFY(menu.isEmpty());
+    }
+
+    void TestLongAndEmptyValues()
+    {
+        mTab.emplace();
+        QVERIFY(mTab->Open("{\"msg\":\"" + QByteArray(100, 'x') + "\"}\n{\"msg\":\"\"}\n{\"other\":1}\n"));
+        mFilters->Bind(&mTab->session);
+        QMenu menu;
+        mFilters->AppendValueEntries(&menu, 0, Column("msg"));
+        QCOMPARE(Texts(menu).front(), QStringLiteral("Show Only \"%1\u2026\"").arg(QString(39, QLatin1Char('x'))));
+        Entry(menu, QStringLiteral("Show Only"))->trigger();
+        QCOMPARE(ShownRows(), 1);
+        mTab->session.ClearFilters();
+
+        menu.clear();
+        mFilters->AppendValueEntries(&menu, 1, Column("msg"));
+        mFilters->AppendValueEntries(&menu, 2, Column("msg"));
+        mFilters->AppendValueEntries(&menu, 5, Column("msg"));
+        QVERIFY(menu.isEmpty());
+    }
+
+    void TestDisabledFilterStaysInTheMenuAndInTheFile()
+    {
+        SetFilter(&mTab->session, QStringLiteral("a"), Column("n"), loglib::NumberCondition{.max = 1});
+        const int shown = ShownRows();
+        QVERIFY(shown < 3);
+        const auto enabled = [this] -> QAction * {
+            for (const QAction *const entry : mFiltersMenu->actions())
+            {
+                if (mTab->session.SimpleLeafOrder().front() == entry->data().toString().toStdString())
+                {
+                    return Entry(*entry->menu(), QStringLiteral("Enabled"));
+                }
+            }
+            return nullptr;
+        };
+        QVERIFY(enabled()->isChecked());
+        enabled()->trigger();
+        QCOMPARE(ShownRows(), 3);
+        QVERIFY(!enabled()->isChecked());
+        QVERIFY(mClearAll->isEnabled());
+        QVERIFY(mTab->session.IsFiltersDirty());
+
+        // The advanced editor does not show it, so it cannot remove it.
+        mTab->session.SetFilterExpression({});
+        QCOMPARE(mTab->session.SimpleLeaves().size(), std::size_t{1});
+
+        const std::string saved = loglib::SerializeConfiguration(mTab->session.BuildConfiguration());
+        QVERIFY(saved.contains("disabledFilters"));
+        mTab->session.ClearFilters();
+        QVERIFY(!loglib::SerializeConfiguration(mTab->session.BuildConfiguration()).contains("disabledFilters"));
+        mTab->session.SetView(loglib::ParseConfiguration(saved).view);
+        QVERIFY(mTab->session.RestoreFilters().empty());
+        QCOMPARE(ShownRows(), 3);
+        QVERIFY(!enabled()->isChecked());
+        enabled()->trigger();
+        QCOMPARE(ShownRows(), shown);
+        QVERIFY(mTab->session.View().disabledFilters.empty());
+    }
+
+    void TestHideValueKeepsTheOtherFilters()
+    {
+        SetFilter(&mTab->session, QStringLiteral("a"), Column("n"), loglib::NumberCondition{.max = 2});
+        QCOMPARE(ShownRows(), 2);
+        QMenu first;
+        mFilters->AppendValueEntries(&first, 0, Column("msg"));
+        Entry(first, QStringLiteral("Hide \"one\""))->trigger();
+        QCOMPARE(ShownRows(), 1);
+        QCOMPARE(mTab->session.SimpleLeaves().size(), std::size_t{1});
+        QMenu second;
+        mFilters->AppendValueEntries(&second, 1, Column("msg"));
+        Entry(second, QStringLiteral("Hide \"two\""))->trigger();
+        QCOMPARE(ShownRows(), 0);
+        mTab->session.RemoveFilter("a");
+        QCOMPARE(ShownRows(), 1);
+        QVERIFY(mClearAll->isEnabled());
+        mClearAll->trigger();
+        QCOMPARE(ShownRows(), 3);
     }
 
     void TestTimeRangeReplacesTheOneBefore()

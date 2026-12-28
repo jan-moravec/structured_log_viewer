@@ -314,7 +314,7 @@ void ConfigurationDiagnosticsDialog::Refresh()
     else
     {
         mSummaryLabel->setText(
-            tr("%n column(s) have values that do not match the configured type. "
+            tr("%n columns have values that do not match the configured type. "
                "Either change the column's type in the Column Editor or leave auto-detect enabled.",
                nullptr,
                mismatchedColumns)

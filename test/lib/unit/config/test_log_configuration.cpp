@@ -268,6 +268,23 @@ TEST_CASE("A Full save writes the documented keys", "[log_configuration]")
     CHECK_FALSE(raw.contains("autoDetect"));
 }
 
+TEST_CASE("Disabled filters round-trip and are written only when there are some", "[log_configuration]")
+{
+    LogConfiguration configuration = MakeFullConfiguration();
+    CHECK_FALSE(SerializeConfiguration(configuration).contains("disabledFilters"));
+    CHECK(ParseConfiguration(SerializeConfiguration(configuration)).view.disabledFilters.empty());
+
+    configuration.view.disabledFilters = {
+        {.columnKeys = {"msg", "message"}, .test = TextCondition{.match = TextMatch::Wildcard, .pattern = "a*"}},
+        {.columnKeys = {"latency"}, .test = NumberCondition{.min = 1.5}},
+        {.columnKeys = {"ts"}, .test = TimeCondition{.end = 12}},
+    };
+    const LogConfiguration loaded = ParseConfiguration(SerializeConfiguration(configuration));
+    CHECK(loaded.view.disabledFilters == configuration.view.disabledFilters);
+    CHECK(loaded.view.expression == configuration.view.expression);
+    CHECK_FALSE(SerializeConfiguration(configuration, SaveScope::Columns).contains("disabledFilters"));
+}
+
 TEST_CASE("A compact serialization is one line and reads back", "[log_configuration]")
 {
     const std::string compact =

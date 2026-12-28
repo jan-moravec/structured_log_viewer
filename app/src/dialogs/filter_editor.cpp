@@ -76,7 +76,7 @@ constexpr int PAGE_BOOLEAN = 4;
 FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl *theme, QWidget *parent)
     : QDialog(parent), mModel(model), mFilterID(std::move(filterID))
 {
-    setWindowTitle("Filter Editor");
+    setWindowTitle(tr("Filter Editor"));
     mRowComboBox = new QComboBox(this);
 
     mStringLineEdit = new QLineEdit(this);
@@ -91,9 +91,9 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     mEndTimeEdit = new QTimeEdit(this);
     mEndTimeEdit->setObjectName(QStringLiteral("endTimeEdit"));
 
-    mBeginUnboundedCheckBox = new QCheckBox("No begin limit", this);
+    mBeginUnboundedCheckBox = new QCheckBox(tr("No begin limit"), this);
     mBeginUnboundedCheckBox->setObjectName(QStringLiteral("beginUnboundedCheckBox"));
-    mEndUnboundedCheckBox = new QCheckBox("No end limit", this);
+    mEndUnboundedCheckBox = new QCheckBox(tr("No end limit"), this);
     mEndUnboundedCheckBox->setObjectName(QStringLiteral("endUnboundedCheckBox"));
 
     mStackedWidget = new QStackedWidget(this);
@@ -115,13 +115,13 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
 
     mEnumSearchEdit = new QLineEdit(this);
     mEnumSearchEdit->setObjectName(QStringLiteral("enumSearchEdit"));
-    mEnumSearchEdit->setPlaceholderText("Filter values...");
+    mEnumSearchEdit->setPlaceholderText(tr("Filter values\u2026"));
     mEnumSearchEdit->setClearButtonEnabled(true);
 
-    mEnumSelectAllButton = new QPushButton("Select All", this);
-    mEnumClearAllButton = new QPushButton("Clear All", this);
-    mEnumSelectionCount = new QLabel("0 of 0 selected", this);
-    mEnumEmptyPlaceholder = new QLabel("No values observed for this column yet.", this);
+    mEnumSelectAllButton = new QPushButton(tr("Select All"), this);
+    mEnumClearAllButton = new QPushButton(tr("Clear All"), this);
+    mEnumSelectionCount = new QLabel(tr("0 of 0 selected"), this);
+    mEnumEmptyPlaceholder = new QLabel(tr("No values observed for this column yet."), this);
     mEnumEmptyPlaceholder->setObjectName(QStringLiteral("enumEmptyPlaceholder"));
     mEnumEmptyPlaceholder->setAlignment(Qt::AlignCenter);
     mEnumEmptyPlaceholder->setWordWrap(true);
@@ -136,28 +136,28 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     numericValidator->setNotation(QDoubleValidator::ScientificNotation);
 
     mNumericMinEdit = new QLineEdit(this);
-    mNumericMinEdit->setPlaceholderText("Min value (empty = unbounded)");
+    mNumericMinEdit->setPlaceholderText(tr("Min value (empty = unbounded)"));
     mNumericMinEdit->setValidator(numericValidator);
 
     mNumericMaxEdit = new QLineEdit(this);
-    mNumericMaxEdit->setPlaceholderText("Max value (empty = unbounded)");
+    mNumericMaxEdit->setPlaceholderText(tr("Max value (empty = unbounded)"));
     mNumericMaxEdit->setValidator(numericValidator);
 
-    mBoolIncludeTrue = new QCheckBox("Include true", this);
-    mBoolIncludeFalse = new QCheckBox("Include false", this);
+    mBoolIncludeTrue = new QCheckBox(tr("Include true"), this);
+    mBoolIncludeFalse = new QCheckBox(tr("Include false"), this);
 
-    mOkButton = new QPushButton("Ok", this);
+    mOkButton = new QPushButton(tr("OK"), this);
     mOkButton->setObjectName(QStringLiteral("okButton"));
     // Without a default button Enter would press the first button of the dialog, which is on another page.
     mOkButton->setDefault(true);
-    mCancelButton = new QPushButton("Cancel", this);
+    mCancelButton = new QPushButton(tr("Cancel"), this);
 
     RefreshColumns();
 
-    mMatchTypeComboBox->addItem("Exactly", static_cast<int>(loglib::TextMatch::Exactly));
-    mMatchTypeComboBox->addItem("Contains", static_cast<int>(loglib::TextMatch::Contains));
-    mMatchTypeComboBox->addItem("Regular Expression", static_cast<int>(loglib::TextMatch::RegularExpression));
-    mMatchTypeComboBox->addItem("Wildcards", static_cast<int>(loglib::TextMatch::Wildcard));
+    mMatchTypeComboBox->addItem(tr("Exactly"), static_cast<int>(loglib::TextMatch::Exactly));
+    mMatchTypeComboBox->addItem(tr("Contains"), static_cast<int>(loglib::TextMatch::Contains));
+    mMatchTypeComboBox->addItem(tr("Regular Expression"), static_cast<int>(loglib::TextMatch::RegularExpression));
+    mMatchTypeComboBox->addItem(tr("Wildcards"), static_cast<int>(loglib::TextMatch::Wildcard));
 
     SetupLayout();
 
@@ -479,11 +479,11 @@ void FilterEditor::SetupLayout()
     mainLayout->addLayout(rowLayout);
 
     auto *stringLayout = new QHBoxLayout();
-    stringLayout->addWidget(new QLabel("String to filter:", this));
+    stringLayout->addWidget(new QLabel(tr("String to filter:"), this));
     stringLayout->addWidget(mStringLineEdit);
 
     auto *matchLayout = new QHBoxLayout();
-    matchLayout->addWidget(new QLabel("Match type:", this));
+    matchLayout->addWidget(new QLabel(tr("Match type:"), this));
     matchLayout->addWidget(mMatchTypeComboBox);
 
     auto *firstPage = new QWidget(this);
@@ -514,18 +514,18 @@ void FilterEditor::SetupLayout()
     auto *secondPage = new QWidget(this);
     // A grid keeps the begin and end fields in line, as their labels differ in length.
     auto *secondPageLayout = new QGridLayout(secondPage);
-    secondPageLayout->addWidget(new QLabel("Begin Date and Time:", this), 0, 0);
+    secondPageLayout->addWidget(new QLabel(tr("Begin Date and Time:"), this), 0, 0);
     secondPageLayout->addWidget(mBeginDateEdit, 0, 1);
     secondPageLayout->addWidget(mBeginTimeEdit, 0, 2);
     secondPageLayout->addWidget(mBeginUnboundedCheckBox, 0, 3);
-    secondPageLayout->addWidget(new QLabel("End Date and Time:", this), 1, 0);
+    secondPageLayout->addWidget(new QLabel(tr("End Date and Time:"), this), 1, 0);
     secondPageLayout->addWidget(mEndDateEdit, 1, 1);
     secondPageLayout->addWidget(mEndTimeEdit, 1, 2);
     secondPageLayout->addWidget(mEndUnboundedCheckBox, 1, 3);
 
     auto *thirdPage = new QWidget(this);
     auto *thirdPageLayout = new QVBoxLayout(thirdPage);
-    thirdPageLayout->addWidget(new QLabel("Values to include:", this));
+    thirdPageLayout->addWidget(new QLabel(tr("Values to include:"), this));
     thirdPageLayout->addWidget(mEnumSearchEdit);
     auto *enumActionLayout = new QHBoxLayout();
     enumActionLayout->addWidget(mEnumSelectAllButton);
@@ -541,10 +541,10 @@ void FilterEditor::SetupLayout()
     auto *fourthPage = new QWidget(this);
     auto *fourthPageLayout = new QVBoxLayout(fourthPage);
     auto *minLayout = new QHBoxLayout();
-    minLayout->addWidget(new QLabel("Min (>=):", this));
+    minLayout->addWidget(new QLabel(tr("Min (>=):"), this));
     minLayout->addWidget(mNumericMinEdit);
     auto *maxLayout = new QHBoxLayout();
-    maxLayout->addWidget(new QLabel("Max (<=):", this));
+    maxLayout->addWidget(new QLabel(tr("Max (<=):"), this));
     maxLayout->addWidget(mNumericMaxEdit);
     fourthPageLayout->addLayout(minLayout);
     fourthPageLayout->addLayout(maxLayout);
@@ -552,7 +552,7 @@ void FilterEditor::SetupLayout()
 
     auto *fifthPage = new QWidget(this);
     auto *fifthPageLayout = new QVBoxLayout(fifthPage);
-    fifthPageLayout->addWidget(new QLabel("Boolean values to include:", this));
+    fifthPageLayout->addWidget(new QLabel(tr("Boolean values to include:"), this));
     fifthPageLayout->addWidget(mBoolIncludeTrue);
     fifthPageLayout->addWidget(mBoolIncludeFalse);
     fifthPageLayout->addStretch(1);
@@ -1071,7 +1071,7 @@ void FilterEditor::UpdateEnumSelectionCount()
             ++selected;
         }
     }
-    mEnumSelectionCount->setText(QString("%1 of %2 selected").arg(selected).arg(total));
+    mEnumSelectionCount->setText(tr("%1 of %2 selected").arg(selected).arg(total));
 
     // Enum page: show placeholder and disable OK when empty/no checks.
     // Other pages defer validation to `OnOkClicked`.

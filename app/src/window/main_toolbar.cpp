@@ -93,7 +93,7 @@ QMenu *MainToolbar::AddMenuButton(
 void MainToolbar::AddIcons(const Actions &actions, ThemedIcons &icons)
 {
     icons.Add(actions.open, this, QStringLiteral(":/icons/folder-open.svg"));
-    icons.Add(actions.openLogStream, this, QStringLiteral(":/icons/square-play.svg"));
+    icons.Add(actions.openLogStream, this, QStringLiteral(":/icons/scroll-text.svg"));
     icons.Add(actions.openNetworkStream, this, QStringLiteral(":/icons/radio-tower.svg"));
     icons.Add(actions.addFilter, this, QStringLiteral(":/icons/funnel-plus.svg"));
     icons.Add(actions.clearFilters, this, QStringLiteral(":/icons/funnel-x.svg"));
@@ -103,6 +103,6 @@ void MainToolbar::AddIcons(const Actions &actions, ThemedIcons &icons)
     icons.Add(actions.recordDetails, this, QStringLiteral(":/icons/panel-right-open.svg"));
     icons.Add(actions.anchors, this, QStringLiteral(":/icons/bookmark.svg"));
     icons.Add(actions.histogram, this, QStringLiteral(":/icons/bar-chart-3.svg"));
-    icons.Add(actions.overviewRail, this, QStringLiteral(":/icons/bar-chart-horizontal.svg"));
+    icons.Add(actions.overviewRail, this, QStringLiteral(":/icons/minimap.svg"));
     icons.Add(actions.preferences, this, QStringLiteral(":/icons/settings-2.svg"));
 }

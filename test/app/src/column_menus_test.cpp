@@ -106,18 +106,21 @@ private slots:
     void TestSortMenuSortsAndClears()
     {
         QVERIFY(!mClearSort->isEnabled());
+        const auto entry = [this](const char *menu) {
+            emit mSortMenu->aboutToShow();
+            return Entry(*mSortMenu->findChild<QMenu *>(QString::fromLatin1(menu)), QStringLiteral("n"));
+        };
         emit mSortMenu->aboutToShow();
-        QCOMPARE(mSortMenu->actions().front(), mClearSort);
-        QCOMPARE(Texts(*mSortMenu).size(), 5);
+        QCOMPARE(mSortMenu->actions().size(), 4);
+        QCOMPARE(mSortMenu->actions().last(), mClearSort);
 
-        Entry(*mSortMenu, QStringLiteral("▼ \"n\""))->trigger();
+        entry("sortDescendingMenu")->trigger();
         const LogFilterModel *const rows = mTab->session.FilterProxy();
         QCOMPARE(rows->SortColumn(), Column("n"));
         QCOMPARE(rows->SortOrder(), Qt::DescendingOrder);
         QVERIFY(mClearSort->isEnabled());
-        emit mSortMenu->aboutToShow();
-        QVERIFY(Entry(*mSortMenu, QStringLiteral("▼ \"n\""))->isChecked());
-        QVERIFY(!Entry(*mSortMenu, QStringLiteral("▲ \"n\""))->isChecked());
+        QVERIFY(entry("sortDescendingMenu")->isChecked());
+        QVERIFY(!entry("sortAscendingMenu")->isChecked());
 
         // Another tab has its own sorting.
         TestTab other;
@@ -143,25 +146,21 @@ private slots:
         QVERIFY(menu.actions().front()->text().contains(QStringLiteral("every column is hidden")));
     }
 
-    void TestTogglesFollowAColumnThatMoved()
+    void TestHeaderMenuFollowsAColumnThatMoved()
     {
-        QMenu menu;
-        mMenus->AppendColumnToggles(&menu);
-        QCOMPARE(menu.actions().size(), 2);
         const int before = Column("msg");
+        const std::unique_ptr<QMenu> menu(mMenus->CreateHeaderMenu(before));
         mTab->Model()->MoveColumn(before, 1 - before);
-        Entry(menu, QStringLiteral("msg"))->trigger();
+        Entry(*menu, QStringLiteral("Hide \"msg\""))->trigger();
         QVERIFY(mTab->Table()->horizontalHeader()->isSectionHidden(Column("msg")));
         QVERIFY(!mTab->Table()->horizontalHeader()->isSectionHidden(Column("n")));
-        Entry(menu, QStringLiteral("msg"))->trigger();
-        QVERIFY(!mTab->Table()->horizontalHeader()->isSectionHidden(Column("msg")));
     }
 
     void TestHeaderMenuActsOnItsColumn()
     {
         const std::unique_ptr<QMenu> menu(mMenus->CreateHeaderMenu(Column("n")));
         QVERIFY(menu != nullptr);
-        Entry(*menu, QStringLiteral("Sort ascending by \"n\""))->trigger();
+        Entry(*menu, QStringLiteral("Sort Ascending by \"n\""))->trigger();
         QCOMPARE(mTab->session.FilterProxy()->SortColumn(), Column("n"));
         // Hiding the column also ends the sorting, which nothing would show any more.
         Entry(*menu, QStringLiteral("Hide \"n\""))->trigger();
@@ -187,7 +186,7 @@ private slots:
             editor->findChild<QLineEdit *>()->setText(QStringLiteral("Message"));
             editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
         });
-        Entry(*menu, QStringLiteral("Edit column \"msg\"…"))->trigger();
+        Entry(*menu, QStringLiteral("Edit Column \"msg\"…"))->trigger();
         QCOMPARE(
             mTab->Model()->Layout().Columns().at(static_cast<std::size_t>(Column("msg"))).header, std::string("Message")
         );

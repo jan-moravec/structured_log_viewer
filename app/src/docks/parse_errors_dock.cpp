@@ -2,7 +2,9 @@
 
 #include "docks/session_bind_context.hpp"
 #include "session/log_session.hpp"
+#include "support/keyboard_menu.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QBrush>
 #include <QClipboard>
@@ -16,6 +18,8 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QLocale>
+#include <QMenu>
+#include <QPoint>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
@@ -109,19 +113,10 @@ ParseErrorsDock::ParseErrorsDock(QWidget *parent)
     setWidget(body);
 
     connect(mClearButton, &QPushButton::clicked, this, &ParseErrorsDock::ClearErrors);
-    connect(mList, &QListWidget::itemActivated, this, [this](const QListWidgetItem *item) {
-        if (item == nullptr)
-        {
-            return;
-        }
-        const quint64 firstLine = item->data(FIRST_LINE_ROLE).toULongLong();
-        if (firstLine != 0)
-        {
-            emit errorActivated(
-                item->data(SOURCE_ROLE).toString(), firstLine, item->data(LAST_LINE_ROLE).toULongLong()
-            );
-        }
-    });
+    connect(mList, &QListWidget::itemActivated, this, &ParseErrorsDock::GoToLineOf);
+    mList->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mList, &QWidget::customContextMenuRequested, this, &ParseErrorsDock::ShowMenu);
+    logapp::OpenMenuWithKeys(mList);
 
     // Ctrl+C on `body` (not `mList`) so the shortcut still fires
     // after the user clicks Clear (which moves focus off the list).
@@ -130,6 +125,36 @@ ParseErrorsDock::ParseErrorsDock(QWidget *parent)
     connect(copyShortcut, &QShortcut::activated, this, &ParseErrorsDock::CopySelection);
 
     RefreshSummary();
+}
+
+void ParseErrorsDock::GoToLineOf(const QListWidgetItem *item)
+{
+    if (const quint64 firstLine = item->data(FIRST_LINE_ROLE).toULongLong(); firstLine != 0)
+    {
+        emit errorActivated(item->data(SOURCE_ROLE).toString(), firstLine, item->data(LAST_LINE_ROLE).toULongLong());
+    }
+}
+
+void ParseErrorsDock::ShowMenu(const QPoint &position)
+{
+    const QListWidgetItem *const item = mList->itemAt(position);
+    // The titles between the errors cannot be selected.
+    if (item == nullptr || !item->flags().testFlag(Qt::ItemIsSelectable))
+    {
+        return;
+    }
+    auto *const menu = new QMenu(mList);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(tr("Copy"), this, &ParseErrorsDock::CopySelection);
+    // The list can change while the menu is open, but the selected error is the one that was clicked.
+    QAction *const goToLine = menu->addAction(tr("Go to Line"), this, [this] {
+        if (const QListWidgetItem *const current = mList->currentItem(); current != nullptr)
+        {
+            GoToLineOf(current);
+        }
+    });
+    goToLine->setEnabled(item->data(FIRST_LINE_ROLE).toULongLong() != 0);
+    menu->popup(mList->viewport()->mapToGlobal(position));
 }
 
 void ParseErrorsDock::AppendErrors(const QString &title, const std::vector<std::string> &errors)
@@ -466,7 +491,7 @@ void ParseErrorsDock::RebuildOverflowFooter()
     // Caller must strip any prior footer first; assert catches a
     // future refactor that would otherwise stack duplicates.
     Q_ASSERT(mList->count() == 0 || !mList->item(mList->count() - 1)->data(OVERFLOW_FOOTER_ROLE).toBool());
-    auto *footer = new QListWidgetItem(tr("(\u2026 %Ln earlier error(s) dropped)", nullptr, mLog.droppedCount));
+    auto *footer = new QListWidgetItem(tr("(\u2026 %Ln earlier errors dropped)", nullptr, mLog.droppedCount));
     QFont footerFont = footer->font();
     footerFont.setItalic(true);
     footer->setFont(footerFont);
@@ -556,16 +581,11 @@ void ParseErrorsDock::RefreshSummary()
     }
     else if (mLog.droppedCount > 0)
     {
-        // Two independent counts -> can't use a single `%Ln` plural;
-        // format both via QLocale for matching digit grouping.
-        const QLocale locale = QLocale::system();
-        mSummary->setText(tr("%1 error(s); %2 earlier dropped.")
-                              .arg(locale.toString(static_cast<qlonglong>(mErrorCount)))
-                              .arg(locale.toString(static_cast<qlonglong>(mLog.droppedCount))));
+        mSummary->setText(tr("%Ln errors; %L1 earlier dropped.", nullptr, mErrorCount).arg(mLog.droppedCount));
     }
     else
     {
-        mSummary->setText(tr("%Ln error(s).", nullptr, mErrorCount));
+        mSummary->setText(tr("%Ln errors.", nullptr, mErrorCount));
     }
     mClearButton->setEnabled(mErrorCount > 0 || mLog.droppedCount > 0);
     emit countChanged(mErrorCount, mLog.droppedCount);

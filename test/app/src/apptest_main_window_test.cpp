@@ -1418,7 +1418,7 @@ private slots:
         for (std::size_t i = 0; i < loglib::ANCHOR_PALETTE_SIZE; ++i)
         {
             const int colourIndex = static_cast<int>(i);
-            const QAction *entry = FindMenuActionByText(anchorMenu, MainWindow::tr("Colour %1").arg(colourIndex + 1));
+            const QAction *entry = FindMenuActionByText(anchorMenu, MainWindow::tr("Color %1").arg(colourIndex + 1));
             QVERIFY2(entry != nullptr, "every palette slot must have a sub-menu entry");
             QVERIFY(entry->isCheckable());
             if (colourIndex == 4)
@@ -1436,7 +1436,7 @@ private slots:
         QCOMPARE(colour4ChecksSeen, 1);
         QCOMPARE(otherColourChecksSeen, 0);
 
-        const QAction *clear = FindMenuActionByText(anchorMenu, MainWindow::tr("Remove anchor"));
+        const QAction *clear = FindMenuActionByText(anchorMenu, MainWindow::tr("Remove"));
         QVERIFY2(clear != nullptr, "remove-anchor entry must be present");
         QVERIFY2(clear->isEnabled(), "remove-anchor must be enabled when the right-clicked row carries a colour");
 
@@ -1451,11 +1451,11 @@ private slots:
         for (std::size_t i = 0; i < loglib::ANCHOR_PALETTE_SIZE; ++i)
         {
             const int colourIndex = static_cast<int>(i);
-            const QAction *entry = FindMenuActionByText(anchor0Menu, MainWindow::tr("Colour %1").arg(colourIndex + 1));
+            const QAction *entry = FindMenuActionByText(anchor0Menu, MainWindow::tr("Color %1").arg(colourIndex + 1));
             QVERIFY(entry != nullptr);
             QVERIFY2(!entry->isChecked(), "unanchored row must have no checked colour");
         }
-        const QAction *clear0 = FindMenuActionByText(anchor0Menu, MainWindow::tr("Remove anchor"));
+        const QAction *clear0 = FindMenuActionByText(anchor0Menu, MainWindow::tr("Remove"));
         QVERIFY(clear0 != nullptr);
         QVERIFY2(!clear0->isEnabled(), "remove-anchor must be disabled when the row carries no colour");
 
@@ -3380,7 +3380,7 @@ private slots:
         const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         QAction *editAction = nullptr;
-        const QString editLabel = MainWindow::tr("Edit");
+        const QString editLabel = MainWindow::tr("Edit\u2026");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         for (QAction *act : subMenu->actions())
         {
@@ -3452,13 +3452,13 @@ private slots:
         // Clear sort. Sort sits after filter so column-
         // mutation actions group above row-projection ones.
         QVERIFY2(topActions[0]->text().startsWith("Hide"), "first action must be Hide");
-        QVERIFY2(topActions[1]->text().startsWith("Edit column"), "second action must be Edit column ...");
+        QVERIFY2(topActions[1]->text().startsWith("Edit Column"), "second action must be Edit Column ...");
         QVERIFY2(topActions[2]->isSeparator(), "third action must be a separator");
-        QVERIFY2(topActions[3]->text().startsWith("Add filter on"), "fourth action must be Add filter on ...");
+        QVERIFY2(topActions[3]->text().startsWith("Add Filter on"), "fourth action must be Add filter on ...");
         QVERIFY2(!topActions[4]->isSeparator(), "fifth action must be the filter submenu");
         QVERIFY2(topActions[5]->isSeparator(), "sixth action must be the sort-block separator");
-        QVERIFY2(topActions[6]->text().startsWith("Sort ascending"), "seventh action must be Sort ascending");
-        QVERIFY2(topActions[7]->text().startsWith("Sort descending"), "eighth action must be Sort descending");
+        QVERIFY2(topActions[6]->text().startsWith("Sort Ascending"), "seventh action must be Sort Ascending");
+        QVERIFY2(topActions[7]->text().startsWith("Sort Descending"), "eighth action must be Sort Descending");
         // The trailing Clear-sort entry is the shared
         // `actionClearSort` re-attached; pin by `objectName` so the
         // entry's text can evolve in the .ui without a test edit.
@@ -3478,8 +3478,8 @@ private slots:
 
         // Build labels via `tr` so the test survives a future
         // `QTranslator` install.
-        const QString newerLabel = MainWindow::tr("Show only newer logs (%1)").arg(QStringLiteral("timestamp"));
-        const QString olderLabel = MainWindow::tr("Show only older logs (%1)").arg(QStringLiteral("timestamp"));
+        const QString newerLabel = MainWindow::tr("Show Only Newer");
+        const QString olderLabel = MainWindow::tr("Show Only Older");
         QVERIFY2(FindMenuActionByText(menu, newerLabel) != nullptr, "menu must offer the newer-logs action");
         QVERIFY2(FindMenuActionByText(menu, olderLabel) != nullptr, "menu must offer the older-logs action");
 
@@ -3540,8 +3540,7 @@ private slots:
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
-        QAction *newerAction =
-            FindMenuActionByText(menu, MainWindow::tr("Show only newer logs (%1)").arg(QStringLiteral("timestamp")));
+        QAction *newerAction = FindMenuActionByText(menu, MainWindow::tr("Show Only Newer"));
         QVERIFY2(newerAction != nullptr, "menu must carry the newer-logs action");
 
         newerAction->trigger();
@@ -3581,8 +3580,7 @@ private slots:
         QMenu *rowMenu = mWindow->findChild<RowActions *>()->CreateRowMenu(2);
         QVERIFY2(rowMenu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard rowMenuDeleter([&rowMenu]() { rowMenu->deleteLater(); });
-        QAction *olderAction =
-            FindMenuActionByText(rowMenu, MainWindow::tr("Show only older logs (%1)").arg(QStringLiteral("timestamp")));
+        QAction *olderAction = FindMenuActionByText(rowMenu, MainWindow::tr("Show Only Older"));
         QVERIFY2(olderAction != nullptr, "row menu must carry the older-logs action");
         olderAction->trigger();
         QCoreApplication::processEvents();
@@ -3602,7 +3600,7 @@ private slots:
         const QMenu *subMenu = built->findChild<QMenu *>(filterId);
         QVERIFY2(subMenu != nullptr, "filter sub-menu must be exposed");
         QAction *editAction = nullptr;
-        const QString editLabel = MainWindow::tr("Edit");
+        const QString editLabel = MainWindow::tr("Edit\u2026");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         for (QAction *act : subMenu->actions())
         {
@@ -3842,10 +3840,7 @@ private slots:
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
 
-    // Item 1: `RebuildViewMenu` re-adds the primary toolbar's
-    // `toggleViewAction` on every menu open. Without this the user
-    // who hid the toolbar would have no discoverable way to bring
-    // it back (no Ctrl shortcut, no other UI affordance).
+    /** Without the entry, a user who hid the toolbar could not bring it back. */
     void TestMainToolbarToggleAppearsInViewMenu()
     {
         auto *viewMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuView"));
@@ -4112,10 +4107,10 @@ private slots:
             }
             return nullptr;
         };
-        QPushButton *newButton = button(QStringLiteral("New template..."));
+        QPushButton *newButton = button(QStringLiteral("New Template"));
         QPushButton *saveButton = button(QStringLiteral("Save"));
-        const QPushButton *duplicateButton = button(QStringLiteral("Duplicate selected"));
-        const QPushButton *deleteButton = button(QStringLiteral("Delete user template"));
+        const QPushButton *duplicateButton = button(QStringLiteral("Duplicate Selected"));
+        const QPushButton *deleteButton = button(QStringLiteral("Delete User Template"));
         QVERIFY(newButton != nullptr);
         QVERIFY(saveButton != nullptr);
         QVERIFY(duplicateButton != nullptr);
@@ -4159,7 +4154,7 @@ private slots:
             }
             QFAIL(qPrintable(text));
         };
-        click(QStringLiteral("New template..."));
+        click(QStringLiteral("New Template"));
         QVERIFY(timer->isActive());
         editor.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("("));
         click(QStringLiteral("Save"));
@@ -4289,7 +4284,7 @@ private slots:
 
     // Huge lines: `formattedJson` is capped (so the UI doesn't stall)
     // and carries a truncation footer, while `rawJson` keeps every
-    // on-disk byte so "Copy raw JSON" stays complete.
+    // on-disk byte so "Copy Raw JSON" stays complete.
     void TestBuildRecordDetailContentFormattedJsonTruncatesHugeInput()
     {
         // 300 KB > 256 KB display cap, ASCII so byte count == char count.
@@ -4323,11 +4318,11 @@ private slots:
         );
         QVERIFY2(
             content.formattedJson.contains(QStringLiteral("truncated")),
-            "formattedJson must carry a truncation footer so users know about Copy raw JSON"
+            "formattedJson must carry a truncation footer so users know about Copy Raw JSON"
         );
         QVERIFY2(
-            content.formattedJson.contains(QStringLiteral("Copy raw JSON")),
-            "truncation footer must mention the Copy raw JSON button so users have a clear next step"
+            content.formattedJson.contains(QStringLiteral("Copy Raw JSON")),
+            "truncation footer must mention the Copy Raw JSON button so users have a clear next step"
         );
     }
 
@@ -4378,7 +4373,7 @@ private slots:
         QVERIFY(!popOutButton->isVisibleTo(&widget));
     }
 
-    // "Copy raw JSON" pushes the compact on-disk bytes, not the
+    // "Copy Raw JSON" pushes the compact on-disk bytes, not the
     // pretty-printed display text.
     void TestRecordDetailWidgetCopyRawJsonPushesRawBytes()
     {
@@ -4403,7 +4398,7 @@ private slots:
         QCOMPARE(pasted, content.rawJson);
         QVERIFY2(
             !pasted.contains(QLatin1Char('\n')),
-            "Copy raw JSON must push the compact on-disk bytes, not the formatted display text"
+            "Copy Raw JSON must push the compact on-disk bytes, not the formatted display text"
         );
     }
 
@@ -4434,7 +4429,7 @@ private slots:
         QCOMPARE(pasted, expected);
     }
 
-    // "Copy raw JSON" stays disabled when `rawJson` is empty (e.g.
+    // "Copy Raw JSON" stays disabled when `rawJson` is empty (e.g.
     // pinned-but-evicted line). Raw group also disables and retitles.
     void TestRecordDetailWidgetCopyRawJsonDisabledForEmptyRaw()
     {
@@ -4453,7 +4448,7 @@ private slots:
         const auto *kvButton = widget.findChild<QPushButton *>(QStringLiteral("copyKeyValueButton"));
         QVERIFY(rawButton != nullptr);
         QVERIFY(kvButton != nullptr);
-        QVERIFY2(!rawButton->isEnabled(), "Copy raw JSON must be disabled when there's no raw text");
+        QVERIFY2(!rawButton->isEnabled(), "Copy Raw JSON must be disabled when there's no raw text");
         QVERIFY2(kvButton->isEnabled(), "Copy as key/value stays enabled -- it reads from the fields, not raw bytes");
 
         // Raw group is disabled + retitled when there are no bytes;

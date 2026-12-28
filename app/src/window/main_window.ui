@@ -27,25 +27,26 @@
     <property name="title">
      <string>&amp;File</string>
     </property>
-    <addaction name="actionNewWindow"/>
-    <addaction name="actionNewSession"/>
     <addaction name="actionNewTab"/>
-    <addaction name="actionOpenInNewTab"/>
+    <addaction name="actionNewWindow"/>
     <addaction name="separator"/>
     <addaction name="actionOpen"/>
+    <addaction name="actionOpenInNewTab"/>
     <addaction name="actionOpenLogStream"/>
     <addaction name="actionOpenNetworkStream"/>
-    <addaction name="separator"/>
     <addaction name="menuRecentSessions"/>
     <addaction name="separator"/>
-    <addaction name="actionLoadConfiguration"/>
-    <addaction name="actionSaveConfiguration"/>
     <addaction name="actionSaveSession"/>
+    <addaction name="actionSaveConfiguration"/>
+    <addaction name="actionLoadConfiguration"/>
     <addaction name="separator"/>
     <addaction name="actionExportFilteredRows"/>
     <addaction name="actionExportSessionBundle"/>
     <addaction name="separator"/>
+    <addaction name="actionUndoRotationExpansion"/>
+    <addaction name="separator"/>
     <addaction name="actionRenameTab"/>
+    <addaction name="actionNewSession"/>
     <addaction name="actionCloseTab"/>
     <addaction name="separator"/>
     <addaction name="actionExit"/>
@@ -63,6 +64,9 @@
      <string>&amp;Edit</string>
     </property>
     <addaction name="actionCopy"/>
+    <addaction name="actionCopyCell"/>
+    <addaction name="actionSelectAll"/>
+    <addaction name="separator"/>
     <addaction name="actionFind"/>
     <addaction name="actionFindNext"/>
     <addaction name="actionFindPrevious"/>
@@ -83,6 +87,7 @@
     <addaction name="actionAdvancedFilter"/>
     <addaction name="actionClearAllFilters"/>
     <addaction name="separator"/>
+    <addaction name="actionHighlightRules"/>
    </widget>
    <widget class="QMenu" name="menuSort">
     <property name="title">
@@ -90,6 +95,11 @@
     </property>
     <addaction name="actionClearSort"/>
     <addaction name="separator"/>
+   </widget>
+   <widget class="QMenu" name="menuAnchors">
+    <property name="title">
+     <string>&amp;Anchors</string>
+    </property>
    </widget>
    <widget class="QMenu" name="menuStream">
     <property name="title">
@@ -107,40 +117,48 @@
     </property>
     <addaction name="actionPreferences"/>
     <addaction name="actionRegexTemplates"/>
-    <addaction name="actionHighlightRules"/>
     <addaction name="separator"/>
     <addaction name="actionAutoDetectRotationHistory"/>
-    <addaction name="actionUndoRotationExpansion"/>
+   </widget>
+   <widget class="QMenu" name="menuHelp">
+    <property name="title">
+     <string>&amp;Help</string>
+    </property>
+    <property name="toolTipsVisible">
+     <bool>true</bool>
+    </property>
+    <addaction name="actionDocumentation"/>
+    <addaction name="actionShowShortcuts"/>
+    <addaction name="separator"/>
+    <addaction name="actionReportProblem"/>
+    <addaction name="separator"/>
+    <addaction name="actionAbout"/>
    </widget>
    <addaction name="menuFile"/>
    <addaction name="menuEdit"/>
    <addaction name="menuView"/>
    <addaction name="menuFilters"/>
    <addaction name="menuSort"/>
+   <addaction name="menuAnchors"/>
    <addaction name="menuStream"/>
    <addaction name="menuSettings"/>
+   <addaction name="menuHelp"/>
   </widget>
   <widget class="QStatusBar" name="statusBar"/>
-  <addaction name="actionNextTab"/>
-  <addaction name="actionPreviousTab"/>
-  <addaction name="actionShowShortcuts"/>
   <action name="actionNewSession">
    <property name="text">
-    <string>New &amp;Session</string>
+    <string>Cl&amp;ear Tab</string>
    </property>
    <property name="toolTip">
-    <string>Discard the current session (rows, filters, sort, source) and return to an empty view. Shift on drop / Open... is the in-place equivalent for static sessions.</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+N</string>
+    <string>Close the log of the current tab, with its columns, filters and sorting, and leave the tab empty.</string>
    </property>
   </action>
   <action name="actionOpen">
    <property name="text">
-    <string>&amp;Open...</string>
+    <string>&amp;Open…</string>
    </property>
    <property name="toolTip">
-    <string>Open log file(s). Files are appended to the current static session by default; hold Shift to replace it instead.</string>
+    <string>Open log files. They are appended to the current static session by default; hold Shift to replace it instead.</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+O</string>
@@ -150,13 +168,16 @@
    <property name="text">
     <string>E&amp;xit</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+Q</string>
+   </property>
   </action>
   <action name="actionLoadConfiguration">
    <property name="text">
-    <string>Lo&amp;ad Configuration or Session...</string>
+    <string>Lo&amp;ad Configuration or Session…</string>
    </property>
    <property name="iconText">
-    <string>Load Configuration or Session...</string>
+    <string>Load Configuration or Session…</string>
    </property>
    <property name="toolTip">
     <string>Load a saved configuration (columns only) or session (columns + filters + sort + source).</string>
@@ -164,29 +185,23 @@
   </action>
   <action name="actionSaveConfiguration">
    <property name="text">
-    <string>Save Confi&amp;guration...</string>
+    <string>Save Confi&amp;guration…</string>
    </property>
    <property name="toolTip">
     <string>Save only the column layout. Portable across data sources.</string>
    </property>
-   <property name="shortcut">
-    <string>Ctrl+S</string>
-   </property>
   </action>
   <action name="actionSaveSession">
    <property name="text">
-    <string>Sa&amp;ve Session...</string>
+    <string>Sa&amp;ve Session…</string>
    </property>
    <property name="toolTip">
     <string>Save the full view state: columns plus filters, sort, and source.</string>
    </property>
-   <property name="shortcut">
-    <string>Ctrl+Shift+S</string>
-   </property>
   </action>
   <action name="actionExportFilteredRows">
    <property name="text">
-    <string>Export &amp;Filtered Rows...</string>
+    <string>Export &amp;Filtered Rows…</string>
    </property>
    <property name="toolTip">
     <string>Export the currently visible (filtered + sorted) rows to JSON Lines, CSV, Source snapshot, or Markdown. Runs on a background thread with a cancel button.</string>
@@ -197,7 +212,7 @@
   </action>
   <action name="actionExportSessionBundle">
    <property name="text">
-    <string>Export Session B&amp;undle...</string>
+    <string>Export Session B&amp;undle…</string>
    </property>
    <property name="toolTip">
     <string>Save the full session (all retained rows plus columns, filters, sort, anchors, and highlight rules) into a single portable .slvbundle archive suitable for sharing. Runs on a background thread with a cancel button.</string>
@@ -211,10 +226,29 @@
     <string>&amp;Copy</string>
    </property>
    <property name="toolTip">
-    <string>Copy the selected rows (or cells) to the clipboard.</string>
+    <string>Copy the selected rows to the clipboard, as they are in the log.</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+C</string>
+   </property>
+  </action>
+  <action name="actionCopyCell">
+   <property name="text">
+    <string>Copy C&amp;ell</string>
+   </property>
+   <property name="toolTip">
+    <string>Copy the whole value of the current cell to the clipboard.</string>
+   </property>
+  </action>
+  <action name="actionSelectAll">
+   <property name="text">
+    <string>Select &amp;All</string>
+   </property>
+   <property name="toolTip">
+    <string>Select every row that the filters let through.</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+A</string>
    </property>
   </action>
   <action name="actionFind">
@@ -249,7 +283,7 @@
   </action>
   <action name="actionGotoLine">
    <property name="text">
-    <string>&amp;Go to Line...</string>
+    <string>&amp;Go to Line…</string>
    </property>
    <property name="toolTip">
     <string>Jump to a row by number. Line 1 is always the earliest row currently in the model (bottom-of-screen in newest-first mode); streaming eviction may have dropped older rows so numbers need not match the source file.</string>
@@ -260,7 +294,7 @@
   </action>
   <action name="actionGotoTimestamp">
    <property name="text">
-    <string>Go to &amp;Timestamp...</string>
+    <string>Go to &amp;Timestamp…</string>
    </property>
    <property name="toolTip">
     <string>Jump to the first row at or after a given timestamp. Naive timestamps (no offset / no &quot;Z&quot;) are interpreted in the display time zone (local time). Accepts formats the timestamp column already parses, plus ISO 8601 and relative shortcuts like &quot;-1h&quot; or &quot;-30m&quot;.</string>
@@ -271,7 +305,7 @@
   </action>
   <action name="actionAddFilter">
    <property name="text">
-    <string>&amp;Add Filter...</string>
+    <string>&amp;Add Filter…</string>
    </property>
    <property name="iconText">
     <string>Add Filter</string>
@@ -279,10 +313,13 @@
    <property name="toolTip">
     <string>Add a new filter rule. Click the arrow for a per-column shortcut that preselects the filter type.</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+L</string>
+   </property>
   </action>
   <action name="actionAdvancedFilter">
    <property name="text">
-    <string>Ad&amp;vanced Filter...</string>
+    <string>Ad&amp;vanced Filter…</string>
    </property>
    <property name="iconText">
     <string>Advanced Filter</string>
@@ -292,16 +329,6 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+F</string>
-   </property>
-  </action>
-  <action name="actionShow">
-   <property name="text">
-    <string>Show</string>
-   </property>
-  </action>
-  <action name="actionDisable">
-   <property name="text">
-    <string>Disable</string>
    </property>
   </action>
   <action name="actionClearAllFilters">
@@ -317,7 +344,7 @@
   </action>
   <action name="actionSortBy">
    <property name="text">
-    <string>Sort By</string>
+    <string>Sort by</string>
    </property>
    <property name="iconText">
     <string>Sort</string>
@@ -337,17 +364,66 @@
     <string>Drop the active column sort and return rows to file order.</string>
    </property>
   </action>
+  <action name="actionManageColumns">
+   <property name="text">
+    <string>Manage &amp;Columns…</string>
+   </property>
+   <property name="toolTip">
+    <string>Show, hide, move and edit the columns.</string>
+   </property>
+  </action>
+  <action name="actionZoomIn">
+   <property name="text">
+    <string>Zoom &amp;In</string>
+   </property>
+   <property name="toolTip">
+    <string>Show the log in larger text.</string>
+   </property>
+  </action>
+  <action name="actionZoomOut">
+   <property name="text">
+    <string>Zoom O&amp;ut</string>
+   </property>
+   <property name="toolTip">
+    <string>Show the log in smaller text.</string>
+   </property>
+  </action>
+  <action name="actionResetZoom">
+   <property name="text">
+    <string>Reset &amp;Zoom</string>
+   </property>
+   <property name="toolTip">
+    <string>Show the log in its usual size again.</string>
+   </property>
+  </action>
+  <action name="actionFullScreen">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>&amp;Full Screen</string>
+   </property>
+   <property name="toolTip">
+    <string>Use the whole screen for the window, or leave that again.</string>
+   </property>
+   <property name="shortcut">
+    <string>F11</string>
+   </property>
+  </action>
   <action name="actionPreferences">
    <property name="text">
-    <string>&amp;Preferences...</string>
+    <string>&amp;Preferences…</string>
    </property>
    <property name="toolTip">
     <string>Open the Preferences dialog (theme, streaming retention, display order).</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+,</string>
+   </property>
   </action>
   <action name="actionRegexTemplates">
    <property name="text">
-    <string>&amp;Regex templates...</string>
+    <string>&amp;Regex Templates…</string>
    </property>
    <property name="toolTip">
     <string>Open the regex templates editor: browse the built-in catalog, duplicate built-ins to user templates, and create / edit / delete user templates stored under &lt;AppData&gt;/regex_templates/.</string>
@@ -355,7 +431,7 @@
   </action>
   <action name="actionHighlightRules">
    <property name="text">
-    <string>&amp;Highlight rules...</string>
+    <string>&amp;Highlight Rules…</string>
    </property>
    <property name="toolTip">
     <string>Open the highlight-rules editor: define per-column rules that paint matching rows with a custom foreground / background from the theme palette. Rules ride along with the configuration and take effect immediately when saved.</string>
@@ -377,7 +453,7 @@
   </action>
   <action name="actionOpenLogStream">
    <property name="text">
-    <string>Open &amp;Log Stream...</string>
+    <string>Open &amp;Log Stream…</string>
    </property>
    <property name="toolTip">
     <string>Open a log file in live-tailing mode (Ctrl+Shift+O)</string>
@@ -388,7 +464,7 @@
   </action>
   <action name="actionOpenNetworkStream">
    <property name="text">
-    <string>Open Net&amp;work Stream...</string>
+    <string>Open Net&amp;work Stream…</string>
    </property>
    <property name="toolTip">
     <string>Listen on a TCP/UDP port for live log lines (Ctrl+Shift+L)</string>
@@ -430,7 +506,7 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>&amp;Follow newest</string>
+    <string>&amp;Follow Newest</string>
    </property>
    <property name="toolTip">
     <string>Auto-scroll to newest line (Ctrl+Shift+T)</string>
@@ -452,7 +528,7 @@
   </action>
   <action name="actionChangeAddress">
    <property name="text">
-    <string>Change &amp;Address...</string>
+    <string>Change &amp;Address…</string>
    </property>
    <property name="toolTip">
     <string>Listen on another address in this tab. The filters stay and the table starts empty.</string>
@@ -465,13 +541,10 @@
    <property name="toolTip">
     <string>Open a new empty tab in this window.</string>
    </property>
-   <property name="shortcut">
-    <string>Ctrl+T</string>
-   </property>
   </action>
   <action name="actionOpenInNewTab">
    <property name="text">
-    <string>Open in New Ta&amp;b...</string>
+    <string>Open in New Ta&amp;b…</string>
    </property>
    <property name="toolTip">
     <string>Open one or more log files in a new tab, without touching the current tab.</string>
@@ -501,12 +574,12 @@
   </action>
   <action name="actionNextTab">
    <property name="text">
-    <string>Next Tab</string>
+    <string>&amp;Next Tab</string>
    </property>
   </action>
   <action name="actionPreviousTab">
    <property name="text">
-    <string>Previous Tab</string>
+    <string>Pre&amp;vious Tab</string>
    </property>
   </action>
   <action name="actionAutoDetectRotationHistory">
@@ -514,7 +587,7 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>&amp;Auto-detect rotated log history</string>
+    <string>&amp;Auto-Detect Rotated Log History</string>
    </property>
    <property name="toolTip">
     <string>When opening a log file, also load its rotated companions (`app.log.1`, `app.log-2025-04-28.gz`, ...) as the older prefix of the merged view.</string>
@@ -525,21 +598,39 @@
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>&amp;Undo rotated history expansion</string>
+    <string>Un&amp;do Rotated History</string>
    </property>
    <property name="toolTip">
     <string>Revert to opening just the primary file; drops the auto-loaded rotated companions.</string>
    </property>
   </action>
+  <action name="actionDocumentation">
+   <property name="text">
+    <string>&amp;Documentation</string>
+   </property>
+   <property name="shortcut">
+    <string>F1</string>
+   </property>
+  </action>
+  <action name="actionReportProblem">
+   <property name="text">
+    <string>&amp;Report a Problem</string>
+   </property>
+  </action>
+  <action name="actionAbout">
+   <property name="text">
+    <string>&amp;About Structured Log Viewer</string>
+   </property>
+   <property name="toolTip">
+    <string>Show the version of the program.</string>
+   </property>
+  </action>
   <action name="actionShowShortcuts">
    <property name="text">
-    <string>Keyboard Shortcuts</string>
+    <string>&amp;Keyboard Shortcuts</string>
    </property>
    <property name="toolTip">
     <string>Show every keyboard shortcut available in this window.</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+/</string>
    </property>
   </action>
  </widget>

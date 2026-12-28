@@ -14,6 +14,7 @@
 #include "window/window_services.hpp"
 
 #include <QByteArray>
+#include <QList>
 #include <QMainWindow>
 #include <QString>
 
@@ -106,6 +107,9 @@ public:
      */
     void ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, const QString &snapshotFolder = {});
 
+    /** @brief Creates the menu for a right click on a toolbar or on the title of a panel. */
+    QMenu *createPopupMenu() override;
+
 signals:
     /** @brief Announces that the user closed the window. The snapshot was taken before the sessions ended. */
     void windowClosed(const logapp::persistence::WorkspaceWindow &snapshot);
@@ -135,9 +139,14 @@ private:
     /** @brief Shows what a session reports, also while its tab is not selected. */
     void ConnectSession(LogSession *session, LogSessionView *view);
 
-    /** @brief Closes the session of the selected tab and leaves the tab empty. */
-    void NewSession();
-    void CloseTab(int index);
+    /** @brief Closes a session and leaves its tab empty. */
+    void ClearTab(LogSession *session);
+
+    /** @brief Closes one tab after another, and stops at the first one that the user wants to keep. */
+    void CloseTabs(const QList<LogSession *> &sessions);
+
+    /** @brief Closes a tab, or empties it if it is the only one. Returns whether the user let it go. */
+    bool CloseTab(int index);
 
     void OnActiveTabChanged();
     void BindParts(LogSession *session, LogSessionView *view);
@@ -154,6 +163,10 @@ private:
     /** @brief Disables what must not happen while the selected tab is reading a log. */
     void UpdateActions();
     void FillViewMenu();
+
+    /** @brief Tells macOS which entries belong into the menu of the application, so that it does not guess. */
+    void SetMenuRoles();
+    void SelectAll() const;
     void ShowRegexTemplates();
     void ShowShortcuts();
     void ApplyWindowChrome(const QByteArray &geometry, const QByteArray &dockState);

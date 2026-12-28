@@ -4,11 +4,8 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-# Qt 6.1+ is required: `QHeaderView::initStyleOptionForIndex` (used by
-# `LogHeaderView` to centre icon-only sections) is Qt 6.0+, and the
-# project relies on Qt6 idioms throughout (`qt_add_library`,
-# `qt_add_executable`, MOC's `Q_OBJECT` private-signal contract, etc.).
-find_package(Qt6 6.1 REQUIRED COMPONENTS Widgets Network Svg)
+# Qt 6.2 is the first version with `qt_add_translations`.
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network Svg LinguistTools)
 
 set(PROJECT_SOURCES
     src/application/application.cpp
@@ -33,12 +30,16 @@ set(PROJECT_SOURCES
     include/window/filter_controller.hpp
     src/window/find_controller.cpp
     include/window/find_controller.hpp
+    src/window/help_actions.cpp
+    include/window/help_actions.hpp
     src/window/highlight_rules_dialog.cpp
     include/window/highlight_rules_dialog.hpp
     src/window/main_toolbar.cpp
     include/window/main_toolbar.hpp
     src/window/main_window.cpp
     include/window/main_window.hpp
+    src/window/menu_roles.cpp
+    include/window/menu_roles.hpp
     src/window/pane_navigator.cpp
     include/window/pane_navigator.hpp
     src/window/progress_presenter.cpp
@@ -51,6 +52,8 @@ set(PROJECT_SOURCES
     include/window/rotation_actions.hpp
     src/window/row_actions.cpp
     include/window/row_actions.hpp
+    src/window/tab_menus.cpp
+    include/window/tab_menus.hpp
     src/window/session_archive.cpp
     include/window/session_archive.hpp
     src/window/session_opener.cpp
@@ -63,11 +66,15 @@ set(PROJECT_SOURCES
     include/window/stream_controls.hpp
     src/window/themed_icons.cpp
     include/window/themed_icons.hpp
+    src/window/view_actions.cpp
+    include/window/view_actions.hpp
     src/window/window_docks.cpp
     include/window/window_docks.hpp
     include/window/window_services.hpp
     src/window/window_title.cpp
     include/window/window_title.hpp
+    src/dialogs/about_dialog.cpp
+    include/dialogs/about_dialog.hpp
     src/dialogs/advanced_filter_editor.cpp
     include/dialogs/advanced_filter_editor.hpp
     src/dialogs/advanced_filter_highlighter.cpp
@@ -132,6 +139,8 @@ set(PROJECT_SOURCES
     include/views/record_detail_widget.hpp
     src/session/filter_title.cpp
     include/session/filter_title.hpp
+    src/session/cell_filter.cpp
+    include/session/cell_filter.hpp
     src/session/filter_validation.cpp
     include/session/filter_validation.hpp
     src/session/input_files.cpp
@@ -189,6 +198,8 @@ set(PROJECT_SOURCES
     include/theme/log_font.hpp
     src/theme/system_color_scheme.cpp
     include/theme/system_color_scheme.hpp
+    src/theme/anchor_colors.cpp
+    include/theme/anchor_colors.hpp
     src/theme/theme_control.cpp
     include/theme/theme_control.hpp
     src/settings/app_settings.cpp
@@ -201,12 +212,16 @@ set(PROJECT_SOURCES
     include/support/column_type_name.hpp
     include/support/diagnostics_loggers.hpp
     include/support/log_warning.hpp
+    src/support/keyboard_menu.cpp
+    include/support/keyboard_menu.hpp
     include/support/menu_text.hpp
     include/support/qstring_path.hpp
     include/support/readable_amount.hpp
     include/support/scoped_connections.hpp
     src/support/time_zones.cpp
     include/support/time_zones.hpp
+    src/support/translations.cpp
+    include/support/translations.hpp
     include/support/user_prompts.hpp
     include/support/uuid_utils.hpp
     src/dialogs/dialog_prompts.cpp
@@ -224,6 +239,14 @@ target_include_directories(logapp PUBLIC ./include)
 target_link_libraries(
     logapp
     PUBLIC Qt6::Widgets Qt6::Network Qt6::Svg loglib project_warnings
+)
+
+# The English plural forms. After a change of a text with `%n`, build the target `update_translations` and fill in the
+# new entries of the file. The compiled file is a resource of the library.
+qt_add_translations(
+    logapp
+    TS_FILES translations/structured_log_viewer_en.ts
+    LUPDATE_OPTIONS -pluralonly -no-obsolete -locations none
 )
 
 qt_add_resources(RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../resources/resources.qrc)

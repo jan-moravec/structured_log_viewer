@@ -116,7 +116,7 @@ private slots:
         Save();
         QCOMPARE(mTab->session.Highlights()->Rules().size(), std::size_t{2});
         QCOMPARE(status.count(), 1);
-        QVERIFY(status.first().first().toString().startsWith(QStringLiteral("1 highlight rule(s) inactive")));
+        QVERIFY(status.first().first().toString().startsWith(QStringLiteral("1 highlight rule inactive")));
     }
 
     void TestDiscardedEditsDoNotComeBack()

@@ -3,6 +3,7 @@
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/filter_editor.hpp"
 #include "models/log_model.hpp"
+#include "session/cell_filter.hpp"
 #include "session/filter_title.hpp"
 #include "session/filter_validation.hpp"
 #include "session/log_session.hpp"
@@ -38,6 +39,11 @@ FilterController::FilterController(QMenu *filtersMenu, QAction *clearAll, ThemeC
             mSession->ClearFilters();
         }
     });
+}
+
+void FilterController::ListFiltersBefore(QAction *entry)
+{
+    mAfterFilters = entry;
 }
 
 void FilterController::Bind(LogSession *session)
@@ -211,7 +217,9 @@ std::vector<FilterController::Entry> FilterController::SortedEntries() const
 void FilterController::ShowFilters()
 {
     RebuildFiltersMenu();
-    mClearAll->setEnabled(!loglib::AcceptsEverything(mSession->View().expression));
+    mClearAll->setEnabled(
+        !loglib::AcceptsEverything(mSession->View().expression) || !mSession->SimpleLeafOrder().empty()
+    );
     MarkFilteredColumns();
 }
 
@@ -231,7 +239,8 @@ void FilterController::RebuildFiltersMenu()
     {
         const QString title = logapp::FilterTitle(mSession->SimpleLeaves().at(key), mSession->Model()->TimeZone());
         const QString id = QString::fromStdString(key);
-        QMenu *const menu = mFiltersMenu->addMenu(logapp::LiteralMenuText(title));
+        auto *const menu = new QMenu(logapp::LiteralMenuText(title), mFiltersMenu);
+        mFiltersMenu->insertMenu(mAfterFilters, menu);
         menu->menuAction()->setData(id);
         AppendFilterEntries(menu, id);
     }
@@ -243,7 +252,8 @@ void FilterController::MarkFilteredColumns()
     std::vector<QStringList> titles(static_cast<std::size_t>(model->columnCount()));
     for (const Entry &entry : SortedEntries())
     {
-        if (entry.column.has_value() && *entry.column < titles.size())
+        const bool enabled = mSession->IsFilterEnabled(entry.id.toStdString());
+        if (enabled && entry.column.has_value() && *entry.column < titles.size())
         {
             titles[*entry.column].append(entry.title);
         }
@@ -254,7 +264,14 @@ void FilterController::MarkFilteredColumns()
 QAction *FilterController::AppendFilterEntries(QMenu *menu, const QString &id)
 {
     menu->setObjectName(id);
-    QAction *const edit = menu->addAction(tr("Edit"));
+    QAction *const enabled = menu->addAction(tr("Enabled"));
+    enabled->setCheckable(true);
+    enabled->setChecked(mSession->IsFilterEnabled(id.toStdString()));
+    connect(enabled, &QAction::triggered, this, [this, id](bool checked) {
+        mSession->SetFilterEnabled(id.toStdString(), checked);
+    });
+    menu->addSeparator();
+    QAction *const edit = menu->addAction(tr("Edit\u2026"));
     connect(edit, &QAction::triggered, this, [this, id] { EditFilter(id); });
     connect(menu->addAction(tr("Remove")), &QAction::triggered, this, [this, id] {
         mSession->RemoveFilter(id.toStdString());
@@ -264,7 +281,7 @@ QAction *FilterController::AppendFilterEntries(QMenu *menu, const QString &id)
 
 void FilterController::AppendAddEntry(QMenu *menu, const std::vector<std::string> &columnKeys, const QString &label)
 {
-    QAction *const add = menu->addAction(tr("Add filter on \"%1\"…").arg(logapp::LiteralMenuText(label)));
+    QAction *const add = menu->addAction(tr("Add Filter on \"%1\"\u2026").arg(logapp::LiteralMenuText(label)));
     add->setEnabled(mSession->Model()->rowCount() > 0);
     // NOLINTNEXTLINE(bugprone-exception-escape): copying the keys only throws when memory runs out
     connect(add, &QAction::triggered, this, [this, columnKeys] {
@@ -339,6 +356,45 @@ void FilterController::AppendColumnEntries(QMenu *menu, int column)
     }
 }
 
+void FilterController::AppendValueEntries(QMenu *menu, int sourceRow, int column)
+{
+    const loglib::LogTable &table = mSession->Model()->Table();
+    const auto row = static_cast<std::size_t>(sourceRow);
+    const auto index = static_cast<std::size_t>(column);
+    if (sourceRow < 0 || column < 0 || row >= table.RowCount() || index >= table.Layout().Columns().size())
+    {
+        return;
+    }
+    const std::optional<loglib::FilterCondition> condition = ConditionForCell(table, row, index);
+    if (!condition.has_value())
+    {
+        return;
+    }
+    constexpr int LONGEST_VALUE = 40;
+    QString value = QString::fromStdString(table.FormattedValueAt(row, index)).simplified();
+    if (value.size() > LONGEST_VALUE)
+    {
+        value = value.left(LONGEST_VALUE - 1) + QChar(u'\u2026');
+    }
+    value = logapp::LiteralMenuText(value);
+    const QString label = logapp::ColumnLabel(table.Layout().Columns(), index);
+
+    menu->addSeparator();
+    menu->setToolTipsVisible(true);
+    // NOLINTBEGIN(bugprone-exception-escape): copying the filter only throws when memory runs out
+    QAction *const show = menu->addAction(tr("Show Only \"%1\"").arg(value), this, [this, condition = *condition] {
+        mSession->SetFilter(QUuid::createUuid().toString().toStdString(), condition);
+    });
+    show->setToolTip(tr("Hide the rows with another value in \"%1\".").arg(label));
+    QAction *const hide = menu->addAction(tr("Hide \"%1\"").arg(value), this, [this, condition = *condition] {
+        loglib::FilterExpression part;
+        part.node = loglib::FilterExpression::Not({.node = loglib::FilterExpression::Leaf{condition}});
+        mSession->AddFilterPart(std::move(part));
+    });
+    hide->setToolTip(tr("Hide the rows with this value in \"%1\".").arg(label));
+    // NOLINTEND(bugprone-exception-escape)
+}
+
 void FilterController::AppendTimeEntries(QMenu *menu, int sourceRow)
 {
     const LogModel &model = *mSession->Model();
@@ -352,14 +408,17 @@ void FilterController::AppendTimeEntries(QMenu *menu, int sourceRow)
         return;
     }
     menu->addSeparator();
-    const auto append = [&](const QString &text, const loglib::TimeCondition &times) {
+    const auto append = [&](const QString &text, const QString &tooltip, const loglib::TimeCondition &times) {
         const loglib::FilterCondition condition{.columnKeys = model.Layout().Columns()[*column].keys, .test = times};
+        QAction *const entry = menu->addAction(text);
+        entry->setToolTip(tooltip);
         // NOLINTNEXTLINE(bugprone-exception-escape): copying the filter only throws when memory runs out
-        connect(menu->addAction(text), &QAction::triggered, this, [this, condition] {
+        connect(entry, &QAction::triggered, this, [this, condition] {
             mSession->SetFilter(QUuid::createUuid().toString().toStdString(), condition);
         });
     };
-    const QString label = logapp::LiteralMenuText(logapp::ColumnLabel(model.Layout().Columns(), *column));
-    append(tr("Show only newer logs (%1)").arg(label), {.begin = micros});
-    append(tr("Show only older logs (%1)").arg(label), {.end = micros});
+    const QString label = logapp::ColumnLabel(model.Layout().Columns(), *column);
+    append(tr("Show Only Newer"), tr("Hide the rows with an earlier time in \"%1\".").arg(label), {.begin = micros});
+    append(tr("Show Only Older"), tr("Hide the rows with a later time in \"%1\".").arg(label), {.end = micros});
+    menu->setToolTipsVisible(true);
 }

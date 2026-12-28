@@ -281,7 +281,7 @@ private slots:
         Action(QStringLiteral("Ctrl+2"))->trigger();
 
         const std::unique_ptr<QMenu> menu(mActions->CreateRowMenu(1));
-        QList<QAction *> entries = menu->actions().front()->menu()->actions();
+        QList<QAction *> entries = menu->actions().last()->menu()->actions();
         entries.removeIf([](const QAction *entry) { return entry->isSeparator(); });
         QCOMPARE(entries.size(), 10);
         QVERIFY(entries[1]->isChecked());
@@ -294,7 +294,7 @@ private slots:
         QVERIFY(mTab->session.Anchors()->Empty());
 
         const std::unique_ptr<QMenu> other(mActions->CreateRowMenu(0));
-        QVERIFY(!other->actions().front()->menu()->actions().last()->isEnabled());
+        QVERIFY(!other->actions().last()->menu()->actions().last()->isEnabled());
     }
 
     void TestAWindowWithoutATabDoesNothing()

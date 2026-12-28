@@ -87,7 +87,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
 {
     Q_ASSERT(registry != nullptr);
     setWindowFlags(Qt::Window);
-    setWindowTitle(tr("Regex templates"));
+    setWindowTitle(tr("Regex Templates"));
     setMinimumSize(EDITOR_MIN_WIDTH_PX, EDITOR_MIN_HEIGHT_PX);
     logapp::CloseOnEscape(this);
 
@@ -97,25 +97,25 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     // list they operate on.
     // ------------------------------------------------------------
     auto *topBar = new QHBoxLayout();
-    mNewButton = new QPushButton(tr("New template..."), this);
+    mNewButton = new QPushButton(tr("New Template"), this);
     mNewButton->setToolTip(
         tr("Start a blank user template draft. Save it (or pick another row) to commit; "
            "discard by selecting another row.")
     );
-    mDuplicateButton = new QPushButton(tr("Duplicate selected"), this);
+    mDuplicateButton = new QPushButton(tr("Duplicate Selected"), this);
     mDuplicateButton->setToolTip(
         tr("Copy the selected entry's pattern / samples / priority into a new draft. "
            "Works for both built-in and user templates -- the duplicate becomes a user "
            "template once you Save.")
     );
-    mDeleteButton = new QPushButton(tr("Delete user template"), this);
+    mDeleteButton = new QPushButton(tr("Delete User Template"), this);
     mDeleteButton->setToolTip(
         tr("Delete the selected user template's JSON file. Built-in templates cannot be "
            "deleted; create a same-named user template to shadow one instead.")
     );
-    mOpenFolderButton = new QPushButton(tr("Open templates folder"), this);
+    mOpenFolderButton = new QPushButton(tr("Open Templates Folder"), this);
     mOpenFolderButton->setToolTip(tr("Reveal the user regex templates folder in the OS file manager."));
-    mReloadButton = new QPushButton(tr("Reload from disk"), this);
+    mReloadButton = new QPushButton(tr("Reload from Disk"), this);
     mReloadButton->setToolTip(tr("Re-scan the user templates folder. Use after editing a JSON file outside the app."));
 
     topBar->addWidget(mNewButton);
@@ -765,7 +765,7 @@ void RegexTemplatesEditor::OnDeleteClicked()
     const UserPrompts::Answer answer = mPrompts.Ask(
         this,
         {
-            .title = tr("Delete user template"),
+            .title = tr("Delete User Template"),
             .text = tr("Delete the user template \"%1\"?\n\nThe file under <AppData>/regex_templates/ will be removed. "
                        "If a built-in template shares the same name, it will reappear in the picker (unshadowed).")
                         .arg(mCurrentName),
@@ -949,7 +949,7 @@ void RegexTemplatesEditor::LoadIntoForm(const QString &name)
         mSampleLinesEdit->clear();
         mHeaderAnchorEdit->clear();
         mDescriptionEdit->clear();
-        mSourceLabel->setText(tr("Could not load \"%1\" (try Reload from disk)").arg(name));
+        mSourceLabel->setText(tr("Could not load \"%1\" (try Reload from Disk)").arg(name));
         mNameEdit->setReadOnly(true);
         mPatternEdit->setReadOnly(true);
         mSampleLinesEdit->setReadOnly(true);

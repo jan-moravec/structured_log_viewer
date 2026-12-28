@@ -92,8 +92,18 @@ public:
      *
      * @param followsTail Whether the newest row stays in view even if all rows fit into the table so far. Otherwise
      * such a table stays at its first row.
+     * @param zoom How much larger than usual the rows are. It is only needed for small letters, because large ones make
+     * the rows higher anyway.
      */
-    void SetCellFont(const QFont &cellFont, bool followsTail);
+    void SetCellFont(const QFont &cellFont, bool followsTail, qreal zoom = 1.0);
+
+    /**
+     * @brief Returns the first cell of a row that the user can see. If all columns are hidden, it is the cell of the
+     * first column. Returns an invalid index if there is no such row.
+     *
+     * Qt does not scroll to a cell in a hidden column, so a jump to a row needs this one.
+     */
+    [[nodiscard]] QModelIndex FirstShownCell(int row) const;
 
     /**
      * @brief Returns whether the start card is drawn in place of rows.
@@ -345,6 +355,9 @@ private:
 
     /** @brief The font of the cells. Empty as long as they use the font of the table. */
     std::optional<QFont> mCellFont;
+
+    /** @brief How much larger than usual the rows are. */
+    qreal mZoom = 1.0;
 
     ColumnWidthScaler mColumnWidths{this};
 

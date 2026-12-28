@@ -21,8 +21,10 @@
 #include "window/export_actions.hpp"
 #include "window/filter_controller.hpp"
 #include "window/find_controller.hpp"
+#include "window/help_actions.hpp"
 #include "window/highlight_rules_dialog.hpp"
 #include "window/main_toolbar.hpp"
+#include "window/menu_roles.hpp"
 #include "window/pane_navigator.hpp"
 #include "window/progress_presenter.hpp"
 #include "window/recent_sessions_menu.hpp"
@@ -33,12 +35,15 @@
 #include "window/session_tabs.hpp"
 #include "window/status_panel.hpp"
 #include "window/stream_controls.hpp"
+#include "window/tab_menus.hpp"
 #include "window/themed_icons.hpp"
+#include "window/view_actions.hpp"
 #include "window/window_docks.hpp"
 #include "window/window_title.hpp"
 
 #include <loglib/support/theme.hpp>
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
@@ -51,6 +56,7 @@
 #include <QKeySequence>
 #include <QLatin1Char>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMimeData>
 #include <QStatusBar>
 #include <QStringList>
@@ -102,6 +108,8 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     ConnectSettingsMenu();
     logapp::AddActionHints(*this);
     CreateToolbar();
+    FillViewMenu();
+    SetMenuRoles();
 
     // The saved positions can only be applied to docks and toolbars that exist.
     if (chromeRestore == ChromeRestore::FromSettings)
@@ -110,8 +118,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     }
     ConnectSession(activeSession(), activeSessionView());
     OnActiveTabChanged();
-    // The shortcuts in this menu only work when it was filled once.
-    FillViewMenu();
 }
 
 MainWindow::~MainWindow()
@@ -175,6 +181,13 @@ void MainWindow::ConnectParts()
     connect(mTabs, &SessionTabs::activeTabChanged, this, &MainWindow::OnActiveTabChanged);
     connect(mTabs, &SessionTabs::tabCloseRequested, this, &MainWindow::CloseTab);
 
+    const auto *const tabMenus = new TabMenus(mTabs, {mUi->actionNewTab, mUi->actionOpenInNewTab});
+    connect(tabMenus, &TabMenus::clearRequested, this, &MainWindow::ClearTab);
+    connect(tabMenus, &TabMenus::closeRequested, this, &MainWindow::CloseTabs);
+    connect(tabMenus, &TabMenus::statusMessage, this, [this](const QString &message) {
+        ShowStatus(activeSession(), message);
+    });
+
     connect(mFilterController, &FilterController::statusMessage, this, [this](const QString &message) {
         ShowStatus(activeSession(), message);
     });
@@ -203,7 +216,7 @@ void MainWindow::ConnectFileMenu()
     connect(mUi->actionNewWindow, &QAction::triggered, this, &MainWindow::newWindowRequested);
     // Without a history, windows would not be restored together.
     mUi->actionNewWindow->setEnabled(mServices.history != nullptr);
-    connect(mUi->actionNewSession, &QAction::triggered, this, &MainWindow::NewSession);
+    connect(mUi->actionNewSession, &QAction::triggered, this, [this] { ClearTab(activeSession()); });
 
     connect(mUi->actionOpen, &QAction::triggered, mOpener, &SessionOpener::ChooseFiles);
     connect(mUi->actionOpenInNewTab, &QAction::triggered, mOpener, &SessionOpener::ChooseFilesForNewTab);
@@ -220,6 +233,9 @@ void MainWindow::ConnectFileMenu()
         mArchive->SaveColumns(activeSession());
     });
     connect(mUi->actionSaveSession, &QAction::triggered, this, [this] { mArchive->SaveSession(activeSession()); });
+    mUi->actionSaveSession->setShortcuts(
+        {QKeySequence(QStringLiteral("Ctrl+S")), QKeySequence(QStringLiteral("Ctrl+Shift+S"))}
+    );
     connect(mUi->actionExportFilteredRows, &QAction::triggered, mExportActions, &ExportActions::ExportRows);
     connect(mUi->actionExportSessionBundle, &QAction::triggered, mExportActions, &ExportActions::ExportBundle);
     connect(mUi->actionExit, &QAction::triggered, this, [] { QApplication::closeAllWindows(); });
@@ -227,6 +243,7 @@ void MainWindow::ConnectFileMenu()
 
 void MainWindow::ConnectTabActions()
 {
+    mUi->actionNewTab->setShortcuts({QKeySequence(QStringLiteral("Ctrl+T")), QKeySequence(QStringLiteral("Ctrl+N"))});
     connect(mUi->actionNewTab, &QAction::triggered, this, [this] { mTabs->AddTab(); });
     connect(mUi->actionRenameTab, &QAction::triggered, this, [this] { mTabs->StartRename(mTabs->currentIndex()); });
     connect(mUi->actionCloseTab, &QAction::triggered, this, [this] { CloseTab(mTabs->currentIndex()); });
@@ -248,7 +265,11 @@ void MainWindow::ConnectOtherMenus()
         activeSessionView()->TableView()->CopySelectedRowsToClipboard();
     });
     mUi->actionFind->setToolTip(tr("Find in logs. Press again to close."));
-    mRowActions->FillEditMenu(mUi->menuEdit);
+    connect(mUi->actionCopyCell, &QAction::triggered, this, [this] { activeSessionView()->CopyCurrentCell(); });
+    connect(mUi->actionSelectAll, &QAction::triggered, this, &MainWindow::SelectAll);
+    mRowActions->FillAnchorsMenu(mUi->menuAnchors);
+    mRowActions->PutFirstInRowMenu({mUi->actionCopy, mUi->actionCopyCell});
+    connect(mRowActions, &RowActions::detailsRequested, mDocks, &WindowDocks::ShowRecordDetails);
     connect(mUi->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
     connect(mUi->actionFindNext, &QAction::triggered, mFindController, [this] { mFindController->Repeat(true); });
     connect(mUi->actionFindPrevious, &QAction::triggered, mFindController, [this] { mFindController->Repeat(false); });
@@ -257,12 +278,38 @@ void MainWindow::ConnectOtherMenus()
         activeSessionView()->PromptGotoTimestamp();
     });
 
-    connect(mUi->menuView, &QMenu::aboutToShow, this, &MainWindow::FillViewMenu);
+    new ViewActions(
+        {
+            .zoomIn = mUi->actionZoomIn,
+            .zoomOut = mUi->actionZoomOut,
+            .resetZoom = mUi->actionResetZoom,
+            .fullScreen = mUi->actionFullScreen,
+        },
+        mServices.settings,
+        this
+    );
+    connect(mUi->actionManageColumns, &QAction::triggered, mColumnMenus, &ColumnMenus::ShowManager);
+    mFilterController->ListFiltersBefore(mUi->menuFilters->insertSeparator(mUi->actionHighlightRules));
 
     connect(mUi->actionAddFilter, &QAction::triggered, mFilterController, [this] { mFilterController->AddFilter(); });
     connect(mUi->actionAdvancedFilter, &QAction::triggered, mFilterController, &FilterController::OpenAdvancedEditor);
 
+    // Depending on the keyboard, the slash needs Shift, and then the keys give a question mark.
+    mUi->actionShowShortcuts->setShortcuts(
+        {QKeySequence(QStringLiteral("Ctrl+/")), QKeySequence(QStringLiteral("Ctrl+?"))}
+    );
     connect(mUi->actionShowShortcuts, &QAction::triggered, this, &MainWindow::ShowShortcuts);
+    const auto *const help = new HelpActions(
+        {
+            .documentation = mUi->actionDocumentation,
+            .reportProblem = mUi->actionReportProblem,
+            .about = mUi->actionAbout,
+        },
+        this
+    );
+    connect(help, &HelpActions::statusMessage, this, [this](const QString &message) {
+        ShowStatus(activeSession(), message);
+    });
 }
 
 void MainWindow::ConnectSettingsMenu()
@@ -325,6 +372,9 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
             UpdateActions();
         }
     });
+    connect(view, &LogSessionView::hideOverviewRailRequested, mDocks, [this] {
+        mDocks->ToggleOverviewRail()->setChecked(false);
+    });
     connect(session, &LogSession::firstLiveRowsArrived, this, &MainWindow::UpdateTitle);
     connect(session, &LogSession::configurationApplied, this, &MainWindow::UpdateTitle);
     connect(session->Loader(), &SessionLoader::loadingFinished, this, &MainWindow::UpdateTitle);
@@ -368,28 +418,43 @@ LogSessionView *MainWindow::activeSessionView() const
     return mTabs->ActiveView();
 }
 
-void MainWindow::NewSession()
+void MainWindow::ClearTab(LogSession *session)
 {
-    if (mArchive->PrepareClose(activeSession()))
+    if (mArchive->PrepareClose(session))
     {
-        activeSession()->Clear();
+        session->Clear();
     }
 }
 
-void MainWindow::CloseTab(int index)
+void MainWindow::CloseTabs(const QList<LogSession *> &sessions)
+{
+    for (const LogSession *const session : sessions)
+    {
+        // A tab can be gone since the menu opened.
+        const int index = mTabs->IndexOf(session);
+        if (index >= 0 && !CloseTab(index))
+        {
+            return;
+        }
+    }
+}
+
+bool MainWindow::CloseTab(int index)
 {
     mTabs->CancelRename();
+    LogSession *const session = mTabs->SessionAt(index);
+    if (session == nullptr || !mArchive->PrepareClose(session))
+    {
+        return false;
+    }
     if (mTabs->count() < 2)
     {
-        NewSession();
-        return;
+        session->Clear();
+        return true;
     }
-    LogSession *const session = mTabs->SessionAt(index);
-    if (session != nullptr && mArchive->PrepareClose(session))
-    {
-        mTabs->RemoveTab(mTabs->IndexOf(session));
-        UpdateTitle();
-    }
+    mTabs->RemoveTab(mTabs->IndexOf(session));
+    UpdateTitle();
+    return true;
 }
 
 void MainWindow::OnActiveTabChanged()
@@ -477,17 +542,36 @@ void MainWindow::UpdateActions()
 void MainWindow::FillViewMenu()
 {
     QMenu *const menu = mUi->menuView;
-    menu->clear();
-    QAction *const manageColumns =
-        menu->addAction(tr("&Manage columns\u2026"), mColumnMenus, &ColumnMenus::ShowManager);
-    manageColumns->setObjectName(QStringLiteral("actionManageColumns"));
-    menu->addAction(mFindController->ToggleAction());
     mDocks->AppendToggles(menu);
+    menu->addSeparator();
     menu->addAction(mToggleToolbar);
     menu->addSeparator();
-    mPaneNavigator->AppendActions(menu);
+    menu->addAction(mUi->actionManageColumns);
     menu->addSeparator();
-    mColumnMenus->AppendColumnToggles(menu);
+    menu->addActions({mUi->actionZoomIn, mUi->actionZoomOut, mUi->actionResetZoom});
+    menu->addSeparator();
+    menu->addAction(mUi->actionFullScreen);
+    menu->addSeparator();
+    menu->addActions({mUi->actionNextTab, mUi->actionPreviousTab});
+    menu->addSeparator();
+    mPaneNavigator->AppendActions(menu);
+}
+
+void MainWindow::SetMenuRoles()
+{
+    mUi->actionExit->setMenuRole(QAction::QuitRole);
+    mUi->actionAbout->setMenuRole(QAction::AboutRole);
+    mUi->actionPreferences->setMenuRole(QAction::PreferencesRole);
+    auto *const roles = new MenuRoles(this);
+    roles->Watch(mUi->menuBar);
+}
+
+void MainWindow::SelectAll() const
+{
+    // A list in a panel can have the focus, and then the user means its entries.
+    auto *const list = qobject_cast<QAbstractItemView *>(QApplication::focusWidget());
+    QAbstractItemView *const view = list != nullptr ? list : activeSessionView()->TableView();
+    view->selectAll();
 }
 
 void MainWindow::ShowRegexTemplates()
@@ -642,6 +726,17 @@ void MainWindow::changeEvent(QEvent *event)
     default:
         break;
     }
+}
+
+QMenu *MainWindow::createPopupMenu()
+{
+    // Qt lists the panels and toolbars. The overview rail is part of the table.
+    QMenu *const menu = QMainWindow::createPopupMenu();
+    if (menu != nullptr)
+    {
+        menu->addAction(mDocks->ToggleOverviewRail());
+    }
+    return menu;
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)

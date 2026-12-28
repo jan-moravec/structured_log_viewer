@@ -12,9 +12,11 @@
 #include <QApplication>
 #include <QBrush>
 #include <QColor>
+#include <QContextMenuEvent>
 #include <QEvent>
 #include <QFontMetrics>
 #include <QHideEvent>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
@@ -606,6 +608,15 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
         painter.drawRoundedRect(rounded, INDICATOR_CORNER_RADIUS, INDICATOR_CORNER_RADIUS);
         painter.restore();
     }
+}
+
+void OverviewRailWidget::contextMenuEvent(QContextMenuEvent *event)
+{
+    auto *const menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(tr("Hide Overview Rail"), this, &OverviewRailWidget::hideRequested);
+    menu->popup(event->globalPos());
+    event->accept();
 }
 
 void OverviewRailWidget::mousePressEvent(QMouseEvent *event)

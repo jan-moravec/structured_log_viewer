@@ -693,17 +693,16 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
     mAnchorRemovals->Forget();
     if (const std::size_t clamped = mAnchors->Replace(mView.anchors); clamped > 0)
     {
-        ShowStatus(tr("%1 anchor(s) from a newer schema had their colour clamped to slot %2.")
-                       .arg(static_cast<qulonglong>(clamped))
-                       .arg(static_cast<qulonglong>(loglib::ANCHOR_PALETTE_SIZE)));
+        ShowStatus(
+            tr("%n anchors from a newer schema had their color clamped to slot %1.", nullptr, static_cast<int>(clamped))
+                .arg(static_cast<qulonglong>(loglib::ANCHOR_PALETTE_SIZE))
+        );
     }
     const std::vector<FilterValidationFailure> dropped = RestoreFilters();
     RestoreHighlightRules();
     if (const std::size_t inactive = mHighlights->InactiveCount(); inactive > 0)
     {
-        ShowStatus(
-            tr("%1 highlight rule(s) inactive against the loaded columns.").arg(static_cast<qulonglong>(inactive))
-        );
+        ShowStatus(tr("%n highlight rules inactive against the loaded columns.", nullptr, static_cast<int>(inactive)));
     }
     ClearHighlightEditorDraft();
     emit configurationApplied();
@@ -765,9 +764,13 @@ void LogSession::ForgetRows()
     CompileExpression();
 }
 
-void LogSession::AppendSimpleLeaf(loglib::FilterCondition condition)
+void LogSession::AppendSimpleLeaf(loglib::FilterCondition condition, bool enabled)
 {
     std::string id = QUuid::createUuid().toString().toStdString();
+    if (!enabled)
+    {
+        mDisabledFilters.insert(id);
+    }
     mSimpleLeafOrder.push_back(id);
     mSimpleLeaves.insert_or_assign(std::move(id), std::move(condition));
 }
@@ -776,6 +779,7 @@ void LogSession::EraseSimpleLeaf(const std::string &id)
 {
     mSimpleLeaves.erase(id);
     std::erase(mSimpleLeafOrder, id);
+    mDisabledFilters.erase(id);
 }
 
 void LogSession::SetFilter(const std::string &id, loglib::FilterCondition condition)
@@ -794,10 +798,37 @@ void LogSession::RemoveFilter(const std::string &id)
     MarkFiltersDirty();
 }
 
+void LogSession::SetFilterEnabled(const std::string &id, bool enabled)
+{
+    if (!mSimpleLeaves.contains(id) || enabled == IsFilterEnabled(id))
+    {
+        return;
+    }
+    if (enabled)
+    {
+        mDisabledFilters.erase(id);
+    }
+    else
+    {
+        mDisabledFilters.insert(id);
+    }
+    InstallExpression(AdvancedParts(mView.expression));
+    MarkFiltersDirty();
+}
+
+void LogSession::AddFilterPart(loglib::FilterExpression part)
+{
+    std::vector<loglib::FilterExpression> advanced = AdvancedParts(mView.expression);
+    advanced.push_back(std::move(part));
+    InstallExpression(std::move(advanced));
+    MarkFiltersDirty();
+}
+
 void LogSession::ClearFilters()
 {
     mSimpleLeaves.clear();
     mSimpleLeafOrder.clear();
+    mDisabledFilters.clear();
     InstallExpression({});
     MarkFiltersDirty();
 }
@@ -806,14 +837,16 @@ void LogSession::ResetFilters()
 {
     mSimpleLeaves.clear();
     mSimpleLeafOrder.clear();
+    mDisabledFilters.clear();
     InstallExpression({});
     ClearFiltersDirty();
 }
 
 void LogSession::SetFilterExpression(loglib::FilterExpression expression)
 {
-    mSimpleLeaves.clear();
-    mSimpleLeafOrder.clear();
+    // The editor did not show the ones that are switched off, so the user did not remove them.
+    std::erase_if(mSimpleLeaves, [this](const auto &filter) { return IsFilterEnabled(filter.first); });
+    std::erase_if(mSimpleLeafOrder, [this](const std::string &id) { return IsFilterEnabled(id); });
 
     const auto &columns = mModel->Layout().Columns();
     std::vector<loglib::FilterExpression> advanced;
@@ -862,20 +895,22 @@ std::vector<FilterValidationFailure> LogSession::RestoreFilters()
 {
     mSimpleLeaves.clear();
     mSimpleLeafOrder.clear();
+    mDisabledFilters.clear();
 
     std::vector<FilterValidationFailure> dropped;
-    const auto restoreLeaf = [&](const loglib::FilterExpression &part) {
-        const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&part.node);
-        if (leaf == nullptr)
-        {
-            return;
-        }
-        if (auto failure = ValidateFilterAgainstColumns(leaf->condition, mModel->Table()); failure.has_value())
+    const auto restore = [&](const loglib::FilterCondition &condition, bool enabled) {
+        if (auto failure = ValidateFilterAgainstColumns(condition, mModel->Table()); failure.has_value())
         {
             dropped.push_back(std::move(*failure));
             return;
         }
-        AppendSimpleLeaf(leaf->condition);
+        AppendSimpleLeaf(condition, enabled);
+    };
+    const auto restoreLeaf = [&](const loglib::FilterExpression &part) {
+        if (const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&part.node); leaf != nullptr)
+        {
+            restore(leaf->condition, true);
+        }
     };
     if (const auto *root = std::get_if<loglib::FilterExpression::And>(&mView.expression.node); root != nullptr)
     {
@@ -884,6 +919,10 @@ std::vector<FilterValidationFailure> LogSession::RestoreFilters()
     else
     {
         restoreLeaf(mView.expression);
+    }
+    for (const loglib::FilterCondition &condition : mView.disabledFilters)
+    {
+        restore(condition, false);
     }
     InstallExpression(AdvancedParts(mView.expression));
     ClearFiltersDirty();
@@ -894,8 +933,14 @@ void LogSession::InstallExpression(std::vector<loglib::FilterExpression> advance
 {
     loglib::FilterExpression::And root;
     root.children.reserve(mSimpleLeafOrder.size() + advanced.size());
+    mView.disabledFilters.clear();
     for (const std::string &id : mSimpleLeafOrder)
     {
+        if (!IsFilterEnabled(id))
+        {
+            mView.disabledFilters.push_back(mSimpleLeaves.at(id));
+            continue;
+        }
         loglib::FilterExpression leaf;
         leaf.node = loglib::FilterExpression::Leaf{mSimpleLeaves.at(id)};
         root.children.push_back(std::move(leaf));

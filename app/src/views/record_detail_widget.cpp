@@ -1,6 +1,7 @@
 #include "views/record_detail_widget.hpp"
 
 #include "models/log_model.hpp"
+#include "support/keyboard_menu.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/line_source.hpp>
@@ -8,6 +9,7 @@
 #include <loglib/core/log_line.hpp>
 #include <loglib/table/log_table.hpp>
 
+#include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QDebug>
@@ -21,8 +23,10 @@
 #include <QLabel>
 #include <QList>
 #include <QMap>
+#include <QMenu>
 #include <QPalette>
 #include <QPlainTextEdit>
+#include <QPoint>
 #include <QPushButton>
 #include <QSet>
 #include <QShortcut>
@@ -49,7 +53,7 @@ constexpr int FIELDS_VALUE_COLUMN = 1;
 /// Render-side cap for the Raw JSON edit. Multi-megabyte log lines
 /// would otherwise lock the UI for hundreds of ms in `fromJson` +
 /// `setPlainText`. The clipboard payload (`rawJson`) is uncapped, so
-/// "Copy raw JSON" still pushes every byte.
+/// "Copy Raw JSON" still pushes every byte.
 constexpr qsizetype RAW_FORMAT_INPUT_CAP_BYTES = 256 * 1024;
 /// Debounce window (~one 60 Hz frame) for the post-resize row-height
 /// reflow. Long enough to coalesce a fast drag's resize burst, short
@@ -71,13 +75,14 @@ QString FormatRawLineForDisplay(const std::string &raw)
     if (rawSize > RAW_FORMAT_INPUT_CAP_BYTES)
     {
         // Skip the parse+indent for over-cap inputs and render a UTF-8
-        // preview with a footer pointing at "Copy raw JSON". The
+        // preview with a footer pointing at "Copy Raw JSON". The
         // truncation may split a UTF-8 sequence; `fromUtf8` substitutes
         // U+FFFD, which is fine for a human-readable preview.
         QString truncated = QString::fromUtf8(raw.data(), RAW_FORMAT_INPUT_CAP_BYTES);
         truncated += QStringLiteral("\n\n");
-        truncated += RecordDetailWidget::tr("... (%1 bytes truncated; use Copy raw JSON to retrieve the full content)")
-                         .arg(static_cast<qulonglong>(rawSize - RAW_FORMAT_INPUT_CAP_BYTES));
+        truncated +=
+            RecordDetailWidget::tr("\u2026 (%1 bytes truncated; use Copy Raw JSON to retrieve the full content)")
+                .arg(static_cast<qulonglong>(rawSize - RAW_FORMAT_INPUT_CAP_BYTES));
         return truncated;
     }
     const QByteArray bytes = QByteArray::fromRawData(raw.data(), rawSize);
@@ -378,11 +383,11 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
 
     auto *buttonRow = new QHBoxLayout();
     buttonRow->setSpacing(SECTION_SPACING);
-    mCopyJsonButton = new QPushButton(tr("Copy raw JSON"), this);
+    mCopyJsonButton = new QPushButton(tr("Copy Raw JSON"), this);
     mCopyJsonButton->setObjectName(QStringLiteral("copyJsonButton"));
-    mCopyKvButton = new QPushButton(tr("Copy as key/value"), this);
+    mCopyKvButton = new QPushButton(tr("Copy as Key/Value"), this);
     mCopyKvButton->setObjectName(QStringLiteral("copyKeyValueButton"));
-    mOpenInNewWindowButton = new QPushButton(tr("Open in new window"), this);
+    mOpenInNewWindowButton = new QPushButton(tr("Open in New Window"), this);
     mOpenInNewWindowButton->setObjectName(QStringLiteral("openInNewWindowButton"));
     buttonRow->addWidget(mCopyJsonButton);
     buttonRow->addWidget(mCopyKvButton);
@@ -400,6 +405,10 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
     copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(copyShortcut, &QShortcut::activated, this, &RecordDetailWidget::CopyFieldsSelectionToClipboard);
 
+    mFieldsTable->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mFieldsTable, &QWidget::customContextMenuRequested, this, &RecordDetailWidget::ShowFieldMenu);
+    logapp::OpenMenuWithKeys(mFieldsTable);
+
     // Debounced row-height reflow on width changes (see member docstring).
     mResizeReflowTimer = new QTimer(this);
     mResizeReflowTimer->setSingleShot(true);
@@ -412,6 +421,25 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
     });
 
     PopulateUi();
+}
+
+void RecordDetailWidget::ShowFieldMenu(const QPoint &position)
+{
+    const int field = mFieldsTable->rowAt(position.y());
+    if (field < 0 || field >= mContent.fields.size())
+    {
+        return;
+    }
+    const auto &[name, value] = mContent.fields[field];
+    const QString line = QStringLiteral("%1: %2").arg(EscapeForKeyValueCopy(name), EscapeForKeyValueCopy(value));
+    auto *const menu = new QMenu(mFieldsTable);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    QAction *const copyValue =
+        menu->addAction(tr("Copy Value"), this, [value] { QApplication::clipboard()->setText(value); });
+    copyValue->setEnabled(!value.isEmpty());
+    menu->addAction(tr("Copy Name and Value"), this, [line] { QApplication::clipboard()->setText(line); });
+    emit fieldMenuOpening(menu, field);
+    menu->popup(mFieldsTable->viewport()->mapToGlobal(position));
 }
 
 void RecordDetailWidget::SetContent(const RecordDetailContent &content)

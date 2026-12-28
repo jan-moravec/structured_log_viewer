@@ -141,7 +141,7 @@ SessionOpener::Outcome SessionOpener::Open(const QStringList &files, Mode mode)
             mWindow,
             UserPrompts::Severity::Warning,
             tr("Multiple Configurations Selected"),
-            tr("Found %n configuration file(s) in the input. Drop or open exactly one configuration "
+            tr("Found %n configuration files in the input. Drop or open exactly one configuration "
                "file alongside your log files.\n\nConfigurations:\n%1",
                nullptr,
                static_cast<int>(input.configurations.size()))
@@ -253,7 +253,7 @@ void SessionOpener::OpenFromOutside(const QStringList &files)
     switch (Open(files))
     {
     case Outcome::AppliedConfiguration:
-        message = tr("Loaded '%1' as a configuration. Open log files (File -> Open...) to populate the view.");
+        message = tr("Loaded '%1' as a configuration. Open log files (File \u25B8 Open\u2026) to populate the view.");
         break;
     case Outcome::AppliedConfigurationToLogs:
         message = tr("Loaded '%1' as a configuration; streaming queued log files into it.");
@@ -300,7 +300,7 @@ void SessionOpener::ChooseFileToFollow()
     const QString file = mServices.prompts.ChooseFileToOpen(
         mWindow,
         {
-            .title = tr("Open Log Stream..."),
+            .title = tr("Open Log Stream"),
             .folder = remembered::OpenFolder(),
             .filter = tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt);;All Files (*.*)"),
         }
@@ -518,7 +518,7 @@ void SessionOpener::ChangeAddress()
             {
                 .severity = UserPrompts::Severity::Warning,
                 .title = tr("Change Address"),
-                .text = tr("Changing the address removes the %n line(s) of this tab.", nullptr, rows),
+                .text = tr("Changing the address removes the %n lines of this tab.", nullptr, rows),
                 .explanation =
                     tr("The filters, the sorting and the highlight rules stay. To keep the lines, cancel "
                        "and export the session as a bundle first."),

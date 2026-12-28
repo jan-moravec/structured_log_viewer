@@ -99,6 +99,12 @@ public:
     /** @brief Returns the font of all log text. See log_font.hpp for where it comes from. */
     [[nodiscard]] const QFont &LogFont() const noexcept;
 
+    /** @brief Returns the font of the log tables, which is the log font at the size that the user zoomed to. */
+    [[nodiscard]] const QFont &TableFont() const noexcept;
+
+    /** @brief Returns how much larger than usual the log tables are. 1 is the usual size. */
+    [[nodiscard]] qreal TableZoom() const noexcept;
+
     /**
      * @brief Takes over the font of the program after the desktop has changed it.
      *
@@ -235,6 +241,9 @@ signals:
     /** @brief The font of the log text is another one now. */
     void logFontChanged();
 
+    /** @brief The font of the log tables is another one now, or has another size. */
+    void tableFontChanged();
+
 private:
     /// Take over the theme preference and apply it.
     void SetActiveSelection(const QString &nameOrAuto);
@@ -254,6 +263,9 @@ private:
 
     /** @brief Works out the font of the log text again, and tells if it is another one. */
     void UpdateLogFont();
+
+    /** @brief Works out the font of the log tables again, and tells if it is another one. */
+    void UpdateTableFont();
 
     /// Per-name index. User-dir entries shadow built-ins.
     struct IndexEntry
@@ -356,6 +368,8 @@ private:
 
     /** @brief The font of the log text. */
     QFont mLogFont;
+    QFont mTableFont;
+    qreal mTableZoom = 1.0;
 
     /// The Auto picker reads the scheme from here -- never from
     /// `qApp->palette()` -- so a palette we pushed can't mislead the

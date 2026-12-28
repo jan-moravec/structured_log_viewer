@@ -69,7 +69,9 @@ QString NoVisibleColumnNote(const std::vector<loglib::Column> &columns)
     }
     if (std::ranges::none_of(columns, &loglib::Column::visible))
     {
-        return QCoreApplication::translate("ColumnLabels", "(every column is hidden – use View menu to show one)");
+        return QCoreApplication::translate(
+            "ColumnLabels", "(every column is hidden, use View \u25B8 Manage Columns\u2026)"
+        );
     }
     return {};
 }

@@ -51,6 +51,12 @@ struct SessionView
      */
     FilterExpression expression;
 
+    /**
+     * @brief Filters that the user switched off but wants to keep. They select nothing and are not part of the
+     * expression.
+     */
+    std::vector<FilterCondition> disabledFilters;
+
     /** @brief The sort. By default there is none. */
     Sort sort;
 

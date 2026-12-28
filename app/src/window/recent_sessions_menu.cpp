@@ -102,7 +102,7 @@ QIcon Icon(RecentSessionEntry::Kind kind, const QWidget *menu)
     switch (kind)
     {
     case RecentSessionEntry::Kind::FollowedFile:
-        return icon_loader::MakeThemedIcon(QStringLiteral(":/icons/square-play.svg"), menu);
+        return icon_loader::MakeThemedIcon(QStringLiteral(":/icons/scroll-text.svg"), menu);
     case RecentSessionEntry::Kind::NetworkStream:
         return icon_loader::MakeThemedIcon(QStringLiteral(":/icons/radio-tower.svg"), menu);
     case RecentSessionEntry::Kind::Files:

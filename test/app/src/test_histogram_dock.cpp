@@ -32,9 +32,12 @@
 #include <QAbstractProxyModel>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QContextMenuEvent>
 #include <QKeyEvent>
+#include <QMenu>
 #include <QModelIndex>
 #include <QMouseEvent>
+#include <QPoint>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QString>
@@ -625,7 +628,7 @@ private slots:
 
     /// Regression: after `SetBucketSize` pinned the rung,
     /// `ApplyAutoBucketSize` was silently vetoed and the widget's
-    /// "Reset zoom (auto)" entry became inert. `ResetBucketSizeToAuto`
+    /// "Reset Zoom" entry became inert. `ResetBucketSizeToAuto`
     /// must drop the pin and re-pick a rung.
     static void TestResetBucketSizeToAutoDropsManualPin()
     {
@@ -709,6 +712,51 @@ private slots:
         QApplication::sendEvent(&widget, &barPress);
         QApplication::sendEvent(&widget, &barRelease);
         QCOMPARE(clickSpy.count(), 1);
+    }
+
+    static void TestTheMenuActsOnTheBarUnderThePointer()
+    {
+        LogModel model;
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        const HistogramFixture fixture(30, /*stepSeconds=*/1);
+        StreamJsonInto(model, fixture);
+        WaitForBucketsChanged(hm);
+        widget.resize(400, 100);
+
+        const QSignalSpy ranges(&widget, &HistogramWidget::timeRangeSelected);
+        const auto open = [&widget](QContextMenuEvent::Reason reason, const QPoint &position) {
+            QContextMenuEvent request(reason, position, widget.mapToGlobal(position));
+            QApplication::sendEvent(&widget, &request);
+            return qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        };
+        const QPoint bar(widget.width() / 2, widget.height() / 2);
+        const QPoint details(bar.x(), widget.height() - 4);
+
+        // There is no bar in the strip below the bars, and the keyboard points at none.
+        for (const auto &[reason, position] :
+             {std::pair(QContextMenuEvent::Mouse, details), std::pair(QContextMenuEvent::Keyboard, bar)})
+        {
+            QMenu *const menu = open(reason, position);
+            QVERIFY(menu != nullptr);
+            QVERIFY(!menu->actions().front()->isEnabled());
+            menu->close();
+        }
+
+        QMenu *const menu = open(QContextMenuEvent::Mouse, bar);
+        QVERIFY(menu != nullptr);
+        menu->actions().front()->trigger();
+        QCOMPARE(ranges.count(), 1);
+        // One bar is one second, without its last microsecond.
+        QCOMPARE(ranges.front().at(1).toLongLong() - ranges.front().at(0).toLongLong(), 999'999);
+
+        const auto *const sizes = menu->findChild<QMenu *>();
+        QVERIFY(sizes->actions().at(0)->isChecked());
+        sizes->actions().at(2)->trigger();
+        QCOMPARE(hm.Index().BucketSize(), loglib::HistogramBucketSize::OneMinute);
+        menu->actions().back()->trigger();
+        QCOMPARE(hm.Index().BucketSize(), loglib::HistogramBucketSize::OneSecond);
+        menu->close();
     }
 
     /// End-to-end: `AddTimeRangeFilterFromHistogram` installs a

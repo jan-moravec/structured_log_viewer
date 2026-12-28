@@ -4,37 +4,31 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
+#include "theme/anchor_colors.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "window/filter_controller.hpp"
 
-#include <loglib/config/anchor_entry.hpp>
-
 #include <QAbstractSpinBox>
 #include <QAction>
 #include <QApplication>
-#include <QBrush>
 #include <QComboBox>
 #include <QEvent>
-#include <QIcon>
 #include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLineEdit>
+#include <QList>
 #include <QMenu>
-#include <QPainter>
-#include <QPen>
-#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPoint>
-#include <QRectF>
 #include <QStyle>
 #include <QTextEdit>
 #include <QWidget>
 
-#include <cstddef>
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -52,22 +46,6 @@ bool UsesFunctionKeys(const QWidget *widget)
            qobject_cast<const QComboBox *>(widget) != nullptr;
 }
 
-/** Draws a square in one of the anchor colors. */
-QIcon ColorIcon(const ThemeControl &theme, std::uint8_t color, int size)
-{
-    constexpr qreal BORDER = 0.5;
-    constexpr qreal CORNER_RADIUS = 3.0;
-    QPixmap pixmap(size, size);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setBrush(theme.AnchorBrushFor(color, Qt::BackgroundRole));
-    painter.setPen(QPen(theme.AnchorBrushFor(color, Qt::ForegroundRole).color(), 1));
-    painter.drawRoundedRect(QRectF(BORDER, BORDER, size - 1, size - 1), CORNER_RADIUS, CORNER_RADIUS);
-    painter.end();
-    return {pixmap};
-}
-
 } // namespace
 
 RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeControl *theme, QWidget *window)
@@ -76,46 +54,53 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
       mDock(dock),
       mTheme(theme),
       mWindow(window),
-      mClearAll(new QAction(tr("Clear &All Anchors"), this)),
-      mUndoRemoval(new QAction(tr("&Undo Remove Anchors"), this))
+      mColorMenu(new QMenu(tr("Set &Color"), window)),
+      mClearAll(new QAction(tr("C&lear All Anchors"), this)),
+      mUndoRemoval(new QAction(tr("&Undo Clear Anchors"), this))
 {
     window->installEventFilter(this);
 
-    for (int color = 0; std::cmp_less(color, loglib::ANCHOR_PALETTE_SIZE); ++color)
+    mColorMenu->setObjectName(QStringLiteral("menuAnchorColor"));
+    const QList<QAction *> colors = logapp::AppendAnchorColors(mColorMenu, theme, std::nullopt);
+    for (int color = 0; color < colors.size(); ++color)
     {
-        const QKeySequence shortcut(Qt::CTRL | static_cast<Qt::Key>(Qt::Key_1 + color));
-        connect(
-            AddAction(tr("Anchor selection in colour %1").arg(color + 1), shortcut),
-            &QAction::triggered,
-            this,
-            [this, color] {
-                if (!mView.isNull())
-                {
-                    mView->TableView()->AnchorSelection(color);
-                }
+        QAction *const entry = colors[color];
+        entry->setObjectName(QStringLiteral("actionAnchorColor%1").arg(color + 1));
+        entry->setToolTip(tr("Anchor the selected rows in color %1.").arg(color + 1));
+        entry->setShortcut(QKeySequence(Qt::CTRL | static_cast<Qt::Key>(Qt::Key_1 + color)));
+        window->addAction(entry);
+        connect(entry, &QAction::triggered, this, [this, color] {
+            if (!mView.isNull())
+            {
+                mView->TableView()->AnchorSelection(color);
             }
-        );
+        });
     }
-    connect(
-        AddAction(tr("Remove anchor from selection"), QKeySequence(Qt::CTRL | Qt::Key_0)),
-        &QAction::triggered,
-        this,
-        &RowActions::RemoveFromSelection
-    );
+
+    mEditNote = AddAction(tr("Edit &Note\u2026"), QKeySequence(Qt::Key_F4));
+    mEditNote->setObjectName(QStringLiteral("actionEditRowAnchorNote"));
+    mEditNote->setToolTip(tr("Edit the note of the current anchor."));
+    connect(mEditNote, &QAction::triggered, this, &RowActions::EditCurrentNote);
+
+    mRemove = AddAction(tr("&Remove"), QKeySequence(Qt::CTRL | Qt::Key_0));
+    mRemove->setObjectName(QStringLiteral("actionRemoveAnchor"));
+    mRemove->setToolTip(tr("Remove the anchors of the selected rows."));
+    connect(mRemove, &QAction::triggered, this, &RowActions::RemoveFromSelection);
+
     const auto addJump = [this](const QString &text, const QKeySequence &shortcut, bool forward) {
-        connect(AddAction(text, shortcut), &QAction::triggered, this, [this, forward] {
+        QAction *const jump = AddAction(text, shortcut);
+        connect(jump, &QAction::triggered, this, [this, forward] {
             if (!mView.isNull())
             {
                 mView->JumpToAnchor(forward);
             }
         });
+        return jump;
     };
-    addJump(tr("Jump to next anchor"), QKeySequence(Qt::Key_F8), true);
-    addJump(tr("Jump to previous anchor"), QKeySequence(Qt::SHIFT | Qt::Key_F8), false);
-
-    QAction *const editNote = AddAction(tr("Edit anchor note on current row"), QKeySequence(Qt::Key_F4));
-    editNote->setObjectName(QStringLiteral("actionEditRowAnchorNote"));
-    connect(editNote, &QAction::triggered, this, &RowActions::EditCurrentNote);
+    mNext = addJump(tr("Ne&xt Anchor"), QKeySequence(Qt::Key_F8), true);
+    mNext->setObjectName(QStringLiteral("actionNextAnchor"));
+    mPrevious = addJump(tr("&Previous Anchor"), QKeySequence(Qt::SHIFT | Qt::Key_F8), false);
+    mPrevious->setObjectName(QStringLiteral("actionPreviousAnchor"));
 
     mClearAll->setObjectName(QStringLiteral("actionClearAllAnchors"));
     mClearAll->setToolTip(tr("Remove every anchor of this tab, with its note."));
@@ -131,11 +116,58 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
     RefreshActions();
 }
 
-void RowActions::FillEditMenu(QMenu *menu) const
+void RowActions::FillAnchorsMenu(QMenu *menu)
 {
+    menu->addMenu(mColorMenu);
+    menu->addAction(mEditNote);
+    menu->addAction(mRemove);
     menu->addSeparator();
-    menu->addAction(mUndoRemoval);
+    menu->addAction(mNext);
+    menu->addAction(mPrevious);
+    menu->addSeparator();
     menu->addAction(mClearAll);
+    menu->addAction(mUndoRemoval);
+    connect(menu, &QMenu::aboutToShow, this, &RowActions::ShowStateOfSelection);
+    // A shortcut says in the status bar why it cannot do anything, so the entries are only off while the menu is open.
+    connect(menu, &QMenu::aboutToHide, this, [this] {
+        for (QAction *const entry : {mColorMenu->menuAction(), mEditNote, mRemove, mNext, mPrevious})
+        {
+            entry->setEnabled(true);
+        }
+    });
+}
+
+void RowActions::ShowStateOfSelection()
+{
+    const bool hasTab = !mSession.isNull() && !mView.isNull();
+    const AnchorManager *const anchors = hasTab ? mSession->Anchors() : nullptr;
+    const bool hasAnchors = hasTab && !anchors->Empty();
+    std::optional<std::uint8_t> current;
+    bool canRemove = false;
+    if (hasAnchors)
+    {
+        if (const int row = mView->SourceRowOf(mView->TableView()->currentIndex()); row >= 0)
+        {
+            current = mSession->Model()->Anchors().ColorOf(row);
+        }
+        canRemove = std::ranges::any_of(mView->TableView()->AnchorKeysForSelection(), [anchors](const auto &key) {
+            return anchors->ColorFor(key).has_value();
+        });
+    }
+    mColorMenu->menuAction()->setEnabled(hasTab && mView->TableView()->selectionModel()->hasSelection());
+    mEditNote->setEnabled(current.has_value() || mDock->isAncestorOf(QApplication::focusWidget()));
+    mRemove->setEnabled(canRemove);
+    mNext->setEnabled(hasAnchors);
+    mPrevious->setEnabled(hasAnchors);
+
+    const QList<QAction *> colors = mColorMenu->actions();
+    const int iconSize = mColorMenu->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, mColorMenu);
+    for (qsizetype color = 0; color < colors.size(); ++color)
+    {
+        const auto slot = static_cast<std::uint8_t>(color);
+        colors[color]->setIcon(logapp::AnchorColorIcon(mTheme, slot, iconSize));
+        colors[color]->setChecked(current == slot);
+    }
 }
 
 void RowActions::UndoRemoval()
@@ -211,69 +243,75 @@ void RowActions::ShowRowMenu(const QPoint &position)
         return;
     }
     const LogTableView *const table = mView->TableView();
-    const QModelIndex row = table->indexAt(position);
-    const int sourceRow = mView->SourceRowOf(row);
+    const QModelIndex cell = table->indexAt(position);
+    const int sourceRow = mView->SourceRowOf(cell);
     if (sourceRow < 0)
     {
         return;
     }
     // The menu acts on the selection, so the row under the pointer has to be part of it.
-    if (QItemSelectionModel *const selection = table->selectionModel(); !selection->isRowSelected(row.row()))
+    if (QItemSelectionModel *const selection = table->selectionModel(); !selection->isRowSelected(cell.row()))
     {
-        selection->select(row, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-        selection->setCurrentIndex(row, QItemSelectionModel::NoUpdate);
+        selection->select(cell, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     }
-    if (QMenu *const menu = CreateRowMenu(sourceRow); menu != nullptr)
+    // Copy Cell takes the current cell.
+    table->selectionModel()->setCurrentIndex(cell, QItemSelectionModel::NoUpdate);
+    if (QMenu *const menu = CreateRowMenu(sourceRow, cell.column()); menu != nullptr)
     {
         menu->setAttribute(Qt::WA_DeleteOnClose);
         menu->popup(table->viewport()->mapToGlobal(position));
     }
 }
 
-QMenu *RowActions::CreateRowMenu(int sourceRow)
+void RowActions::PutFirstInRowMenu(const QList<QAction *> &actions)
+{
+    mFirstInRowMenu = actions;
+}
+
+QMenu *RowActions::CreateRowMenu(int sourceRow, int column)
 {
     if (mSession.isNull() || mView.isNull() || sourceRow < 0 || sourceRow >= mSession->Model()->rowCount())
     {
         return nullptr;
     }
     auto *const menu = new QMenu(mView->TableView());
-    AppendAnchorEntries(menu, sourceRow);
+    menu->addActions(mFirstInRowMenu);
+    menu->addAction(tr("Show Record Details"), this, [this, view = mView] {
+        if (!view.isNull())
+        {
+            emit detailsRequested(view->TableView()->currentIndex());
+        }
+    });
+    mFilters->AppendValueEntries(menu, sourceRow, column);
     mFilters->AppendTimeEntries(menu, sourceRow);
+    menu->addSeparator();
+    AppendAnchorEntries(menu, sourceRow);
     return menu;
 }
 
 void RowActions::AppendAnchorEntries(QMenu *menu, int sourceRow)
 {
-    if (mTheme == nullptr)
-    {
-        return;
-    }
     QMenu *const anchorMenu = menu->addMenu(tr("Anchor"));
     LogTableView *const table = mView->TableView();
     const std::optional<AnchorManager::Key> key = mSession->Model()->Anchors().KeyOf(sourceRow);
     const auto current = key.has_value() ? mSession->Anchors()->ColorFor(*key) : std::nullopt;
 
     // The shortcuts are not shown here, because Qt would then find two actions with the same shortcut.
-    const int iconSize = mWindow->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, mWindow);
-    for (std::size_t color = 0; color < loglib::ANCHOR_PALETTE_SIZE; ++color)
+    const QList<QAction *> colors = logapp::AppendAnchorColors(anchorMenu, mTheme, current);
+    for (int color = 0; color < colors.size(); ++color)
     {
-        const auto slot = static_cast<std::uint8_t>(color);
-        QAction *const entry =
-            anchorMenu->addAction(ColorIcon(*mTheme, slot, iconSize), tr("Colour %1").arg(color + 1));
-        entry->setCheckable(true);
-        entry->setChecked(current == slot);
-        connect(entry, &QAction::triggered, table, [table, color] { table->AnchorSelection(static_cast<int>(color)); });
+        connect(colors[color], &QAction::triggered, table, [table, color] { table->AnchorSelection(color); });
     }
 
     anchorMenu->addSeparator();
-    QAction *const editNote = anchorMenu->addAction(tr("Edit note…"));
+    QAction *const editNote = anchorMenu->addAction(tr("Edit Note\u2026"));
     editNote->setEnabled(current.has_value());
     if (key.has_value())
     {
         // The key stays with the row. The position changes when a live tail drops old rows while the menu is open.
         connect(editNote, &QAction::triggered, this, [this, anchor = *key] { EditNote(anchor); });
     }
-    QAction *const remove = anchorMenu->addAction(tr("Remove anchor"));
+    QAction *const remove = anchorMenu->addAction(tr("Remove"));
     remove->setEnabled(current.has_value());
     connect(remove, &QAction::triggered, this, &RowActions::RemoveFromSelection);
 }
@@ -321,7 +359,7 @@ void RowActions::EditNote(const AnchorManager::Key &key)
     }
 
     QInputDialog dialog(mWindow);
-    dialog.setWindowTitle(tr("Anchor note"));
+    dialog.setWindowTitle(tr("Anchor Note"));
     dialog.setLabelText(tr("Note for this anchor:"));
     dialog.setInputMode(QInputDialog::TextInput);
     dialog.setTextValue(QString::fromStdString(anchors->NoteFor(key).value_or(std::string())));

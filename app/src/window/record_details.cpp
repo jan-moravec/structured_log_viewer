@@ -8,6 +8,7 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
+#include "window/filter_controller.hpp"
 
 #include <QAbstractItemView>
 #include <QItemSelectionModel>
@@ -26,9 +27,16 @@ template <class View> void FollowLogFont(View *view, const ThemeControl *theme)
 
 } // namespace
 
-RecordDetails::RecordDetails(RecordDetailDock *dock, ThemeControl *theme, QWidget *window)
+RecordDetails::RecordDetails(RecordDetailDock *dock, FilterController *filters, ThemeControl *theme, QWidget *window)
     : QObject(window), mDock(dock), mTheme(theme), mWindow(window)
 {
+    // A window of its own shows a copy, whose row may be gone, so only the dock can filter.
+    connect(dock->Widget(), &RecordDetailWidget::fieldMenuOpening, this, [this, filters](QMenu *menu, int field) {
+        if (!mSession.isNull())
+        {
+            filters->AppendValueEntries(menu, mDock->CurrentSourceRow(), field);
+        }
+    });
     connect(dock, &RecordDetailDock::openInNewWindowRequested, this, &RecordDetails::OpenWindow);
     if (theme != nullptr)
     {

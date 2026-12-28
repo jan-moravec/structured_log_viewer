@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QPointer>
 
+class FilterController;
 class LogSession;
 class LogSessionView;
 class QModelIndex;
@@ -24,8 +25,12 @@ class RecordDetails : public QObject
     Q_OBJECT
 
 public:
-    /** @brief Creates the object for a dock. The windows it opens become children of window. */
-    RecordDetails(RecordDetailDock *dock, ThemeControl *theme, QWidget *window);
+    /**
+     * @brief Creates the object for a dock. The windows it opens become children of window.
+     *
+     * The filters add the entries for the value of a field to the menu of the dock.
+     */
+    RecordDetails(RecordDetailDock *dock, FilterController *filters, ThemeControl *theme, QWidget *window);
 
     /** @brief Follows the selected row of a tab until the next call. */
     void Bind(LogSession *session, LogSessionView *view);

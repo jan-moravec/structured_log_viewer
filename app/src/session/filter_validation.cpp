@@ -3,52 +3,67 @@
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/table/log_table.hpp>
 
+#include <QCoreApplication>
+
 #include <cstddef>
 #include <ranges>
 #include <utility>
 #include <variant>
 #include <vector>
 
+namespace
+{
+
+QString Text(const char *text)
+{
+    return QCoreApplication::translate("FilterValidation", text);
+}
+
+} // namespace
+
 QString FilterValidationReasonString(FilterValidationReason reason)
 {
     switch (reason)
     {
     case FilterValidationReason::OutOfRangeRow:
-        return QStringLiteral("column keys did not resolve to any column");
+        return Text("column keys did not resolve to any column");
     case FilterValidationReason::EmptyEnumSelection:
-        return QStringLiteral("enumeration selection was empty (would hide every row)");
+        return Text("enumeration selection was empty (would hide every row)");
     case FilterValidationReason::TypeMismatch:
-        return QStringLiteral("filter type does not match column type");
+        return Text("filter type does not match column type");
     case FilterValidationReason::MissingTimeRange:
-        return QStringLiteral("time range is missing");
+        return Text("time range is missing");
     case FilterValidationReason::MissingNumericRange:
-        return QStringLiteral("numeric range is missing");
+        return Text("numeric range is missing");
     case FilterValidationReason::MissingBooleanSelection:
-        return QStringLiteral("no boolean side selected");
+        return Text("no boolean side selected");
     }
-    return QStringLiteral("unknown");
+    return Text("unknown");
 }
 
 QString DescribeDroppedFilters(const std::vector<FilterValidationFailure> &dropped)
 {
     constexpr std::size_t MAX_SHOWN = 20;
-    QString message =
-        QStringLiteral("%1 saved filter(s) were dropped because they no longer fit the column layout:\n\n")
-            .arg(dropped.size());
+    QString message = QCoreApplication::translate(
+        "FilterValidation",
+        "%n saved filters were dropped because they no longer fit the column layout:\n\n",
+        nullptr,
+        static_cast<int>(dropped.size())
+    );
     for (const FilterValidationFailure &failure : dropped | std::views::take(MAX_SHOWN))
     {
         // The header of a column can be empty, so it does not tell whether there is a column.
         const QString header = failure.reason == FilterValidationReason::OutOfRangeRow
-                                   ? QStringLiteral("(out-of-range column)")
+                                   ? Text("(out-of-range column)")
                                    : QString::fromStdString(failure.columnHeader);
-        message += QStringLiteral("- column '%1' (row %2): %3\n")
+        message += Text("- column '%1' (row %2): %3\n")
                        .arg(header)
                        .arg(failure.row)
                        .arg(FilterValidationReasonString(failure.reason));
     }
     if (dropped.size() > MAX_SHOWN)
     {
-        message += QStringLiteral("... and %1 more.").arg(dropped.size() - MAX_SHOWN);
+        message += Text("\u2026 and %1 more.").arg(dropped.size() - MAX_SHOWN);
     }
     return message;
 }

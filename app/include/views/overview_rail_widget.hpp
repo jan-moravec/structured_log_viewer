@@ -15,6 +15,7 @@
 class OverviewRailModel;
 class ThemeControl;
 class QAbstractItemView;
+class QContextMenuEvent;
 class QMouseEvent;
 class QPaintEvent;
 class QHideEvent;
@@ -100,7 +101,11 @@ signals:
     /// `false` during a drag scrub (leave the selection alone).
     void proxyRowClicked(int proxyRow, bool replaceSelection);
 
+    /** @brief The user does not want to see the rail any more. */
+    void hideRequested();
+
 protected:
+    void contextMenuEvent(QContextMenuEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;

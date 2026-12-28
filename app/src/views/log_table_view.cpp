@@ -276,7 +276,7 @@ void LogTableView::SetFindMatcher(const FindMatcher &matcher)
     viewport()->update();
 }
 
-void LogTableView::SetCellFont(const QFont &cellFont, bool followsTail)
+void LogTableView::SetCellFont(const QFont &cellFont, bool followsTail, qreal zoom)
 {
     if (mCellFont == cellFont)
     {
@@ -290,6 +290,7 @@ void LogTableView::SetCellFont(const QFont &cellFont, bool followsTail)
 
     mColumnWidths.Scale(LetterWidth(mCellFont.value_or(font())), LetterWidth(cellFont));
     mCellFont = cellFont;
+    mZoom = zoom;
     UpdateRowHeight();
     updateGeometries();
 
@@ -310,6 +311,23 @@ void LogTableView::SetCellFont(const QFont &cellFont, bool followsTail)
     viewport()->update();
 }
 
+QModelIndex LogTableView::FirstShownCell(int row) const
+{
+    if (model() == nullptr)
+    {
+        return {};
+    }
+    const QHeaderView *const header = horizontalHeader();
+    for (int position = 0; position < header->count(); ++position)
+    {
+        if (const int column = header->logicalIndex(position); !header->isSectionHidden(column))
+        {
+            return model()->index(row, column);
+        }
+    }
+    return model()->index(row, 0);
+}
+
 void LogTableView::UpdateRowHeight()
 {
     if (!mCellFont.has_value())
@@ -320,7 +338,7 @@ void LogTableView::UpdateRowHeight()
     const int usual = style()->pixelMetric(QStyle::PM_HeaderDefaultSectionSizeVertical, nullptr, rows);
     const int needed = QFontMetrics(*mCellFont).height() + ROW_PADDING_PX;
     // From now on Qt keeps this height, even if the style changes. So changeEvent calls this again.
-    rows->setDefaultSectionSize(std::max(usual, needed));
+    rows->setDefaultSectionSize(std::max(qRound(usual * mZoom), needed));
 }
 
 void LogTableView::initViewItemOption(QStyleOptionViewItem *option) const

@@ -26,7 +26,6 @@
         <file>icons/arrow-down-to-line.svg</file>
         <file>icons/arrow-down-up.svg</file>
         <file>icons/bar-chart-3.svg</file>
-        <file>icons/bar-chart-horizontal.svg</file>
         <file>icons/bookmark.svg</file>
         <file>icons/circle-x.svg</file>
         <file>icons/copy.svg</file>
@@ -36,13 +35,15 @@
         <file>icons/funnel.svg</file>
         <file>icons/funnel-plus.svg</file>
         <file>icons/funnel-x.svg</file>
+        <file>icons/minimap.svg</file>
         <file>icons/panel-right-open.svg</file>
         <file>icons/pause.svg</file>
+        <file>icons/play.svg</file>
         <file>icons/radio-tower.svg</file>
+        <file>icons/scroll-text.svg</file>
         <file>icons/search.svg</file>
         <file>icons/settings-2.svg</file>
-        <file>icons/square-play.svg</file>
-        <file>icons/square.svg</file>
+        <file>icons/square-filled.svg</file>
         <!-- Per-level glyphs for `Theme::levelColumnOverride` (icon-mode
              rendering of the level column). Same tinting story as the
              toolbar icons above. `gauge` is the column-header icon

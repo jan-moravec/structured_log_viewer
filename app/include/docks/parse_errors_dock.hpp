@@ -13,6 +13,8 @@
 
 class QCloseEvent;
 class QListWidget;
+class QListWidgetItem;
+class QPoint;
 class QPushButton;
 class QLabel;
 class LogSession;
@@ -152,6 +154,11 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    void ShowMenu(const QPoint &position);
+
+    /** @brief Asks to show the line that an error is about. Does nothing if it is about no line. */
+    void GoToLineOf(const QListWidgetItem *item);
+
     /** @brief Refreshes the summary and emits current counts. */
     void RefreshSummary();
 
