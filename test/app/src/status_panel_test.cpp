@@ -106,6 +106,32 @@ private slots:
         QVERIFY(Button("clearFiltersStatusButton")->isHidden());
     }
 
+    void TestStreamingShowsTheRowCountOnce()
+    {
+        QVERIFY(mFirst->Follow(
+            R"({"level":"info"})"
+            "\n"
+            R"({"level":"warn"})"
+            "\n"
+        ));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            LabelText("streamingStatusLabel").contains(QStringLiteral("2 lines")), TestTab::TIMEOUT_MS
+        );
+        QVERIFY(LabelText("rowsShownLabel").isEmpty());
+
+        // Only the other label knows about a filter.
+        mFirst->session.SetFilter("f", LevelIs("warn"));
+        QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("1 of 2 shown"), TestTab::TIMEOUT_MS);
+        QVERIFY(!Button("clearFiltersStatusButton")->isHidden());
+        mFirst->session.ClearFilters();
+        QTRY_VERIFY_WITH_TIMEOUT(LabelText("rowsShownLabel").isEmpty(), TestTab::TIMEOUT_MS);
+
+        // The count of the stream goes away with the stream.
+        mFirst->session.StopStreaming();
+        QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("2 lines"), TestTab::TIMEOUT_MS);
+        QVERIFY(LabelText("streamingStatusLabel").isEmpty());
+    }
+
     void TestTheSortNamesItsColumn()
     {
         QVERIFY(mFirst->Open(

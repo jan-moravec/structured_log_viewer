@@ -182,6 +182,8 @@ The permanent status-bar label reflects the current state of the live tail:
 | `Streaming <file> — … — rotated`                            | Briefly appended (~3 s) right after a log rotation is detected.                                                                                                           |
 | `Streaming <file> — … , X dropped while paused`             | At least `X` lines arrived while paused and overflowed the retention cap, so they were FIFO-evicted from the paused buffer. The counter is sticky until the session ends. |
 
+While rows arrive, this label has the only count of lines. A second label appears next to it only if a filter hides rows, for example `360 of 5,000 shown`. After the stream has ended, the second label shows the count.
+
 ### Retention cap
 
 Stream Mode keeps at most `N` lines in memory; older lines are evicted in FIFO order so the resident set stays bounded across long-running tails. The default cap is **10 000 lines**. To change it, open **Settings → Preferences…** → **Streaming** → **Stream retention (lines)** (range 1 000 .. 1 000 000).
