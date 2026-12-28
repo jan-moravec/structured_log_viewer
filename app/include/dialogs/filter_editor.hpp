@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QList>
 #include <QListView>
 #include <QPushButton>
 #include <QSortFilterProxyModel>
@@ -28,6 +29,8 @@
 #include <string>
 #include <vector>
 
+class QDialogButtonBox;
+class QEvent;
 class ThemeControl;
 
 class FilterEditor : public QDialog
@@ -59,6 +62,9 @@ public:
     std::optional<double> GetNumericRangeMax() const;
     bool GetBooleanIncludeTrue() const;
     bool GetBooleanIncludeFalse() const;
+
+protected:
+    void changeEvent(QEvent *event) override;
 
 signals:
     /**
@@ -119,7 +125,16 @@ private:
     QCheckBox *mBoolIncludeFalse;
 
     QPushButton *mOkButton;
-    QPushButton *mCancelButton;
+    QDialogButtonBox *mButtons;
+
+    /** @brief Asks for the values of a column with yes and no. It names the column. */
+    QLabel *mBooleanQuestion;
+
+    /** @brief Says why the pattern cannot be used. Hidden while there is no problem. */
+    QLabel *mProblemLabel;
+
+    /** @brief The labels in front of the fields, which get the same width on all pages. */
+    QList<QLabel *> mFieldLabels;
 
     /** @brief What a filter does with a value, as the pages of the dialog describe it. */
     using Test = decltype(loglib::FilterCondition::test);
@@ -143,6 +158,14 @@ private:
     void SetNumbers(const loglib::NumberCondition &numbers);
 
     void SetupLayout();
+    void AlignFields();
+
+    /** @brief Gives the dialog the height of the page on show. */
+    void FitToPage();
+
+    /** @brief Reports a regular expression that cannot be used, while the user types. */
+    void CheckPattern();
+    void UpdateOkButton();
     /// Push @p begin / @p end into the Time page; `std::nullopt` checks
     /// the matching unbounded checkbox and disables its date/time edits.
     void SetBeginEnd(std::optional<qint64> begin, std::optional<qint64> end);

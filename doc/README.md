@@ -696,10 +696,12 @@ Structured Log Viewer supports two ways to filter rows: a **simple mode** (any n
 ### Adding a Filter
 
 1. Choose **Filters → Add Filter…** (`Ctrl+L`) to open the **Filter Editor** dialog.
-1. Pick the column in the **Column to filter** dropdown.
+1. Pick the column in the **Column** list. If you opened the dialog from a column, that column is selected.
 1. Depending on the column type:
-   - **Text columns** — enter a filter string and pick a match mode: *Exactly*, *Contains*, *Regular Expression*, or *Wildcards*.
-   - **Timestamp columns** — pick a **Begin** and **End** date/time. The dialog constrains the two so Begin ≤ End, and pre-fills them with the range of values present in the table.
+   - **Text columns** — pick how to match and enter the text. The choices are *Contains*, which is the default, *Exactly*, *Wildcards* and *Regular Expression*. The dialog shows what is wrong with an invalid regular expression, and **OK** stays disabled until it is fixed.
+   - **Timestamp columns** — pick a date and time for **From** and **To**. They start with the first and the last time in the table, and **From** cannot be later than **To**. Tick **No start limit** or **No end limit** to leave one side open.
+   - **Number columns** — enter **At least**, **At most** or both. An empty field is no limit.
+   - **Yes/no columns** — tick **true**, **false** or both.
    - **Enumeration columns** — see [Filtering an enumeration column](#filtering-an-enumeration-column).
 1. Click **OK**. The active filter is added as an entry in the **Filters** menu, titled with its value (or range, or comma-separated list of enum values). In a number range, a round bracket marks a bound that does not match itself: `latency > 100` is titled `(100, +inf]`, and `latency >= 100` is titled `[100, +inf]`.
 
@@ -757,7 +759,7 @@ Both paths run in parallel across rows via TBB. On a 1 M-row fixture, a four-lea
 
 ### Filtering an enumeration column
 
-When the **Column to filter** dropdown points at an [enumeration column](#automatic-column-detection), the dialog shows a **Values to include** list instead of a text field:
+When the **Column** list points at an [enumeration column](#automatic-column-detection), the dialog shows a **Values to include** list instead of a text field:
 
 - The list shows every distinct value seen so far, sorted alphabetically.
 - Tick the values to keep — rows whose value is ticked pass the filter.

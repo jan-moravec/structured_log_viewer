@@ -15,6 +15,8 @@
 
 #include <QAction>
 #include <QByteArray>
+#include <QDialogButtonBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
@@ -413,7 +415,7 @@ private slots:
         mFilters->Bind(nullptr);
     }
 
-    void TestEditorRefusesAPatternThatDoesNotCompile()
+    void TestFilterEditorRefusesAnInvalidPattern()
     {
         mFilters->AddFilter(Column("msg"));
         const QPointer<FilterEditor> editor = Editor();
@@ -424,19 +426,42 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::RegularExpression, .pattern = "*[invalid"}
         ));
         auto *const ok = editor->findChild<QPushButton *>(QStringLiteral("okButton"));
-        ok->click();
-        QVERIFY(editor->isVisible());
-        QVERIFY(mTab->session.SimpleLeaves().empty());
-        auto *const field = qobject_cast<QLineEdit *>(editor->focusWidget());
+        const auto *const problem = editor->findChild<QLabel *>(QStringLiteral("filterProblem"));
+        QVERIFY(problem->isVisible());
+        QVERIFY(problem->text().contains(QStringLiteral("Invalid regular expression")));
+        QVERIFY(!ok->isEnabled());
+        auto *const field = editor->findChild<QLineEdit *>(QStringLiteral("filterText"));
         QVERIFY(field != nullptr);
         QVERIFY(!field->styleSheet().isEmpty());
-        QVERIFY(field->toolTip().contains(QStringLiteral("Invalid regular expression")));
+        QTest::keyClick(field, Qt::Key_Return);
+        QVERIFY(editor->isVisible());
+        QVERIFY(mTab->session.SimpleLeaves().empty());
 
         field->setText(QStringLiteral("^t"));
         QVERIFY(field->styleSheet().isEmpty());
-        QVERIFY(field->toolTip().isEmpty());
+        QVERIFY(!problem->isVisible());
         ok->click();
         QCOMPARE(ShownRows(), 2);
+    }
+
+    void TestNewTextFilterStartsWithContains()
+    {
+        mFilters->AddFilter(Column("msg"));
+        const QPointer<FilterEditor> editor = Editor();
+        QVERIFY(!editor.isNull());
+        QCOMPARE(editor->GetMatchType(), static_cast<int>(loglib::TextMatch::Contains));
+        for (const loglib::TextMatch match : {
+                 loglib::TextMatch::Exactly,
+                 loglib::TextMatch::Wildcard,
+                 loglib::TextMatch::RegularExpression,
+                 loglib::TextMatch::Contains,
+             })
+        {
+            const loglib::TextCondition condition{.match = match, .pattern = "t"};
+            editor->Load(FilterOn(*mTab->Model(), Column("msg"), condition));
+            QCOMPARE(editor->GetMatchType(), static_cast<int>(match));
+        }
+        editor->reject();
     }
 
     void TestEditorFiltersByTickedLevels()
