@@ -331,7 +331,7 @@ void LogSessionView::SelectSourceRow(int sourceRow)
         emit rowNotVisible();
         return;
     }
-    const QModelIndex proxyIdx = filterProxy->mapFromSource(midIdx);
+    const QModelIndex proxyIdx = mTableView->FirstShownCell(filterProxy->mapFromSource(midIdx).row());
     if (!proxyIdx.isValid())
     {
         emit rowNotVisible();
@@ -363,7 +363,7 @@ void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
         // scrub stays smooth during insert / filter races.
         return;
     }
-    const QModelIndex proxyIdx = filterProxy->index(proxyRow, 0);
+    const QModelIndex proxyIdx = mTableView->FirstShownCell(proxyRow);
     if (!proxyIdx.isValid())
     {
         return;
@@ -957,7 +957,7 @@ void LogSessionView::JumpToNewestRow()
     // New rows reach the scroll bar's range only in the next layout pass.
     // Without this, `scrollTo` stops at the old maximum, one batch short.
     mTableView->doItemsLayout();
-    mTableView->scrollTo(proxyIndex, position);
+    mTableView->scrollTo(mTableView->FirstShownCell(proxyIndex.row()), position);
 }
 
 void LogSessionView::JumpToAnchor(bool forward)
@@ -1063,7 +1063,7 @@ void LogSessionView::JumpToAnchor(bool forward)
         targetProxyRow = (it != anchoredProxyRows.begin()) ? *(it - 1) : anchoredProxyRows.back();
     }
 
-    const QModelIndex proxyIdx = proxyModel->index(targetProxyRow, 0);
+    const QModelIndex proxyIdx = mTableView->FirstShownCell(targetProxyRow);
     if (!proxyIdx.isValid())
     {
         return;

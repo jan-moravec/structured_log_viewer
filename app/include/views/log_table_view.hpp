@@ -98,6 +98,14 @@ public:
     void SetCellFont(const QFont &cellFont, bool followsTail, qreal zoom = 1.0);
 
     /**
+     * @brief Returns the first cell of a row that the user can see. If all columns are hidden, it is the cell of the
+     * first column. Returns an invalid index if there is no such row.
+     *
+     * Qt does not scroll to a cell in a hidden column, so a jump to a row needs this one.
+     */
+    [[nodiscard]] QModelIndex FirstShownCell(int row) const;
+
+    /**
      * @brief Returns whether the start card is drawn in place of rows.
      */
     [[nodiscard]] bool ShowsStartCard() const;

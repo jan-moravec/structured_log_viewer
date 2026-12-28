@@ -909,9 +909,11 @@ void HistogramWidget::contextMenuEvent(QContextMenuEvent *event)
     auto *const menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
 
-    // With the keyboard there is no bar under the pointer.
-    const std::optional<std::size_t> bar =
-        event->reason() == QContextMenuEvent::Keyboard ? std::nullopt : VisualColumnAtX(event->pos().x());
+    menu->setToolTipsVisible(true);
+
+    // The keyboard points at no bar, and neither does a click beside or below the bars.
+    const bool atBars = event->reason() != QContextMenuEvent::Keyboard && PlotRect().contains(event->pos());
+    const std::optional<std::size_t> bar = atBars ? VisualColumnAtX(event->pos().x()) : std::nullopt;
     const auto [begin, end] =
         bar.has_value() ? BucketRangeForVisualColumn(*bar) : std::pair<std::size_t, std::size_t>();
     QAction *const show =

@@ -311,6 +311,23 @@ void LogTableView::SetCellFont(const QFont &cellFont, bool followsTail, qreal zo
     viewport()->update();
 }
 
+QModelIndex LogTableView::FirstShownCell(int row) const
+{
+    if (model() == nullptr)
+    {
+        return {};
+    }
+    const QHeaderView *const header = horizontalHeader();
+    for (int position = 0; position < header->count(); ++position)
+    {
+        if (const int column = header->logicalIndex(position); !header->isSectionHidden(column))
+        {
+            return model()->index(row, column);
+        }
+    }
+    return model()->index(row, 0);
+}
+
 void LogTableView::UpdateRowHeight()
 {
     if (!mCellFont.has_value())

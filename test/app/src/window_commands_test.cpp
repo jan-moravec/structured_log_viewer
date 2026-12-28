@@ -33,6 +33,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QChar>
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDesktopServices>
@@ -224,6 +225,35 @@ private slots:
                 QVERIFY2(!word.front().isLower() || lowerCase.contains(word), qPrintable(text));
             }
         }
+    }
+
+    /** With two equal keys, the key only moves between the entries instead of choosing one. */
+    void TestNoMenuHasTwoEqualAccessKeys()
+    {
+        QVERIFY(Open(LINES));
+        const auto check = [](const QWidget *menu, const QString &name) {
+            QHash<QChar, QString> users;
+            for (const QAction *const entry : menu->actions())
+            {
+                const QKeySequence keys = QKeySequence::mnemonic(entry->text());
+                if (keys.isEmpty())
+                {
+                    continue;
+                }
+                const QChar key = keys.toString(QKeySequence::PortableText).back();
+                QVERIFY2(!users.contains(key), qPrintable(name + u": " + users.value(key) + u", " + entry->text()));
+                users.insert(key, entry->text());
+            }
+        };
+        check(mWindow->menuBar(), QStringLiteral("menu bar"));
+        for (const QAction *const title : mWindow->menuBar()->actions())
+        {
+            emit title->menu()->aboutToShow();
+            check(title->menu(), title->text());
+            emit title->menu()->aboutToHide();
+        }
+        const std::unique_ptr<QMenu> tab(mWindow->findChild<TabMenus *>()->CreateTabMenu(0));
+        check(tab.get(), QStringLiteral("tab"));
     }
 
     void TestZoomChangesEveryTabAndIsRemembered()
@@ -431,6 +461,46 @@ private slots:
             QVERIFY(Table()->viewport()->rect().intersects(row));
             menu->close();
         }
+    }
+
+    /** A jump to a row and the menu key have to work without the first column. */
+    void TestAHiddenFirstColumnDoesNotHideTheCurrentRow()
+    {
+        QByteArray lines;
+        for (int i = 0; i < 500; ++i)
+        {
+            const QByteArray number = QByteArray::number(i);
+            lines += "{\"a\":\"first " + number + "\",\"b\":\"second " + number + "\"}\n";
+        }
+        QVERIFY(Open(lines));
+        mWindow->resize(900, 600);
+        mWindow->show();
+        QVERIFY(QTest::qWaitForWindowExposed(&*mWindow));
+        const auto entriesOfMenuKey = [this] {
+            QTest::keyClick(Table(), Qt::Key_Menu);
+            QStringList texts;
+            if (QWidget *const menu = QApplication::activePopupWidget(); menu != nullptr)
+            {
+                for (const QAction *const entry : menu->actions())
+                {
+                    texts.append(entry->text());
+                }
+                menu->close();
+            }
+            return texts;
+        };
+
+        // The user hides the column of the current cell.
+        Table()->setCurrentIndex(Table()->model()->index(400, 0));
+        mWindow->activeSessionView()->SetColumnVisible(0, false);
+        Table()->scrollToTop();
+        QVERIFY(entriesOfMenuKey().contains(QStringLiteral("Show Only \"second 400\"")));
+
+        mWindow->activeSessionView()->SelectSourceRow(300);
+        QVERIFY(Table()->viewport()->rect().intersects(Table()->visualRect(Table()->currentIndex())));
+        mWindow->Trigger("actionCopyCell");
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("second 300"));
+        QVERIFY(entriesOfMenuKey().contains(QStringLiteral("Show Only \"second 300\"")));
     }
 
     void TestTheFieldMenuCopiesAndFilters()

@@ -403,6 +403,8 @@ ThemeControl::ThemeControl(
       mSystemColorScheme(std::move(systemColorScheme))
 {
     LoadConfiguration();
+    // The log font may be the same as before, and then nothing has applied the saved zoom yet.
+    UpdateTableFont();
     connect(&mSettings, &AppSettings::themeChanged, this, &ThemeControl::SetActiveSelection);
     connect(&mSettings, &AppSettings::highContrastLevelsChanged, this, &ThemeControl::SetHighContrast);
     connect(&mSettings, &AppSettings::logFontChanged, this, &ThemeControl::UpdateLogFont);

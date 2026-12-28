@@ -12,6 +12,24 @@
 namespace
 {
 
+/** Returns an index, or the first cell of its row that is shown if its own column is hidden. */
+QModelIndex ShownCell(const QAbstractItemView &list, const QModelIndex &index)
+{
+    if (!index.isValid() || !list.visualRect(index).isEmpty())
+    {
+        return index;
+    }
+    // A hidden cell has no rectangle. The menu would open at the top of the list, and so for another row.
+    for (int column = 0; column < index.model()->columnCount(); ++column)
+    {
+        if (const QModelIndex cell = index.siblingAtColumn(column); !list.visualRect(cell).isEmpty())
+        {
+            return cell;
+        }
+    }
+    return index;
+}
+
 /** Belongs to a list and watches its events. */
 class KeyboardMenu : public QObject
 {
@@ -29,7 +47,7 @@ public:
             return QObject::eventFilter(watched, event);
         }
         // Some platforms send both the key and the request.
-        const QModelIndex current = mList->currentIndex();
+        const QModelIndex current = ShownCell(*mList, mList->currentIndex());
         if (current.isValid() && QApplication::activePopupWidget() == nullptr)
         {
             mList->scrollTo(current);

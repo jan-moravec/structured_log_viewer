@@ -38,7 +38,7 @@ AboutDialog::AboutDialog(QWidget *parent)
     title->setObjectName(QStringLiteral("aboutTitle"));
     QFont titleFont = title->font();
     titleFont.setBold(true);
-    titleFont.setPointSize(titleFont.pointSize() + TITLE_POINT_BUMP);
+    titleFont.setPointSize(title->fontInfo().pointSize() + TITLE_POINT_BUMP);
     title->setFont(titleFont);
 
     auto *const details = new QLabel(Details(), this);
