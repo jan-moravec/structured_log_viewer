@@ -16,6 +16,7 @@
 #include <QBrush>
 #include <QColor>
 #include <QFont>
+#include <QHeaderView>
 #include <QIcon>
 #include <QImage>
 #include <QItemSelectionModel>
@@ -24,8 +25,10 @@
 #include <QRect>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QStyleOptionHeader>
 #include <QTest>
 
+#include <algorithm>
 #include <optional>
 
 using namespace apptest_support;
@@ -301,14 +304,126 @@ private slots:
 
     void TestHeaderOfTheLevelColumnFollowsTheIcons()
     {
-        QCOMPARE(Header("level", Qt::DisplayRole).toString(), QString());
+        QCOMPARE(Header("level", Qt::DisplayRole).toString(), QStringLiteral("level"));
         QVERIFY(!Header("level", Qt::DecorationRole).value<QIcon>().isNull());
-        QCOMPARE(Header("level", Qt::TextAlignmentRole).toInt(), static_cast<int>(Qt::AlignCenter));
 
         TestSettings().SetShowLevelIcons(false);
         QCOMPARE(Header("level", Qt::DisplayRole).toString(), QStringLiteral("level"));
         QVERIFY(!Header("level", Qt::DecorationRole).isValid());
-        QVERIFY(!Header("level", Qt::TextAlignmentRole).isValid());
+    }
+
+    void TestTheFilteredLevelColumnKeepsItsIcon()
+    {
+        const int column = Column("level");
+        const auto pictureOf = [](const QVariant &icon) { return icon.value<QIcon>().pixmap(16).toImage(); };
+        const QImage usual = pictureOf(Header("level", Qt::DecorationRole));
+        QHeaderView *const header = mTab->Table()->horizontalHeader();
+        const int width = header->sectionSizeHint(column);
+        QVERIFY(!Header("level", HeaderFunnelRole).isValid());
+
+        std::vector<QStringList> titles(static_cast<std::size_t>(Model()->columnCount()), {QStringLiteral("a filter")});
+        Model()->SetColumnFilterDetails(titles);
+        QCOMPARE(pictureOf(Header("level", Qt::DecorationRole)), usual);
+        QCOMPARE(pictureOf(Header("level", HeaderFunnelRole)), pictureOf(Header("msg", Qt::DecorationRole)));
+        QVERIFY(!Header("msg", HeaderFunnelRole).isValid());
+        QVERIFY(header->sectionSizeHint(column) > width);
+
+        TestSettings().SetShowLevelIcons(false);
+        QVERIFY(!Header("level", HeaderFunnelRole).isValid());
+        QVERIFY(Header("level", Qt::DecorationRole).isValid());
+    }
+
+    void TestANarrowHeaderKeepsItsIcon()
+    {
+        /** Shows what the header is about to draw. */
+        class Header : public LogHeaderView
+        {
+        public:
+            using LogHeaderView::LogHeaderView;
+
+            [[nodiscard]] QStyleOptionHeader Look(int column) const
+            {
+                QStyleOptionHeader option;
+                initStyleOption(&option);
+                initStyleOptionForIndex(&option, column);
+                return option;
+            }
+        };
+        const int column = Column("level");
+        Header header(Qt::Horizontal);
+        header.setModel(Model());
+        header.resizeSection(column, header.sectionSizeHint(column));
+        QCOMPARE(header.Look(column).text, QStringLiteral("level"));
+
+        header.resizeSection(column, header.sectionSizeHint(column) - 10);
+        const QStyleOptionHeader narrow = header.Look(column);
+        QVERIFY2(narrow.text.endsWith(QChar(0x2026)), qPrintable(narrow.text));
+        QVERIFY(!narrow.icon.isNull());
+
+        header.setMinimumSectionSize(20);
+        header.resizeSection(column, 24);
+        const QStyleOptionHeader tiny = header.Look(column);
+        QVERIFY(tiny.text.isEmpty());
+        QVERIFY(!tiny.icon.isNull());
+        QCOMPARE(tiny.iconAlignment, Qt::Alignment(Qt::AlignCenter));
+
+        // Without room for both, the funnel takes the place of the icon.
+        Model()->SetColumnFilterDetails(
+            std::vector<QStringList>(static_cast<std::size_t>(Model()->columnCount()), {QStringLiteral("a filter")})
+        );
+        const auto pictureOf = [](const QIcon &icon) { return icon.pixmap(16).toImage(); };
+        const QImage funnel = pictureOf(Model()->headerData(column, Qt::Horizontal, HeaderFunnelRole).value<QIcon>());
+        QCOMPARE(pictureOf(header.Look(column).icon), funnel);
+        header.resizeSection(column, header.sectionSizeHint(column));
+        QCOMPARE(header.Look(column).text, QStringLiteral("level"));
+        QVERIFY(pictureOf(header.Look(column).icon) != funnel);
+    }
+
+    void TestNumbersAreRightAligned()
+    {
+        const auto isRight = [](const QVariant &alignment) {
+            return Qt::Alignment(alignment.toInt()).testFlag(Qt::AlignRight);
+        };
+        TestTab tab(&*mTheme);
+        QVERIFY(tab.Follow(
+            R"({"whole": 1, "part": 1.5, "both": 1, "text": "a"})"
+            "\n"
+        ));
+        const LogModel &model = *tab.Model();
+        const auto column = [&model](const char *name) { return ColumnByHeader(model, QString::fromLatin1(name)); };
+        // The type of a column is not known after the first row, so nothing moves yet.
+        for (int i = 0; i < model.columnCount(); ++i)
+        {
+            QVERIFY(!model.index(0, i).data(Qt::TextAlignmentRole).isValid());
+        }
+
+        const QSignalSpy headers(&model, &LogModel::headerDataChanged);
+        const QSignalSpy cells(&model, &LogModel::dataChanged);
+        QByteArray more;
+        constexpr int MANY = 3000;
+        for (int i = 0; i < MANY; ++i)
+        {
+            more += i % 2 == 0 ? R"({"whole": 22, "part": 2.5, "both": 3, "text": "b"})"
+                               : R"({"whole": 333, "part": 3.5, "both": 0.5, "text": "c"})";
+            more += '\n';
+        }
+        QVERIFY(tab.Append(QStringLiteral("tail.jsonl"), more));
+        QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(), MANY + 1, TestTab::TIMEOUT_MS);
+        for (const char *name : {"whole", "part", "both"})
+        {
+            const int number = column(name);
+            QVERIFY2(isRight(model.index(0, number).data(Qt::TextAlignmentRole)), name);
+            QVERIFY2(isRight(model.headerData(number, Qt::Horizontal, Qt::TextAlignmentRole)), name);
+            const auto names = [number](const QSignalSpy &spy, int argument, const auto &columnOf) {
+                return std::ranges::any_of(spy, [&](const QList<QVariant> &call) {
+                    return columnOf(call.at(argument)) == number;
+                });
+            };
+            QVERIFY(names(headers, 1, [](const QVariant &value) { return value.toInt(); }));
+            QVERIFY(names(cells, 0, [](const QVariant &value) { return value.toModelIndex().column(); }));
+        }
+        QVERIFY(!model.index(0, column("text")).data(Qt::TextAlignmentRole).isValid());
+        QVERIFY(!model.headerData(column("text"), Qt::Horizontal, Qt::TextAlignmentRole).isValid());
     }
 
     void TestLevelColumnIsFoundAgainAfterItMoved()

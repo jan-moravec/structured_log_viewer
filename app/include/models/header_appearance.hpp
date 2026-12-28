@@ -1,9 +1,10 @@
 /**
  * @brief Decides what the column headers of a log show: their text, icons and tooltips.
  *
- * A header has room for one icon. The warning about values that do not match the type of the column is the most
- * important one, then the funnel of a filtered column, and then the icon of the theme for the level column. LogModel
- * answers the roles for its headers with this class.
+ * A header has one icon next to its text. The warning about values that do not match the type of the column is the most
+ * important one, and then the funnel of a filtered column. The level column has the icon of the theme in place of the
+ * funnel, and LogHeaderView draws the funnel after the text. LogModel answers the roles for its headers with this
+ * class.
  */
 #pragma once
 
@@ -47,6 +48,8 @@ public:
 
 private:
     [[nodiscard]] QVariant Text(int column) const;
+    /** @brief Whether a column shows level icons and the theme has one for its header. */
+    [[nodiscard]] bool HasLevelIcon(int column) const;
     [[nodiscard]] QVariant Icon(int column, const std::optional<loglib::ColumnTypeHealth> &health) const;
     [[nodiscard]] QString ToolTip(int column, const std::optional<loglib::ColumnTypeHealth> &health) const;
 

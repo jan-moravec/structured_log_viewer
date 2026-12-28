@@ -162,8 +162,8 @@ struct LevelColumnOverride
     std::optional<std::string> header;
 
     /**
-     * @brief An icon for the column header, as a resource path or a path relative to the theme folder. A warning icon
-     * or a filter icon takes precedence when one is shown.
+     * @brief An icon for the column header, as a resource path or a path relative to the theme folder. It is next to
+     * the text. A warning icon takes its place when one is shown.
      */
     std::optional<std::string> headerIcon;
 

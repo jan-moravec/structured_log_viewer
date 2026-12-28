@@ -165,14 +165,10 @@ public:
 
     /// Theme's header-text override (`Column::header` fallback when
     /// nullopt). Empty `QString` means "render no header text".
-    /// When a `headerIcon` is also set and this is nullopt,
-    /// `LogModel::headerData` suppresses the text so the icon
-    /// stands alone.
     [[nodiscard]] std::optional<QString> LevelColumnHeaderTextOverride() const;
 
-    /// Theme's header-icon override. Null when not set; callers
-    /// fall back to the existing warning > funnel > nothing
-    /// `DecorationRole` priority.
+    /// Theme's header-icon override. Null when not set. The header
+    /// shows it next to the text.
     [[nodiscard]] QIcon LevelColumnHeaderIcon() const;
 
     /// The theme that the user chose (empty = Auto). It is also

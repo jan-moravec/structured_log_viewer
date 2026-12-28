@@ -7,12 +7,15 @@
 
 #include <QFont>
 #include <QHeaderView>
+#include <QIcon>
 #include <QItemSelectionModel>
 #include <QList>
 #include <QMargins>
 #include <QMetaObject>
 #include <QPersistentModelIndex>
 #include <QPointer>
+#include <QRect>
+#include <QSize>
 #include <QStyleOptionHeader>
 #include <QTableView>
 
@@ -22,23 +25,37 @@
 
 class LogCellDelegate;
 
-/// Horizontal header that centres the icon in icon-only sections
-/// (e.g. the level column in icon mode), so the header glyph lines
-/// up with the centred pills painted below. Qt's default
-/// `iconAlignment` is left-aligned, which would leave the icon
-/// hugging the section's left edge.
+/**
+ * @brief The column headers of the log table.
+ *
+ * A text that does not fit ends with an ellipsis, and the icon stays. An icon without any text is in the center, like
+ * the level icons below it. The level column has an icon of its own, so its funnel is drawn after the text.
+ */
 class LogHeaderView : public QHeaderView
 {
 public:
     explicit LogHeaderView(Qt::Orientation orientation, QWidget *parent = nullptr);
 
-    /// If @p option has an icon and no text, flip `iconAlignment`
-    /// to `Qt::AlignCenter`. Exposed as a static pure transform so
-    /// tests can exercise the rule without a model.
+    /** @brief Centers the icon if there is no text. By default it would be at the edge of the section. */
     static void CenterIconAlignmentForIconOnlySection(QStyleOptionHeader *option);
 
 protected:
     void initStyleOptionForIndex(QStyleOptionHeader *option, int logicalIndex) const override;
+    void paintSection(QPainter *painter, const QRect &rect, int logicalIndex) const override;
+    [[nodiscard]] QSize sectionSizeFromContents(int logicalIndex) const override;
+
+private:
+    /** @brief The funnel to draw after the text. It is null for most columns. */
+    [[nodiscard]] QIcon FunnelOf(int logicalIndex) const;
+
+    /** @brief Where the icon and the text of a section are. The arrow of a sorted column is outside. */
+    [[nodiscard]] QRect LabelArea(QStyleOptionHeader option, const QRect &section) const;
+
+    /** @brief Whether the label has room for the usual icon and the funnel. */
+    [[nodiscard]] bool HasRoomForFunnel(const QRect &label) const;
+
+    [[nodiscard]] int IconSize() const;
+    [[nodiscard]] int Margin() const;
 };
 
 class LogTableView : public QTableView

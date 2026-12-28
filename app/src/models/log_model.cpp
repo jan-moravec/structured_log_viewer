@@ -1,5 +1,7 @@
 #include "models/log_model.hpp"
 
+#include "models/column_alignment.hpp"
+
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/qt_streaming_log_sink.hpp"
@@ -637,6 +639,7 @@ void LogModel::AppendBatch(loglib::RowBatch batch)
 
     EmitColumnEvents(appendResult.events);
     ApplyColumnMoves(appendResult.columnMoves);
+    AnnounceAlignment();
 
     mErrorCount += capturedErrorCount;
     emit lineCountChanged(static_cast<qsizetype>(newRowCount));
@@ -657,6 +660,7 @@ void LogModel::EndStreaming(bool cancelled)
         loglib::LogTable::FinishTypeDetectionResult finalized = mLogTable.FinishTypeDetection();
         EmitColumnEvents(finalized.events);
         ApplyColumnMoves(finalized.columnMoves);
+        AnnounceAlignment();
 
         if (!finalized.errors.empty())
         {
@@ -724,6 +728,30 @@ void LogModel::ApplyColumnMoves(const std::vector<loglib::ColumnMove> &moves)
     }
 }
 
+void LogModel::AnnounceAlignment()
+{
+    std::vector<bool> numbers(static_cast<size_t>(columnCount()));
+    for (int column = 0; column < columnCount(); ++column)
+    {
+        numbers[static_cast<size_t>(column)] = ColumnAlignment(mLogTable, column).isValid();
+    }
+    mNumberColumns.resize(numbers.size());
+    // Listeners can read the model, so be done with the list first.
+    const std::vector<bool> before = std::exchange(mNumberColumns, numbers);
+    for (int column = 0; std::cmp_less(column, numbers.size()); ++column)
+    {
+        if (numbers[static_cast<size_t>(column)] == before[static_cast<size_t>(column)])
+        {
+            continue;
+        }
+        emit headerDataChanged(Qt::Horizontal, column, column);
+        if (rowCount() > 0)
+        {
+            emit dataChanged(index(0, column), index(rowCount() - 1, column), {Qt::TextAlignmentRole});
+        }
+    }
+}
+
 int LogModel::rowCount(const QModelIndex &parent) const
 {
     Q_UNUSED(parent);
@@ -763,6 +791,7 @@ void LogModel::NotifyColumnEdited(int columnIndex)
             {Qt::DisplayRole, Qt::BackgroundRole, Qt::ForegroundRole, Qt::FontRole}
         );
     }
+    AnnounceAlignment();
 }
 
 void LogModel::ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, bool newAutoDetect)
@@ -803,6 +832,8 @@ void LogModel::ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, 
     {
         emit enumColumnsChanged(EnumColumnsChangeReason::Demoted, columnIndex);
     }
+
+    AnnounceAlignment();
 
     // Encode / back-fill changed slot tags -- health cache is stale.
     RefreshColumnHealth();
@@ -885,7 +916,7 @@ bool LogModel::IsStyleOnlyRoleChange(const QList<int> &roles) noexcept
     }
     return std::ranges::all_of(roles, [](int role) {
         return role == Qt::BackgroundRole || role == Qt::ForegroundRole || role == Qt::FontRole ||
-               role == Qt::DecorationRole || role == Qt::ToolTipRole;
+               role == Qt::DecorationRole || role == Qt::ToolTipRole || role == Qt::TextAlignmentRole;
     });
 }
 
