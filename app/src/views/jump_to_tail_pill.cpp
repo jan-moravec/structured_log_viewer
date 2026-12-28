@@ -123,7 +123,6 @@ void JumpToTailPill::SetArrowDirection(ArrowDirection direction)
     }
     mDirection = direction;
     RefreshIcon();
-    RebuildText();
 }
 
 void JumpToTailPill::changeEvent(QEvent *event)
@@ -156,20 +155,10 @@ void JumpToTailPill::changeEvent(QEvent *event)
 
 void JumpToTailPill::RebuildText()
 {
-    // Leading glyph mirrors the icon direction so screen readers
-    // and copy-paste of the accessible text still convey up/down.
-    const QString arrow = (mDirection == ArrowDirection::Down) ? QStringLiteral("\u2193") : QStringLiteral("\u2191");
-
-    QString message;
-    if (mCount > DISPLAYED_COUNT_CAP)
-    {
-        message = tr("%1+ new lines").arg(DISPLAYED_COUNT_CAP);
-    }
-    else
-    {
-        message = tr("%n new lines", "jump-to-tail pill running count", mCount);
-    }
-    setText(QStringLiteral("%1 %2").arg(arrow, message));
+    setText(
+        mCount > DISPLAYED_COUNT_CAP ? tr("%1+ new lines").arg(DISPLAYED_COUNT_CAP)
+                                     : tr("%n new lines", "jump-to-tail pill running count", mCount)
+    );
 
     // Refresh the accessible name so AT users hear the running
     // count, not just the static action label.

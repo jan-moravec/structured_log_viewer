@@ -1468,6 +1468,23 @@ private slots:
         QCOMPARE(pill->Count(), 0);
     }
 
+    static void TestJumpToTailPillHasOneArrow()
+    {
+        // The icon is the arrow, and it turns with the order. The text has none.
+        JumpToTailPill pill(nullptr);
+        pill.SetCount(1);
+        QCOMPARE(pill.text(), QStringLiteral("1 new line"));
+        pill.SetCount(5);
+        QCOMPARE(pill.text(), QStringLiteral("5 new lines"));
+        QVERIFY(!pill.icon().isNull());
+        const QImage down = pill.icon().pixmap(pill.iconSize()).toImage();
+        pill.SetArrowDirection(JumpToTailPill::ArrowDirection::Up);
+        QCOMPARE(pill.text(), QStringLiteral("5 new lines"));
+        QVERIFY(pill.icon().pixmap(pill.iconSize()).toImage() != down);
+        pill.SetCount(5000);
+        QCOMPARE(pill.text(), QStringLiteral("999+ new lines"));
+    }
+
     // While the user is at the tail edge, inserted rows must not
     // raise the pill -- they're already current.
     void TestJumpToTailPillStaysHiddenAtTail()

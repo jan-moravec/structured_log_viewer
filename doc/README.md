@@ -198,7 +198,7 @@ By default new lines are appended to the *bottom* of the table, which matches ho
 
 ### Jump-to-tail pill
 
-When **Follow Newest** is off and you have scrolled away from the tail edge, a floating "↓ N new lines" pill (or "↑ N new lines" in newest-first mode) appears in the corner of the table whenever new lines arrive. Click it to jump to the newest row and re-engage **Follow Newest**. The pill fades out automatically once you reach the tail edge or follow is re-engaged from any other surface.
+When **Follow Newest** is off and you have scrolled away from the tail edge, a floating "N new lines" pill with an arrow that points to the newest row appears in the corner of the table whenever new lines arrive. Click it to jump to the newest row and re-engage **Follow Newest**. The pill fades out automatically once you reach the tail edge or follow is re-engaged from any other surface.
 
 ### File rotation
 
