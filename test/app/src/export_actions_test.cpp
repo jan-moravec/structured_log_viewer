@@ -441,6 +441,26 @@ private slots:
         QVERIFY(!mTab->session.Exporter()->IsRunning());
     }
 
+    void TestABundleIsRefusedIfTheStreamStopsWhileTheDialogIsOpen()
+    {
+        const QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QVERIFY(FollowAll(LINES));
+        const QString path = folder.filePath(QStringLiteral("a.slvbundle"));
+        QTimer::singleShot(0, qApp, [this, path] {
+            const auto *const dialog = qobject_cast<SessionBundleDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog != nullptr);
+            mTab->session.StopStreaming();
+            SetDestination(*dialog, path);
+            Accept(*dialog);
+        });
+        mActions->ExportBundle();
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QVERIFY(TestPrompts().Messages().first().text.contains(QStringLiteral("rows changed")));
+        QVERIFY(!mTab->session.Exporter()->IsRunning());
+        QVERIFY(!QFile::exists(path));
+    }
+
     void TestRowLimitChangeWaitsForTheExport()
     {
         const QTemporaryDir folder;

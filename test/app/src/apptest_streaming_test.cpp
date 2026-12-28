@@ -370,6 +370,26 @@ private slots:
         model.EndStreaming(false);
     }
 
+    static void TestAPauseThatDropsEveryRowStillBringsTheColumns()
+    {
+        LogModel model;
+        loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *const sink = model.Sink();
+        const loglib::KeyId key = sink->Keys().GetOrInsert("value");
+
+        sink->Pause();
+        sink->OnBatch(MakeSyntheticBatch(source, key, 1, 4, true));
+        sink->TrimPausedBufferTo(0);
+        QCOMPARE(sink->PausedLineCount(), size_t{0});
+        sink->Resume();
+        QCOMPARE(model.rowCount(), 0);
+        QCOMPARE(model.columnCount(), 1);
+
+        sink->OnBatch(MakeSyntheticBatch(source, key, 5, 2, false));
+        QTRY_COMPARE(model.rowCount(), 2);
+        model.EndStreaming(false);
+    }
+
     // Sink Pause/Resume: while paused, `OnBatch` redirects into the paused
     // buffer instead of posting per-batch QueuedConnection lambdas; on
     // Resume the buffer is coalesced into a single batch and posted to
