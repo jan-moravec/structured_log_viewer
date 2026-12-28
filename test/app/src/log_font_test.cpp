@@ -291,7 +291,7 @@ private slots:
     {
         const int rail = mTab->view.OverviewRail()->sizeHint().width();
         ChangeApplicationFont(Resized(mAppFont, 9));
-        // The start card and the overview rail use the font of the table.
+        // The headers and the overview rail use the font of the table.
         QCOMPARE(Table()->font().family(), mAppFont.family());
         QCOMPARE(Table()->horizontalHeader()->font().family(), mAppFont.family());
         QCOMPARE(Table()->verticalHeader()->font().family(), mAppFont.family());

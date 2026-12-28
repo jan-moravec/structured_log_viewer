@@ -377,6 +377,11 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_window_commands>
 )
 
+qt_add_executable(apptest_start_page src/start_page_test.cpp ${ICON_RESOURCES})
+target_link_libraries(apptest_start_page PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_start_page PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(NAME apptest_start_page COMMAND apptest_start_page WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_start_page>)
+
 qt_add_executable(apptest_user_data_directory src/test_user_data_directory.cpp)
 target_link_libraries(apptest_user_data_directory PRIVATE Qt6::Test loglib)
 target_include_directories(apptest_user_data_directory PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)

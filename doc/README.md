@@ -4,6 +4,8 @@
 
 Structured Log Viewer is a Qt 6 desktop application for inspecting structured log files. It displays each record as a row in a sortable, filterable table, auto-detects timestamp columns, and lets you search records using plain text, wildcards, or regular expressions.
 
+An empty tab shows a start page. Drop a file on it, or use its buttons to open a file, a log stream or a network stream. Below them are your last five sessions, and **All Recent Sessions** opens the full list, see [Sessions and Recent Sessions](#sessions-and-recent-sessions). A session whose file does not exist any more is muted and says so. In a small window the page shows less, and the buttons stay.
+
 ## Supported Input Formats
 
 The application reads four structured-log formats out of the box. The format is auto-detected on open and persisted with the session. Probes run in this order: JSON Lines, logfmt, regex templates, then CSV. Regex templates precede generic CSV to avoid misclassifying timestamps that contain commas.

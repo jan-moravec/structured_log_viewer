@@ -37,8 +37,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QModelIndex>
+#include <QPoint>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRect>
 #include <QScopeGuard>
 #include <QSignalBlocker>
 #include <QSizePolicy>
@@ -152,7 +154,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
     }
     if (mSession != nullptr)
     {
-        mTableView->SetStartCardCondition([session = mSession] {
+        mTableView->SetStartPageCondition([session = mSession] {
             return session != nullptr && session->IsBlank() && !session->CanStartListening();
         });
         // The header would sort the table again if it reported the change, although the rows are sorted already.
@@ -164,13 +166,11 @@ void LogSessionView::Initialise(ThemeControl *theme)
         });
         connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
         connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
-        // Opening a log without valid rows changes no rows, so nothing else would repaint the table.
-        connect(mSession, &LogSession::presentationChanged, mTableView, [table = mTableView] {
-            if (table->model() == nullptr || table->model()->rowCount() == 0)
-            {
-                table->viewport()->update();
-            }
-        });
+        // Opening a log without valid rows changes no rows, but it changes the presentation.
+        connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateStartPage);
+        connect(filterProxy, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateStartPage);
+        connect(filterProxy, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateStartPage);
+        connect(filterProxy, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateStartPage);
     }
     mTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     // The arrow keys go from cell to cell. Tab has to lead out of the table.
@@ -1117,6 +1117,77 @@ void LogSessionView::EnsureProgressStrip()
     }
 }
 
+void LogSessionView::SetStartPage(QWidget *page)
+{
+    mStartPage = page;
+    page->hide();
+    page->setParent(this);
+    mTableView->installEventFilter(this);
+    mTableView->viewport()->installEventFilter(this);
+    UpdateStartPage();
+}
+
+void LogSessionView::PlaceStartPage()
+{
+    const QWidget *const rows = mTableView->viewport();
+    mStartPage->setGeometry(QRect(rows->mapTo(this, QPoint(0, 0)), rows->size()));
+}
+
+void LogSessionView::UpdateStartPage()
+{
+    if (mStartPage == nullptr)
+    {
+        return;
+    }
+    const bool wanted = mTableView->ShowsStartPage();
+    if (wanted == !mStartPage->isHidden())
+    {
+        return;
+    }
+    // In a tab that is not selected, this is what gets the focus when it is.
+    const QWidget *const focused = isVisible() ? window()->focusWidget() : focusWidget();
+    if (wanted)
+    {
+        PlaceStartPage();
+        mStartPage->raise();
+        mStartPage->show();
+        setFocusProxy(mStartPage->focusProxy());
+        if (focused == mTableView)
+        {
+            mStartPage->setFocus(Qt::OtherFocusReason);
+        }
+        return;
+    }
+    setFocusProxy(mTableView);
+    const bool hadFocus = mStartPage->isAncestorOf(focused);
+    if (hadFocus)
+    {
+        mTableView->setFocus(Qt::OtherFocusReason);
+    }
+    mStartPage->hide();
+    if (hadFocus && !mTableView->isEnabled())
+    {
+        mFocusDuringOperation = window()->focusWidget();
+    }
+}
+
+void LogSessionView::TakeFocusBack()
+{
+    QWidget *const last = focusWidget();
+    // Qt gives the focus to the table in a new tab, also while the start page covers it.
+    const bool isCovered = last == mTableView && mStartPage != nullptr && !mStartPage->isHidden();
+    (last != nullptr && !isCovered ? last : this)->setFocus(Qt::OtherFocusReason);
+}
+
+bool LogSessionView::eventFilter(QObject *watched, QEvent *event)
+{
+    if (mStartPage != nullptr && (event->type() == QEvent::Resize || event->type() == QEvent::Move))
+    {
+        PlaceStartPage();
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 void LogSessionView::UpdateListenStrip()
 {
     if (mSession == nullptr || !mSession->CanStartListening())
@@ -1255,11 +1326,26 @@ void LogSessionView::SetContentEnabled(bool enabled)
 {
     if (mTableView != nullptr)
     {
+        const bool hadFocus = isVisible() && mTableView->isEnabled() && window()->focusWidget() == mTableView;
         mTableView->setEnabled(enabled);
+        if (!enabled && hadFocus)
+        {
+            // Qt has moved the focus to some other widget.
+            mFocusDuringOperation = window()->focusWidget();
+        }
     }
     if (mOverviewRailWidget != nullptr)
     {
         mOverviewRailWidget->setEnabled(enabled);
+    }
+    if (enabled && mFocusDuringOperation != nullptr)
+    {
+        // Take the focus back, unless the user has moved it.
+        if (isVisible() && window()->focusWidget() == mFocusDuringOperation)
+        {
+            setFocus(Qt::OtherFocusReason);
+        }
+        mFocusDuringOperation = nullptr;
     }
 }
 

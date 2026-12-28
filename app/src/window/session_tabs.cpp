@@ -6,7 +6,6 @@
 #include "support/menu_text.hpp"
 #include "support/time_zones.hpp"
 #include "views/log_session_view.hpp"
-#include "views/log_table_view.hpp"
 
 #include <QCoreApplication>
 #include <QEvent>
@@ -263,9 +262,7 @@ void SessionTabs::OnCurrentChanged()
     }
     if (!mActiveView.isNull())
     {
-        // Go back to what had the focus when this tab was last used.
-        QWidget *const lastFocus = view->focusWidget();
-        (lastFocus != nullptr ? lastFocus : view->TableView())->setFocus(Qt::OtherFocusReason);
+        view->TakeFocusBack();
     }
     mActiveView = view;
     emit activeTabChanged();
