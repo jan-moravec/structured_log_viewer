@@ -1024,6 +1024,82 @@ private slots:
         }
     }
 
+    void TestChartShowsErrorsStrongerThanInfo()
+    {
+        for (const ThemeControl::ThemeListing &listing : mTheme->AvailableThemes())
+        {
+            TestSettings().SetTheme(listing.name);
+            const QColor table = QApplication::palette().color(QPalette::Base);
+            for (const bool highContrast : {false, true})
+            {
+                TestSettings().SetHighContrastLevels(highContrast);
+                const auto contrast = [&](loglib::LogLevel level) {
+                    return ThemeControl::ContrastRatio(mTheme->ChartColorFor(level), table);
+                };
+                const double info = contrast(loglib::LogLevel::Info);
+                for (const loglib::LogLevel level :
+                     {loglib::LogLevel::Warn, loglib::LogLevel::Error, loglib::LogLevel::Fatal})
+                {
+                    const QString what = QStringLiteral("%1, %2: %3, info: %4")
+                                             .arg(listing.name, NameOf(level))
+                                             .arg(contrast(level))
+                                             .arg(info);
+                    QVERIFY2(contrast(level) > info, qPrintable(what));
+                    QVERIFY2(contrast(level) >= ThemeControl::SHAPE_CONTRAST, qPrintable(what));
+                }
+                QVERIFY2(info > contrast(loglib::LogLevel::Debug), qPrintable(listing.name));
+                QVERIFY2(
+                    mTheme->ChartColorFor(loglib::LogLevel::Fatal) != mTheme->ChartColorFor(loglib::LogLevel::Error),
+                    qPrintable(listing.name)
+                );
+            }
+        }
+    }
+
+    void TestUserThemeWithoutChartColorsStillWorks()
+    {
+        WriteUserTheme(ThemeControl::UserThemesDir(), QStringLiteral("plain.json"), QStringLiteral(R"({
+            "name": "Plain",
+            "kind": "light",
+            "levels": {
+                "Warn": { "foreground": "#FFEE99" },
+                "Fatal": { "foreground": "#000000", "chart": "#123456" }
+            },
+            "table": { "background": "#FFFFFF" }
+        })"));
+        mTheme->ReloadAll();
+        TestSettings().SetTheme(QStringLiteral("Plain"));
+        QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Plain"));
+        const QColor table = QApplication::palette().color(QPalette::Base);
+        const auto contrast = [&](loglib::LogLevel level) {
+            return ThemeControl::ContrastRatio(mTheme->ChartColorFor(level), table);
+        };
+
+        QCOMPARE(mTheme->ChartColorFor(loglib::LogLevel::Fatal), QColor(QStringLiteral("#123456")));
+        // The text of the warning is too pale for a chart, and the error has no text color.
+        QVERIFY(contrast(loglib::LogLevel::Warn) >= ThemeControl::SHAPE_CONTRAST);
+        QVERIFY(contrast(loglib::LogLevel::Error) >= ThemeControl::SHAPE_CONTRAST);
+        QVERIFY(contrast(loglib::LogLevel::Info) < contrast(loglib::LogLevel::Error));
+        QVERIFY(contrast(loglib::LogLevel::Info) > 1.0);
+    }
+
+    static void TestAColorGetsTheWantedContrast()
+    {
+        const QColor strong(QStringLiteral("#B91C1C"));
+        QCOMPARE(ThemeControl::WithContrast(strong, Qt::white, 4.5), strong);
+        for (const QColor &surface : {QColor(Qt::white), QColor(Qt::black), QColor(0x77, 0x77, 0x77)})
+        {
+            for (const QColor &color : {QColor(Qt::yellow), QColor(Qt::blue), QColor(0x80, 0x80, 0x80), surface})
+            {
+                const QColor changed = ThemeControl::WithContrast(color, surface, ThemeControl::SHAPE_CONTRAST);
+                QVERIFY2(
+                    ThemeControl::ContrastRatio(changed, surface) >= ThemeControl::SHAPE_CONTRAST,
+                    qPrintable(color.name() + QStringLiteral(" on ") + surface.name())
+                );
+            }
+        }
+    }
+
 private:
     /** Lists the colors of the active theme that are too close to what is behind them. */
     [[nodiscard]] QStringList WeakColors(const QString &theme) const

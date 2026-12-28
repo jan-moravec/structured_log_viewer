@@ -128,7 +128,9 @@ add_test(NAME apptest_theme COMMAND apptest_theme WORKING_DIRECTORY $<TARGET_FIL
 # Unit tests for the histogram / activity-rate strip (ROADMAP item 2).
 # Focused binary so the histogram concern doesn't inflate the
 # other GUI test executables. Runs the same offscreen QPA pattern.
-qt_add_executable(apptest_histogram src/test_histogram_dock.cpp)
+# It has the built-in themes, because the bars take their colors from them.
+qt_add_resources(HISTOGRAM_TEST_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
+qt_add_executable(apptest_histogram src/test_histogram_dock.cpp ${HISTOGRAM_TEST_RESOURCES})
 
 target_link_libraries(apptest_histogram PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 

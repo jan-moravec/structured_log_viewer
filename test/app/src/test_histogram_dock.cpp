@@ -32,8 +32,11 @@
 #include <QAbstractProxyModel>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QColor>
 #include <QContextMenuEvent>
+#include <QImage>
 #include <QKeyEvent>
+#include <QList>
 #include <QMenu>
 #include <QModelIndex>
 #include <QMouseEvent>
@@ -46,6 +49,7 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
@@ -574,6 +578,54 @@ private slots:
         QKeyEvent z(QEvent::KeyPress, Qt::Key_Z, Qt::NoModifier);
         QApplication::sendEvent(&widget, &z);
         QVERIFY(hm.Index().BucketSize() < coarser);
+    }
+
+    /** One error in a bar of thousands would be far less than a pixel high. */
+    static void TestOneErrorIsVisibleAmongManyRows()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("one_error.jsonl"));
+        {
+            constexpr int ROWS = 5000;
+            std::ofstream stream(path.toStdString(), std::ios::binary);
+            for (int row = 0; row < ROWS; ++row)
+            {
+                const QString level = row == ROWS / 2 ? QStringLiteral("error") : QStringLiteral("info");
+                stream << QStringLiteral(R"({"time": "2026-01-01T00:00:0%1", "level": "%2"})")
+                              .arg((row * 4) / ROWS)
+                              .arg(level)
+                              .toStdString()
+                       << '\n';
+            }
+        }
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Dark"));
+        LogModel model;
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        StreamJsonPathInto(model, path);
+        WaitForBucketsChanged(hm);
+        HistogramWidget widget(&hm, &theme);
+        widget.resize(400, 200);
+
+        const QImage image = widget.grab().toImage();
+        const QColor error = theme.ChartColorFor(loglib::LogLevel::Error);
+        QList<int> heights;
+        for (int x = 0; x < image.width(); ++x)
+        {
+            int height = 0;
+            for (int y = 0; y < image.height(); ++y)
+            {
+                height += image.pixelColor(x, y) == error ? 1 : 0;
+            }
+            if (height > 0)
+            {
+                heights << height;
+            }
+        }
+        // The bar is a quarter of the width, without its outline.
+        QVERIFY2(heights.size() > 80 && heights.size() <= 100, qPrintable(QString::number(heights.size())));
+        QVERIFY(std::ranges::min(heights) >= 2);
+        QVERIFY(std::ranges::max(heights) <= 3);
     }
 
     static void TestDockPassesOnTheSignalsOfItsWidget()

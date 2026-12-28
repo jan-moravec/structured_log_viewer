@@ -129,6 +129,44 @@ double RelativeLuminance(const QColor &color) noexcept
            (BLUE_WEIGHT * linear(color.blueF()));
 }
 
+/** The color of a level in charts. The theme can leave out any color, also the one of the text. */
+QColor ChartColor(const loglib::LevelStyle &style, loglib::LogLevel level, const QPalette &palette)
+{
+    const auto parse = [](const std::optional<std::string> &hex) {
+        return hex.has_value() && !hex->empty() ? QColor(QString::fromStdString(*hex)) : QColor();
+    };
+    if (const QColor own = parse(style.chart); own.isValid())
+    {
+        return own;
+    }
+    const QColor surface = palette.color(QPalette::Base);
+    const auto strong = [&](const QColor &usual) {
+        const QColor text = parse(style.foreground);
+        return ThemeControl::WithContrast(text.isValid() ? text : usual, surface, ThemeControl::SHAPE_CONTRAST);
+    };
+    // How much of the muted text goes into the color. The rest is the background.
+    constexpr float INFO_SHARE = 0.6F;
+    constexpr float QUIET_SHARE = 0.45F;
+    const auto pale = [&](float share) {
+        return BlendTowards(palette.color(QPalette::PlaceholderText), surface, 1.0F - share);
+    };
+    switch (level)
+    {
+    case loglib::LogLevel::Fatal:
+    case loglib::LogLevel::Error:
+        return strong(QColor(ThemeControl::ErrorTextColorHex(surface)));
+    case loglib::LogLevel::Warn:
+        return strong(QColor(QStringLiteral("#D97706")));
+    case loglib::LogLevel::Info:
+        return pale(INFO_SHARE);
+    case loglib::LogLevel::Debug:
+    case loglib::LogLevel::Trace:
+    case loglib::LogLevel::Unknown:
+        break;
+    }
+    return pale(QUIET_SHARE);
+}
+
 size_t LevelIndex(loglib::LogLevel level) noexcept
 {
     return static_cast<size_t>(level);
@@ -263,12 +301,14 @@ void WarnOnUnparsableHex(const QString &source, const loglib::Theme &theme)
         const std::string base = "levels." + key + ".";
         check(base + "foreground", style.foreground);
         check(base + "background", style.background);
+        check(base + "chart", style.chart);
     }
     for (const auto &[key, style] : theme.levelsHighContrast)
     {
         const std::string base = "levelsHighContrast." + key + ".";
         check(base + "foreground", style.foreground);
         check(base + "background", style.background);
+        check(base + "chart", style.chart);
     }
     check("table.background", theme.table.background);
     check("table.alternateRowBackground", theme.table.alternateRowBackground);
@@ -468,6 +508,14 @@ QBrush ThemeControl::ForegroundFor(loglib::LogLevel level) const noexcept
         return {};
     }
     return mForeground[idx];
+}
+
+QColor ThemeControl::ChartColorFor(loglib::LogLevel level) const noexcept
+{
+    const size_t idx = LevelIndex(level);
+    // There is no color until a theme was applied.
+    return idx < mChartColors.size() && mChartColors[idx].isValid() ? mChartColors[idx]
+                                                                    : qApp->palette().color(QPalette::PlaceholderText);
 }
 
 QBrush ThemeControl::BackgroundFor(loglib::LogLevel level) const noexcept
@@ -771,6 +819,23 @@ QColor ThemeControl::ReadableTextOn(const QColor &background) noexcept
     const QColor black(Qt::black);
     const QColor white(Qt::white);
     return ContrastRatio(black, background) > ContrastRatio(white, background) ? black : white;
+}
+
+QColor ThemeControl::WithContrast(const QColor &color, const QColor &surface, double contrast)
+{
+    // Compare what is painted, which has eight bits for each channel.
+    QColor result(color.rgb());
+    const float step = ReadableTextOn(surface) == QColor(Qt::white) ? 0.01F : -0.01F;
+    float lightness = result.lightnessF();
+    while (ContrastRatio(result, surface) < contrast && lightness > 0.0F && lightness < 1.0F)
+    {
+        lightness = std::clamp(lightness + step, 0.0F, 1.0F);
+        const QColor original(color.rgb());
+        // A gray has no hue, which Qt gives as a negative number.
+        const float hue = std::max(original.hslHueF(), 0.0F);
+        result = QColor(QColor::fromHslF(hue, original.hslSaturationF(), lightness).rgb());
+    }
+    return ContrastRatio(result, surface) >= contrast ? result : ReadableTextOn(surface);
 }
 
 QString ThemeControl::ErrorTextColorHex(const QColor &surface)
@@ -1298,6 +1363,7 @@ void ThemeControl::BuildStyleCache(const loglib::Theme &theme)
         const size_t idx = LevelIndex(level);
         mForeground[idx] = BrushFromHex(style.foreground);
         mBackground[idx] = BrushFromHex(style.background);
+        mChartColors[idx] = ChartColor(style, level, qApp->palette());
         mBold[idx] = style.bold;
         mItalic[idx] = style.italic;
         if (style.bold)

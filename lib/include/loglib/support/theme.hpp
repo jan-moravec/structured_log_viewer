@@ -45,6 +45,12 @@ struct LevelStyle
 {
     std::optional<std::string> foreground;
     std::optional<std::string> background;
+
+    /**
+     * @brief The color of the level in charts, where no text is next to it. Without it the application derives one from
+     * the other colors.
+     */
+    std::optional<std::string> chart;
     bool bold = false;
     bool italic = false;
 

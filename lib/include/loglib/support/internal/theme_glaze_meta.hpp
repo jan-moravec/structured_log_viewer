@@ -27,8 +27,18 @@ template <> struct glz::meta<loglib::ThemeKind>
 template <> struct glz::meta<loglib::LevelStyle>
 {
     using T = loglib::LevelStyle;
-    static constexpr auto value =
-        object("foreground", &T::foreground, "background", &T::background, "bold", &T::bold, "italic", &T::italic);
+    static constexpr auto value = object(
+        "foreground",
+        &T::foreground,
+        "background",
+        &T::background,
+        "chart",
+        &T::chart,
+        "bold",
+        &T::bold,
+        "italic",
+        &T::italic
+    );
 };
 
 template <> struct glz::meta<loglib::TableStyle>

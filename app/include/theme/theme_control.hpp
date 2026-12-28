@@ -81,6 +81,14 @@ public:
     [[nodiscard]] QBrush BackgroundFor(loglib::LogLevel level) const noexcept;
 
     /**
+     * @brief Returns the color of a level in the histogram and the overview rail.
+     *
+     * Warnings and errors are strong and the other levels are pale, so that a few errors among many rows stand out. A
+     * theme can choose the colors. If it does not, they come from the text colors of the levels and the muted text.
+     */
+    [[nodiscard]] QColor ChartColorFor(loglib::LogLevel level) const noexcept;
+
+    /**
      * @brief Returns bold and italic of a level, as the theme sets them.
      *
      * Nothing else is set in the font, so a cell takes the family and the size from its table. A level without a style
@@ -218,6 +226,16 @@ public:
     /** @brief Returns black or white, whichever is easier to read. It has a contrast of at least 4.5 on any color. */
     [[nodiscard]] static QColor ReadableTextOn(const QColor &background) noexcept;
 
+    /**
+     * @brief Returns the color, made lighter or darker until it has the wanted contrast to a surface.
+     *
+     * A color that has the contrast already stays as it is. If no lightness is enough, the result is black or white.
+     */
+    [[nodiscard]] static QColor WithContrast(const QColor &color, const QColor &surface, double contrast);
+
+    /** @brief The lowest contrast at which WCAG considers bars, frames and lines visible. */
+    static constexpr double SHAPE_CONTRAST = 3.0;
+
     /// The color for error text on @p surface, as `#RRGGBB` for a style
     /// sheet or rich text. It is readable on light and dark themes, so
     /// use it instead of a fixed red.
@@ -317,6 +335,7 @@ private:
     static constexpr size_t LEVEL_SLOTS = 7;
     std::array<QBrush, LEVEL_SLOTS> mForeground;
     std::array<QBrush, LEVEL_SLOTS> mBackground;
+    std::array<QColor, LEVEL_SLOTS> mChartColors;
     std::array<QFont, LEVEL_SLOTS> mFonts;
     std::array<bool, LEVEL_SLOTS> mBold{};
     std::array<bool, LEVEL_SLOTS> mItalic{};

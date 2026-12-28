@@ -5,6 +5,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <optional>
 #include <string>
 
 using namespace loglib;
@@ -47,6 +48,20 @@ TEST_CASE("Theme JSON round-trip preserves all fields", "[theme]")
     CHECK(reloaded.app.qtStyle == original.app.qtStyle);
     CHECK(reloaded.app.fontFamily == original.app.fontFamily);
     CHECK(reloaded.app.fontSize == original.app.fontSize);
+}
+
+TEST_CASE("A level may set its own chart color", "[theme]")
+{
+    const Theme theme = ParseTheme(R"({
+        "name": "Charts",
+        "kind": "dark",
+        "levels": { "Error": { "foreground": "#FFAAAA" }, "Fatal": { "foreground": "#FFFFFF", "chart": "#FF0000" } }
+    })");
+    CHECK(theme.levels.at("Error").chart == std::nullopt);
+    REQUIRE(theme.levels.at("Fatal").chart == "#FF0000");
+
+    const Theme reloaded = ParseTheme(SerializeTheme(theme));
+    CHECK(reloaded.levels == theme.levels);
 }
 
 TEST_CASE("Theme parse rejects an unknown key and names it", "[theme]")

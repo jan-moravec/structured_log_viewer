@@ -663,9 +663,7 @@ private slots:
     /// pixel that isn't the widget's background colour) inside
     /// the level column area, once the model has non-empty
     /// buckets. Regression guard for "bars are drawn with a
-    /// colour that matches the widget background" bugs (e.g. the
-    /// pre-fix issue where `ColorForLevel(Info)` returned a tone
-    /// indistinguishable from `QPalette::Window`).
+    /// colour that matches the widget background" bugs.
     static void TestRailPaintsVisibleLevelBars()
     {
         LogModel model;
@@ -783,29 +781,8 @@ private slots:
         delete widget;
     }
 
-    /// Stacked severity segments using row *background* colours.
-    /// On a mixed-level bucket the paint pass must split the bar
-    /// into per-level segments and colour each from the theme's
-    /// row background (`ThemeControl::BackgroundFor`), *not* the
-    /// foreground -- foregrounds are bright pastels tuned for
-    /// text-on-row legibility, and painting them as bars
-    /// composited to a "light band" wash across every bucket
-    /// that carried any Warn / Error / Fatal row (the "rail is
-    /// still too light" regression). Row backgrounds are the
-    /// theme designer's chosen severity *tint* on Base, so the
-    /// rail reads as a mini-map of the row-tinted table.
-    ///
-    /// Verifies (Dark theme, normal contrast):
-    /// 1. Buckets containing Error paint the row-background tone
-    ///    `#352121` -- the same tint the Error row shows on the
-    ///    main table.
-    /// 2. Buckets containing Warn but no Error paint `#272620`.
-    /// 3. The *foreground* tones (Warn `#FCD34D`, Error
-    ///    `#FCA5A5`, Fatal `#FECACA`) do *not* appear anywhere
-    ///    on the rail. Their presence would be an accidental
-    ///    revert to the "bright pastels" paint that caused the
-    ///    "too light" regression.
-    static void TestRailPaintsStackedBackgroundSegments()
+    /** A bar has one segment for each level, in the chart color of the theme. */
+    static void TestRailPaintsASegmentForEachLevel()
     {
         ThemeControl theme(TestSettings());
         TestSettings().SetTheme(QStringLiteral("Dark"));
@@ -836,72 +813,20 @@ private slots:
         image.fill(Qt::transparent);
         widget->render(&image);
 
-        // Dark theme row-background tones (levels).
-        const QRgb errorBgRgb = QColor(QStringLiteral("#352121")).rgb();
-        const QRgb warnBgRgb = QColor(QStringLiteral("#272620")).rgb();
-        const QRgb debugBgRgb = QColor(QStringLiteral("#20252E")).rgb();
-        // Bright foregrounds -- the *regression* tones that
-        // stacked-segments produced when we painted from
-        // `ForegroundFor` instead of `BackgroundFor`. They must
-        // be entirely absent.
-        const QRgb errorFgRgb = QColor(QStringLiteral("#FCA5A5")).rgb();
-        const QRgb warnFgRgb = QColor(QStringLiteral("#FCD34D")).rgb();
-        const QRgb fatalFgRgb = QColor(QStringLiteral("#FECACA")).rgb();
-
-        int errorBgPixels = 0;
-        int warnBgPixels = 0;
-        int debugBgPixels = 0;
-        int brightFgPixels = 0;
-        constexpr int CONTENT_LEFT = 2;
-        const int contentRight = std::max(CONTENT_LEFT + 4, image.width() - 1);
+        QSet<QRgb> painted;
         for (int y = 0; y < image.height(); ++y)
         {
-            for (int x = CONTENT_LEFT; x < contentRight; ++x)
+            for (int x = 0; x < image.width(); ++x)
             {
-                const QRgb rgb = image.pixel(x, y);
-                if (rgb == errorBgRgb)
-                {
-                    ++errorBgPixels;
-                }
-                else if (rgb == warnBgRgb)
-                {
-                    ++warnBgPixels;
-                }
-                else if (rgb == debugBgRgb)
-                {
-                    ++debugBgPixels;
-                }
-                else if (rgb == errorFgRgb || rgb == warnFgRgb || rgb == fatalFgRgb)
-                {
-                    ++brightFgPixels;
-                }
+                painted.insert(image.pixel(x, y));
             }
         }
-        qInfo() << "stacked-bg paint: Error-bg" << errorBgPixels << "Warn-bg" << warnBgPixels << "Debug-bg"
-                << debugBgPixels << "bright-fg (regression)" << brightFgPixels;
-
-        QVERIFY2(errorBgPixels > 0, "stacked segments must paint the Dark theme's Error row-bg tone (#352121)");
-        QVERIFY2(warnBgPixels > 0, "stacked segments must paint the Dark theme's Warn row-bg tone (#272620)");
-        // Debug row-bg painting is a spot-check: at the widget's
-        // 200-px height Debug buckets pack tightly, but any
-        // bucket that includes a Debug row must at least paint
-        // its 1-px floor.
-        QVERIFY2(
-            debugBgPixels > 0,
-            qPrintable(QStringLiteral(
-                           "stacked segments must paint the Dark theme's Debug row-bg tone (#20252E); "
-                           "found only %1 Debug-bg pixels"
-            )
-                           .arg(debugBgPixels))
-        );
-        QVERIFY2(
-            brightFgPixels == 0,
-            qPrintable(QStringLiteral(
-                           "bright foreground pastels must not appear on the rail -- their presence "
-                           "reverts the 'rail is too light' fix; found %1 bright-fg pixels"
-            )
-                           .arg(brightFgPixels))
-        );
+        for (const loglib::LogLevel level :
+             {loglib::LogLevel::Info, loglib::LogLevel::Warn, loglib::LogLevel::Error, loglib::LogLevel::Debug})
+        {
+            const QColor color = theme.ChartColorFor(level);
+            QVERIFY2(painted.contains(color.rgb()), qPrintable(color.name()));
+        }
 
         delete widget;
     }
@@ -957,28 +882,26 @@ private slots:
         image.fill(Qt::transparent);
         widget->render(&image);
 
-        // Dark theme's Fatal row background (`#4A1E1E`) must
+        // Dark theme's chart color of Fatal must
         // be present somewhere in the rendered rail. Its
         // presence proves the 1-px severity floor keeps rare
         // anomalies visible; a regression that dropped the
         // floor for high-severity would zero the count.
-        const QRgb expectedFatalBgRgb = QColor(QStringLiteral("#4A1E1E")).rgb();
-        int fatalBgPixels = 0;
+        const QRgb expectedFatal = theme.ChartColorFor(loglib::LogLevel::Fatal).rgb();
+        int fatalPixels = 0;
         constexpr int CONTENT_LEFT = 2;
         const int contentRight = std::max(CONTENT_LEFT + 4, image.width() - 1);
         for (int y = 0; y < image.height(); ++y)
         {
             for (int x = CONTENT_LEFT; x < contentRight; ++x)
             {
-                if (image.pixel(x, y) == expectedFatalBgRgb)
+                if (image.pixel(x, y) == expectedFatal)
                 {
-                    ++fatalBgPixels;
+                    ++fatalPixels;
                 }
             }
         }
-        QVERIFY2(
-            fatalBgPixels > 0, "rare Fatal (1-in-500) must paint the Fatal row-bg tone at the 1-px severity floor"
-        );
+        QVERIFY2(fatalPixels > 0, "rare Fatal (1-in-500) must paint the Fatal color at the 1-px severity floor");
 
         delete widget;
     }
@@ -1040,8 +963,8 @@ private slots:
         image.fill(Qt::transparent);
         widget->render(&image);
 
-        const QRgb fatalBg = QColor(QStringLiteral("#4A1E1E")).rgb();
-        const QRgb traceBg = QColor(QStringLiteral("#1F2228")).rgb();
+        const QRgb fatalColor = theme.ChartColorFor(loglib::LogLevel::Fatal).rgb();
+        const QRgb traceColor = theme.ChartColorFor(loglib::LogLevel::Trace).rgb();
         int fatalPixels = 0;
         int tracePixels = 0;
         constexpr int CONTENT_LEFT = 2;
@@ -1051,11 +974,11 @@ private slots:
             for (int x = CONTENT_LEFT; x < contentRight; ++x)
             {
                 const QRgb rgb = image.pixel(x, y);
-                if (rgb == fatalBg)
+                if (rgb == fatalColor)
                 {
                     ++fatalPixels;
                 }
-                else if (rgb == traceBg)
+                else if (rgb == traceColor)
                 {
                     ++tracePixels;
                 }
@@ -1098,22 +1021,11 @@ private slots:
         delete widget;
     }
 
-    /// High-contrast preference recolours the rail. `ThemeControl`
-    /// reads the `ui/highContrastLevels` setting into
-    /// `mHighContrast`, and `BackgroundFor(level)` -- which the
-    /// rail's paint pass reaches for -- resolves through
-    /// `StyleForLevel(theme, level, mHighContrast)`. Toggling the
-    /// preference must therefore switch every bucket's severity
-    /// segments from the theme's normal row-bg palette to the
-    /// louder `levelsHighContrast` palette without any extra
-    /// wiring in the widget. Verified by rendering the same rail
-    /// twice against the Dark theme (normal + high-contrast) and
-    /// asserting the Error segments switch from `#352121`
-    /// (normal) to `#4C1D1D` (high contrast).
+    /** The strong level colors of a theme can have other text colors, and the rail follows them. */
     static void TestRailRespectsHighContrastPreference()
     {
         ThemeControl theme(TestSettings());
-        TestSettings().SetTheme(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Nord"));
         QVERIFY(theme.HasLevelsHighContrast());
         TestSettings().SetHighContrastLevels(false);
 
@@ -1133,8 +1045,7 @@ private slots:
         widget->resize(60, 200);
         widget->show();
 
-        const QRgb normalErrorBg = QColor(QStringLiteral("#352121")).rgb();
-        const QRgb loudErrorBg = QColor(QStringLiteral("#4C1D1D")).rgb();
+        const QRgb normalError = theme.ChartColorFor(loglib::LogLevel::Error).rgb();
 
         auto countErrorTones = [&](QRgb wanted) {
             QImage image(widget->size(), QImage::Format_ARGB32);
@@ -1156,19 +1067,14 @@ private slots:
             return count;
         };
 
-        const int normalHitsNormal = countErrorTones(normalErrorBg);
-        const int normalHitsLoud = countErrorTones(loudErrorBg);
-        QVERIFY2(normalHitsNormal > 0, "normal-contrast paint must render the theme's normal Error row-bg");
-        QVERIFY2(normalHitsLoud == 0, "normal-contrast paint must not render the loud Error row-bg");
+        QVERIFY(countErrorTones(normalError) > 0);
 
         TestSettings().SetHighContrastLevels(true);
-        widget->update();
         QApplication::processEvents();
-
-        const int loudHitsNormal = countErrorTones(normalErrorBg);
-        const int loudHitsLoud = countErrorTones(loudErrorBg);
-        QVERIFY2(loudHitsLoud > 0, "high-contrast paint must render the theme's `levelsHighContrast` Error row-bg");
-        QVERIFY2(loudHitsNormal == 0, "high-contrast paint must not render the normal Error row-bg");
+        const QRgb strongError = theme.ChartColorFor(loglib::LogLevel::Error).rgb();
+        QVERIFY(strongError != normalError);
+        QVERIFY(countErrorTones(strongError) > 0);
+        QCOMPARE(countErrorTones(normalError), 0);
 
         delete widget;
     }
@@ -1280,14 +1186,8 @@ private slots:
     }
 
     /// Same as `TestRailPaintsVisibleLevelBars` but with the real
-    /// Dark theme loaded. Reproduces the user-reported "bars are
-    /// invisible" bug where the theme's subtle row-background
-    /// tint for Info-heavy buckets composited onto the rail's own
-    /// Base wash and disappeared. Row-background painting is
-    /// intentionally subtle (Warn bg delta 11, Error bg delta 21
-    /// against Base) -- the test therefore asserts (a) *any*
-    /// non-Base pixels are painted and (b) at least one distinctly
-    /// contrasting tone is present so the rail is never invisible.
+    /// Dark theme loaded. At least one tone has to stand out from
+    /// Base clearly.
     static void TestRailPaintsVisibleBarsUnderDarkTheme()
     {
         ThemeControl theme(TestSettings());
@@ -1360,19 +1260,12 @@ private slots:
 
         QVERIFY2(litPixels > 0, "no level-bar pixels found under Dark theme (bars painted invisibly)");
         // At least one bucket must paint a *distinctly*
-        // contrasting tone (delta >= 30). Under the row-
-        // background palette this is guaranteed by any Error /
-        // Fatal bucket (Error bg delta 21 is borderline; Fatal
-        // bg delta 48 clears the bar); the `RailFixture` cycle
-        // ensures every bucket lands an Error row. Guards
-        // against a regression that mis-routes paint back to
-        // Base (invisible) or to a single near-Base tint (also
-        // invisible).
+        // contrasting tone (delta >= 30).
         QVERIFY2(
             highContrastPixels > 0,
             qPrintable(QStringLiteral(
                            "Dark theme: no bar pixels contrast strongly against bg %1. Bars painted "
-                           "with `ColorForLevel` are near-invisible on the widget background."
+                           "with the chart colors are near-invisible on the widget background."
             )
                            .arg(bg.name()))
         );
