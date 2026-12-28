@@ -218,7 +218,7 @@ While a stream is active, the parser works with a copy of the columns, so these 
 - **Save Configuration…**, **Load Configuration…** and **Save Session…** are disabled.
 - **Edit Column** in the menu of a column header is disabled, and columns cannot be moved with the mouse. The other entries of that menu, which hide, filter and sort, work as usual.
 
-Every disabled command says why in its tooltip and in the status bar. **Settings → Preferences…** and both exports work during a stream. **Stop** ends the session, joins the background tailing thread within ~500 ms, and enables the commands again. Closing the application while a stream is active stops cleanly via the same teardown path.
+Every disabled command says why in its tooltip. **Settings → Preferences…** and both exports work during a stream. **Stop** ends the session, joins the background tailing thread within ~500 ms, and enables the commands again. Closing the application while a stream is active stops cleanly via the same teardown path.
 
 ### Non-goals
 

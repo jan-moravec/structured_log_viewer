@@ -477,7 +477,7 @@ private slots:
         }
         QTRY_COMPARE_WITH_TIMEOUT(messages.count(), 1, TestTab::TIMEOUT_MS);
         const QString message = messages.first().first().toString();
-        QVERIFY2(message.contains(QStringLiteral("3 new lines did not fit")), qPrintable(message));
+        QVERIFY2(message.startsWith(QStringLiteral("3 new lines did not fit")), qPrintable(message));
         QCOMPARE(mTab->Model()->rowCount(), 1000);
     }
 

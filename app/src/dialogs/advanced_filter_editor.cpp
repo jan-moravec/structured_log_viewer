@@ -1,6 +1,7 @@
 #include "dialogs/advanced_filter_editor.hpp"
 
 #include "dialogs/advanced_filter_highlighter.hpp"
+#include "support/muted_label.hpp"
 #include "theme/theme_control.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -10,6 +11,7 @@
 
 #include <QColor>
 #include <QDialogButtonBox>
+#include <QEvent>
 #include <QFont>
 #include <QFontMetrics>
 #include <QLabel>
@@ -24,6 +26,7 @@
 #include <QTextEdit>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -127,7 +130,24 @@ AdvancedFilterEditor::AdvancedFilterEditor(loglib::TimeZoneContext timeZone, QWi
     resize(DIALOG_INITIAL_WIDTH_PX, DIALOG_INITIAL_HEIGHT_PX);
     setMinimumSize(DIALOG_MINIMUM_WIDTH_PX, DIALOG_MINIMUM_HEIGHT_PX);
     SetupLayout();
+    GrowToFitHelp();
     ReparseAndUpdate();
+}
+
+void AdvancedFilterEditor::GrowToFitHelp()
+{
+    // A label that wraps its text does not ask for the height that the text needs, so the last lines would be missing.
+    resize(width(), std::max(height(), layout()->totalHeightForWidth(width())));
+}
+
+void AdvancedFilterEditor::changeEvent(QEvent *event)
+{
+    QDialog::changeEvent(event);
+    // The event can arrive before the constructor has created the label.
+    if (event->type() == QEvent::PaletteChange && mHelpLabel != nullptr)
+    {
+        logapp::UseMutedColor(mHelpLabel);
+    }
 }
 
 void AdvancedFilterEditor::SetupLayout()
@@ -175,10 +195,7 @@ void AdvancedFilterEditor::SetupLayout()
     mHelpLabel->setTextFormat(Qt::RichText);
     mHelpLabel->setWordWrap(true);
     mHelpLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    // Dim so the help reads as tertiary content.
-    QPalette dimPalette = mHelpLabel->palette();
-    dimPalette.setColor(QPalette::WindowText, dimPalette.color(QPalette::Disabled, QPalette::WindowText));
-    mHelpLabel->setPalette(dimPalette);
+    logapp::UseMutedColor(mHelpLabel);
     layout->addWidget(mHelpLabel);
 
     mStatusLabel = new QLabel(this);
@@ -202,6 +219,10 @@ void AdvancedFilterEditor::SetLogFont(const QFont &font)
     // Four visible lines, so that a long query wraps into a readable block.
     constexpr int VISIBLE_LINES = 4;
     mQueryEdit->setMinimumHeight(QFontMetrics(mQueryEdit->font()).lineSpacing() * VISIBLE_LINES);
+    if (mHelpLabel != nullptr)
+    {
+        GrowToFitHelp();
+    }
 }
 
 void AdvancedFilterEditor::LoadFromExpression(const loglib::FilterExpression &expression)

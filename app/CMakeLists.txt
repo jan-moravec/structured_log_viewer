@@ -222,6 +222,8 @@ set(PROJECT_SOURCES
     src/support/keyboard_menu.cpp
     include/support/keyboard_menu.hpp
     include/support/menu_text.hpp
+    src/support/muted_label.cpp
+    include/support/muted_label.hpp
     include/support/qstring_path.hpp
     include/support/readable_amount.hpp
     include/support/scoped_connections.hpp

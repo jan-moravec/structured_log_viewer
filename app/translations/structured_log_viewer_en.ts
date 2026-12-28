@@ -136,10 +136,10 @@
 <context>
     <name>SessionExporter</name>
     <message numerus="yes">
-        <source>. %Ln new lines did not fit in the row limit meanwhile.</source>
+        <source>%Ln new lines did not fit in the row limit. </source>
         <translation>
-            <numerusform>. %Ln new line did not fit in the row limit meanwhile.</numerusform>
-            <numerusform>. %Ln new lines did not fit in the row limit meanwhile.</numerusform>
+            <numerusform>%Ln new line did not fit in the row limit. </numerusform>
+            <numerusform>%Ln new lines did not fit in the row limit. </numerusform>
         </translation>
     </message>
 </context>

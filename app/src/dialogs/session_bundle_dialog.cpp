@@ -116,8 +116,7 @@ SessionBundleDialog::SessionBundleDialog(
 
     mLiveTailNote = new QLabel(this);
     mLiveTailNote->setText(
-        tr("The stream is paused until the export has finished. "
-           "Lines that arrive meanwhile are not in the bundle.")
+        tr("The stream stands still during the export. Lines that arrive meanwhile are not in the bundle.")
     );
     mLiveTailNote->setObjectName(QStringLiteral("bundleLiveTailNote"));
     mLiveTailNote->setWordWrap(true);

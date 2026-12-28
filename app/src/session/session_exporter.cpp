@@ -26,15 +26,17 @@
 namespace
 {
 
-/** Says how many rows of a live tail were lost during the export. Empty if there were none. */
+/**
+ * Says how many rows of a live tail were lost during the export. Empty if there were none. It goes in front of the rest
+ * of a message, because the status bar cuts off the end if there is little room.
+ */
 QString DescribeDroppedRows(const ExportResult &result)
 {
-    return result.droppedRows == 0 ? QString()
-                                   : SessionExporter::tr(
-                                         ". %Ln new lines did not fit in the row limit meanwhile.",
-                                         nullptr,
-                                         static_cast<int>(result.droppedRows)
-                                     );
+    return result.droppedRows == 0
+               ? QString()
+               : SessionExporter::tr(
+                     "%Ln new lines did not fit in the row limit. ", nullptr, static_cast<int>(result.droppedRows)
+                 );
 }
 
 } // namespace
@@ -185,7 +187,7 @@ void SessionExporter::Report(const ExportResult &result)
     if (result.cancelled)
     {
         const QString text = result.isBundle ? tr("Session bundle export cancelled: %1") : tr("Export cancelled: %1");
-        mSession.ShowStatus(text.arg(name) + DescribeDroppedRows(result));
+        mSession.ShowStatus(DescribeDroppedRows(result) + text.arg(name));
         return;
     }
     if (!result.error.isEmpty())
@@ -200,7 +202,7 @@ void SessionExporter::Report(const ExportResult &result)
         result.isBundle
             ? tr("Exported session bundle with %L1 rows to %2 in %3").arg(result.rows).arg(name, elapsed)
             : tr("Exported %L1 rows to %2 (%3) in %4").arg(result.rows).arg(name, result.formatLabel, elapsed);
-    mSession.ShowStatus(text + DescribeDroppedRows(result));
+    mSession.ShowStatus(DescribeDroppedRows(result) + text);
     // Only a folder that could be written to is worth offering again.
     remembered::RememberExportFolderOf(result.destination);
 }
