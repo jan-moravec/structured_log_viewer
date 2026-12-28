@@ -266,6 +266,28 @@ target_link_libraries(
         $<BUILD_INTERFACE:zstd::libzstd>
 )
 
+# A program on Linux exports the functions of its static libraries that a shared library also asks for. Qt and other
+# system libraries then use the bundled copy, and with LTO only some of its functions: Qt crashed on a PNG with half of
+# the bundled zlib and half of that of the system. So keep the bundled C libraries that systems also have private to the
+# program. Name them one by one, because --exclude-libs,ALL would also hide the runtime of the sanitizers.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    foreach(
+        _library
+        IN
+        ITEMS PCRE2=PCRE2::pcre2-8 ZLIB=ZLIB::ZLIB BZIP2=BZip2::BZip2 XZ=LibLZMA::LibLZMA ZSTD=zstd::libzstd
+    )
+        string(REPLACE "=" ";" _library "${_library}")
+        list(GET _library 0 _option)
+        list(GET _library 1 _target)
+        if(NOT USE_SYSTEM_${_option})
+            target_link_options(
+                loglib
+                INTERFACE "$<BUILD_INTERFACE:LINKER:--exclude-libs,$<TARGET_FILE_NAME:${_target}>>"
+            )
+        endif()
+    endforeach()
+endif()
+
 if(WIN32)
     # Public headers call std::numeric_limits<T>::max(). Windows headers otherwise define max as a macro and break
     # those includes.
