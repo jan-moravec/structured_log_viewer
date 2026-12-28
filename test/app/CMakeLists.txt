@@ -423,3 +423,14 @@ add_test(
     COMMAND apptest_workspace_persistence
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_workspace_persistence>
 )
+
+# The bundled zlib and similar libraries must stay private to the program, or Qt uses them in place of those of the
+# system. This fails also in a build without LTO, where it does not crash.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(
+        NAME exported_symbols
+        COMMAND
+            ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DPROGRAM=$<TARGET_FILE:StructuredLogViewer> -P
+            ${PROJECT_SOURCE_DIR}/scripts/check-exported-symbols.cmake
+    )
+endif()
