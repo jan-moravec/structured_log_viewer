@@ -25,6 +25,7 @@
 #include "window/tab_menus.hpp"
 
 #include <loglib/config/column.hpp>
+#include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/parse/parse.hpp>
@@ -55,6 +56,7 @@
 #include <QPoint>
 #include <QPushButton>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QStyle>
 #include <QStyleOption>
 #include <QTabBar>
@@ -67,6 +69,7 @@
 #include <QUrl>
 #include <QWidget>
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -430,6 +433,58 @@ private slots:
         QTRY_COMPARE(hidden(), 1);
     }
 
+    void TestShowOnlyKeepsTheRowsWithTheValueOfTheCell_data()
+    {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<int>("row");
+        QTest::addColumn<int>("shown");
+        QTest::newRow("integer") << QStringLiteral("count") << 0 << 2;
+        QTest::newRow("large integer") << QStringLiteral("large") << 1 << 1;
+        QTest::newRow("fraction") << QStringLiteral("ratio") << 0 << 2;
+        QTest::newRow("true") << QStringLiteral("flag") << 0 << 1;
+        QTest::newRow("false") << QStringLiteral("flag") << 1 << 2;
+        QTest::newRow("level") << QStringLiteral("level") << 1 << 1;
+        QTest::newRow("text") << QStringLiteral("msg") << 2 << 1;
+        // There is nothing to filter by in a cell without a value.
+        QTest::newRow("missing") << QStringLiteral("extra") << 1 << -1;
+    }
+
+    void TestShowOnlyKeepsTheRowsWithTheValueOfTheCell()
+    {
+        QFETCH(const QString, key);
+        QFETCH(const int, row);
+        QFETCH(const int, shown);
+        QVERIFY(Open(
+            R"({"level":"info","msg":"one","count":1,"large":1,"ratio":0.5,"flag":true,"extra":7}
+{"level":"error","msg":"two","count":1,"large":18446744073709551615,"ratio":0.5,"flag":false}
+{"level":"info","msg":"three","count":3,"large":3,"ratio":2.5,"flag":false}
+)"
+        ));
+        const LogSession *const session = mWindow->activeSession();
+        const std::vector<loglib::Column> &columns = session->Model()->Layout().Columns();
+        const auto found = std::ranges::find_if(columns, [&key](const loglib::Column &column) {
+            return column.keys.front() == key.toStdString();
+        });
+        QVERIFY(found != columns.end());
+        const auto column = static_cast<int>(found - columns.begin());
+
+        const std::unique_ptr<QMenu> menu(mWindow->findChild<RowActions *>()->CreateRowMenu(row, column));
+        QAction *show = nullptr;
+        for (QAction *const entry : menu->actions())
+        {
+            if (entry->text().startsWith(QStringLiteral("Show Only")))
+            {
+                show = entry;
+            }
+        }
+        QCOMPARE(show != nullptr, shown >= 0);
+        if (show != nullptr)
+        {
+            show->trigger();
+            QCOMPARE(session->FilterProxy()->rowCount(), shown);
+        }
+    }
+
     void TestContextMenuKeyOpensTheRowMenuAtTheCurrentRow()
     {
         QByteArray lines;
@@ -542,6 +597,36 @@ private slots:
         // This error is not about a line.
         QVERIFY(!menu->actions().at(1)->isEnabled());
         menu->close();
+    }
+
+    void TestTheMenuOfParseErrorsGoesToTheLine()
+    {
+        auto *const dock = mWindow->findChild<ParseErrorsDock *>();
+        dock->AppendParseErrors(QStringLiteral("Title"), {{.firstLine = 12, .lastLine = 12, .message = "broken"}});
+        auto *const list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
+        const QSignalSpy activated(dock, &ParseErrorsDock::errorActivated);
+        list->setCurrentRow(1);
+        emit list->customContextMenuRequested(list->visualItemRect(list->item(1)).center());
+        auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu != nullptr);
+        QVERIFY(menu->actions().at(1)->isEnabled());
+        menu->actions().at(1)->trigger();
+        menu->close();
+        QCOMPARE(activated.size(), 1);
+        QCOMPARE(activated.at(0).at(1).toULongLong(), 12ULL);
+    }
+
+    void TestTheMenuOfTheOverviewRailHidesIt()
+    {
+        auto *const rail = mWindow->activeSessionView()->findChild<OverviewRailWidget *>();
+        QContextMenuEvent request(QContextMenuEvent::Mouse, QPoint(1, 1), rail->mapToGlobal(QPoint(1, 1)));
+        QApplication::sendEvent(rail, &request);
+        auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu != nullptr);
+        menu->actions().constFirst()->trigger();
+        menu->close();
+        QVERIFY(!mWindow->Action("actionToggleOverviewRail")->isChecked());
+        QVERIFY(!TestSettings().ShowOverviewRail());
     }
 
     void TestTheOverviewRailCanBeHiddenAndShownAgain()
@@ -690,6 +775,51 @@ private slots:
         QApplication::activePopupWidget()->close();
         QCOMPARE(int{anchors->ColorFor(key).value()}, 4);
         QCOMPARE(anchors->NoteFor(key).value(), std::string("look here"));
+    }
+
+    void TestTheMenuOfTheAnchorsPanelJumpsEditsAndRemoves()
+    {
+        QVERIFY(Open(LINES));
+        const LogSession *const session = mWindow->activeSession();
+        AnchorManager *const anchors = session->Anchors();
+        for (const int row : {0, 2})
+        {
+            anchors->SetAnchor(session->Model()->Anchors().KeyOf(row).value(), 0);
+        }
+        auto *const dock = mWindow->findChild<AnchorsDock *>();
+        emit dock->visibilityChanged(true);
+        auto *const list = dock->findChild<QTreeWidget *>();
+        QCOMPARE(list->topLevelItemCount(), 2);
+        const auto choose = [list](const QString &text) {
+            emit list->customContextMenuRequested(list->visualItemRect(list->topLevelItem(1)).center());
+            auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (menu == nullptr)
+            {
+                return false;
+            }
+            bool found = false;
+            for (QAction *const action : menu->actions())
+            {
+                if (action->text() == text)
+                {
+                    found = true;
+                    action->trigger();
+                }
+            }
+            menu->close();
+            return found;
+        };
+
+        QVERIFY(choose(QStringLiteral("Jump to Anchor")));
+        QCOMPARE(Table()->currentIndex().row(), 2);
+        QVERIFY(choose(QStringLiteral("Edit Note\u2026")));
+        QCOMPARE(list->currentItem(), list->topLevelItem(1));
+        QVERIFY(list->findChild<QLineEdit *>() != nullptr);
+
+        // The entry is for all selected anchors.
+        list->selectAll();
+        QVERIFY(choose(QStringLiteral("Remove 2 Anchors")));
+        QCOMPARE(anchors->Count(), 0);
     }
 
     void TestAboutShowsTheVersion()
