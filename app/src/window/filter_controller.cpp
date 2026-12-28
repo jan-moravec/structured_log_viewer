@@ -374,7 +374,7 @@ void FilterController::AppendValueEntries(QMenu *menu, int sourceRow, int column
     QString value = QString::fromStdString(table.FormattedValueAt(row, index)).simplified();
     if (value.size() > LONGEST_VALUE)
     {
-        value = value.left(LONGEST_VALUE - 1) + QChar(0x2026);
+        value = value.left(LONGEST_VALUE - 1) + QChar(u'\u2026');
     }
     value = logapp::LiteralMenuText(value);
     const QString label = logapp::ColumnLabel(table.Layout().Columns(), index);

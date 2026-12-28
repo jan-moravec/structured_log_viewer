@@ -24,7 +24,6 @@ public:
      */
     void Watch(QWidget *menu);
 
-protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:

@@ -166,7 +166,7 @@ private:
 
     /** @brief Tells macOS which entries belong into the menu of the application, so that it does not guess. */
     void SetMenuRoles();
-    void SelectAll();
+    void SelectAll() const;
     void ShowRegexTemplates();
     void ShowShortcuts();
     void ApplyWindowChrome(const QByteArray &geometry, const QByteArray &dockState);

@@ -36,7 +36,7 @@ public:
 private:
     /** @brief Goes to the next larger or smaller step. */
     void Zoom(bool larger);
-    void ShowZoom(int percent);
+    void ShowZoom(int percent) const;
 
     Actions mActions;
     AppSettings &mSettings;

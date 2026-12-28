@@ -428,7 +428,7 @@ void MainWindow::ClearTab(LogSession *session)
 
 void MainWindow::CloseTabs(const QList<LogSession *> &sessions)
 {
-    for (LogSession *const session : sessions)
+    for (const LogSession *const session : sessions)
     {
         // A tab can be gone since the menu opened.
         const int index = mTabs->IndexOf(session);
@@ -566,7 +566,7 @@ void MainWindow::SetMenuRoles()
     roles->Watch(mUi->menuBar);
 }
 
-void MainWindow::SelectAll()
+void MainWindow::SelectAll() const
 {
     // A list in a panel can have the focus, and then the user means its entries.
     auto *const list = qobject_cast<QAbstractItemView *>(QApplication::focusWidget());

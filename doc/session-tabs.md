@@ -105,14 +105,14 @@ new state:
 A part of the selected tab connects them in `Bind`. What every tab needs, such as
 messages and column widths, is connected when the tab is added.
 
-Pause, Follow newest and the configuration actions exist once per window.
+Pause, Follow Newest and the configuration actions exist once per window.
 `StreamControls` and `MainWindow::UpdateActions` derive them from the selected
 session. No code switches them on or off directly.
 
 ## Close ordering
 
 `SessionArchive::PrepareClose` decides what happens to a session for Close Tab,
-Close Window, quit, New Session, and an open that replaces the log:
+Close Window, quit, Clear Tab, and an open that replaces the log:
 
 1. If the Highlight Rules editor is bound to the closing session, capture its
    buffer into that session's draft.
@@ -125,7 +125,7 @@ Close Window, quit, New Session, and an open that replaces the log:
    `tabRemoving` and takes it out. Then it cancels the workers of the session,
    waits for them and destroys the models. The other tabs are not affected.
 1. Closing the last tab uses the same decision model and then resets the tab in
-   place, as New Session does. The window stays open.
+   place, as Clear Tab does. The window stays open.
 
 ## Windows and quit
 

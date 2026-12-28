@@ -79,7 +79,7 @@ QMenu *TabMenus::CreateTabMenu(int index)
     QAction *const rename = AddEntry(menu, QStringLiteral("actionRenameThisTab"), tr("&Rename Tab"));
     rename->setShortcut(QKeySequence(Qt::Key_F2));
     connect(rename, &QAction::triggered, this, [this, clicked] { mTabs->StartRename(mTabs->IndexOf(clicked)); });
-    QAction *const clear = AddEntry(menu, QStringLiteral("actionClearThisTab"), tr("C&lear Tab"));
+    const QAction *const clear = AddEntry(menu, QStringLiteral("actionClearThisTab"), tr("C&lear Tab"));
     connect(clear, &QAction::triggered, this, [this, clicked] {
         if (!clicked.isNull())
         {

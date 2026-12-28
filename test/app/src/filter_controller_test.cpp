@@ -283,7 +283,7 @@ private slots:
         SetFilter(&mTab->session, QStringLiteral("a"), Column("n"), loglib::NumberCondition{.max = 1});
         const int shown = ShownRows();
         QVERIFY(shown < 3);
-        const auto enabled = [this]() -> QAction * {
+        const auto enabled = [this] -> QAction * {
             for (const QAction *const entry : mFiltersMenu->actions())
             {
                 if (mTab->session.SimpleLeafOrder().front() == entry->data().toString().toStdString())

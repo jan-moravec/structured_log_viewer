@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QMenu>
 
+// NOLINTNEXTLINE(misc-no-recursion): menus are nested only a few levels deep.
 void MenuRoles::Watch(QWidget *menu)
 {
     if (menu == nullptr)
@@ -29,6 +30,7 @@ bool MenuRoles::eventFilter(QObject *watched, QEvent *event)
     return QObject::eventFilter(watched, event);
 }
 
+// NOLINTNEXTLINE(misc-no-recursion): menus are nested only a few levels deep.
 void MenuRoles::Settle(QAction *entry)
 {
     if (entry->menuRole() == QAction::TextHeuristicRole)

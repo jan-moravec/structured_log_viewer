@@ -199,7 +199,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     }
     mRegexTemplate->addItem(tr("Custom\u2026"), QVariant(RegexTemplateCustomData()));
     mRegexTemplate->setToolTip(
-        tr("Pick a built-in or user PCRE2 template, or 'Custom...' to write your own. "
+        tr("Pick a built-in or user PCRE2 template, or 'Custom\u2026' to write your own. "
            "User templates live in <AppData>/regex_templates/*.json and shadow built-ins "
            "with the same name.")
     );

@@ -36,6 +36,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace
 {
@@ -546,7 +547,7 @@ void ThemeControl::UpdateTableFont()
     {
         return;
     }
-    mTableFont = font;
+    mTableFont = std::move(font);
     emit tableFontChanged();
 }
 

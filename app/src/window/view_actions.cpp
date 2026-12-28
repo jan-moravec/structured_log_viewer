@@ -29,7 +29,7 @@ constexpr std::array ZOOM_STEPS{
     175,
     200,
     250,
-    AppSettings::HIGHEST_TABLE_ZOOM
+    AppSettings::HIGHEST_TABLE_ZOOM,
 };
 
 } // namespace
@@ -78,7 +78,7 @@ void ViewActions::Zoom(bool larger)
     }
 }
 
-void ViewActions::ShowZoom(int percent)
+void ViewActions::ShowZoom(int percent) const
 {
     mActions.zoomIn->setEnabled(percent < AppSettings::HIGHEST_TABLE_ZOOM);
     mActions.zoomOut->setEnabled(percent > AppSettings::LOWEST_TABLE_ZOOM);

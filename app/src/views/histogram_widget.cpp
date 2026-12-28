@@ -922,7 +922,12 @@ void HistogramWidget::contextMenuEvent(QContextMenuEvent *event)
     QMenu *const sizes = menu->addMenu(tr("Bucket Size"));
     // In the order of the enumeration.
     const std::array<QString, loglib::HISTOGRAM_BUCKET_SIZE_COUNT> names{
-        tr("1 Second"), tr("10 Seconds"), tr("1 Minute"), tr("10 Minutes"), tr("1 Hour"), tr("1 Day")
+        tr("1 Second"),
+        tr("10 Seconds"),
+        tr("1 Minute"),
+        tr("10 Minutes"),
+        tr("1 Hour"),
+        tr("1 Day"),
     };
     for (std::size_t i = 0; i < names.size(); ++i)
     {

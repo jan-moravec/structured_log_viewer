@@ -49,8 +49,8 @@ void AppendEntry(Group &group, const QAction *action)
     group.entries.append(std::move(entry));
 }
 
-/** Adds the entries of a menu. A submenu in which every entry has a shortcut becomes one line with the first and last.
- */
+/** Adds the entries of a menu. If all entries of a submenu have shortcuts, it is one line with the first and last. */
+// NOLINTNEXTLINE(misc-no-recursion): menus are nested only a few levels deep.
 void AppendMenu(Group &group, const QMenu *menu, QSet<const QAction *> &claimed)
 {
     for (const QAction *const action : menu->actions())

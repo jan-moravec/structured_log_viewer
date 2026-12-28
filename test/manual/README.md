@@ -168,7 +168,7 @@ New-Item -Force $fx\work\live.jsonl | Out-Null
 & $gen --rate 200 --forever --roll-size 256KiB --roll-strategy rename -o $fx\work\live.jsonl
 ```
 
-- [x] Rows keep arriving across rotations; Pause, Follow newest, and Stop work.
+- [x] Rows keep arriving across rotations; Pause, Follow Newest, and Stop work.
 - [x] After Stop, sort by `line_number`: no gaps with `rename`.
 - [x] Repeat with `--roll-strategy copytruncate` and `truncate`; a few lines may be lost at each truncation (known limitation), but the stream must continue.
 
