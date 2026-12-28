@@ -429,7 +429,12 @@ private slots:
     {
         QVERIFY(mTab->Open(Lines(10), QStringLiteral("short.jsonl")));
         const QScrollBar *const bar = Table()->verticalScrollBar();
-        QTRY_COMPARE(bar->maximum(), 0);
+        // The height of a row depends on the platform, so the view grows by what is missing.
+        const auto allRowsFit = [this, bar] {
+            mTab->view.resize(mTab->view.width(), mTab->view.height() + bar->maximum());
+            return bar->maximum() == 0;
+        };
+        QTRY_VERIFY(allRowsFit());
         ChangeApplicationFont(Resized(mAppFont, 32));
         QCoreApplication::processEvents();
         QVERIFY(bar->maximum() > 0);
