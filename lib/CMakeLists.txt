@@ -274,12 +274,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     foreach(
         _library
         IN
-        ITEMS
-            PCRE2=PCRE2::pcre2-8
-            ZLIB=ZLIB::ZLIB
-            BZIP2=BZip2::BZip2
-            XZ=LibLZMA::LibLZMA
-            ZSTD=zstd::libzstd
+        ITEMS PCRE2=PCRE2::pcre2-8 ZLIB=ZLIB::ZLIB BZIP2=BZip2::BZip2 XZ=LibLZMA::LibLZMA ZSTD=zstd::libzstd
     )
         string(REPLACE "=" ";" _library "${_library}")
         list(GET _library 0 _option)
