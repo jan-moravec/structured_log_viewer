@@ -2,6 +2,7 @@
 
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
+#include "session/column_merge.hpp"
 #include "session/input_files.hpp"
 #include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
@@ -285,10 +286,15 @@ void SessionLoader::ApplyConfiguration(loglib::LogConfiguration configuration, c
     mSession.DetachAutoSaveUuid();
     mFilesBeforeRotation.clear();
     emit stateChanged();
-    // The rows stay, so the source they came from stays with them.
+    // The rows stay, so the source they came from stays with them, and so do their columns.
     if (mModel.rowCount() == 0)
     {
         mSession.SetCurrentSource(std::exchange(configuration.source, std::nullopt));
+    }
+    else
+    {
+        configuration.columns =
+            MergeColumns(std::move(configuration.columns), mModel.Layout().Columns(), mModel.Table().Data().Keys());
     }
     mSession.ApplyConfiguration(std::move(configuration), path, LogSession::SortTime::Now);
 }

@@ -38,6 +38,16 @@ public:
      */
     [[nodiscard]] bool PrepareClose(LogSession *session);
 
+    /**
+     * @brief Asks before a configuration replaces the filters, highlight rules or anchors of an open log.
+     *
+     * The session is saved first, so that the earlier view is in the recent sessions.
+     *
+     * @param fileName The configuration, as the question names it.
+     * @return Whether the configuration may be applied. It may not if the user cancelled or saving failed.
+     */
+    [[nodiscard]] bool PrepareConfiguration(LogSession *session, const QString &fileName);
+
     /** @brief Does the same for all tabs, and stops at the first one that stays. */
     [[nodiscard]] bool PrepareCloseAll();
 

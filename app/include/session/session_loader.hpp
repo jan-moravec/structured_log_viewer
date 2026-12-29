@@ -126,6 +126,7 @@ public:
     /**
      * @brief Applies a configuration to the rows that are open.
      *
+     * With rows, the columns are merged as MergeColumns says, so no column of the log goes away.
      * Only an empty session takes over the source that the configuration names, without opening it.
      *
      * @param path Where the configuration is saved, for messages.

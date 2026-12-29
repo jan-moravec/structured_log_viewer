@@ -1,5 +1,6 @@
 /** Tests for which tab a source goes to, and for what the user is told about it. */
 
+#include "models/anchor_manager.hpp"
 #include "session/session_loader.hpp"
 #include "test_session_tabs.hpp"
 #include "window/session_opener.hpp"
@@ -183,6 +184,64 @@ private slots:
         QCOMPARE(TestPrompts().Messages().first().title, QStringLiteral("Standard Input Session"));
         QCOMPARE(Session()->Model()->rowCount(), 0);
         QVERIFY(Session()->FindColumnIndexByKeys({"n"}) >= 0);
+    }
+
+    /** Saves a configuration with the column of the logs and returns its path. */
+    [[nodiscard]] QString WriteConfiguration() const
+    {
+        loglib::LogConfiguration configuration;
+        configuration.columns.push_back({.header = "number", .keys = {"n"}});
+        const QString path = mTest->Path(QStringLiteral("view.json"));
+        loglib::SaveConfiguration(configuration, path.toStdString(), loglib::SaveScope::Columns);
+        return path;
+    }
+
+    void TestAConfigurationAsksBeforeItReplacesTheView()
+    {
+        const QString configuration = WriteConfiguration();
+        mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        QVERIFY(Session()->Anchors()->SetAnchor({.locator = "a", .lineId = 0}, 1));
+        const qsizetype entries = mTest->history.List().size();
+
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        QCOMPARE(mOpener->Open({configuration}), Outcome::Cancelled);
+        QCOMPARE(TestPrompts().Questions().size(), 1);
+        QVERIFY(TestPrompts().Questions().front().text.contains(QStringLiteral("view.json")));
+        QVERIFY(TestPrompts().Questions().front().text.contains(QStringLiteral("1 anchor of this tab")));
+        QCOMPARE(Session()->Anchors()->Entries().size(), 1);
+        QCOMPARE(Session()->Model()->headerData(0, Qt::Horizontal).toString(), QStringLiteral("n"));
+        QCOMPARE(mTest->history.List().size(), entries);
+        const QString earlier = Session()->AutoSaveUuid();
+
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        QCOMPARE(mOpener->Open({configuration}), Outcome::AppliedConfiguration);
+        QVERIFY(Session()->Anchors()->Entries().empty());
+        QCOMPARE(Session()->Model()->rowCount(), 3);
+        QCOMPARE(Session()->Model()->headerData(0, Qt::Horizontal).toString(), QStringLiteral("number"));
+        // The earlier view is in the recent sessions, and the tab does not write over it.
+        QVERIFY(!mTest->history.List().isEmpty());
+        QVERIFY(!earlier.isEmpty() || mTest->history.List().size() > entries);
+        QVERIFY(Session()->AutoSaveUuid().isEmpty());
+    }
+
+    void TestAConfigurationAsksNothingWithoutAView()
+    {
+        const QString configuration = WriteConfiguration();
+        mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        QCOMPARE(mOpener->Open({configuration}), Outcome::AppliedConfiguration);
+        QVERIFY(TestPrompts().Questions().isEmpty());
+    }
+
+    void TestASessionOfTheShownLogsAsksToo()
+    {
+        const QString path = SaveSessionOf(mTest->WriteLog(QStringLiteral("a.jsonl"), 3), 3);
+        QVERIFY(Session()->Anchors()->SetAnchor({.locator = "a", .lineId = 0}, 1));
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        QCOMPARE(mOpener->Open({path}), Outcome::Cancelled);
+        QCOMPARE(TestPrompts().Questions().size(), 1);
+        QCOMPARE(mTest->tabs->count(), 1);
     }
 
     void TestAPortThatIsTakenAddsNoTab()

@@ -144,6 +144,30 @@
     </message>
 </context>
 <context>
+    <name>SessionArchive</name>
+    <message numerus="yes">
+        <source>%n filters</source>
+        <translation>
+            <numerusform>%n filter</numerusform>
+            <numerusform>%n filters</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n highlight rules</source>
+        <translation>
+            <numerusform>%n highlight rule</numerusform>
+            <numerusform>%n highlight rules</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n anchors</source>
+        <translation>
+            <numerusform>%n anchor</numerusform>
+            <numerusform>%n anchors</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>SessionExporter</name>
     <message numerus="yes">
         <source>%Ln new lines did not fit in the row limit. </source>

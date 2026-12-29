@@ -646,6 +646,50 @@ private slots:
         QCOMPARE(SourceFiles(session), files);
     }
 
+    void TestAConfigurationKeepsTheColumnsOfTheLog()
+    {
+        LogSession session(TestSettings());
+        const Reports reports(session);
+        const QByteArray lines = "{\"n\":1,\"level\":\"info\",\"host\":\"a\"}\n"
+                                 "{\"n\":2,\"level\":\"error\",\"host\":\"b\"}\n";
+        session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), lines)});
+        QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
+        const auto columnType = [&session](const char *key) {
+            const int column = session.FindColumnIndexByKeys({key});
+            return column < 0 ? loglib::ColumnType::Any
+                              : session.Model()->Layout().Columns()[static_cast<std::size_t>(column)].type;
+        };
+        const loglib::ColumnType levelType = columnType("level");
+        const auto keys = [&session] {
+            QStringList all;
+            for (const loglib::Column &column : session.Model()->Layout().Columns())
+            {
+                all.append(QString::fromStdString(column.keys.front()));
+            }
+            return all;
+        };
+
+        loglib::LogConfiguration configuration;
+        configuration.columns.push_back({.header = "bytes", .keys = {"bytes"}});
+        configuration.columns.push_back({.header = "server", .keys = {"host"}});
+        session.Loader()->ApplyConfiguration(configuration, QStringLiteral("view.json"));
+
+        // First what both have, then the rest of the log, then what only the configuration has.
+        QCOMPARE(keys().front(), QStringLiteral("host"));
+        QCOMPARE(keys().back(), QStringLiteral("bytes"));
+        QCOMPARE(keys().size(), 4);
+        QCOMPARE(columnType("level"), levelType);
+        QCOMPARE(session.Model()->rowCount(), 2);
+
+        // One that does not fit at all leaves the columns of the log in front.
+        loglib::LogConfiguration other;
+        other.columns.push_back({.header = "unknown", .keys = {"unknown"}});
+        session.Loader()->ApplyConfiguration(other, QStringLiteral("other.json"));
+        QCOMPARE(keys().size(), 5);
+        QCOMPARE(keys().at(3), QStringLiteral("unknown"));
+        QCOMPARE(keys().back(), QStringLiteral("bytes"));
+    }
+
     /** A bundle brings its own view, but not when the user opens it together with a configuration. */
     void TestAGivenConfigurationWinsOverTheOneInABundle()
     {

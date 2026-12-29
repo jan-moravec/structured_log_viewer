@@ -146,7 +146,9 @@ set(PROJECT_SOURCES
     src/session/filter_title.cpp
     include/session/filter_title.hpp
     src/session/cell_filter.cpp
+    src/session/column_merge.cpp
     include/session/cell_filter.hpp
+    include/session/column_merge.hpp
     src/session/filter_validation.cpp
     include/session/filter_validation.hpp
     src/session/input_files.cpp

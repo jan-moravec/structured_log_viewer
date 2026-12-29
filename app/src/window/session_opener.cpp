@@ -201,6 +201,11 @@ SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path
                                  .arg(QFileInfo(path).fileName()));
         return Outcome::RejectedWhileReading;
     }
+    // An open log keeps its rows. Its view is what the configuration replaces.
+    if (!Session().HasNoLog() && !mArchive->PrepareConfiguration(&Session(), QFileInfo(path).fileName()))
+    {
+        return Outcome::Cancelled;
+    }
     Session().Loader()->ApplyConfiguration(std::move(*configuration), path);
     return Outcome::AppliedConfiguration;
 }

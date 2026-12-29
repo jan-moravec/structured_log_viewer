@@ -1,5 +1,6 @@
 #include "window/session_archive.hpp"
 
+#include "models/anchor_manager.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
 #include "session/session_history_manager.hpp"
@@ -15,6 +16,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QLocale>
 #include <QWidget>
 
 #include <algorithm>
@@ -89,6 +91,68 @@ bool SessionArchive::PrepareClose(LogSession *session)
         session->ClearHighlightEditorDraft();
     }
     return mayClose;
+}
+
+bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fileName)
+{
+    mHighlightRules->StoreEdits(session);
+
+    const auto filters = static_cast<int>(session->Filters().size()) + (session->HasAdvancedConditions() ? 1 : 0);
+    auto rules = static_cast<int>(session->View().highlightRules.size());
+    if (session->HasDirtyHighlightEditorDraft())
+    {
+        rules = std::max(rules, static_cast<int>(session->HighlightEditorDraft()->localRules.size()));
+    }
+    const auto anchors = static_cast<int>(session->Anchors()->Entries().size());
+
+    QStringList replaced;
+    if (filters > 0)
+    {
+        replaced.append(tr("%n filters", nullptr, filters));
+    }
+    if (rules > 0)
+    {
+        replaced.append(tr("%n highlight rules", nullptr, rules));
+    }
+    if (anchors > 0)
+    {
+        replaced.append(tr("%n anchors", nullptr, anchors));
+    }
+    if (replaced.isEmpty())
+    {
+        return true;
+    }
+
+    const UserPrompts::Answer answer = mServices.prompts.Ask(
+        mWindow,
+        {
+            .severity = UserPrompts::Severity::Warning,
+            .title = tr("Load Configuration"),
+            .text = tr("Load \"%1\"? It replaces %2 of this tab. The rows stay.")
+                        .arg(fileName, QLocale().createSeparatedList(replaced)),
+            .explanation = session->CanPersistRestorableSnapshot()
+                               ? QString()
+                               : tr("They cannot be brought back. To keep them, cancel and save the session first."),
+            .accept = tr("Load"),
+        }
+    );
+    if (answer != UserPrompts::Answer::Accept)
+    {
+        return false;
+    }
+    if (!session->SaveSnapshot(/*publishOpenWindow=*/false))
+    {
+        mServices.prompts.Show(
+            mWindow,
+            UserPrompts::Severity::Warning,
+            tr("Could Not Save Session"),
+            tr("The session could not be saved, so the configuration was not loaded. "
+               "Check that the sessions folder is writable and try again.")
+        );
+        return false;
+    }
+    session->ClearHighlightEditorDraft();
+    return true;
 }
 
 bool SessionArchive::PrepareCloseAll()
