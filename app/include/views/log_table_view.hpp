@@ -76,9 +76,6 @@ public:
 
     void keyPressEvent(QKeyEvent *event) override;
 
-    /// Override so the view can wire its own structural-change hooks
-    /// onto whichever model is attached (used by the reading-position
-    /// preservation path -- see `userScrolledAwayFromTail`).
     /**
      * @brief Scrolls only as far as needed to read a match in a cell.
      *
@@ -87,6 +84,9 @@ public:
      */
     void ShowMatch(const QModelIndex &cell, const FindMatcher &matcher);
 
+    /// Override so the view can wire its own structural-change hooks
+    /// onto whichever model is attached (used by the reading-position
+    /// preservation path -- see `userScrolledAwayFromTail`).
     void setModel(QAbstractItemModel *model) override;
 
     /// Switch which scrollbar edge is treated as the tail. Always
