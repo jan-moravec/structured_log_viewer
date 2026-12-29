@@ -27,6 +27,7 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QtGlobal>
 
 #include <cstddef>
@@ -259,6 +260,27 @@ public:
      * SessionLoader calls it after it removed the rows.
      */
     void ForgetRows();
+
+    /**
+     * @brief The logs that were opened together into this tab, each with its files. Empty if nothing is to be offered.
+     *
+     * While it is not empty, the tab offers to open each log in a tab of its own.
+     */
+    [[nodiscard]] const std::vector<QStringList> &MergedLogs() const noexcept
+    {
+        return mMergedLogs;
+    }
+
+    /** @brief Offers separate tabs for these logs. */
+    void SetMergedLogs(std::vector<QStringList> logs);
+
+    /** @brief Ends the offer, for example because the user did something that opening the logs again would lose. */
+    void DismissMergedLogs();
+
+    /**
+     * @brief Whether the tab has a filter, sort, anchor, highlight rule, name or column that clearing it would lose.
+     */
+    [[nodiscard]] bool HasViewToLose() const;
 
     /** @brief The logs of the last attempt that could not be opened. */
     [[nodiscard]] const std::vector<OpenFailure> &OpenFailures() const noexcept
@@ -889,6 +911,9 @@ signals:
      */
     void errorsReported(const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source);
 
+    /** @brief MergedLogs changed. */
+    void mergedLogsChanged();
+
     /** @brief OpenFailures changed. */
     void openFailuresChanged();
 
@@ -962,6 +987,10 @@ private:
     SessionLoader *mLoader = nullptr;
 
     bool mFiltersDirty = false;
+    std::vector<QStringList> mMergedLogs;
+
+    /** @brief Ends the offer of separate tabs on the changes that no function of this class makes. */
+    void ConnectMergedLogs();
 
     // The sort of the last configuration is applied after its files are loaded.
     bool mSortWaits = false;

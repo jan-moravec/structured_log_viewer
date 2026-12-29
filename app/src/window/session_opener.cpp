@@ -245,7 +245,41 @@ void SessionOpener::OpenLogs(const QStringList &files, Mode mode)
     {
         mTabs->AddTab();
     }
+    // Who adds files to a log asked for one table. Who had a view set up would lose it in separate tabs.
+    const bool offersTabs = !joinsThisTab && !Session().HasViewToLose();
     Session().Loader()->OpenFiles(files);
+    if (std::vector<QStringList> logs = GroupByLog(files); offersTabs && logs.size() > 1)
+    {
+        Session().SetMergedLogs(std::move(logs));
+    }
+    else
+    {
+        Session().DismissMergedLogs();
+    }
+}
+
+void SessionOpener::OpenInSeparateTabs(LogSession *session)
+{
+    const int first = mTabs->IndexOf(session);
+    if (first < 0 || session->MergedLogs().size() < 2)
+    {
+        return;
+    }
+    // A copy, because clearing the tab ends the offer.
+    const std::vector<QStringList> logs = session->MergedLogs();
+    if (!mArchive->PrepareClose(session))
+    {
+        return;
+    }
+    // Otherwise the columns of the other logs would stay.
+    session->Clear();
+    session->Loader()->OpenFiles(logs.front());
+    for (std::size_t i = 1; i < logs.size(); ++i)
+    {
+        mTabs->AddTab();
+        Session().Loader()->OpenFiles(logs[i]);
+    }
+    mTabs->setCurrentIndex(first);
 }
 
 void SessionOpener::OpenFromOutside(const QStringList &files)

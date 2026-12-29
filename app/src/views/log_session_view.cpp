@@ -13,6 +13,7 @@
 #include "theme/theme_control.hpp"
 #include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
+#include "views/merged_logs_notice.hpp"
 #include "views/no_rows_notice.hpp"
 #include "views/open_failure_strip.hpp"
 #include "views/overview_rail_widget.hpp"
@@ -173,6 +174,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
         connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
         connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
         connect(mSession, &LogSession::openFailuresChanged, this, &LogSessionView::UpdateOpenFailures);
+        connect(mSession, &LogSession::mergedLogsChanged, this, &LogSessionView::UpdateMergedLogsNotice);
         // Opening a log without valid rows changes no rows, but it changes the presentation.
         connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateStartPage);
         connect(filterProxy, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateStartPage);
@@ -473,6 +475,12 @@ void LogSessionView::ConnectColumns()
 
     QHeaderView *const header = mTableView->horizontalHeader();
     connect(header, &QHeaderView::sectionMoved, this, &LogSessionView::OnHeaderSectionMoved);
+    connect(header, &QHeaderView::sortIndicatorChanged, this, [this](int column) {
+        if (column >= 0)
+        {
+            mSession->DismissMergedLogs();
+        }
+    });
     if (const auto *const logHeader = qobject_cast<LogHeaderView *>(header); logHeader != nullptr)
     {
         connect(logHeader, &LogHeaderView::widthChosen, this, &LogSessionView::RememberWidth);
@@ -535,6 +543,7 @@ void LogSessionView::SetColumnVisible(int column, bool visible)
         return;
     }
     model->Table().SetColumnVisible(static_cast<std::size_t>(column), visible);
+    mSession->DismissMergedLogs();
     QHeaderView *const header = mTableView->horizontalHeader();
     header->setSectionHidden(column, !visible);
     // Nothing in the table would show that the rows are still sorted.
@@ -1337,6 +1346,25 @@ void LogSessionView::UpdateOpenFailures()
     }
     mFailureStrip->Show(mSession->OpenFailures());
     UpdateListenStrip();
+}
+
+void LogSessionView::UpdateMergedLogsNotice()
+{
+    const auto count = static_cast<int>(mSession->MergedLogs().size());
+    if (mMergedLogsNotice == nullptr)
+    {
+        if (count == 0)
+        {
+            return;
+        }
+        mMergedLogsNotice = new MergedLogsNotice(this);
+        connect(mMergedLogsNotice, &MergedLogsNotice::splitRequested, this, &LogSessionView::separateTabsRequested);
+        connect(mMergedLogsNotice, &MergedLogsNotice::closeRequested, mSession, &LogSession::DismissMergedLogs);
+        // Directly over the table, so that a line about a failure is above it.
+        mLayout->insertWidget(mLayout->indexOf(mTableView), mMergedLogsNotice);
+    }
+    mMergedLogsNotice->SetLogCount(count);
+    mMergedLogsNotice->setVisible(count > 0);
 }
 
 void LogSessionView::UpdateListenStrip()

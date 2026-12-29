@@ -96,6 +96,13 @@ public:
     /** @brief Opens files that the user chooses, in a new tab if this one has a log. */
     void ChooseFiles();
 
+    /**
+     * @brief Reads the logs of a tab again, each in a tab of its own. The first one stays in this tab.
+     *
+     * Does nothing if the tab does not offer it, see LogSession::MergedLogs.
+     */
+    void OpenInSeparateTabs(LogSession *session);
+
     /** @brief Adds files that the user chooses to the log of this tab. */
     void ChooseFilesToAdd();
 

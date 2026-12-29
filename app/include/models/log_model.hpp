@@ -374,6 +374,9 @@ public:
     void SetShowLevelIcons(bool show);
 
 signals:
+    /** @brief NotifyColumnEdited was called, so the user changed the column. */
+    void columnEdited(int columnIndex);
+
     /** @brief A batch brought parse errors. The count is that of all errors so far. */
     void errorCountChanged(qsizetype count);
 

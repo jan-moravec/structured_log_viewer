@@ -4,10 +4,12 @@
 #include "session/session_loader.hpp"
 #include "test_session_tabs.hpp"
 #include "views/log_session_view.hpp"
+#include "views/log_table_view.hpp"
 #include "window/session_opener.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 
+#include <QHeaderView>
 #include <QMimeData>
 #include <QTest>
 #include <QUrl>
@@ -116,6 +118,111 @@ private slots:
         mOpener->LoadConfiguration(WriteConfiguration());
         QCOMPARE(mTest->tabs->count(), 1);
         QCOMPARE(Session()->Model()->rowCount(), 3);
+    }
+
+    /** Writes a log with a column that no other log has. */
+    [[nodiscard]] QString WriteLogWithKey(const QString &name, const QByteArray &key) const
+    {
+        QFile file(mTest->Path(name));
+        const QByteArray line = "{\"" + key + "\":1}\n";
+        return file.open(QIODevice::WriteOnly) && file.write(line) == line.size() ? file.fileName() : QString();
+    }
+
+    [[nodiscard]] QStringList ThreeLogs() const
+    {
+        return {
+            WriteLogWithKey(QStringLiteral("c.jsonl"), "c"),
+            WriteLogWithKey(QStringLiteral("a.jsonl"), "a"),
+            WriteLogWithKey(QStringLiteral("b.jsonl"), "b"),
+        };
+    }
+
+    void TestSeveralLogsCanBeGivenTabsOfTheirOwn()
+    {
+        mOpener->Open(ThreeLogs());
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        QCOMPARE(Session()->MergedLogs().size(), std::size_t{3});
+        const auto *const notice = mTest->tabs->ActiveView()->findChild<QWidget *>(QStringLiteral("mergedLogsNotice"));
+        QVERIFY(notice != nullptr && !notice->isHidden());
+
+        LogSession *const first = Session();
+        mOpener->OpenInSeparateTabs(first);
+        QCOMPARE(mTest->tabs->count(), 3);
+        QCOMPARE(mTest->tabs->currentIndex(), 0);
+        const QStringList keys{QStringLiteral("c"), QStringLiteral("a"), QStringLiteral("b")};
+        for (int i = 0; i < 3; ++i)
+        {
+            LogSession *const session = mTest->tabs->SessionAt(i);
+            QVERIFY(TestSessionTabs::WaitForRows(session, 1));
+            QCOMPARE(session->Model()->columnCount(), 1);
+            QCOMPARE(session->Model()->headerData(0, Qt::Horizontal).toString(), keys[i]);
+            QVERIFY(session->MergedLogs().empty());
+        }
+        QVERIFY(notice->isHidden());
+    }
+
+    void TestRotatedPartsAreOneLog()
+    {
+        const QString log = mTest->WriteLog(QStringLiteral("app.log"), 2);
+        const QString older = mTest->WriteLog(QStringLiteral("app.log.1"), 3);
+        mOpener->Open({older, log});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 5));
+        QVERIFY(Session()->MergedLogs().empty());
+    }
+
+    void TestTheOfferEndsWithTheFirstThingThatWouldBeLost_data()
+    {
+        QTest::addColumn<QString>("change");
+        for (const char *const change : {"filter", "highlight rule", "sort", "moved column", "name", "anchor"})
+        {
+            QTest::newRow(change) << QString::fromLatin1(change);
+        }
+    }
+
+    void TestTheOfferEndsWithTheFirstThingThatWouldBeLost()
+    {
+        QFETCH(const QString, change);
+        mOpener->Open(ThreeLogs());
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        QTRY_VERIFY(!Session()->IsSessionActive());
+        QVERIFY(!Session()->MergedLogs().empty());
+        LogTableView *const table = mTest->tabs->ActiveView()->TableView();
+        if (change == QStringLiteral("filter"))
+        {
+            Session()->SetFilter(
+                "range", {.condition = {.columnKeys = {"a"}, .test = loglib::NumberCondition{.min = 0.0}}}
+            );
+        }
+        else if (change == QStringLiteral("highlight rule"))
+        {
+            Session()->SetHighlightRules({{.name = "rule"}});
+        }
+        else if (change == QStringLiteral("sort"))
+        {
+            table->sortByColumn(0, Qt::AscendingOrder);
+        }
+        else if (change == QStringLiteral("moved column"))
+        {
+            table->horizontalHeader()->moveSection(0, 1);
+        }
+        else if (change == QStringLiteral("name"))
+        {
+            Session()->SetCustomTabLabel(QStringLiteral("merged"));
+        }
+        else
+        {
+            QVERIFY(Session()->Anchors()->SetAnchor(*Session()->Model()->Anchors().KeyOf(0), 1));
+        }
+        QVERIFY(Session()->MergedLogs().empty());
+    }
+
+    void TestATabWithAViewGetsNoOffer()
+    {
+        mOpener->LoadConfiguration(WriteConfiguration());
+        mOpener->Open(ThreeLogs());
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        QCOMPARE(mTest->tabs->count(), 1);
+        QVERIFY(Session()->MergedLogs().empty());
     }
 
     void TestASessionOpensItsLogsInAnEmptyTab()

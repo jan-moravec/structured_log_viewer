@@ -15,6 +15,7 @@
 class LogSession;
 class LevelCellDelegate;
 class LogTableView;
+class MergedLogsNotice;
 class NoRowsNotice;
 class OpenFailureStrip;
 class OverviewRailModel;
@@ -332,6 +333,9 @@ signals:
     /** @brief The user wants to open another file, from the strip about a log that could not be opened. */
     void openAnotherFileRequested();
 
+    /** @brief The user wants a tab for each of the logs that the table holds. */
+    void separateTabsRequested();
+
     /** @brief The user wants to add a regex template, from the same strip. */
     void regexTemplatesRequested();
 
@@ -342,6 +346,11 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
+    /** @brief Shows the line about several logs while the session offers separate tabs. */
+    void UpdateMergedLogsNotice();
+
+    MergedLogsNotice *mMergedLogsNotice = nullptr;
+
     /** @brief Shows the overview rail if the preference asks for it and there is a log to draw. */
     void UpdateOverviewRail();
 

@@ -110,6 +110,16 @@
     </message>
 </context>
 <context>
+    <name>MergedLogsNotice</name>
+    <message numerus="yes">
+        <source>%n logs are shown together in this table.</source>
+        <translation>
+            <numerusform>%n log is shown in this table.</numerusform>
+            <numerusform>%n logs are shown together in this table.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>NoRowsNotice</name>
     <message numerus="yes">
         <source>%Ln rows are hidden.</source>

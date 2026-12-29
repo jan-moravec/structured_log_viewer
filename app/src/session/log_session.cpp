@@ -224,6 +224,46 @@ LogSession::LogSession(
     connect(mExporter, &SessionExporter::runningChanged, this, &LogSession::presentationChanged);
     connect(mLoader, &SessionLoader::stateChanged, this, &LogSession::presentationChanged);
     ConnectSettings();
+    ConnectMergedLogs();
+}
+
+void LogSession::ConnectMergedLogs()
+{
+    connect(mAnchors, &AnchorManager::anchorChanged, this, [this] {
+        if (!mAnchors->Entries().empty())
+        {
+            DismissMergedLogs();
+        }
+    });
+    connect(mModel, &LogModel::columnEdited, this, &LogSession::DismissMergedLogs);
+    connect(mModel, &QAbstractItemModel::columnsMoved, this, [this] {
+        // While a log loads, the columns move on their own, and the user cannot move them.
+        if (!IsSessionActive())
+        {
+            DismissMergedLogs();
+        }
+    });
+}
+
+void LogSession::SetMergedLogs(std::vector<QStringList> logs)
+{
+    mMergedLogs = std::move(logs);
+    emit mergedLogsChanged();
+}
+
+void LogSession::DismissMergedLogs()
+{
+    if (!mMergedLogs.empty())
+    {
+        SetMergedLogs({});
+    }
+}
+
+bool LogSession::HasViewToLose() const
+{
+    return !Filters().empty() || HasAdvancedConditions() || !mView.highlightRules.empty() ||
+           HasDirtyHighlightEditorDraft() || !mAnchors->Entries().empty() || mSortFilterProxyModel->SortColumn() >= 0 ||
+           !mCustomTabLabel.isEmpty() || mModel->columnCount() > 0;
 }
 
 void LogSession::ConnectSettings()
@@ -748,6 +788,7 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
         ShowStatus(tr("%n highlight rules inactive against the loaded columns.", nullptr, static_cast<int>(inactive)));
     }
     ClearHighlightEditorDraft();
+    DismissMergedLogs();
     emit configurationApplied();
     if (!dropped.empty())
     {
@@ -798,6 +839,7 @@ void LogSession::ForgetSource()
 
 void LogSession::ForgetRows()
 {
+    DismissMergedLogs();
     mAnchorRemovals->Forget();
     mAnchors->ClearAll();
     ResetParseErrorLog();
@@ -988,6 +1030,10 @@ void LogSession::InstallExpression(std::vector<loglib::FilterExpression> advance
     std::ranges::move(advanced, std::back_inserter(root.children));
     mView.expression.node = std::move(root);
     CompileExpression();
+    if (!Filters().empty() || HasAdvancedConditions())
+    {
+        DismissMergedLogs();
+    }
     emit filtersChanged();
 }
 
@@ -1001,6 +1047,10 @@ void LogSession::CompileExpression()
 void LogSession::SetHighlightRules(std::vector<loglib::HighlightRule> rules)
 {
     mView.highlightRules = std::move(rules);
+    if (!mView.highlightRules.empty())
+    {
+        DismissMergedLogs();
+    }
     RestoreHighlightRules();
     MarkFiltersDirty();
 }
@@ -1243,6 +1293,10 @@ void LogSession::SetCustomTabLabel(QString label)
         return;
     }
     mCustomTabLabel = std::move(label);
+    if (!mCustomTabLabel.isEmpty())
+    {
+        DismissMergedLogs();
+    }
     emit presentationChanged();
 }
 
