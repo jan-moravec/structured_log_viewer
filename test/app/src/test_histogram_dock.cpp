@@ -813,7 +813,11 @@ private slots:
         QTest::keyClick(&widget, Qt::Key_Return);
         QCOMPARE(clicks.count(), 0);
 
+        const QImage without = widget.grab().toImage();
         QTest::keyClick(&widget, Qt::Key_Home);
+        // The chosen bar has a frame.
+        const QRect plot = widget.PlotRect();
+        QVERIFY(widget.grab(plot).toImage() != without.copy(plot));
         const QString first = widget.DetailsText();
         QVERIFY(first != summary);
         QCOMPARE(widget.accessibleDescription(), first);
