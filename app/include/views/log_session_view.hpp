@@ -292,6 +292,9 @@ public:
         return mProgressCancelButton;
     }
 
+    /** @brief Keeps the start page over the rows of the table. */
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 signals:
     /** @brief The user wants to hide the overview rail, which is a preference for all tabs. */
     void hideOverviewRailRequested();
@@ -319,9 +322,6 @@ signals:
 
 protected:
     void changeEvent(QEvent *event) override;
-
-    /** @brief Keeps the start page over the rows of the table. */
-    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     /**
