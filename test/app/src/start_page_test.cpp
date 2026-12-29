@@ -376,8 +376,8 @@ private slots:
         else if (name == QStringLiteral("locked.log"))
         {
             QVERIFY(!WriteLog(name).isEmpty());
-            QVERIFY(QFile::setPermissions(path, QFileDevice::Permissions()));
-            if (QFile(path).open(QIODevice::ReadOnly))
+            // Windows cannot take the read permission away this way.
+            if (!QFile::setPermissions(path, QFileDevice::Permissions()) || QFile(path).open(QIODevice::ReadOnly))
             {
                 QSKIP("This system reads a file without the permission.");
             }
