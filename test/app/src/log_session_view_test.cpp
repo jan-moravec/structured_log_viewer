@@ -8,6 +8,7 @@
 #include "session/session_loader.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
+#include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
@@ -36,6 +37,43 @@
 #include <vector>
 
 using namespace apptest_support;
+
+namespace
+{
+
+/** Drags the right border of a column by the given distance, as the user does. */
+void DragBorder(QHeaderView *header, int column, int distance)
+{
+    const int border = header->sectionViewportPosition(column) + header->sectionSize(column) - 1;
+    const QPoint from(border, header->height() / 2);
+    const QPoint to = from + QPoint(distance, 0);
+    QTest::mousePress(header->viewport(), Qt::LeftButton, {}, from);
+    QTest::mouseMove(header->viewport(), to);
+    QTest::mouseRelease(header->viewport(), Qt::LeftButton, {}, to);
+}
+
+/** Shows the view in a size that does not depend on the system. */
+void ShowView(TestTab &tab)
+{
+    tab.view.resize(1000, 500);
+    tab.view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&tab.view));
+}
+
+/** Whether the column takes no more than its share of the visible table. */
+bool IsCapped(const TestTab &tab, int column)
+{
+    return tab.Table()->horizontalHeader()->sectionSize(column) <=
+           static_cast<int>(tab.Table()->viewport()->width() * 0.6);
+}
+
+/** A log whose first column has a long text. */
+QByteArray LongLines()
+{
+    return "{\"msg\":\"" + QByteArray(5000, 'x') + "\",\"n\":1,\"z\":2}\n";
+}
+
+} // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class LogSessionViewTest : public QObject
@@ -399,6 +437,75 @@ private slots:
             QCOMPARE(header->visualIndex(i), i);
             QCOMPARE(header->isSectionHidden(i), i == 0);
         }
+    }
+
+    static void TestALongTextDoesNotTakeTheWholeTable()
+    {
+        TestTab tab;
+        ShowView(tab);
+        QVERIFY(tab.Open(LongLines()));
+        QVERIFY(IsCapped(tab, 0));
+        // A double-click on the border still fits the whole text.
+        QHeaderView *const header = tab.Table()->horizontalHeader();
+        const int capped = header->sectionSize(0);
+        const QPoint border(header->sectionViewportPosition(0) + capped - 1, header->height() / 2);
+        QTest::mouseDClick(header->viewport(), Qt::LeftButton, {}, border);
+        QVERIFY(header->sectionSize(0) > tab.Table()->viewport()->width());
+        // That is a width the user chose.
+        const int full = header->sectionSize(0);
+        QVERIFY(tab.Append(QStringLiteral("b.jsonl"), LongLines()));
+        tab.session.Loader()->OpenFiles({tab.PathOf(QStringLiteral("b.jsonl"))});
+        QTRY_COMPARE_WITH_TIMEOUT(tab.Model()->rowCount(), 2, TestTab::TIMEOUT_MS);
+        QTRY_VERIFY(!tab.session.IsSessionActive());
+        QCOMPARE(header->sectionSize(0), full);
+    }
+
+    /** A view in a tab that was never selected has no size to fit the columns to. */
+    static void TestColumnsAreFittedWhenTheViewIsFirstShown()
+    {
+        TestTab tab;
+        QVERIFY(tab.Open(LongLines()));
+        ShowView(tab);
+        QVERIFY(IsCapped(tab, 0));
+    }
+
+    static void TestAChosenWidthStays()
+    {
+        ThemeControl theme(TestSettings());
+        const auto restore = qScopeGuard([] { TestSettings().SetTableZoom(100); });
+        TestSettings().SetTableZoom(100);
+        TestTab tab(&theme);
+        ShowView(tab);
+        QVERIFY(tab.Append(QStringLiteral("app.log.1"), "{\"a\":1,\"b\":2,\"c\":3}\n"));
+        QVERIFY(tab.Open("{\"a\":1,\"b\":2,\"c\":3}\n", QStringLiteral("app.log")));
+        QTRY_COMPARE(tab.Model()->rowCount(), 2);
+        QHeaderView *const header = tab.Table()->horizontalHeader();
+        const int fitted = header->sectionSize(1);
+        DragBorder(header, 0, 90);
+        const int chosen = header->sectionSize(0);
+        QVERIFY(chosen > fitted);
+
+        // Only the chosen column keeps its width. The others are fitted to the new rows.
+        QVERIFY(tab.Append(QStringLiteral("more.jsonl"), "{\"a\":1,\"b\":\"a much longer text\",\"c\":3}\n"));
+        tab.session.Loader()->OpenFiles({tab.PathOf(QStringLiteral("more.jsonl"))});
+        QTRY_COMPARE_WITH_TIMEOUT(tab.Model()->rowCount(), 3, TestTab::TIMEOUT_MS);
+        QTRY_VERIFY(!tab.session.IsSessionActive());
+        QCOMPARE(header->sectionSize(0), chosen);
+        QVERIFY(header->sectionSize(1) > fitted);
+
+        // Reading the files again brings the columns anew.
+        tab.session.Loader()->UndoRotatedFiles();
+        QTRY_VERIFY_WITH_TIMEOUT(!tab.session.IsSessionActive() && tab.Model()->rowCount() > 0, TestTab::TIMEOUT_MS);
+        QCOMPARE(header->sectionSize(0), chosen);
+
+        TestSettings().SetTableZoom(150);
+        QTRY_VERIFY(header->sectionSize(0) > chosen);
+        TestSettings().SetTableZoom(100);
+        QTRY_COMPARE(header->sectionSize(0), chosen);
+
+        tab.session.Clear();
+        QVERIFY(tab.Open("{\"a\":1,\"b\":2,\"c\":3}\n", QStringLiteral("other.jsonl")));
+        QVERIFY(header->sectionSize(0) < chosen);
     }
 
     /** The parser reads the columns while a log runs, so they stay where they are. */

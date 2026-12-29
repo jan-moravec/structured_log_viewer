@@ -44,6 +44,7 @@
 #include <QPushButton>
 #include <QRect>
 #include <QScopeGuard>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QString>
@@ -62,6 +63,9 @@
 
 namespace
 {
+
+/** A column that is fitted to its text gets at most this share of the visible table. */
+constexpr double WIDEST_FITTED_SHARE = 0.6;
 /// `QProgressBar::setRange` upper bound for percent-mode ticks.
 /// Matches the shell's `PROGRESS_PERCENT_MAX` (100).
 constexpr int PROGRESS_PERCENT_MAX = 100;
@@ -232,6 +236,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
         const auto setCellFont = [this, theme] {
             const bool follows = mSession != nullptr && mSession->IsLiveTailSession() && mSession->FollowsNewest();
             mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
+            ReadChosenWidthsAgain();
         };
         setCellFont();
         connect(theme, &ThemeControl::tableFontChanged, this, setCellFont);
@@ -461,6 +466,11 @@ void LogSessionView::ConnectColumns()
 
     QHeaderView *const header = mTableView->horizontalHeader();
     connect(header, &QHeaderView::sectionMoved, this, &LogSessionView::OnHeaderSectionMoved);
+    if (const auto *const logHeader = qobject_cast<LogHeaderView *>(header); logHeader != nullptr)
+    {
+        connect(logHeader, &LogHeaderView::widthChosen, this, &LogSessionView::RememberWidth);
+    }
+    connect(mSession, &LogSession::cleared, this, [this] { mChosenWidths.clear(); });
 
     connect(mSession, &LogSession::configurationApplied, this, &LogSessionView::FitColumns);
     connect(mSession, &LogSession::firstLiveRowsArrived, this, &LogSessionView::FitColumns);
@@ -547,14 +557,77 @@ void LogSessionView::ApplyColumnVisibility()
 
 void LogSessionView::FitColumns()
 {
-    const QHeaderView *const header = mTableView->horizontalHeader();
-    for (int column = 0; column < header->count() - 1; ++column)
+    if (!mWasShown)
     {
-        // Measuring a column reads rows, so skip those that are not shown.
-        if (!header->isSectionHidden(column))
+        mFitPending = true;
+        return;
+    }
+    mFitPending = false;
+    QHeaderView *const header = mTableView->horizontalHeader();
+    const int widest = static_cast<int>(mTableView->viewport()->width() * WIDEST_FITTED_SHARE);
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
+    for (int column = 0; column < header->count(); ++column)
+    {
+        const auto position = static_cast<std::size_t>(column);
+        if (const auto chosen =
+                position < columns.size() ? mChosenWidths.find(columns[position].keys) : mChosenWidths.end();
+            chosen != mChosenWidths.end())
+        {
+            // A hidden column keeps the width for when it is shown.
+            header->resizeSection(column, chosen->second);
+        }
+        // The last column fills the rest. Measuring a column reads rows, so skip those that are not shown.
+        else if (column < header->count() - 1 && !header->isSectionHidden(column))
         {
             mTableView->resizeColumnToContents(column);
+            if (header->sectionSize(column) > widest)
+            {
+                header->resizeSection(column, widest);
+            }
         }
+    }
+}
+
+void LogSessionView::RememberWidth(int column)
+{
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
+    if (column >= 0 && static_cast<std::size_t>(column) < columns.size())
+    {
+        mChosenWidths[columns[static_cast<std::size_t>(column)].keys] =
+            mTableView->horizontalHeader()->sectionSize(column);
+    }
+}
+
+void LogSessionView::ReadChosenWidthsAgain()
+{
+    if (mChosenWidths.empty() || mSession == nullptr)
+    {
+        return;
+    }
+    const QHeaderView *const header = mTableView->horizontalHeader();
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
+    for (int column = 0; column < header->count(); ++column)
+    {
+        const auto position = static_cast<std::size_t>(column);
+        // The header does not tell the width of a hidden column.
+        if (position >= columns.size() || header->isSectionHidden(column))
+        {
+            continue;
+        }
+        if (const auto chosen = mChosenWidths.find(columns[position].keys); chosen != mChosenWidths.end())
+        {
+            chosen->second = header->sectionSize(column);
+        }
+    }
+}
+
+void LogSessionView::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    mWasShown = true;
+    if (mFitPending)
+    {
+        FitColumns();
     }
 }
 

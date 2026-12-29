@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -337,6 +338,9 @@ signals:
 protected:
     void changeEvent(QEvent *event) override;
 
+    /** @brief Fits the columns, if that had to wait for the first time the view is shown. */
+    void showEvent(QShowEvent *event) override;
+
 private:
     /**
      * @brief Creates and wires the table, rail, and layout.
@@ -359,6 +363,12 @@ private:
     /** @brief Moves a column of the model after the user dragged its header. */
     void OnHeaderSectionMoved(int column, int oldPosition, int newPosition);
 
+    /** @brief Keeps the width that the user gave a column. */
+    void RememberWidth(int column);
+
+    /** @brief Reads the kept widths from the header again, because the font of the cells changed them. */
+    void ReadChosenWidthsAgain();
+
     /** @brief Puts the sections of the header back in the order of the model. */
     void ResetHeaderOrder();
 
@@ -376,6 +386,13 @@ private:
 
     // Set while a column moves, because putting the header in order reports moves too.
     bool mMovingColumn = false;
+
+    // The widths that the user chose, by the keys of the column, because positions change.
+    std::map<std::vector<std::string>, int> mChosenWidths;
+
+    // A view that was never shown has no size to fit the columns to.
+    bool mWasShown = false;
+    bool mFitPending = false;
 
     // Last submitted Go to Timestamp input.
     QString mLastGotoTimestampInput;

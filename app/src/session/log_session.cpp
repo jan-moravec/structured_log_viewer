@@ -783,6 +783,7 @@ void LogSession::Clear()
     mModel->ReplaceLayout(loglib::ColumnLayout{});
     RestoreHighlightRules();
     SetCustomTabLabel({});
+    emit cleared();
 }
 
 void LogSession::ForgetSource()

@@ -892,6 +892,9 @@ signals:
     /** @brief OpenFailures changed. */
     void openFailuresChanged();
 
+    /** @brief Clear emptied the session, so what a view kept about its columns no longer applies. */
+    void cleared();
+
     /** @brief A message has to be shown in the status bar. */
     void statusMessage(const QString &message);
 

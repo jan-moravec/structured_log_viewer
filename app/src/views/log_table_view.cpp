@@ -75,6 +75,62 @@ void LogHeaderView::CenterIconAlignmentForIconOnlySection(QStyleOptionHeader *op
     }
 }
 
+void LogHeaderView::mousePressEvent(QMouseEvent *event)
+{
+    mWidthsAtPress = Widths();
+    QHeaderView::mousePressEvent(event);
+}
+
+void LogHeaderView::mouseReleaseEvent(QMouseEvent *event)
+{
+    QHeaderView::mouseReleaseEvent(event);
+    ReportChangedWidths(mWidthsAtPress);
+    mWidthsAtPress.clear();
+}
+
+void LogHeaderView::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    const std::vector<int> before = Widths();
+    // The table fits the column while this call runs.
+    QHeaderView::mouseDoubleClickEvent(event);
+    ReportChangedWidths(before);
+    // The release that follows must not report the same change again.
+    mWidthsAtPress.clear();
+}
+
+std::vector<int> LogHeaderView::Widths() const
+{
+    std::vector<int> widths;
+    widths.reserve(static_cast<std::size_t>(count()));
+    for (int column = 0; column < count(); ++column)
+    {
+        widths.push_back(sectionSize(column));
+    }
+    return widths;
+}
+
+void LogHeaderView::ReportChangedWidths(const std::vector<int> &before)
+{
+    if (before.size() != static_cast<std::size_t>(count()))
+    {
+        return;
+    }
+    int last = count() - 1;
+    while (last >= 0 && isSectionHidden(logicalIndex(last)))
+    {
+        --last;
+    }
+    for (int position = 0; position < count(); ++position)
+    {
+        const int column = logicalIndex(position);
+        if (position != last && !isSectionHidden(column) &&
+            sectionSize(column) != before[static_cast<std::size_t>(column)])
+        {
+            emit widthChosen(column);
+        }
+    }
+}
+
 void LogHeaderView::initStyleOptionForIndex(QStyleOptionHeader *option, int logicalIndex) const
 {
     QHeaderView::initStyleOptionForIndex(option, logicalIndex);

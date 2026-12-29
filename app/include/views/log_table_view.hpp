@@ -29,17 +29,27 @@ class LogCellDelegate;
  * @brief The column headers of the log table.
  *
  * A text that does not fit ends with an ellipsis, and the icon stays. An icon without any text is in the center, like
- * the level icons below it. The level column has an icon of its own, so its funnel is drawn after the text.
+ * the level icons below it. The level column has an icon of its own, so its funnel is drawn after the text. It also
+ * tells which widths the user chose, which the signals of QHeaderView do not say.
  */
 class LogHeaderView : public QHeaderView
 {
+    Q_OBJECT
+
 public:
     explicit LogHeaderView(Qt::Orientation orientation, QWidget *parent = nullptr);
 
     /** @brief Centers the icon if there is no text. By default it would be at the edge of the section. */
     static void CenterIconAlignmentForIconOnlySection(QStyleOptionHeader *option);
 
+signals:
+    /** @brief The user gave a column another width, by dragging its border or with a double-click on it. */
+    void widthChosen(int column);
+
 protected:
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
     void initStyleOptionForIndex(QStyleOptionHeader *option, int logicalIndex) const override;
     void paintSection(QPainter *painter, const QRect &rect, int logicalIndex) const override;
     [[nodiscard]] QSize sectionSizeFromContents(int logicalIndex) const override;
@@ -56,6 +66,19 @@ private:
 
     [[nodiscard]] int IconSize() const;
     [[nodiscard]] int Margin() const;
+
+    /** @brief The widths of all columns, as they are now. */
+    [[nodiscard]] std::vector<int> Widths() const;
+
+    /**
+     * @brief Reports the columns whose width differs from the given one.
+     *
+     * The last shown column is left out, because it follows the others.
+     */
+    void ReportChangedWidths(const std::vector<int> &before);
+
+    /** @brief The widths at the last press of a mouse button. */
+    std::vector<int> mWidthsAtPress;
 };
 
 class LogTableView : public QTableView
