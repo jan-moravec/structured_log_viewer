@@ -373,7 +373,9 @@ jobs:
   build-windows:
     needs: pre-commit
     runs-on: windows-latest
-    timeout-minutes: 120
+    # With LTO, MSVC optimizes each of the many test programs as a whole when it links them. That takes about 100
+    # minutes and varies with the runner, so 2 hours are not always enough.
+    timeout-minutes: 180
     defaults:
       run:
         shell: pwsh
