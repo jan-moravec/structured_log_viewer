@@ -123,10 +123,20 @@ Pause, Follow Newest and the configuration actions exist once per window.
 `StreamControls` and `MainWindow::UpdateActions` derive them from the selected
 session. No code switches them on or off directly.
 
+## Where an open goes
+
+`SessionOpener` picks the tab. An open never takes the log of a tab away: **Open…**
+and a drop use the selected tab if it has no log (`HasNoLogToKeep`) and a new one
+otherwise. **Add to This Tab…** and a drop on "Add to This Log" merge into the
+selected tab, unless it cannot take more files (`TakesMoreFiles`). A network
+stream, a followed file and a session are different sources, so they get a tab of
+their own if the selected one is in use.
+
 ## Close ordering
 
 `SessionArchive::PrepareClose` decides what happens to a session for Close Tab,
-Close Window, quit, Clear Tab, and an open that replaces the log:
+Close Window, quit, Clear Tab, **Open in Separate Tabs**, and an open that puts a session
+or a configuration with logs into a tab without rows:
 
 1. If the Highlight Rules editor is bound to the closing session, capture its
    buffer into that session's draft.
