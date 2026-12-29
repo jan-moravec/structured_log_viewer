@@ -277,16 +277,20 @@ TEST_CASE("A table can be exported while another thread adds lines and keys to i
     });
     CHECK(test_common::WaitUntil([&] { return linesAdded > 0; }));
     const std::size_t addedBefore = linesAdded;
-    const std::string json = exportAs(ExportFormat::JsonLines);
-    const std::string csv = exportAs(ExportFormat::Csv);
+    std::string json;
+    std::string csv;
+    // One export can be shorter than the pause of the writer, which depends on the clock of the system.
+    CHECK(test_common::WaitUntil([&] {
+        json = exportAs(ExportFormat::JsonLines);
+        csv = exportAs(ExportFormat::Csv);
+        return linesAdded > addedBefore;
+    }));
     const test_common::TempDir folder("concurrent_reader");
     const std::filesystem::path bundle = folder.Path() / "tail.slvbundle";
     WriteSessionBundle(table, LogConfiguration{.columns = table.Layout().Columns()}, bundle);
-    const std::size_t addedAfter = linesAdded;
     stop = true;
     parser.join();
 
-    CHECK(addedAfter > addedBefore);
     CHECK(json == jsonBefore);
     CHECK(csv == csvBefore);
     CHECK(OpenFileSource(bundle).bundle.value().rowCount == ROWS);

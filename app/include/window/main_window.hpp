@@ -46,6 +46,7 @@ class SessionArchive;
 class SessionOpener;
 class SessionTabs;
 class ShortcutsDialog;
+class StartPage;
 class StatusPanel;
 class StreamControls;
 class ThemedIcons;
@@ -138,6 +139,9 @@ private:
 
     /** @brief Shows what a session reports, also while its tab is not selected. */
     void ConnectSession(LogSession *session, LogSessionView *view);
+
+    /** @brief Creates the page that a tab shows while nothing is open in it. */
+    [[nodiscard]] StartPage *CreateStartPage();
 
     /** @brief Closes a session and leaves its tab empty. */
     void ClearTab(LogSession *session);

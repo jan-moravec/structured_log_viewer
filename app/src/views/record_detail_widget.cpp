@@ -2,6 +2,7 @@
 
 #include "models/log_model.hpp"
 #include "support/keyboard_menu.hpp"
+#include "support/wrapping_layout.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/line_source.hpp>
@@ -15,7 +16,6 @@
 #include <QDebug>
 #include <QFont>
 #include <QGroupBox>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonDocument>
 #include <QJsonParseError>
@@ -285,6 +285,7 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
 
     mSummaryLabel = new QLabel(this);
     mSummaryLabel->setObjectName(QStringLiteral("summaryLabel"));
+    mSummaryLabel->setWordWrap(true);
     mSummaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     QFont summaryFont = mSummaryLabel->font();
     summaryFont.setBold(true);
@@ -381,7 +382,8 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
     mRawEdit->setVisible(false);
     layout->addWidget(mRawGroup);
 
-    auto *buttonRow = new QHBoxLayout();
+    // The buttons wrap, so that the panel can be narrow.
+    auto *buttonRow = new logapp::WrappingLayout();
     buttonRow->setSpacing(SECTION_SPACING);
     mCopyJsonButton = new QPushButton(tr("Copy Raw JSON"), this);
     mCopyJsonButton->setObjectName(QStringLiteral("copyJsonButton"));
@@ -391,7 +393,6 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
     mOpenInNewWindowButton->setObjectName(QStringLiteral("openInNewWindowButton"));
     buttonRow->addWidget(mCopyJsonButton);
     buttonRow->addWidget(mCopyKvButton);
-    buttonRow->addStretch(1);
     buttonRow->addWidget(mOpenInNewWindowButton);
     layout->addLayout(buttonRow);
 

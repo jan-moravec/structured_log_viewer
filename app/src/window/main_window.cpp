@@ -16,6 +16,7 @@
 #include "views/find_bar.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
+#include "views/start_page.hpp"
 #include "window/action_hints.hpp"
 #include "window/column_menus.hpp"
 #include "window/disabled_reason.hpp"
@@ -409,6 +410,27 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
         ShowStatus(session, tr("Row is not currently visible."));
     });
     mProgress->AddSession(session, view);
+    view->SetStartPage(CreateStartPage());
+}
+
+StartPage *MainWindow::CreateStartPage()
+{
+    auto *const page = new StartPage({
+        .open = {mUi->actionOpen, mUi->actionOpenLogStream, mUi->actionOpenNetworkStream},
+        .shortcuts =
+            {
+                mUi->actionOpen,
+                mUi->actionFind,
+                mUi->actionAddFilter,
+                mUi->actionNewTab,
+                mDocks->ToggleAnchors(),
+                mUi->actionShowShortcuts,
+            },
+        .recentSessions = mUi->menuRecentSessions,
+        .history = mServices.history,
+    });
+    connect(page, &StartPage::sessionChosen, mOpener, &SessionOpener::OpenRecent);
+    return page;
 }
 
 LogSession *MainWindow::activeSession() const
@@ -632,7 +654,11 @@ void MainWindow::ApplyWindowChrome(const QByteArray &geometry, const QByteArray 
     {
         restoreGeometry(geometry);
     }
-    if (dockState.isEmpty() || !restoreState(dockState))
+    if (!dockState.isEmpty() && restoreState(dockState))
+    {
+        mDocks->KeepRestoredWidths();
+    }
+    else
     {
         mDocks->ArrangeByDefault();
     }

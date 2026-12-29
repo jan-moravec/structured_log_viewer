@@ -652,7 +652,7 @@ private slots:
         QVERIFY(!bar->isVisible());
     }
 
-    static void TestFilterThatHidesEveryRowDoesNotShowStartCard()
+    static void TestFilterThatHidesEveryRowDoesNotShowStartPage()
     {
         const QTemporaryDir temp;
         const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
@@ -665,11 +665,11 @@ private slots:
         window.activeSession()->SetFilterExpression(std::move(*expression));
         QTRY_COMPARE(table->model()->rowCount(), 0);
         QCOMPARE(window.activeSession()->Model()->rowCount(), 3);
-        QVERIFY(!table->ShowsStartCard());
+        QVERIFY(!table->ShowsStartPage());
     }
 
     /** A network tab is restored without its stream, so it has a name but nothing to show. */
-    static void TestRestoredNetworkTabShowsStripAndStartCard()
+    static void TestRestoredNetworkTabShowsStripAndStartPage()
     {
         logapp::persistence::WorkspaceWindow snapshot;
         snapshot.windowUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -682,7 +682,7 @@ private slots:
         window.show();
         const QTabBar *bar = window.Tabs()->tabBar();
         QVERIFY(bar->isVisible());
-        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage());
 
         window.CloseTab(0);
         QVERIFY(!bar->isVisible());
@@ -831,16 +831,16 @@ private slots:
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         const LogTableView *table = window.Tabs()->ViewAt(0)->TableView();
-        QVERIFY(table->ShowsStartCard());
+        QVERIFY(table->ShowsStartPage());
 
         LoadFileIntoActiveTab(window, path);
-        QVERIFY(!table->ShowsStartCard());
+        QVERIFY(!table->ShowsStartPage());
         window.CloseTab(0);
         QVERIFY(window.isVisible());
         QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession()->Model()->rowCount(), 0);
         QVERIFY(!window.activeSession()->CurrentSource().has_value());
-        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage());
         QVERIFY(!window.Tabs()->tabBar()->isVisible());
 
         // Closing a blank tab changes nothing.
@@ -856,7 +856,7 @@ private slots:
         QVERIFY(!window.Tabs()->tabBar()->isVisible());
     }
 
-    static void TestLogWithoutValidRowsHidesStartCard()
+    static void TestLogWithoutValidRowsHidesStartPage()
     {
         const QTemporaryDir temp;
         const QString path = temp.filePath(QStringLiteral("broken.jsonl"));
@@ -873,12 +873,12 @@ private slots:
         window.Opener()->Open({path}, SessionOpener::Mode::Replace);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QCOMPARE(model->rowCount(), 0);
-        QVERIFY(!table->ShowsStartCard());
+        QVERIFY(!table->ShowsStartPage());
         QVERIFY(window.Tabs()->tabBar()->isVisible());
 
         window.CloseTab(0);
         QVERIFY(window.isVisible());
-        QVERIFY(table->ShowsStartCard());
+        QVERIFY(table->ShowsStartPage());
         QVERIFY(!window.Tabs()->tabBar()->isVisible());
     }
 
@@ -903,14 +903,14 @@ private slots:
         QVERIFY(window.activeSession()->CurrentSource().has_value());
         QVERIFY(window.Tabs()->tabBar()->isVisible());
         QVERIFY2(
-            !window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard(), "the tab offers to listen instead of to open logs"
+            !window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage(), "the tab offers to listen instead of to open logs"
         );
 
         window.CloseTab(0);
         QVERIFY(!window.activeSession()->CurrentSource().has_value());
         QCOMPARE(window.Tabs()->tabText(0), QStringLiteral("Untitled"));
         QVERIFY(!window.Tabs()->tabBar()->isVisible());
-        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage());
     }
 
     static void TestClosingLastTabClearsLoadedConfiguration()
@@ -943,7 +943,7 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(window.activeSession()->IsBlank());
         QVERIFY(!bar->isVisible());
-        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartCard());
+        QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage());
     }
 
     static void TestAcceptingUnchangedTabNameKeepsAutomaticName()
@@ -4679,7 +4679,7 @@ private slots:
         }
     }
 
-    /** The start card shows the shortcuts before any menu was opened. */
+    /** The list has the shortcuts before any menu was opened. */
     static void TestShortcutListHasTheViewMenuFromTheStart()
     {
         const TestWindow window;
@@ -4697,19 +4697,6 @@ private slots:
         const QString first = QKeySequence(QStringLiteral("Ctrl+1")).toString(QKeySequence::NativeText);
         const QString last = QKeySequence(QStringLiteral("Ctrl+8")).toString(QKeySequence::NativeText);
         QCOMPARE(anchors->entries.front().shortcut, QStringLiteral("%1 \u2026 %2").arg(first, last));
-    }
-
-    static void TestStartCardColumns()
-    {
-        const QList<int> heights{100, 40, 20, 60, 90};
-        // Everything fits below each other: 310 and four gaps of 10.
-        QCOMPARE(shortcut_catalog::SplitIntoColumns(heights, 10, 350, 3), (QList<qsizetype>{5}));
-        // Two columns are enough, and they are about equally high.
-        QCOMPARE(shortcut_catalog::SplitIntoColumns(heights, 10, 349, 3), (QList<qsizetype>{3, 2}));
-        // Too low for the columns that fit side by side, so the columns get higher.
-        QCOMPARE(shortcut_catalog::SplitIntoColumns(heights, 10, 50, 2), (QList<qsizetype>{3, 2}));
-        QCOMPARE(shortcut_catalog::SplitIntoColumns(heights, 10, 50, 0), (QList<qsizetype>{5}));
-        QVERIFY(shortcut_catalog::SplitIntoColumns({}, 10, 350, 3).isEmpty());
     }
 
     /** A file counts its lines from zero and a stream from one, but both are shown from one. */

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
@@ -23,9 +24,9 @@ struct LogConfiguration;
 /// Modal text editor for boolean filter expressions
 /// (`loglib::ParseQuery` grammar).
 ///
-/// Every keystroke re-parses; the status label reports "Parsed OK"
-/// or a one-line error with a caret offset, and OK is enabled only
-/// on a clean parse. Callers seed the field via `LoadFromExpression`
+/// Every keystroke re-parses; the status label says that the query
+/// is valid, or what is wrong and where, and OK is enabled only on a
+/// clean parse. A column that the log does not have gives a warning. Callers seed the field via `LoadFromExpression`
 /// before `exec()` and read `Result()` on `Accepted`.
 class AdvancedFilterEditor : public QDialog
 {
@@ -40,6 +41,13 @@ public:
     AdvancedFilterEditor &operator=(const AdvancedFilterEditor &) = delete;
     AdvancedFilterEditor(AdvancedFilterEditor &&) = delete;
     AdvancedFilterEditor &operator=(AdvancedFilterEditor &&) = delete;
+
+    /**
+     * @brief Tells the dialog which columns the log has, so that it can warn about others.
+     *
+     * Call it again when the columns change. Without it, there are no warnings.
+     */
+    void SetColumns(const loglib::ColumnLayout &columns);
 
     /** @brief Sets the font of the query. The field keeps room for a few lines of it. */
     void SetLogFont(const QFont &font);
@@ -72,10 +80,14 @@ private:
     void HighlightErrorAt(const QString &queryText, std::size_t byteOffset);
     void ClearErrorHighlight();
 
+    /** @brief Names the columns of the query that the log does not have. Empty if it has them all. */
+    [[nodiscard]] QString DescribeUnknownColumns() const;
+
     QPlainTextEdit *mQueryEdit = nullptr;
     QLabel *mStatusLabel = nullptr;
     QLabel *mHelpLabel = nullptr;
     QPushButton *mOkButton = nullptr;
     std::optional<loglib::FilterExpression> mCachedResult;
+    std::optional<loglib::ColumnLayout> mColumns;
     loglib::TimeZoneContext mTimeZone;
 };

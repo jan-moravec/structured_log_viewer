@@ -159,6 +159,12 @@ void FilterController::OpenAdvancedEditor()
         // Nobody can change the font while this dialog blocks the program.
         editor.SetLogFont(mTheme->LogFont());
     }
+    // A stream can bring new columns while the dialog is open.
+    const LogModel *const model = mSession->Model();
+    const auto showColumns = [&editor, model] { editor.SetColumns(model->Layout()); };
+    showColumns();
+    connect(model, &QAbstractItemModel::columnsInserted, &editor, showColumns);
+    connect(model, &QAbstractItemModel::modelReset, &editor, showColumns);
     editor.LoadFromExpression(mSession->View().expression);
     if (editor.exec() != QDialog::Accepted)
     {

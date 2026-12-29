@@ -23,6 +23,10 @@ struct WindowChrome
 [[nodiscard]] WindowChrome LoadWindowChrome();
 void SaveWindowChrome(const WindowChrome &chrome);
 
+/** @brief The sides of the window at which a panel was open before, so that a saved layout has a width for them. */
+[[nodiscard]] Qt::DockWidgetAreas SidesWithWidth();
+void RememberSideWithWidth(Qt::DockWidgetArea side);
+
 /** @brief The folder for the next file to open, or Documents if there is none or it is gone. */
 [[nodiscard]] QString OpenFolder();
 

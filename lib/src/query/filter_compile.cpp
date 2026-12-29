@@ -187,6 +187,44 @@ void CollectFilterProblems(
     );
 }
 
+// NOLINTNEXTLINE(misc-no-recursion)
+void CollectUnknownColumns(
+    const loglib::FilterExpression &expr, const std::vector<loglib::Column> &columns, std::vector<std::string> &out
+)
+{
+    using Node = loglib::FilterExpression;
+    std::visit(
+        // NOLINTNEXTLINE(misc-no-recursion)
+        [&columns, &out](const auto &n) {
+            using T = std::decay_t<decltype(n)>;
+            if constexpr (std::is_same_v<T, Node::Leaf>)
+            {
+                const std::vector<std::string> &keys = n.condition.columnKeys;
+                if (!keys.empty() && !FindColumnByKeys(keys, columns).has_value() &&
+                    std::ranges::find(out, keys.front()) == out.end())
+                {
+                    out.push_back(keys.front());
+                }
+            }
+            else if constexpr (std::is_same_v<T, Node::Not>)
+            {
+                if (n.child != nullptr)
+                {
+                    CollectUnknownColumns(*n.child, columns, out);
+                }
+            }
+            else
+            {
+                for (const auto &child : n.children)
+                {
+                    CollectUnknownColumns(child, columns, out);
+                }
+            }
+        },
+        expr.node
+    );
+}
+
 /**
  * Compiles one node of the tree. It returns nothing when the node is absent, which means it puts no constraint on the
  * rows.
@@ -365,6 +403,15 @@ std::vector<std::string> FindFilterProblems(
     std::vector<std::string> problems;
     CollectFilterProblems(expression, &layout.Columns(), problems);
     return problems;
+}
+
+std::vector<std::string> FindUnknownColumns(
+    const loglib::FilterExpression &expression, const loglib::ColumnLayout &layout
+)
+{
+    std::vector<std::string> names;
+    CollectUnknownColumns(expression, layout.Columns(), names);
+    return names;
 }
 
 std::vector<std::string> FindFilterPatternProblems(const loglib::FilterExpression &expression)

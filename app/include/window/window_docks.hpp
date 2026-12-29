@@ -57,6 +57,14 @@ public:
     /** @brief Puts docks that share a side into tabs, for a window without a saved arrangement. */
     void ArrangeByDefault();
 
+    /**
+     * @brief Keeps the widths of a layout that was just restored.
+     *
+     * Without it, the first panel that opens at the left or right side gets a quarter of the window. A side at which no
+     * panel was open yet still gets that.
+     */
+    void KeepRestoredWidths();
+
     /** @brief Adds the actions that show and hide the docks and the overview rail. */
     void AppendToggles(QMenu *menu) const;
 
@@ -107,6 +115,12 @@ public:
 
 private:
     void CreateParseErrors();
+
+    /** @brief Sets the width of the side at which a dock has just opened, if no width was chosen for it yet. */
+    void ChooseWidth(QDockWidget *dock);
+
+    /** @brief Returns the side of a dock that has a width, or no area for a dock at the bottom, top or outside. */
+    [[nodiscard]] Qt::DockWidgetArea SideOf(QDockWidget *dock) const;
     void CreateRecordDetails(FilterController *filters);
     void CreateAnchors();
     void CreateHistogram(FilterController *filters, AppSettings &settings);
@@ -129,6 +143,9 @@ private:
 
     QMainWindow *mWindow;
     ThemeControl *mTheme;
+
+    /** @brief The sides of the window that have the width of the user, or got one for the first time. */
+    Qt::DockWidgetAreas mSidesWithWidth;
 
     ParseErrorsDock *mParseErrors = nullptr;
     RecordDetailDock *mRecordDetails = nullptr;

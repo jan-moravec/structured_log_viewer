@@ -1,7 +1,6 @@
 #include "views/log_table_view.hpp"
 
 #include "models/anchor_manager.hpp"
-#include "settings/shortcut_catalog.hpp"
 #include "theme/theme_control.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/log_cell_delegate.hpp"
@@ -21,13 +20,11 @@
 #include <QIcon>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
-#include <QMainWindow>
 #include <QMetaObject>
 #include <QObject>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPalette>
-#include <QPen>
 #include <QPersistentModelIndex>
 #include <QPoint>
 #include <QRect>
@@ -40,10 +37,8 @@
 #include <QStyleOptionViewItem>
 #include <QWheelEvent>
 #include <QWidget>
-#include <QtMath>
 
 #include <algorithm>
-#include <numeric>
 #include <optional>
 #include <utility>
 
@@ -322,26 +317,9 @@ void LogTableView::wheelEvent(QWheelEvent *event)
     mNextValueChangeIsUser = false;
 }
 
-namespace
+void LogTableView::SetStartPageCondition(std::function<bool()> condition)
 {
-/// Spacing constants for the empty-state shortcuts card.
-constexpr int CARD_PADDING_PX = 24;
-constexpr int CARD_TITLE_GAP_PX = 16;
-constexpr int CARD_GROUP_GAP_PX = 14;
-constexpr int CARD_ROW_GAP_PX = 4;
-constexpr int CARD_GUTTER_PX = 32;
-constexpr int CARD_COLUMN_GAP_PX = 56;
-constexpr int CARD_TITLE_POINT_BUMP = 4;
-constexpr int CARD_GROUP_POINT_BUMP = 1;
-constexpr qreal CARD_HEADING_OPACITY = 0.85;
-constexpr qreal CARD_BODY_OPACITY = 0.65;
-
-} // namespace
-
-void LogTableView::SetStartCardCondition(std::function<bool()> condition)
-{
-    mStartCardCondition = std::move(condition);
-    viewport()->update();
+    mStartPageCondition = std::move(condition);
 }
 
 void LogTableView::SetFindMatcher(const FindMatcher &matcher)
@@ -425,13 +403,13 @@ void LogTableView::initViewItemOption(QStyleOptionViewItem *option) const
     }
 }
 
-bool LogTableView::ShowsStartCard() const
+bool LogTableView::ShowsStartPage() const
 {
     if (model() != nullptr && model()->rowCount() > 0)
     {
         return false;
     }
-    return !mStartCardCondition || mStartCardCondition();
+    return !mStartPageCondition || mStartPageCondition();
 }
 
 void LogTableView::currentChanged(const QModelIndex &current, const QModelIndex &previous)
@@ -473,152 +451,6 @@ void LogTableView::paintEvent(QPaintEvent *event)
 {
     QTableView::paintEvent(event);
     PaintCurrentRowFrame();
-
-    if (!ShowsStartCard())
-    {
-        return;
-    }
-
-    const auto *mainWindow = qobject_cast<const QMainWindow *>(window());
-    if (mainWindow == nullptr)
-    {
-        return;
-    }
-
-    const QList<shortcut_catalog::Group> groups = shortcut_catalog::Build(mainWindow);
-    if (groups.isEmpty())
-    {
-        return;
-    }
-
-    QPainter painter(viewport());
-    painter.setRenderHint(QPainter::TextAntialiasing, true);
-
-    const QPalette pal = palette();
-    const QColor headingColor = pal.color(QPalette::WindowText);
-    const QColor bodyColor = pal.color(QPalette::PlaceholderText);
-
-    QFont titleFont = font();
-    titleFont.setPointSize(titleFont.pointSize() + CARD_TITLE_POINT_BUMP);
-    titleFont.setBold(true);
-
-    QFont groupFont = font();
-    groupFont.setPointSize(groupFont.pointSize() + CARD_GROUP_POINT_BUMP);
-    groupFont.setBold(true);
-
-    const QFont bodyFont = font();
-    QFont shortcutFont = font();
-    shortcutFont.setStyleHint(QFont::Monospace);
-
-    const QFontMetrics titleFm(titleFont);
-    const QFontMetrics groupFm(groupFont);
-    const QFontMetrics bodyFm(bodyFont);
-    const QFontMetrics shortcutFm(shortcutFont);
-
-    const QString title = tr("Drop a log file here, or use a shortcut below");
-
-    // Measure widest label and shortcut so the two columns align across groups. Text widths are fractional on a
-    // scaled screen, so round up: a label that is a fraction wider than its column would be elided.
-    const QFontMetricsF bodyFmF(bodyFont);
-    const QFontMetricsF shortcutFmF(shortcutFont);
-    int maxLabelWidth = 0;
-    int maxShortcutWidth = 0;
-    for (const auto &group : groups)
-    {
-        for (const auto &entry : group.entries)
-        {
-            maxLabelWidth = std::max(maxLabelWidth, qCeil(bodyFmF.horizontalAdvance(entry.text)) + 1);
-            maxShortcutWidth = std::max(maxShortcutWidth, qCeil(shortcutFmF.horizontalAdvance(entry.shortcut)) + 1);
-        }
-    }
-
-    const int rowHeight = std::max(bodyFm.height(), shortcutFm.height()) + CARD_ROW_GAP_PX;
-    const int columnWidth = maxLabelWidth + CARD_GUTTER_PX + maxShortcutWidth;
-
-    QList<int> groupHeights;
-    groupHeights.reserve(groups.size());
-    for (const auto &group : groups)
-    {
-        groupHeights.append(groupFm.height() + CARD_ROW_GAP_PX + (rowHeight * static_cast<int>(group.entries.size())));
-    }
-
-    const QRect viewportRect = viewport()->rect();
-    const int availableWidth = viewportRect.width() - (2 * CARD_PADDING_PX);
-    if (availableWidth <= 0)
-    {
-        return;
-    }
-    const int titleHeight = titleFm.height() + CARD_TITLE_GAP_PX;
-    const QList<qsizetype> columns = shortcut_catalog::SplitIntoColumns(
-        groupHeights,
-        CARD_GROUP_GAP_PX,
-        viewportRect.height() - (2 * CARD_PADDING_PX) - titleHeight,
-        (availableWidth + CARD_COLUMN_GAP_PX) / (columnWidth + CARD_COLUMN_GAP_PX)
-    );
-
-    int contentHeight = 0;
-    qsizetype firstGroup = 0;
-    for (const qsizetype count : columns)
-    {
-        const auto begin = groupHeights.cbegin() + firstGroup;
-        const int columnHeight = std::accumulate(begin, begin + count, CARD_GROUP_GAP_PX * static_cast<int>(count - 1));
-        contentHeight = std::max(contentHeight, titleHeight + columnHeight);
-        firstGroup += count;
-    }
-
-    const int contentWidth =
-        (static_cast<int>(columns.size()) * (columnWidth + CARD_COLUMN_GAP_PX)) - CARD_COLUMN_GAP_PX;
-    const int cardWidth = std::min(availableWidth, contentWidth);
-    int columnX = viewportRect.left() + ((viewportRect.width() - cardWidth) / 2);
-    int y = viewportRect.top() + std::max(CARD_PADDING_PX, (viewportRect.height() - contentHeight) / 2);
-
-    // The title can be wider than the shortcut columns, so it gets the whole viewport width.
-    painter.setOpacity(CARD_HEADING_OPACITY);
-    painter.setPen(QPen(headingColor));
-    painter.setFont(titleFont);
-    painter.drawText(
-        QRect(viewportRect.left() + CARD_PADDING_PX, y, availableWidth, titleFm.height()),
-        Qt::AlignHCenter | Qt::AlignTop,
-        titleFm.elidedText(title, Qt::ElideRight, availableWidth)
-    );
-    y += titleHeight;
-
-    const int columnsTop = y;
-    firstGroup = 0;
-    for (const qsizetype count : columns)
-    {
-        y = columnsTop;
-        for (const auto &group : groups.sliced(firstGroup, count))
-        {
-            painter.setOpacity(CARD_HEADING_OPACITY);
-            painter.setPen(QPen(headingColor));
-            painter.setFont(groupFont);
-            painter.drawText(
-                QRect(columnX, y, columnWidth, groupFm.height()), Qt::AlignLeft | Qt::AlignTop, group.title
-            );
-            y += groupFm.height() + CARD_ROW_GAP_PX;
-
-            painter.setOpacity(CARD_BODY_OPACITY);
-            painter.setPen(QPen(bodyColor));
-            for (const auto &entry : group.entries)
-            {
-                painter.setFont(bodyFont);
-                painter.drawText(
-                    QRect(columnX, y, maxLabelWidth, rowHeight), Qt::AlignLeft | Qt::AlignVCenter, entry.text
-                );
-                painter.setFont(shortcutFont);
-                painter.drawText(
-                    QRect(columnX + maxLabelWidth + CARD_GUTTER_PX, y, maxShortcutWidth, rowHeight),
-                    Qt::AlignLeft | Qt::AlignVCenter,
-                    entry.shortcut
-                );
-                y += rowHeight;
-            }
-            y += CARD_GROUP_GAP_PX;
-        }
-        firstGroup += count;
-        columnX += columnWidth + CARD_COLUMN_GAP_PX;
-    }
 }
 
 bool LogTableView::ComputeAtTailEdge(int value) const

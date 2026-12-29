@@ -659,6 +659,19 @@ TEST_CASE("FindFilterProblems reports unknown columns and invalid patterns", "[f
     CHECK(problemsFor("msg:a OR (nosuch:x AND msg~/(/)").size() == 2);
 }
 
+TEST_CASE("FindUnknownColumns names each missing column once", "[filter_compile]")
+{
+    const ColumnLayout layout({Column{.header = "Service", .keys = {"service", "svc"}}});
+    const auto unknown = [&layout](const std::string &query) {
+        const auto expression = ParseQuery(query, TimeZoneContext{});
+        REQUIRE(expression.has_value());
+        return FindUnknownColumns(*expression, layout);
+    };
+    CHECK(unknown("service:a AND svc:b").empty());
+    CHECK(unknown("other:a OR (NOT level:b AND other:c)") == std::vector<std::string>{"other", "level"});
+    CHECK(unknown("").empty());
+}
+
 TEST_CASE("FindFilterPatternProblems reports invalid patterns and no unknown columns", "[filter_compile]")
 {
     const auto problemsFor = [](const char *query) {

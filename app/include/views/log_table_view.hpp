@@ -91,12 +91,12 @@ public:
     [[nodiscard]] TailEdge GetTailEdge() const noexcept;
 
     /**
-     * @brief Sets the check that decides whether the start card may be shown.
+     * @brief Sets the check that decides whether an empty table may be covered by the start page.
      *
      * The table sees only rows, so it cannot tell a blank session from a log without valid rows or a filter that hides
-     * every row. Without a check the card is shown whenever there are no rows.
+     * every row. Without a check, ShowsStartPage is true whenever there are no rows.
      */
-    void SetStartCardCondition(std::function<bool()> condition);
+    void SetStartPageCondition(std::function<bool()> condition);
 
     /** @brief Marks what a search finds in the cells. A matcher without a search removes the marks. */
     void SetFindMatcher(const FindMatcher &matcher);
@@ -104,8 +104,8 @@ public:
     /**
      * @brief Shows the cells in a font of their own. Until then they use the font of the table.
      *
-     * The rows and columns grow and shrink with the letters, and the table stays at the same rows. The headers, the
-     * start card and the overview rail keep the font of the table.
+     * The rows and columns grow and shrink with the letters, and the table stays at the same rows. The headers
+     * and the overview rail keep the font of the table.
      *
      * @param followsTail Whether the newest row stays in view even if all rows fit into the table so far. Otherwise
      * such a table stays at its first row.
@@ -123,9 +123,9 @@ public:
     [[nodiscard]] QModelIndex FirstShownCell(int row) const;
 
     /**
-     * @brief Returns whether the start card is drawn in place of rows.
+     * @brief Returns whether nothing is open, so that the start page belongs in the place of the rows.
      */
-    [[nodiscard]] bool ShowsStartCard() const;
+    [[nodiscard]] bool ShowsStartPage() const;
 
     /// Non-owning. Required for the anchor slots and helpers to do
     /// anything; without it they're inert (keeps legacy two-arg test
@@ -237,7 +237,7 @@ signals:
     void jumpToTailRequested();
 
 protected:
-    /** @brief Draws a frame around the current row, or the start card with the shortcuts while nothing is open. */
+    /** @brief Draws a frame around the current row. */
     void paintEvent(QPaintEvent *event) override;
 
     /** @brief Also paints the whole rows again, because the frame goes around them. */
@@ -365,9 +365,9 @@ private:
     AnchorManager *mAnchors = nullptr;
 
     /**
-     * @brief Decides whether the start card may be shown; empty when only the row count matters.
+     * @brief Decides whether the start page may be shown. Empty when only the row count matters.
      */
-    std::function<bool()> mStartCardCondition;
+    std::function<bool()> mStartPageCondition;
 
     /// Floating "N new lines" pill parented to the viewport.
     /// `QPointer` so a viewport teardown zeroes the pointer before

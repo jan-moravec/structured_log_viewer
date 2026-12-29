@@ -13,13 +13,6 @@
 #include <QModelIndex>
 #include <QObject>
 
-namespace
-{
-/// Minimum width for side-docked layout. Keeps the field/value table
-/// readable without squeezing the central log view too much.
-constexpr int DOCK_MIN_WIDTH = 280;
-} // namespace
-
 RecordDetailDock::RecordDetailDock(QWidget *parent)
     : QDockWidget(tr("Record Details"), parent)
 {
@@ -29,14 +22,6 @@ RecordDetailDock::RecordDetailDock(QWidget *parent)
 
     mWidget = new RecordDetailWidget(this);
     setWidget(mWidget);
-    setMinimumWidth(DOCK_MIN_WIDTH);
-
-    // Side-dock width floor only. When docked at the bottom the
-    // field/value table can wrap freely, so a narrow horizontal slot
-    // is more useful than a hard minimum.
-    connect(this, &QDockWidget::dockLocationChanged, this, [this](Qt::DockWidgetArea area) {
-        setMinimumWidth(area == Qt::BottomDockWidgetArea ? 0 : DOCK_MIN_WIDTH);
-    });
 
     connect(
         mWidget, &RecordDetailWidget::openInNewWindowRequested, this, &RecordDetailDock::OnOpenInNewWindowRequested

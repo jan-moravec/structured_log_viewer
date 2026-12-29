@@ -2,9 +2,12 @@
 
 #include "dialogs/advanced_filter_highlighter.hpp"
 #include "support/muted_label.hpp"
+#include "support/similar_name.hpp"
 #include "theme/theme_control.hpp"
 
+#include <loglib/config/column.hpp>
 #include <loglib/config/filter_expression.hpp>
+#include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_format.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/time/time_zone_context.hpp>
@@ -21,6 +24,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QString>
+#include <QStringList>
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextEdit>
@@ -32,6 +36,7 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace
 {
@@ -40,9 +45,6 @@ namespace
 /// query fit on one line without wrapping.
 constexpr int DIALOG_INITIAL_WIDTH_PX = 720;
 constexpr int DIALOG_INITIAL_HEIGHT_PX = 380;
-/// Floor below which the help table starts wrapping.
-constexpr int DIALOG_MINIMUM_WIDTH_PX = 480;
-constexpr int DIALOG_MINIMUM_HEIGHT_PX = 300;
 
 /// Pretty-print @p expression. Match-all renders as the empty
 /// string, which the caller shows as an empty text field.
@@ -126,9 +128,8 @@ AdvancedFilterEditor::AdvancedFilterEditor(loglib::TimeZoneContext timeZone, QWi
 {
     setObjectName(QStringLiteral("advancedFilterEditor"));
     setWindowTitle(tr("Advanced Filter"));
-    // Explicit size + floor: `sizeHint` alone wraps every help-table row.
+    // The size hint alone would wrap every row of the help table.
     resize(DIALOG_INITIAL_WIDTH_PX, DIALOG_INITIAL_HEIGHT_PX);
-    setMinimumSize(DIALOG_MINIMUM_WIDTH_PX, DIALOG_MINIMUM_HEIGHT_PX);
     SetupLayout();
     GrowToFitHelp();
     ReparseAndUpdate();
@@ -201,6 +202,8 @@ void AdvancedFilterEditor::SetupLayout()
     mStatusLabel = new QLabel(this);
     mStatusLabel->setObjectName(QStringLiteral("advancedFilterStatusLabel"));
     mStatusLabel->setWordWrap(true);
+    // It shows text of the user, such as a query with angle brackets.
+    mStatusLabel->setTextFormat(Qt::PlainText);
     layout->addWidget(mStatusLabel);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -211,6 +214,12 @@ void AdvancedFilterEditor::SetupLayout()
     connect(mQueryEdit, &QPlainTextEdit::textChanged, this, &AdvancedFilterEditor::ReparseAndUpdate);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+}
+
+void AdvancedFilterEditor::SetColumns(const loglib::ColumnLayout &columns)
+{
+    mColumns = columns;
+    ReparseAndUpdate();
 }
 
 void AdvancedFilterEditor::SetLogFont(const QFont &font)
@@ -285,18 +294,25 @@ void AdvancedFilterEditor::ReparseAndUpdate()
             const QString canonical = QString::fromStdString(formatted);
             const QString typedTrimmed = queryText.simplified();
             const QString canonicalTrimmed = canonical.simplified();
-            if (typedTrimmed == canonicalTrimmed)
+            QStringList lines;
+            if (const QString unknown = DescribeUnknownColumns(); !unknown.isEmpty())
             {
-                mStatusLabel->setText(tr("Parsed OK."));
+                lines.append(unknown);
             }
-            else
+            if (typedTrimmed != canonicalTrimmed)
             {
-                mStatusLabel->setText(tr("Parsed OK \u2014 will save as: %1").arg(canonical));
+                lines.append(tr("Valid query. It is saved as: %1").arg(canonical));
             }
+            else if (lines.isEmpty())
+            {
+                lines.append(tr("Valid query."));
+            }
+            mStatusLabel->setText(lines.join(QLatin1Char('\n')));
         }
         mStatusLabel->setStyleSheet(QString());
         ClearErrorHighlight();
         mOkButton->setEnabled(true);
+        GrowToFitHelp();
     }
     else
     {
@@ -314,6 +330,44 @@ void AdvancedFilterEditor::ReparseAndUpdate()
         HighlightErrorAt(queryText, err.offset.value_or(0));
         mOkButton->setEnabled(false);
     }
+}
+
+QString AdvancedFilterEditor::DescribeUnknownColumns() const
+{
+    if (!mColumns.has_value() || !mCachedResult.has_value())
+    {
+        return {};
+    }
+    const std::vector<std::string> unknown = loglib::FindUnknownColumns(*mCachedResult, *mColumns);
+    if (unknown.empty())
+    {
+        return {};
+    }
+    QStringList known;
+    for (const loglib::Column &column : mColumns->Columns())
+    {
+        for (const std::string &key : column.keys)
+        {
+            known.append(QString::fromStdString(key));
+        }
+    }
+    QStringList lines;
+    for (const std::string &key : unknown)
+    {
+        const QString name = QString::fromStdString(key);
+        const QString similar = logapp::FindSimilarName(name, known);
+        QString line = tr("No column \"%1\".").arg(name);
+        if (!similar.isEmpty())
+        {
+            line += QLatin1Char(' ') + tr("Did you mean \"%1\"?").arg(similar);
+        }
+        lines.append(line);
+    }
+    lines.append(
+        unknown.size() == 1 ? tr("Its condition has no effect until the log has this column.")
+                            : tr("Their conditions have no effect until the log has these columns.")
+    );
+    return lines.join(QLatin1Char('\n'));
 }
 
 void AdvancedFilterEditor::HighlightErrorAt(const QString &queryText, std::size_t byteOffset)

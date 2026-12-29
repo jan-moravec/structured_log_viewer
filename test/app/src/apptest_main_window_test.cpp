@@ -105,6 +105,7 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRect>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScopedPointer>
@@ -4107,10 +4108,10 @@ private slots:
             }
             return nullptr;
         };
-        QPushButton *newButton = button(QStringLiteral("New Template"));
+        QPushButton *newButton = button(QStringLiteral("New\u2026"));
         QPushButton *saveButton = button(QStringLiteral("Save"));
-        const QPushButton *duplicateButton = button(QStringLiteral("Duplicate Selected"));
-        const QPushButton *deleteButton = button(QStringLiteral("Delete User Template"));
+        const QPushButton *duplicateButton = button(QStringLiteral("Duplicate"));
+        const QPushButton *deleteButton = button(QStringLiteral("Delete"));
         QVERIFY(newButton != nullptr);
         QVERIFY(saveButton != nullptr);
         QVERIFY(duplicateButton != nullptr);
@@ -4154,7 +4155,7 @@ private slots:
             }
             QFAIL(qPrintable(text));
         };
-        click(QStringLiteral("New Template"));
+        click(QStringLiteral("New\u2026"));
         QVERIFY(timer->isActive());
         editor.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("("));
         click(QStringLiteral("Save"));
@@ -4371,6 +4372,39 @@ private slots:
         QVERIFY(popOutButton->isVisibleTo(&widget));
         widget.SetOpenInNewWindowVisible(false);
         QVERIFY(!popOutButton->isVisibleTo(&widget));
+    }
+
+    /** The panel beside the table is narrow, and the window for one record is wide. */
+    void TestRecordDetailButtonsWrapInANarrowPanel()
+    {
+        RecordDetailWidget widget;
+        RecordDetailContent content;
+        content.valid = true;
+        content.summary = QStringLiteral("Row 1 \u00B7 2026-01-01 10:00:00.000 \u00B7 a longer summary of this record");
+        widget.SetContent(content);
+        const auto areaOf = [&widget](const char *name) {
+            return widget.findChild<QPushButton *>(QString::fromLatin1(name))->geometry();
+        };
+        widget.resize(900, 600);
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        QCOMPARE(areaOf("copyJsonButton").top(), areaOf("openInNewWindowButton").top());
+        const int oneRow = areaOf("openInNewWindowButton").right() - areaOf("copyJsonButton").left();
+
+        widget.resize(widget.minimumSizeHint().width(), 600);
+        QCoreApplication::processEvents();
+        QVERIFY(widget.width() < oneRow);
+        const QList<QRect> areas{
+            areaOf("copyJsonButton"),
+            areaOf("copyKeyValueButton"),
+            areaOf("openInNewWindowButton"),
+        };
+        QVERIFY(areas.last().top() > areas.first().bottom());
+        for (const QRect &area : areas)
+        {
+            QVERIFY(widget.rect().contains(area));
+            QCOMPARE(std::ranges::count_if(areas, [&area](const QRect &other) { return other.intersects(area); }), 1);
+        }
     }
 
     // "Copy Raw JSON" pushes the compact on-disk bytes, not the

@@ -1,5 +1,6 @@
 #include "window/recent_sessions_menu.hpp"
 
+#include "session/recent_session_list.hpp"
 #include "session/session_history_manager.hpp"
 #include "support/menu_text.hpp"
 #include "theme/icon_loader.hpp"
@@ -10,7 +11,6 @@
 #include <QLatin1Char>
 #include <QList>
 #include <QMenu>
-#include <QSet>
 #include <QStringList>
 
 #include <algorithm>
@@ -80,22 +80,6 @@ QString ToolTip(const RecentSessionEntry &entry)
     return lines.join(QLatin1Char('\n'));
 }
 
-/** The name of the source. The kind is part of the text, because an icon alone does not say enough. */
-QString Text(const RecentSessionEntry &entry)
-{
-    QString name = entry.label.isEmpty() ? entry.uuid : entry.label;
-    if (entry.kind == RecentSessionEntry::Kind::Files)
-    {
-        return name;
-    }
-    const QString separator = QStringLiteral("://");
-    const qsizetype scheme = entry.kind == RecentSessionEntry::Kind::NetworkStream ? name.indexOf(separator) : -1;
-    const QString readable =
-        scheme < 0 ? name
-                   : QStringLiteral("%1 %2").arg(name.first(scheme).toUpper(), name.sliced(scheme + separator.size()));
-    return RecentSessionsMenu::tr("%1 (live)").arg(readable);
-}
-
 /** The icon of the action that opens such a source. A session of files has none. */
 QIcon Icon(RecentSessionEntry::Kind kind, const QWidget *menu)
 {
@@ -109,23 +93,6 @@ QIcon Icon(RecentSessionEntry::Kind kind, const QWidget *menu)
         break;
     }
     return {};
-}
-
-/** Leaves out older entries of a live source. Two tabs can follow the same file, and each is saved. */
-QList<RecentSessionEntry> OnePerLiveSource(const QList<RecentSessionEntry> &entries)
-{
-    QList<RecentSessionEntry> result;
-    QSet<QString> seen;
-    for (const RecentSessionEntry &entry : entries)
-    {
-        if (!entry.liveKey.isEmpty() && seen.contains(entry.liveKey))
-        {
-            continue;
-        }
-        seen.insert(entry.liveKey);
-        result.append(entry);
-    }
-    return result;
 }
 
 } // namespace
@@ -145,7 +112,7 @@ void RecentSessionsMenu::Fill()
         AddNote(tr("(history unavailable)"));
         return;
     }
-    const QList<RecentSessionEntry> entries = OnePerLiveSource(mHistory->List());
+    const QList<RecentSessionEntry> entries = logapp::OnePerLiveSource(mHistory->List());
     if (entries.isEmpty())
     {
         AddNote(tr("(no recent sessions)"));
@@ -153,7 +120,8 @@ void RecentSessionsMenu::Fill()
     }
     for (const RecentSessionEntry &entry : entries)
     {
-        QAction *const action = mMenu->addAction(Icon(entry.kind, mMenu), logapp::LiteralMenuText(Text(entry)));
+        QAction *const action =
+            mMenu->addAction(Icon(entry.kind, mMenu), logapp::LiteralMenuText(logapp::RecentSessionName(entry)));
         if (const QString toolTip = ToolTip(entry); !toolTip.isEmpty())
         {
             action->setToolTip(toolTip);

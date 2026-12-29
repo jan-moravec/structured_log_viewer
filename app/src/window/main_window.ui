@@ -426,7 +426,7 @@
     <string>&amp;Regex Templates…</string>
    </property>
    <property name="toolTip">
-    <string>Open the regex templates editor: browse the built-in catalog, duplicate built-ins to user templates, and create / edit / delete user templates stored under &lt;AppData&gt;/regex_templates/.</string>
+    <string>See the regular expressions for log formats, and create, edit or delete your own.</string>
    </property>
   </action>
   <action name="actionHighlightRules">

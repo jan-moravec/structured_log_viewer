@@ -15,6 +15,9 @@
 
 #include <QAction>
 #include <QByteArray>
+#include <QDialogButtonBox>
+#include <QFont>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
@@ -413,7 +416,7 @@ private slots:
         mFilters->Bind(nullptr);
     }
 
-    void TestEditorRefusesAPatternThatDoesNotCompile()
+    void TestFilterEditorRefusesAnInvalidPattern()
     {
         mFilters->AddFilter(Column("msg"));
         const QPointer<FilterEditor> editor = Editor();
@@ -424,19 +427,57 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::RegularExpression, .pattern = "*[invalid"}
         ));
         auto *const ok = editor->findChild<QPushButton *>(QStringLiteral("okButton"));
-        ok->click();
-        QVERIFY(editor->isVisible());
-        QVERIFY(mTab->session.SimpleLeaves().empty());
-        auto *const field = qobject_cast<QLineEdit *>(editor->focusWidget());
+        const auto *const problem = editor->findChild<QLabel *>(QStringLiteral("filterProblem"));
+        QVERIFY(problem->isVisible());
+        QVERIFY(problem->text().contains(QStringLiteral("Invalid regular expression")));
+        QVERIFY(!ok->isEnabled());
+        auto *const field = editor->findChild<QLineEdit *>(QStringLiteral("filterText"));
         QVERIFY(field != nullptr);
         QVERIFY(!field->styleSheet().isEmpty());
-        QVERIFY(field->toolTip().contains(QStringLiteral("Invalid regular expression")));
+        QTest::keyClick(field, Qt::Key_Return);
+        QVERIFY(editor->isVisible());
+        QVERIFY(mTab->session.SimpleLeaves().empty());
 
         field->setText(QStringLiteral("^t"));
         QVERIFY(field->styleSheet().isEmpty());
-        QVERIFY(field->toolTip().isEmpty());
+        QVERIFY(!problem->isVisible());
         ok->click();
         QCOMPARE(ShownRows(), 2);
+    }
+
+    void TestNewTextFilterStartsWithContains()
+    {
+        mFilters->AddFilter(Column("msg"));
+        const QPointer<FilterEditor> editor = Editor();
+        QVERIFY(!editor.isNull());
+        QCOMPARE(editor->GetMatchType(), static_cast<int>(loglib::TextMatch::Contains));
+        for (const loglib::TextMatch match : {
+                 loglib::TextMatch::Exactly,
+                 loglib::TextMatch::Wildcard,
+                 loglib::TextMatch::RegularExpression,
+                 loglib::TextMatch::Contains,
+             })
+        {
+            const loglib::TextCondition condition{.match = match, .pattern = "t"};
+            editor->Load(FilterOn(*mTab->Model(), Column("msg"), condition));
+            QCOMPARE(editor->GetMatchType(), static_cast<int>(match));
+        }
+        editor->reject();
+    }
+
+    void TestFilterEditorGrowsWithTheFont()
+    {
+        mFilters->AddFilter(Column("msg"));
+        const QPointer<FilterEditor> editor = Editor();
+        QVERIFY(!editor.isNull());
+        const int before = editor->height();
+        QFont font = editor->font();
+        font.setPointSizeF(font.pointSizeF() * 2);
+        editor->setFont(font);
+        QCoreApplication::processEvents();
+        QVERIFY(editor->height() > before);
+        QVERIFY(editor->height() >= editor->minimumSizeHint().height());
+        editor->reject();
     }
 
     void TestEditorFiltersByTickedLevels()
@@ -481,6 +522,33 @@ private slots:
         QCOMPARE(ShownRows(), 3);
         mFilters->Bind(nullptr);
         mFilters->OpenAdvancedEditor();
+    }
+
+    void TestAdvancedFilterNamesAnUnknownColumn()
+    {
+        QTimer::singleShot(0, this, [this] {
+            auto *const editor = mWindow->findChild<AdvancedFilterEditor *>();
+            QVERIFY(editor != nullptr);
+            const auto *const status = editor->findChild<QLabel *>(QStringLiteral("advancedFilterStatusLabel"));
+            const auto *const ok = editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+            editor->SetQueryText(QStringLiteral("msg:t"));
+            QCOMPARE(status->text(), QStringLiteral("Valid query."));
+
+            editor->SetQueryText(QStringLiteral("mesg:t"));
+            QVERIFY(status->text().contains(QStringLiteral("No column \"mesg\". Did you mean \"msg\"?")));
+            QVERIFY(ok->isEnabled());
+
+            editor->SetQueryText(QStringLiteral("elsewhere:t"));
+            QVERIFY(status->text().contains(QStringLiteral("No column \"elsewhere\".")));
+            QVERIFY(!status->text().contains(QStringLiteral("Did you mean")));
+            QVERIFY(ok->isEnabled());
+            editor->accept();
+        });
+        mFilters->OpenAdvancedEditor();
+        // The dialog says that the condition has no effect.
+        QCOMPARE(ShownRows(), 3);
+        QVERIFY(mClearAll->isEnabled());
+        mFilters->Bind(nullptr);
     }
 
     void TestNoEditorWithoutRows()

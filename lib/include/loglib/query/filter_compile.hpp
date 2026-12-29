@@ -55,6 +55,15 @@ class LogTable;
 );
 
 /**
+ * @brief Lists the columns that an expression names and no column of the layout has, each once and as it is written.
+ *
+ * Use it to tell a user about a misspelled name. A condition on such a column has no effect until the column comes.
+ */
+[[nodiscard]] std::vector<std::string> FindUnknownColumns(
+    const FilterExpression &expression, const ColumnLayout &layout
+);
+
+/**
  * @brief Lists the invalid regular expressions of an expression, as FindFilterProblems words them.
  *
  * It needs no columns, so a caller can reject a filter before it opens the log.

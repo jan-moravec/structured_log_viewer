@@ -36,7 +36,6 @@ constexpr int COL_COUNT = 5;
 constexpr int OUTER_MARGIN = 16;
 constexpr int SECTION_SPACING = 12;
 constexpr int BUTTON_SPACING = 8;
-constexpr int BUTTON_MIN_WIDTH = 96;
 constexpr int ROW_VERTICAL_PADDING = 8;
 
 QString FormatType(const loglib::Column &column)
@@ -150,10 +149,6 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     mEditButton = new QPushButton(tr("Edit\u2026"), this);
     mEditButton->setObjectName(QStringLiteral("editButton"));
     // Uniform minimum width so the right-rail buttons line up.
-    for (QPushButton *button : {mMoveUpButton, mMoveDownButton, mEditButton})
-    {
-        button->setMinimumWidth(BUTTON_MIN_WIDTH);
-    }
     buttons->addWidget(mMoveUpButton);
     buttons->addWidget(mMoveDownButton);
     buttons->addWidget(mEditButton);
@@ -173,7 +168,6 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     mCloseButton = new QPushButton(tr("Close"), this);
     mCloseButton->setObjectName(QStringLiteral("closeButton"));
     mCloseButton->setDefault(true);
-    mCloseButton->setMinimumWidth(BUTTON_MIN_WIDTH);
     closeRow->addWidget(mCloseButton);
     layout->addLayout(closeRow);
 

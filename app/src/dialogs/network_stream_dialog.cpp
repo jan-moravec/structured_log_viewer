@@ -3,6 +3,7 @@
 #include "settings/regex_template_registry.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
+#include "theme/theme_control.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
@@ -19,6 +20,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
+#include <QPalette>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -82,6 +84,12 @@ constexpr std::array<std::pair<NetworkStreamConfig::Format, const char *>, 5> FO
 // constants because clang-tidy's `cppcoreguidelines-avoid-magic-numbers`
 // would otherwise flag the literals inline, and naming them also
 // documents the intent for the next reader.
+/** Wide enough for the end of most paths. */
+constexpr int PATH_LETTERS = 50;
+
+constexpr auto THIS_COMPUTER = "127.0.0.1";
+constexpr auto ALL_INTERFACES = "0.0.0.0";
+
 constexpr int MAX_PORT_NUMBER = 65535;
 constexpr int DEFAULT_PORT_NUMBER = 5141;
 constexpr int MAX_CONCURRENT_CLIENTS_UPPER = 4096;
@@ -103,6 +111,10 @@ QHBoxLayout *PathRow(
     auto *row = new QHBoxLayout();
     row->setContentsMargins(0, 0, 0, 0);
     row->addWidget(edit, 1);
+    edit->setMinimumWidth(edit->fontMetrics().averageCharWidth() * PATH_LETTERS);
+    // The end of a path tells more than its start, and the cursor keeps it in view.
+    QObject::connect(edit, &QLineEdit::textChanged, edit, &QWidget::setToolTip);
+    QObject::connect(edit, &QLineEdit::editingFinished, edit, [edit] { edit->end(false); });
     auto *button = new QPushButton(QObject::tr("Browse\u2026"), parent);
     button->setAccessibleName(accessibleName);
     button->setToolTip(accessibleName);
@@ -120,6 +132,9 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     setModal(true);
 
     auto *outerLayout = new QVBoxLayout(this);
+    // Who can send data is the most important choice, so it comes first.
+    auto *bindBox = new QGroupBox(tr("Address"), this);
+    outerLayout->addWidget(bindBox);
 
     // Protocol picker.
     auto *protoBox = new QGroupBox(tr("Protocol"), this);
@@ -200,8 +215,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     mRegexTemplate->addItem(tr("Custom\u2026"), QVariant(RegexTemplateCustomData()));
     mRegexTemplate->setToolTip(
         tr("Pick a built-in or user PCRE2 template, or 'Custom\u2026' to write your own. "
-           "User templates live in <AppData>/regex_templates/*.json and shadow built-ins "
-           "with the same name.")
+           "A user template replaces a built-in one with the same name.")
     );
     mRegexTemplate->setAccessibleName(tr("Regex template"));
     mRegexTemplate->setObjectName(QStringLiteral("networkRegexTemplate"));
@@ -259,14 +273,32 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     connect(mRegexTemplate, &QComboBox::currentIndexChanged, this, &NetworkStreamDialog::OnRegexTemplateChanged);
 
     // Common bind / port / max-clients form.
-    auto *bindBox = new QGroupBox(tr("Bind"), this);
     auto *bindForm = new QFormLayout(bindBox);
+    mBindForm = bindForm;
 
-    mBindAddress = new QLineEdit("0.0.0.0", bindBox);
+    mListenOn = new QComboBox(bindBox);
+    mListenOn->setObjectName(QStringLiteral("networkListenOn"));
+    mListenOn->addItem(tr("This computer only"), QString::fromLatin1(THIS_COMPUTER));
+    mListenOn->addItem(tr("All network interfaces"), QString::fromLatin1(ALL_INTERFACES));
+    mListenOn->addItem(tr("Other address"));
+    mListenOn->setToolTip(tr("Which computers can send data to this port."));
+    bindForm->addRow(tr("Listen on:"), mListenOn);
+
+    mBindAddress = new QLineEdit(bindBox);
     mBindAddress->setObjectName(QStringLiteral("networkBindAddress"));
-    mBindAddress->setToolTip(tr("0.0.0.0 = IPv4-any, :: = IPv6-any dual-stack, 127.0.0.1 = loopback only"));
-    mBindAddress->setAccessibleName(tr("Bind address"));
-    bindForm->addRow(tr("Bind address:"), mBindAddress);
+    mBindAddress->setToolTip(
+        tr("The IPv4 or IPv6 address of one network interface of this computer. The address :: stands for all of them.")
+    );
+    mBindAddress->setPlaceholderText(tr("For example 192.168.1.20 or ::1"));
+    bindForm->addRow(tr("Address:"), mBindAddress);
+
+    mAddressProblem = new QLabel(bindBox);
+    mAddressProblem->setObjectName(QStringLiteral("networkAddressProblem"));
+    bindForm->addRow(QString{}, mAddressProblem);
+
+    mAddressNote = new QLabel(bindBox);
+    mAddressNote->setObjectName(QStringLiteral("networkAddressNote"));
+    bindForm->addRow(QString{}, mAddressNote);
 
     mPort = new QSpinBox(bindBox);
     mPort->setRange(0, MAX_PORT_NUMBER);
@@ -281,8 +313,6 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     mMaxConcurrentClients->setToolTip(tr("TCP only: maximum simultaneously-connected clients"));
     mMaxConcurrentClients->setAccessibleName(tr("Maximum concurrent TCP clients"));
     bindForm->addRow(tr("Max concurrent clients (TCP):"), mMaxConcurrentClients);
-
-    outerLayout->addWidget(bindBox);
 
     // TLS group. The widgets are always created so the layout doesn't
     // shift between TLS-on / TLS-off builds, but the whole group is
@@ -337,11 +367,20 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
 #endif
 
     connect(mTlsEnable, &QCheckBox::toggled, this, &NetworkStreamDialog::OnTlsToggled);
+    connect(mListenOn, &QComboBox::currentIndexChanged, this, [this] {
+        CheckAddress();
+        if (mBindAddress->isVisible())
+        {
+            mBindAddress->setFocus();
+        }
+    });
+    connect(mBindAddress, &QLineEdit::textChanged, this, &NetworkStreamDialog::CheckAddress);
 
     outerLayout->addWidget(mTlsGroup);
 
     // OK / Cancel.
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    mOkButton = buttons->button(QDialogButtonBox::Ok);
     connect(buttons, &QDialogButtonBox::accepted, this, &NetworkStreamDialog::Accepted);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     outerLayout->addWidget(buttons);
@@ -401,6 +440,58 @@ void NetworkStreamDialog::OnTlsToggled()
     mTlsKeyPath->setEnabled(tlsActive);
     mTlsCaPath->setEnabled(tlsActive);
     mTlsRequireClientCert->setEnabled(tlsActive);
+    // The note depends on whether the data is encrypted.
+    CheckAddress();
+}
+
+QString NetworkStreamDialog::Address() const
+{
+    const QString chosen = mListenOn->currentData().toString();
+    return chosen.isEmpty() ? mBindAddress->text().trimmed() : chosen;
+}
+
+void NetworkStreamDialog::ShowAddress(const QString &address)
+{
+    const int choice = address.isEmpty() ? -1 : mListenOn->findData(address);
+    if (choice < 0)
+    {
+        mBindAddress->setText(address);
+    }
+    // The last choice is the one with the text field.
+    mListenOn->setCurrentIndex(choice >= 0 ? choice : mListenOn->count() - 1);
+    CheckAddress();
+}
+
+void NetworkStreamDialog::CheckAddress()
+{
+    const bool isTyped = mListenOn->currentData().toString().isEmpty();
+    mBindForm->setRowVisible(mBindAddress, isTyped);
+
+    QHostAddress address;
+    const bool isValid = address.setAddress(Address());
+    // An empty field explains itself.
+    const bool hasProblem = !isValid && !Address().isEmpty();
+    mAddressProblem->setText(hasProblem ? tr("This is not an IPv4 or IPv6 address.") : QString());
+    mAddressProblem->setStyleSheet(
+        QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window)))
+    );
+    mBindForm->setRowVisible(mAddressProblem, hasProblem);
+
+    const bool isOpen = isValid && !address.isLoopback();
+    QString note = tr("Other computers on your network can send data to this port.");
+    if (!mTlsGroup->isEnabled() || !mTlsEnable->isChecked())
+    {
+        note += QLatin1Char('\n') + tr("The data is not encrypted.");
+    }
+    mAddressNote->setText(isOpen ? note : QString());
+    mBindForm->setRowVisible(mAddressNote, isOpen);
+    mOkButton->setEnabled(isValid);
+    if (isVisible())
+    {
+        // Rows came or went.
+        layout()->activate();
+        resize(width(), sizeHint().height());
+    }
 }
 
 void NetworkStreamDialog::OnFormatChanged()
@@ -532,24 +623,6 @@ void NetworkStreamDialog::Accepted()
         }
     }
 
-    const QString bind = mBindAddress->text().trimmed();
-    if (bind.isEmpty())
-    {
-        Refuse(mBindAddress, tr("Bind address must not be empty."));
-        return;
-    }
-    QHostAddress probe;
-    if (!probe.setAddress(bind))
-    {
-        Refuse(
-            mBindAddress,
-            tr("Bind address '%1' is not a valid IPv4 or IPv6 literal.\n\n"
-               "Use 0.0.0.0 / :: to listen on all interfaces, or 127.0.0.1 / ::1 for loopback only.")
-                .arg(bind)
-        );
-        return;
-    }
-
     if (mTcpRadio->isChecked() && mTlsGroup->isEnabled() && mTlsEnable->isChecked())
     {
         const QString cert = mTlsCertPath->text().trimmed();
@@ -599,7 +672,7 @@ void NetworkStreamDialog::ShowLastInputs()
             .protocol = QStringLiteral("tcp"),
             .format = NameOf(Format::AutoDetect),
             .regexContinuation = static_cast<int>(loglib::ContinuationMode::None),
-            .bindAddress = mBindAddress->text(),
+            .bindAddress = QString::fromLatin1(THIS_COMPUTER),
             .port = mPort->value(),
             .maxClients = mMaxConcurrentClients->value(),
         })
@@ -663,7 +736,7 @@ void NetworkStreamDialog::ShowInputs(const remembered::NetworkInputs &inputs)
         mRegexHeaderAnchor->setText(inputs.regexHeaderAnchor);
     }
 
-    mBindAddress->setText(inputs.bindAddress);
+    ShowAddress(inputs.bindAddress);
     mPort->setValue(inputs.port);
     mMaxConcurrentClients->setValue(inputs.maxClients);
 
@@ -685,7 +758,7 @@ void NetworkStreamDialog::RememberInputs() const
         .regexPattern = mRegexPattern->text(),
         .regexContinuation = mRegexContinuation->currentData().toInt(),
         .regexHeaderAnchor = mRegexHeaderAnchor->text(),
-        .bindAddress = mBindAddress->text(),
+        .bindAddress = Address(),
         .port = mPort->value(),
         .maxClients = mMaxConcurrentClients->value(),
         // While UDP is chosen the box is off, but the choice for TCP is still the one to remember.
@@ -705,7 +778,7 @@ NetworkStreamDialog::Config NetworkStreamDialog::Configuration() const
     out.regex.pattern = mRegexPattern->text();
     out.regex.continuationMode = static_cast<loglib::ContinuationMode>(mRegexContinuation->currentData().toInt());
     out.regex.headerAnchor = mRegexHeaderAnchor->text();
-    out.bindAddress = mBindAddress->text();
+    out.bindAddress = Address();
     out.port = static_cast<uint16_t>(mPort->value());
     out.maxConcurrentClients = static_cast<size_t>(mMaxConcurrentClients->value());
     out.tlsEnabled = mTlsGroup->isEnabled() && mTlsEnable->isChecked();

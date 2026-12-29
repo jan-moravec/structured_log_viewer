@@ -139,6 +139,8 @@ set(PROJECT_SOURCES
     include/views/overview_rail_widget.hpp
     src/views/record_detail_widget.cpp
     include/views/record_detail_widget.hpp
+    src/views/start_page.cpp
+    include/views/start_page.hpp
     src/session/filter_title.cpp
     include/session/filter_title.hpp
     src/session/cell_filter.cpp
@@ -149,6 +151,8 @@ set(PROJECT_SOURCES
     include/session/input_files.hpp
     src/session/live_stream.cpp
     include/session/live_stream.hpp
+    src/session/recent_session_list.cpp
+    include/session/recent_session_list.hpp
     src/session/removed_anchors.cpp
     include/session/removed_anchors.hpp
     src/session/stream_pause_scope.cpp
@@ -213,7 +217,9 @@ set(PROJECT_SOURCES
     src/settings/remembered_state.cpp
     include/settings/remembered_state.hpp
     include/support/close_on_escape.hpp
+    include/support/content_window.hpp
     src/support/column_labels.cpp
+    src/support/content_window.cpp
     include/support/column_labels.hpp
     include/support/column_type_mismatch.hpp
     include/support/column_type_name.hpp
@@ -226,6 +232,8 @@ set(PROJECT_SOURCES
     include/support/muted_label.hpp
     include/support/qstring_path.hpp
     include/support/readable_amount.hpp
+    src/support/similar_name.cpp
+    include/support/similar_name.hpp
     include/support/scoped_connections.hpp
     src/support/time_zones.cpp
     include/support/time_zones.hpp
@@ -233,6 +241,8 @@ set(PROJECT_SOURCES
     include/support/translations.hpp
     include/support/user_prompts.hpp
     include/support/uuid_utils.hpp
+    src/support/wrapping_layout.cpp
+    include/support/wrapping_layout.hpp
     src/dialogs/dialog_prompts.cpp
     include/dialogs/dialog_prompts.hpp
     src/settings/regex_template_registry.cpp

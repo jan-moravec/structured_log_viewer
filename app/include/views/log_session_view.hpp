@@ -73,6 +73,18 @@ public:
     }
 
     /**
+     * @brief Gives the view a page that covers the table while nothing is open.
+     *
+     * The view owns the page from now on and shows it whenever the table says so, see LogTableView::ShowsStartPage.
+     * The page has to pass the focus on to one of its widgets. The headers stay visible, because a loaded
+     * configuration can have columns before it has a log.
+     */
+    void SetStartPage(QWidget *page);
+
+    /** @brief Gives the focus to what had it when the tab was last used, or to the start page of a new tab. */
+    void TakeFocusBack();
+
+    /**
      * @brief Returns the owned overview rail widget.
      * @return A non-null widget that is hidden until attached and shown.
      */
@@ -280,6 +292,9 @@ public:
         return mProgressCancelButton;
     }
 
+    /** @brief Keeps the start page over the rows of the table. */
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 signals:
     /** @brief The user wants to hide the overview rail, which is a preference for all tabs. */
     void hideOverviewRailRequested();
@@ -368,6 +383,16 @@ private:
 
     /** @brief Creates that strip on first use. */
     void EnsureListenStrip();
+
+    /** @brief Shows or hides the start page. The focus moves between the page and the table, so it is never covered. */
+    void UpdateStartPage();
+
+    void PlaceStartPage();
+
+    QWidget *mStartPage = nullptr;
+
+    /** @brief What has the focus in the place of the table or the start page while an operation disables the table. */
+    QPointer<QWidget> mFocusDuringOperation;
 
     QWidget *mListenStrip = nullptr;
     QLabel *mListenLabel = nullptr;

@@ -32,10 +32,6 @@
 
 namespace
 {
-/// Minimum dock width that fits a typical "Error Parsing Logs:
-/// <message>" entry without a horizontal scrollbar.
-constexpr int DOCK_MIN_WIDTH = 320;
-
 constexpr int OUTER_MARGIN = 6;
 constexpr int HEADER_SPACING = 6;
 constexpr int LAYOUT_SPACING = 4;
@@ -106,10 +102,6 @@ ParseErrorsDock::ParseErrorsDock(QWidget *parent)
     layout->addWidget(mList, /*stretch=*/1);
     body->setFocusProxy(mList);
 
-    // Minimum on the content widget, not the dock: setting it on the
-    // dock propagates the floor onto the entire QMainWindow even
-    // while the dock is hidden.
-    body->setMinimumWidth(DOCK_MIN_WIDTH);
     setWidget(body);
 
     connect(mClearButton, &QPushButton::clicked, this, &ParseErrorsDock::ClearErrors);

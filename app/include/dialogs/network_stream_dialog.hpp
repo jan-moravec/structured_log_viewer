@@ -7,7 +7,10 @@
 
 class QCheckBox;
 class QComboBox;
+class QFormLayout;
+class QLabel;
 class QLineEdit;
+class QPushButton;
 class QRadioButton;
 class QSpinBox;
 class QGroupBox;
@@ -82,6 +85,15 @@ private:
 
     void RememberInputs() const;
 
+    /** @brief The address of the current choice. */
+    [[nodiscard]] QString Address() const;
+
+    /** @brief Selects the choice that stands for an address. */
+    void ShowAddress(const QString &address);
+
+    /** @brief Shows the notes for the current address, and allows OK only if it is one. */
+    void CheckAddress();
+
     /** @brief Tells what is wrong with an input and puts the cursor there. */
     void Refuse(QWidget *input, const QString &reason);
 
@@ -109,7 +121,20 @@ private:
     /// template and read-only for a template; editable for a custom pattern.
     QComboBox *mRegexContinuation = nullptr;
     QLineEdit *mRegexHeaderAnchor = nullptr;
+
+    /** @brief Who can send data: this computer, everyone who reaches it, or whoever reaches the typed address. */
+    QComboBox *mListenOn = nullptr;
+
+    /** @brief The typed address. Its row is shown only while the choice needs it. */
     QLineEdit *mBindAddress = nullptr;
+    QFormLayout *mBindForm = nullptr;
+
+    /** @brief Warns that other computers can send data. */
+    QLabel *mAddressNote = nullptr;
+
+    /** @brief Says what is wrong with the typed address. */
+    QLabel *mAddressProblem = nullptr;
+    QPushButton *mOkButton = nullptr;
     QSpinBox *mPort = nullptr;
     QSpinBox *mMaxConcurrentClients = nullptr;
 

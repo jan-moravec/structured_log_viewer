@@ -58,6 +58,7 @@ protected:
     /// Warn before discarding unsaved edits when the user closes
     /// via Esc / X / Alt+F4.
     void closeEvent(QCloseEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 private slots:
     void OnSelectionChanged();
@@ -158,4 +159,6 @@ private:
     /// `LoadIntoForm` must not be misread as user edits by field
     /// change signals.
     bool mSuppressDirtySignals = false;
+
+    bool mSizedToContent = false;
 };

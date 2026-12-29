@@ -8,6 +8,7 @@
 #include "models/histogram_model.hpp"
 #include "session/log_session.hpp"
 #include "settings/app_settings.hpp"
+#include "settings/remembered_state.hpp"
 #include "views/log_session_view.hpp"
 #include "window/filter_controller.hpp"
 #include "window/pane_navigator.hpp"
@@ -22,6 +23,7 @@
 #include <QMenu>
 #include <QSignalBlocker>
 
+#include <algorithm>
 #include <cstddef>
 
 namespace
@@ -84,6 +86,19 @@ template <class Dock> void WindowDocks::Connect(Dock *dock, QAction *toggle, voi
         {
             const QSignalBlocker blocker(toggle);
             toggle->setChecked(true);
+        }
+    });
+    connect(dock, &QDockWidget::visibilityChanged, this, [this, dock](bool visible) {
+        if (visible)
+        {
+            ChooseWidth(dock);
+        }
+    });
+    // A panel that the user drags to another side has a width already.
+    connect(dock, &QDockWidget::dockLocationChanged, this, [this, dock] {
+        if (dock->isVisible())
+        {
+            mSidesWithWidth |= SideOf(dock);
         }
     });
     connect(dock, closed, this, [toggle] {
@@ -225,6 +240,38 @@ bool WindowDocks::eventFilter(QObject *watched, QEvent *event)
 void WindowDocks::ArrangeByDefault()
 {
     mWindow->tabifyDockWidget(mAnchors, mRecordDetails);
+}
+
+Qt::DockWidgetArea WindowDocks::SideOf(QDockWidget *dock) const
+{
+    const Qt::DockWidgetArea area = dock->isFloating() ? Qt::NoDockWidgetArea : mWindow->dockWidgetArea(dock);
+    return area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea ? area : Qt::NoDockWidgetArea;
+}
+
+void WindowDocks::KeepRestoredWidths()
+{
+    mSidesWithWidth = remembered::SidesWithWidth();
+    for (QDockWidget *const dock : Panels())
+    {
+        if (!dock->isHidden())
+        {
+            mSidesWithWidth |= SideOf(dock);
+        }
+    }
+}
+
+void WindowDocks::ChooseWidth(QDockWidget *dock)
+{
+    const Qt::DockWidgetArea side = SideOf(dock);
+    if (side == Qt::NoDockWidgetArea || mSidesWithWidth.testFlag(side))
+    {
+        return;
+    }
+    mSidesWithWidth |= side;
+    remembered::RememberSideWithWidth(side);
+    constexpr int WINDOW_SHARE = 4;
+    const int width = std::max(mWindow->width() / WINDOW_SHARE, dock->minimumSizeHint().width());
+    mWindow->resizeDocks({dock}, {width}, Qt::Horizontal);
 }
 
 void WindowDocks::AppendToggles(QMenu *menu) const
