@@ -1000,6 +1000,31 @@ private slots:
         QCOMPARE(logapp::DisabledReason(add), QStringLiteral("A stream cannot take more files."));
     }
 
+    void TestTheLineAboutSeveralLogsGivesEachItsTab()
+    {
+        QTemporaryDir dir;
+        QStringList logs;
+        for (const auto &[name, content] :
+             {std::pair{"first.jsonl", "{\"a\":1}\nnot json\n"}, std::pair{"second.jsonl", "{\"b\":2}\n"}})
+        {
+            QFile file(dir.filePath(QString::fromLatin1(name)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(content);
+            logs.append(file.fileName());
+        }
+        mWindow->Drop(logs);
+        auto *const tabs = mWindow->findChild<SessionTabs *>();
+        QTRY_VERIFY(!tabs->ActiveSession()->IsSessionActive());
+        auto *const split = tabs->ActiveView()->findChild<QPushButton *>(QStringLiteral("mergedLogsSplitButton"));
+        QVERIFY(split != nullptr);
+        split->click();
+        QCOMPARE(tabs->count(), 2);
+        for (int i = 0; i < 2; ++i)
+        {
+            QTRY_VERIFY(!tabs->SessionAt(i)->IsSessionActive());
+        }
+    }
+
     void TestAnEmptyTabDisablesTheCommandsThatNeedALog()
     {
         const auto commands = {

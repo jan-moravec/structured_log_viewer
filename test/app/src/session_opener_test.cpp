@@ -8,13 +8,16 @@
 #include "window/session_opener.hpp"
 
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/core/error.hpp>
 
 #include <QHeaderView>
+#include <QLabel>
 #include <QMimeData>
 #include <QTest>
 #include <QUrl>
 
 #include <optional>
+#include <system_error>
 
 using namespace apptest_support;
 using Mode = SessionOpener::Mode;
@@ -380,6 +383,69 @@ private slots:
         QCOMPARE(Session()->OpenFailures().front().kind, OpenFailure::Kind::Listener);
         const auto *const strip = mTest->tabs->ActiveView()->findChild<QWidget *>(QStringLiteral("openFailureStrip"));
         QVERIFY(strip != nullptr && !strip->isHidden());
+    }
+
+    static void TestAFailureToListenSaysWhy_data()
+    {
+        QTest::addColumn<std::errc>("code");
+        QTest::addColumn<int>("port");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("taken") << std::errc::address_in_use << 5000 << QStringLiteral("uses this port");
+        QTest::newRow("low port") << std::errc::permission_denied << 80 << QStringLiteral("special rights");
+        QTest::newRow("denied") << std::errc::permission_denied << 5000 << QStringLiteral("may not listen there");
+        QTest::newRow("no address") << std::errc::address_not_available << 5000
+                                    << QStringLiteral("does not have this address");
+        QTest::newRow("other") << std::errc::timed_out << 5000 << QStringLiteral("bind:");
+    }
+
+    static void TestAFailureToListenSaysWhy()
+    {
+        QFETCH(const std::errc, code);
+        QFETCH(const int, port);
+        QFETCH(const QString, reason);
+        NetworkStreamDialog::Config stream;
+        stream.bindAddress = QStringLiteral("::1");
+        stream.port = static_cast<std::uint16_t>(port);
+        const OpenFailure failure =
+            OpenFailure::OfListener(stream, loglib::IoError("bind", std::make_error_code(code)));
+        QVERIFY2(failure.Text().contains(reason), qPrintable(failure.Text()));
+        QVERIFY(failure.Text().contains(QStringLiteral("[::1]:%1").arg(port)));
+    }
+
+    static void TestAFailureOfStandardInputIsASentence()
+    {
+        QCOMPARE(
+            OpenFailure::OfStandardInput(QStringLiteral("it is closed")).Text(),
+            QStringLiteral("Could not read from standard input: it is closed.")
+        );
+    }
+
+    void TestManyFailuresAreCounted()
+    {
+        QStringList missing;
+        for (int i = 0; i < 20; ++i)
+        {
+            missing.append(mTest->Path(QStringLiteral("missing%1.jsonl").arg(i)));
+        }
+        mOpener->Open(missing);
+        QTRY_COMPARE(Session()->OpenFailures().size(), std::size_t{20});
+        const auto *const strip = mTest->tabs->ActiveView()->findChild<QWidget *>(QStringLiteral("openFailureStrip"));
+        QVERIFY(strip != nullptr);
+        QString text;
+        for (const QLabel *const label : strip->findChildren<QLabel *>())
+        {
+            text += label->text();
+        }
+        QVERIFY2(text.contains(QStringLiteral("more")), qPrintable(text));
+    }
+
+    void TestSeparateTabsNeedAnOffer()
+    {
+        mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        mOpener->OpenInSeparateTabs(Session());
+        QCOMPARE(mTest->tabs->count(), 1);
+        QCOMPARE(Session()->Model()->rowCount(), 3);
     }
 };
 

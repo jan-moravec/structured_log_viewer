@@ -190,6 +190,26 @@ private slots:
         QVERIFY(mAreas->isHidden());
     }
 
+    void TestTheNearestAreaTakesAPointerBetweenThem()
+    {
+        const TestTab tab;
+        const QString log = Log();
+        Offer({log}, tab.session);
+        QMimeData data;
+        data.setUrls({QUrl::fromLocalFile(log)});
+        QDragEnterEvent enter(QPoint(1, 1), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(mAreas, &enter);
+        QDragMoveEvent move(QPoint(1, 1), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(mAreas, &move);
+        QVERIFY(move.isAccepted());
+        // The hidden area to add to is not one of the targets.
+        QCOMPARE(Area("dropAreaOpen")->backgroundRole(), QPalette::Highlight);
+        QVERIFY(Area("dropAreaAdd")->backgroundRole() != QPalette::Highlight);
+        // Qt remembers the target of a drag, so the drag has to end before the widget goes.
+        QDragLeaveEvent left;
+        QApplication::sendEvent(mAreas, &left);
+    }
+
     void TestOnlyTheEndOfTheDragHidesTheAreas()
     {
         const TestTab tab;

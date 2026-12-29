@@ -93,6 +93,41 @@ private slots:
         QVERIFY(!session->HasUnsavedChanges());
     }
 
+    void TestAConfigurationAsksBeforeItReplacesTheView()
+    {
+        LogSession *const session = mTest->tabs->ActiveSession();
+        session->Loader()->OpenFiles({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        QVERIFY(TestSessionTabs::WaitForRows(session, 3));
+        QTRY_VERIFY(!session->IsSessionActive());
+        const QString name = QStringLiteral("view.json");
+        QVERIFY(mTest->archive->PrepareConfiguration(session, name));
+        QVERIFY(TestPrompts().Questions().isEmpty());
+
+        session->SetFilter("range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}});
+        session->SetHighlightRules({{.name = "rule"}});
+        session->SetHighlightEditorDraft(
+            HighlightRulesEditorDraft{
+                .localRules = {{.name = "rule"}, {.name = "draft"}}, .baseline = {{.name = "rule"}}
+            }
+        );
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        QVERIFY(!mTest->archive->PrepareConfiguration(session, name));
+        const QString question = TestPrompts().Questions().last().text;
+        QVERIFY2(question.contains(QStringLiteral("filter")), qPrintable(question));
+        QVERIFY2(question.contains(QStringLiteral("2 highlight rule")), qPrintable(question));
+
+        {
+            const FolderBlocker blocker(mTest->SessionsFolder());
+            TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+            QVERIFY(!mTest->archive->PrepareConfiguration(session, name));
+            QCOMPARE(TestPrompts().Messages().last().title, QStringLiteral("Could Not Save Session"));
+            QVERIFY(session->HasDirtyHighlightEditorDraft());
+        }
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        QVERIFY(mTest->archive->PrepareConfiguration(session, name));
+        QVERIFY(!session->HasDirtyHighlightEditorDraft());
+    }
+
     void TestCancellingKeepsAllTabs()
     {
         ShowStandardInput(mTest->tabs->ActiveSession());
