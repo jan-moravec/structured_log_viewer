@@ -16,6 +16,7 @@
 #include <QAction>
 #include <QByteArray>
 #include <QDialogButtonBox>
+#include <QFont>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -461,6 +462,21 @@ private slots:
             editor->Load(FilterOn(*mTab->Model(), Column("msg"), condition));
             QCOMPARE(editor->GetMatchType(), static_cast<int>(match));
         }
+        editor->reject();
+    }
+
+    void TestFilterEditorGrowsWithTheFont()
+    {
+        mFilters->AddFilter(Column("msg"));
+        const QPointer<FilterEditor> editor = Editor();
+        QVERIFY(!editor.isNull());
+        const int before = editor->height();
+        QFont font = editor->font();
+        font.setPointSizeF(font.pointSizeF() * 2);
+        editor->setFont(font);
+        QCoreApplication::processEvents();
+        QVERIFY(editor->height() > before);
+        QVERIFY(editor->height() >= editor->minimumSizeHint().height());
         editor->reject();
     }
 
