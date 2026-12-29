@@ -2808,9 +2808,10 @@ private slots:
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
         QVERIFY2(
-            !sessionA->ParseErrorLog().batches.empty() || !sessionA->PendingPresentation().isEmpty(),
+            !sessionA->OpenFailures().empty(),
             "A background decompression failure must be recorded on the originating session."
         );
+        QVERIFY(sessionB->OpenFailures().empty());
         QVERIFY(sessionB->ParseErrorLog().batches.empty());
         QVERIFY(sessionB->PendingPresentation().isEmpty());
     }
@@ -3562,12 +3563,12 @@ private slots:
             1024
         );
         QCOMPARE(window.Tabs()->count(), 1);
-        const auto *dock = window.findChild<ParseErrorsDock *>();
-        QVERIFY(dock != nullptr);
-        QCOMPARE(dock->Count(), 1);
-        const auto *list = dock->findChild<QListWidget *>();
-        QVERIFY(list != nullptr);
-        QCOMPARE(list->findItems(QStringLiteral(" on no address%1:5141: "), Qt::MatchContains).size(), 1);
+        const auto *const label = window.activeSessionView()->findChild<QLabel *>(QStringLiteral("openFailureLabel"));
+        QVERIFY(label != nullptr);
+        QVERIFY2(
+            label->text().startsWith(QStringLiteral("Could not listen on no address%1:5141: ")),
+            qPrintable(label->text())
+        );
     }
 
     /** Quitting while files load must save the one that is opening, not only those before and after it. */

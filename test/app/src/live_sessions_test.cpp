@@ -707,6 +707,35 @@ private slots:
         QCOMPARE(Entries().size(), 1);
     }
 
+    void TestAPortThatIsTakenIsNamed()
+    {
+        const NetworkStreamConfig config = LocalStream(Protocol::Udp, FreePort(Protocol::Udp));
+        auto other = std::make_unique<QUdpSocket>();
+        QVERIFY(other->bind(QHostAddress::LocalHost, config.port, QUdpSocket::DontShareAddress));
+        mOpener->OpenNetworkStream(config);
+
+        QCOMPARE(Session()->OpenFailures().size(), std::size_t{1});
+        const QString text = Session()->OpenFailures().front().Text();
+        QVERIFY2(text.contains(QString::number(config.port)), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("another program uses this port")), qPrintable(text));
+        QVERIFY2(!text.contains(QStringLiteral("Producer")), qPrintable(text));
+
+        // The stream never started, so the button asks with the same choices and opens what is chosen.
+        other = nullptr;
+        std::uint16_t shownPort = 0;
+        const NetworkStreamConfig next = LocalStream(Protocol::Udp, FreePort(Protocol::Udp));
+        UseNextDialog([&shownPort, &next](QDialog &dialog) {
+            QSpinBox *const port = dialog.findChildren<QSpinBox *>().first();
+            shownPort = static_cast<std::uint16_t>(port->value());
+            port->setValue(next.port);
+            Accept(dialog);
+        });
+        mOpener->ChangeAddress();
+        QCOMPARE(shownPort, config.port);
+        QVERIFY(Session()->OpenFailures().empty());
+        QVERIFY(SendAndWait(Session(), next, R"({"n":1})"));
+    }
+
     static void TestTheDialogShowsAConfiguration()
     {
         NetworkStreamConfig config = LocalStream(Protocol::Tcp, 5514);

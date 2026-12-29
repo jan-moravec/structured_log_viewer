@@ -410,6 +410,8 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     connect(view, &LogSessionView::advancedFilterRequested, mUi->actionAdvancedFilter, &QAction::trigger);
     connect(view, &LogSessionView::startListeningRequested, this, [session] { session->Loader()->StartListening(); });
     connect(view, &LogSessionView::changeAddressRequested, mOpener, &SessionOpener::ChangeAddress);
+    connect(view, &LogSessionView::openAnotherFileRequested, mUi->actionOpen, &QAction::trigger);
+    connect(view, &LogSessionView::regexTemplatesRequested, mUi->actionRegexTemplates, &QAction::trigger);
     connect(view, &LogSessionView::rowNotVisible, this, [this, session] {
         ShowStatus(session, tr("Row is not currently visible."));
     });

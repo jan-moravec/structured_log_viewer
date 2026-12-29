@@ -132,7 +132,7 @@ void SessionLoader::RemoveRows()
     mSession.Exporter()->Cancel();
     CancelOpening();
     mWaitingFiles.clear();
-    mOpenErrors.clear();
+    mOpenFailures.clear();
     mReportedErrors = 0;
     mBundleWithView.clear();
     mFileToFollow.clear();
@@ -159,6 +159,7 @@ void SessionLoader::OpenFiles(const QStringList &files, RotatedHistory history)
 
 void SessionLoader::AddFiles(const QStringList &files, RotatedHistory history)
 {
+    mSession.ClearOpenFailures();
     if (files.size() == 1 && IsSessionBundlePath(files.front()) && mModel.rowCount() == 0 &&
         !mSession.CurrentSource().has_value())
     {
@@ -460,7 +461,9 @@ bool SessionLoader::Listen(const NetworkStreamConfig &config)
     }
     catch (const std::exception &e)
     {
-        mSession.ReportFailedListener(QString::fromStdString(source.locators.front().path), e.what());
+        mSession.ReportFailedListener(
+            QString::fromStdString(source.locators.front().path), OpenFailure::ListenReason(e, config.port)
+        );
         return false;
     }
     mSession.SetCurrentSource(stream.source);
@@ -590,9 +593,10 @@ SessionLoader::OpenResult SessionLoader::OpenFile(
     }
     catch (const loglib::FormatError &e)
     {
-        // The message about a damaged bundle does not name the file.
-        result.error = loglib::HasSessionBundleExtension(path) ? name + " is not a valid session bundle: " + e.what()
-                                                               : std::string(e.what());
+        // The message about a damaged bundle does not say that it is one.
+        result.error = loglib::HasSessionBundleExtension(path)
+                           ? std::string("it is not a valid session bundle: ") + e.what()
+                           : std::string(e.what());
     }
     catch (const std::exception &e)
     {
@@ -647,21 +651,24 @@ void SessionLoader::OnFileOpened()
         return;
     }
 
-    // Refuse unknown content here, before a parser reports every line.
-    if (result.error.empty() && !CanOpenFileFormat(result.file->effectivePath, Templates()))
-    {
-        result.error = tr("The format of '%1' was not recognized. It is not JSON Lines, logfmt or CSV, and no regex "
-                          "template matches at least two of its first lines. To open it, add a template under "
-                          "Settings \u2192 Regex templates\u2026")
-                           .arg(path)
-                           .toStdString();
-    }
+    std::optional<OpenFailure> failure;
     if (!result.error.empty())
     {
+        failure = OpenFailure::OfFile(OpenFailure::Kind::File, path, QString::fromStdString(result.error));
+    }
+    // Refuse unknown content here, before a parser reports every line.
+    else if (!CanOpenFileFormat(result.file->effectivePath, Templates()))
+    {
+        failure = OpenFailure::OfUnknownFormat(path);
+    }
+    if (failure.has_value())
+    {
         mSession.AppLogger().warn(
-            std::runtime_error(result.error), {loglib::field::INPUT, path.toStdString()}, "opening the file failed"
+            std::runtime_error(failure->Text().toStdString()),
+            {loglib::field::INPUT, path.toStdString()},
+            "opening the file failed"
         );
-        mOpenErrors.push_back(std::move(result.error));
+        mOpenFailures.push_back(std::move(*failure));
         ContinueAfterFailedFile();
         return;
     }
@@ -815,9 +822,9 @@ void SessionLoader::ReportParsedFile()
 
 void SessionLoader::ReportOpenErrors()
 {
-    if (!mOpenErrors.empty())
+    for (OpenFailure &failure : std::exchange(mOpenFailures, {}))
     {
-        mSession.ReportErrors(tr("Error Opening File"), MessagesAsParseErrors(std::exchange(mOpenErrors, {})));
+        mSession.AddOpenFailure(std::move(failure));
     }
 }
 

@@ -136,8 +136,10 @@ set(PROJECT_SOURCES
     src/views/log_table_view.cpp
     include/views/log_table_view.hpp
     src/views/no_rows_notice.cpp
+    src/views/open_failure_strip.cpp
     src/views/overview_rail_widget.cpp
     include/views/no_rows_notice.hpp
+    include/views/open_failure_strip.hpp
     include/views/overview_rail_widget.hpp
     src/views/record_detail_widget.cpp
     include/views/record_detail_widget.hpp
@@ -166,7 +168,9 @@ set(PROJECT_SOURCES
     src/session/log_session.cpp
     include/session/log_session.hpp
     src/session/log_session_presentation.cpp
+    src/session/open_failure.cpp
     include/session/log_session_presentation.hpp
+    include/session/open_failure.hpp
     src/session/session_exporter.cpp
     include/session/session_exporter.hpp
     src/session/session_history_manager.cpp

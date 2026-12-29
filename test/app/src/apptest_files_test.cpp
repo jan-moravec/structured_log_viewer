@@ -28,6 +28,7 @@
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
+#include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
 #include "window/main_window.hpp"
@@ -160,6 +161,13 @@ using namespace apptest_support;
 class FilesTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
+
+    /** The text of the strip about a log that the selected tab could not open. */
+    [[nodiscard]] QString FailureText() const
+    {
+        const auto *const label = mWindow->activeSessionView()->findChild<QLabel *>(QStringLiteral("openFailureLabel"));
+        return label != nullptr ? label->text() : QString();
+    }
 
 private slots:
 
@@ -601,14 +609,10 @@ private slots:
         // The rest of the drop still loads.
         mWindow->Drop({unknown, known});
         QTRY_COMPARE_WITH_TIMEOUT(mWindow->activeSession()->Model()->rowCount(), 2, 10000);
-        QTRY_VERIFY_WITH_TIMEOUT(list->count() > 0, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!FailureText().isEmpty(), 10000);
 
-        int mentions = 0;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            mentions += list->item(i)->text().contains(QStringLiteral("was not recognized")) ? 1 : 0;
-        }
-        QCOMPARE(mentions, 1);
+        QCOMPARE(FailureText().count(QStringLiteral("was not recognized")), 1);
+        QCOMPARE(list->count(), 0);
         QVERIFY(mWindow->activeSession()->Model()->StreamingErrors().empty());
         const auto &source = mWindow->activeSession()->CurrentSource();
         QVERIFY(source.has_value());
@@ -2469,22 +2473,15 @@ private slots:
         mWindow->Opener()->Open({bundlePath}, SessionOpener::Mode::Replace);
         QVERIFY(test_common::WaitUntil([this, dock] {
             QCoreApplication::processEvents();
-            return !mWindow->activeSession()->Loader()->IsOpeningFile() && dock->Count() > 0;
+            return !mWindow->activeSession()->Loader()->IsOpeningFile() && !FailureText().isEmpty();
         }));
 
         QCOMPARE(model->rowCount(), 0);
         QCOMPARE(finishedSpy.count(), 0);
-        QCOMPARE(dock->Count(), 1);
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        QVERIFY(list != nullptr);
-        QStringList texts;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            texts.append(list->item(i)->text());
-        }
-        const QString all = texts.join(QChar::fromLatin1('\n'));
-        QVERIFY2(all.contains(QStringLiteral("Error Opening File")), qPrintable(all));
-        QVERIFY2(all.contains(QStringLiteral("plain.slvbundle")), qPrintable(all));
+        QCOMPARE(dock->Count(), 0);
+        const QString text = FailureText();
+        QVERIFY2(text.startsWith(QStringLiteral("Could not open \"plain.slvbundle\": ")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("is not a valid session bundle")), qPrintable(text));
     }
 
     // Regression: a decompression failure at the end of a multi-file
@@ -2559,38 +2556,10 @@ private slots:
         // row-loss; assertion here for intent).
         QCOMPARE(model->rowCount(), uncompressedLines.size());
 
-        // The decompression failure surfaces in the dock.
-        QCOMPARE(dock->Count(), startingErrorCount + 1);
-
-        // Entry must land under `Error Opening File`.
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        QVERIFY2(list != nullptr, "ParseErrorsDock must expose its internal QListWidget");
-        bool foundDecompressionHeader = false;
-        bool foundCorruptEntry = false;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            const QListWidgetItem *item = list->item(i);
-            if (item == nullptr)
-            {
-                continue;
-            }
-            const QString text = item->text();
-            if (text.contains(QStringLiteral("Error Opening File")))
-            {
-                foundDecompressionHeader = true;
-            }
-            if (text.contains(QStringLiteral("chain_terminal_corrupt.jsonl.gz")))
-            {
-                foundCorruptEntry = true;
-            }
-        }
-        QVERIFY2(
-            foundDecompressionHeader,
-            "the chain-terminal decompression failure must be surfaced under an `Error Opening File` header"
-        );
-        QVERIFY2(
-            foundCorruptEntry, "the failure entry must name the original .gz path so the user can locate the culprit"
-        );
+        // The failure names the file, and is not a parse error.
+        QCOMPARE(dock->Count(), startingErrorCount);
+        const QString text = FailureText();
+        QVERIFY2(text.contains(QStringLiteral("chain_terminal_corrupt.jsonl.gz")), qPrintable(text));
 
         // Regression assertion #3: the pipeline must be usable
         // again after the chain-terminal failure. Pre-fix,

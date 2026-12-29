@@ -56,6 +56,17 @@ constexpr int MANY_ROWS = 200000;
     return lines;
 }
 
+/** The sentences about the logs that the session could not open. */
+[[nodiscard]] QStringList FailuresOf(const LogSession &session)
+{
+    QStringList texts;
+    for (const OpenFailure &failure : session.OpenFailures())
+    {
+        texts.append(failure.Text());
+    }
+    return texts;
+}
+
 /** What the loader reported about one session. */
 struct Reports
 {
@@ -192,9 +203,12 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
         QCOMPARE(Numbers(session), QList<int>({0, 1}));
         QCOMPARE(SourceFiles(session).size(), 2);
-        // Both failures come in one message at the end.
-        QCOMPARE(reports.titles, QStringList{QStringLiteral("Error Opening File")});
-        QCOMPARE(reports.errorCount, std::size_t{2});
+        // Both failures arrive at the end, and neither counts as a bad line.
+        const QStringList failures = FailuresOf(session);
+        QCOMPARE(failures.size(), 2);
+        QCOMPARE(failures.first(), QStringLiteral("Could not open \"missing.jsonl\": the file does not exist."));
+        QVERIFY(failures.last().startsWith(QStringLiteral("Could not open \"unknown.log\": the format was not")));
+        QVERIFY(reports.titles.isEmpty());
     }
 
     void TestAFailedOnlyFileLeavesTheSessionBlank()
@@ -202,11 +216,16 @@ private slots:
         LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenFiles({mDir->filePath(QStringLiteral("missing.jsonl"))});
-        QTRY_COMPARE_WITH_TIMEOUT(reports.titles.size(), 1, TIMEOUT_MS);
+        QTRY_COMPARE_WITH_TIMEOUT(session.OpenFailures().size(), std::size_t{1}, TIMEOUT_MS);
         QVERIFY(IsDone(session));
         QVERIFY(session.IsBlank());
         QVERIFY(!session.Loader()->HasOpenErrors());
         QCOMPARE(reports.finished.count(), 0);
+        QVERIFY(reports.titles.isEmpty());
+
+        // The next attempt forgets the failure.
+        session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), Lines(0, 1))});
+        QVERIFY(session.OpenFailures().empty());
     }
 
     void TestParseErrorsNameTheirFile()
@@ -417,7 +436,8 @@ private slots:
         session.Loader()->OpenLiveTail(log);
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 1, TIMEOUT_MS);
         QVERIFY(session.IsLiveTailSession());
-        QCOMPARE(reports.titles, QStringList{QStringLiteral("Error Opening File")});
+        QCOMPARE(session.OpenFailures().size(), std::size_t{1});
+        QCOMPARE(session.OpenFailures().front().name, QStringLiteral("app.log.1"));
     }
 
     void TestAnotherSourceForgetsTheFileToFollow()
@@ -515,7 +535,10 @@ private slots:
         LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenLiveTail(mDir->filePath(QStringLiteral("missing.log")));
-        QCOMPARE(reports.titles.size(), 1);
+        QCOMPARE(
+            FailuresOf(session),
+            QStringList{QStringLiteral("Could not follow \"missing.log\": the file does not exist.")}
+        );
         QVERIFY(IsDone(session));
         QVERIFY(!session.CurrentSource().has_value());
     }
@@ -572,7 +595,9 @@ private slots:
         const Reports reports(session);
         session.Loader()->OpenSession(saved, QStringLiteral("saved.json"));
         QVERIFY(IsDone(session));
-        QCOMPARE(reports.titles, QStringList{QStringLiteral("Error Opening Log Stream")});
+        QCOMPARE(
+            FailuresOf(session), QStringList{QStringLiteral("Could not follow \"app.log\": the file does not exist.")}
+        );
         QCOMPARE(session.Model()->rowCount(), 0);
 
         // The next restart tries again.

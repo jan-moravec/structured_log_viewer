@@ -15,6 +15,7 @@ class LogSession;
 class LevelCellDelegate;
 class LogTableView;
 class NoRowsNotice;
+class OpenFailureStrip;
 class OverviewRailModel;
 class OverviewRailWidget;
 class ThemeControl;
@@ -327,6 +328,12 @@ signals:
     /** @brief The user wants to change where the network stream of this tab listens. */
     void changeAddressRequested();
 
+    /** @brief The user wants to open another file, from the strip about a log that could not be opened. */
+    void openAnotherFileRequested();
+
+    /** @brief The user wants to add a regex template, from the same strip. */
+    void regexTemplatesRequested();
+
 protected:
     void changeEvent(QEvent *event) override;
 
@@ -397,6 +404,9 @@ private:
     /** @brief Creates that strip on first use. */
     void EnsureListenStrip();
 
+    /** @brief Shows the logs that the session could not open. */
+    void UpdateOpenFailures();
+
     /** @brief Shows or hides the start page. The focus moves between the page and the table, so it is never covered. */
     void UpdateStartPage();
 
@@ -406,6 +416,9 @@ private:
 
     /** @brief What has the focus in the place of the table or the start page while an operation disables the table. */
     QPointer<QWidget> mFocusDuringOperation;
+
+    /** @brief Null until a log could not be opened. */
+    OpenFailureStrip *mFailureStrip = nullptr;
 
     QWidget *mListenStrip = nullptr;
     QLabel *mListenLabel = nullptr;

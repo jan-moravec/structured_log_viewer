@@ -9,6 +9,7 @@
 
 #include "dialogs/network_stream_dialog.hpp"
 #include "session/live_stream.hpp"
+#include "session/open_failure.hpp"
 #include "window/window_services.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -19,6 +20,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <optional>
 
@@ -93,7 +95,8 @@ public:
     /**
      * @brief Lets the user change where and how the network stream of this tab listens, and starts it again there.
      *
-     * The filters stay and the rows go, so it asks first if there are any. Does nothing for any other tab.
+     * The filters stay and the rows go, so it asks first if there are any. For a stream that could not start, it shows
+     * the choices of that attempt and opens the stream again. Does nothing for any other tab.
      */
     void ChangeAddress();
 
@@ -149,15 +152,14 @@ private:
     [[nodiscard]] std::optional<loglib::LogConfiguration> Read(const QString &path);
 
     /**
-     * @brief Opens a stream in this tab or a new one. If it fails, the error goes to this tab and no tab is added.
+     * @brief Opens a stream in this tab or a new one. If it fails, this tab says why and no tab is added.
      *
-     * @param errorText What failed, without the reason.
+     * @param describeFailure Turns the exception into what the tab says.
      */
     bool OpenLiveStream(
         bool reusesTab,
         const std::function<LiveStream(const jspdlog::json_logger &)> &open,
-        const QString &errorTitle,
-        const QString &errorText
+        const std::function<OpenFailure(const std::exception &)> &describeFailure
     );
 
     SessionTabs *mTabs;

@@ -77,7 +77,7 @@ constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE3 = 0x18;
     std::ifstream stream(path, std::ios::binary);
     if (!stream.is_open())
     {
-        throw IoError(fmt::format("Failed to open '{}' for codec sniff", internal::PathToUtf8(path)));
+        throw IoError(fmt::format("Failed to open '{}'", internal::PathToUtf8(path)));
     }
     std::vector<std::uint8_t> out(max);
     stream.read(reinterpret_cast<char *>(out.data()), static_cast<std::streamsize>(max));

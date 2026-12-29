@@ -332,6 +332,65 @@ private slots:
         QVERIFY(!Page()->isVisible());
     }
 
+    /** A file whose format nothing fits is explained in the tab, not counted as a bad line. */
+    void TestAnUnknownFormatIsExplained()
+    {
+        const QString path = mDir->filePath(QStringLiteral("notes.bin"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("just some words\n") > 0);
+        file.close();
+        LogSession *const session = mWindow->activeSession();
+        session->Loader()->OpenFiles({path});
+        QTRY_VERIFY_WITH_TIMEOUT(!session->OpenFailures().empty(), TIMEOUT_MS);
+
+        const auto *const strip =
+            mWindow->activeSessionView()->findChild<QWidget *>(QStringLiteral("openFailureStrip"));
+        QVERIFY(strip != nullptr && !strip->isHidden());
+        const auto *const label = strip->findChild<QLabel *>(QStringLiteral("openFailureLabel"));
+        QVERIFY(label->text().contains(QStringLiteral("notes.bin")));
+        QVERIFY(label->text().contains(QStringLiteral("format was not recognized")));
+        QVERIFY(!strip->findChild<QAbstractButton *>(QStringLiteral("openFailureTemplatesButton"))->isHidden());
+        QVERIFY(strip->findChild<QAbstractButton *>(QStringLiteral("openFailureAddressButton"))->isHidden());
+        QVERIFY(mWindow->findChild<QAbstractButton *>(QStringLiteral("parseErrorsStatusButton"))->isHidden());
+        QCOMPARE(mWindow->Tabs()->tabText(0), QStringLiteral("Untitled"));
+    }
+
+    void TestAFileThatCannotBeReadSaysWhy_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("missing") << "missing.log" << "the file does not exist";
+        QTest::newRow("folder") << "folder.log" << "it is a folder";
+        QTest::newRow("no permission") << "locked.log" << "you do not have permission";
+    }
+
+    void TestAFileThatCannotBeReadSaysWhy()
+    {
+        QFETCH(const QString, name);
+        QFETCH(const QString, reason);
+        const QString path = mDir->filePath(name);
+        if (name == QStringLiteral("folder.log"))
+        {
+            QVERIFY(QDir().mkdir(path));
+        }
+        else if (name == QStringLiteral("locked.log"))
+        {
+            QVERIFY(!WriteLog(name).isEmpty());
+            QVERIFY(QFile::setPermissions(path, QFileDevice::Permissions()));
+            if (QFile(path).open(QIODevice::ReadOnly))
+            {
+                QSKIP("This system reads a file without the permission.");
+            }
+        }
+        LogSession *const session = mWindow->activeSession();
+        session->Loader()->OpenFiles({path});
+        QTRY_VERIFY_WITH_TIMEOUT(!session->OpenFailures().empty(), TIMEOUT_MS);
+
+        const auto *const label = mWindow->activeSessionView()->findChild<QLabel *>(QStringLiteral("openFailureLabel"));
+        QVERIFY(label != nullptr);
+        QVERIFY2(label->text().contains(name) && label->text().contains(reason), qPrintable(label->text()));
+    }
+
     void TestTheShortcutsAreThoseOfTheActions()
     {
         const auto shows = [this](const QString &text) {

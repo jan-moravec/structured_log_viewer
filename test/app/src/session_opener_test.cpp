@@ -3,6 +3,7 @@
 #include "models/anchor_manager.hpp"
 #include "session/session_loader.hpp"
 #include "test_session_tabs.hpp"
+#include "views/log_session_view.hpp"
 #include "window/session_opener.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -253,6 +254,10 @@ private slots:
         mOpener->OpenNetworkStream(stream);
         QCOMPARE(mTest->tabs->count(), 1);
         QCOMPARE(Session()->Model()->rowCount(), 3);
+        QCOMPARE(Session()->OpenFailures().size(), std::size_t{1});
+        QCOMPARE(Session()->OpenFailures().front().kind, OpenFailure::Kind::Listener);
+        const auto *const strip = mTest->tabs->ActiveView()->findChild<QWidget *>(QStringLiteral("openFailureStrip"));
+        QVERIFY(strip != nullptr && !strip->isHidden());
     }
 };
 

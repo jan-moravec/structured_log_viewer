@@ -120,6 +120,16 @@
     </message>
 </context>
 <context>
+    <name>OpenFailureStrip</name>
+    <message numerus="yes">
+        <source>and %n more</source>
+        <translation>
+            <numerusform>and %n more</numerusform>
+            <numerusform>and %n more</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ParseErrorsDock</name>
     <message numerus="yes">
         <source>(… %Ln earlier errors dropped)</source>

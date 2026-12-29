@@ -14,6 +14,7 @@
 #include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
 #include "views/no_rows_notice.hpp"
+#include "views/open_failure_strip.hpp"
 #include "views/overview_rail_widget.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -167,6 +168,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
         });
         connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
         connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
+        connect(mSession, &LogSession::openFailuresChanged, this, &LogSessionView::UpdateOpenFailures);
         // Opening a log without valid rows changes no rows, but it changes the presentation.
         connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateStartPage);
         connect(filterProxy, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateStartPage);
@@ -1227,9 +1229,38 @@ void LogSessionView::UpdateNoRowsNotice()
     mNoRowsNotice->show();
 }
 
+void LogSessionView::UpdateOpenFailures()
+{
+    if (mSession == nullptr)
+    {
+        return;
+    }
+    if (mFailureStrip == nullptr)
+    {
+        if (mSession->OpenFailures().empty())
+        {
+            return;
+        }
+        mFailureStrip = new OpenFailureStrip(this);
+        connect(
+            mFailureStrip, &OpenFailureStrip::openAnotherFileRequested, this, &LogSessionView::openAnotherFileRequested
+        );
+        connect(
+            mFailureStrip, &OpenFailureStrip::regexTemplatesRequested, this, &LogSessionView::regexTemplatesRequested
+        );
+        connect(
+            mFailureStrip, &OpenFailureStrip::changeAddressRequested, this, &LogSessionView::changeAddressRequested
+        );
+        mLayout->insertWidget(0, mFailureStrip);
+    }
+    mFailureStrip->Show(mSession->OpenFailures());
+    UpdateListenStrip();
+}
+
 void LogSessionView::UpdateListenStrip()
 {
-    if (mSession == nullptr || !mSession->CanStartListening())
+    // The strip about a failed attempt takes its place until something else happens.
+    if (mSession == nullptr || !mSession->CanStartListening() || !mSession->OpenFailures().empty())
     {
         if (mListenStrip != nullptr)
         {

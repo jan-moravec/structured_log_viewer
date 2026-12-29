@@ -801,6 +801,7 @@ void LogSession::ForgetRows()
     mAnchors->ClearAll();
     ResetParseErrorLog();
     SetListenError({});
+    ClearOpenFailures();
     ResetMode();
     ResetStreamingCountersAndFileName();
     // The compiled filters refer to values of the rows that are gone.
@@ -1409,20 +1410,32 @@ void LogSession::ReportErrors(
     }
 }
 
+void LogSession::AddOpenFailure(OpenFailure failure)
+{
+    mOpenFailures.push_back(std::move(failure));
+    emit openFailuresChanged();
+}
+
+void LogSession::ClearOpenFailures()
+{
+    if (mOpenFailures.empty())
+    {
+        return;
+    }
+    mOpenFailures.clear();
+    emit openFailuresChanged();
+}
+
 void LogSession::ReportFailedTail(const QString &path, const std::exception &error)
 {
     mAppLogger.warn(error, {loglib::field::INPUT, path.toStdString()}, "opening the tail failed");
-    ReportErrors(
-        tr("Error Opening Log Stream"),
-        MessagesAsParseErrors({"Failed to open '" + path.toStdString() + "' for streaming: " + error.what()})
-    );
+    AddOpenFailure(OpenFailure::OfFile(OpenFailure::Kind::FollowedFile, path, QString::fromUtf8(error.what())));
 }
 
 void LogSession::ReportFailedListener(const QString &address, const QString &reason)
 {
-    const QString message = tr("Failed to listen on %1: %2").arg(address, reason);
-    mAppLogger.warn(std::runtime_error(message.toStdString()), "opening the stream failed");
-    ReportErrors(tr("Error Opening Network Stream"), MessagesAsParseErrors({message.toStdString()}));
+    const std::string message = "Failed to listen on " + address.toStdString() + ": " + reason.toStdString();
+    mAppLogger.warn(std::runtime_error(message), "opening the stream failed");
     SetListenError(reason);
 }
 

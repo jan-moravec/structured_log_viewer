@@ -13,6 +13,7 @@
 #include "models/find_query.hpp"
 #include "session/filter_validation.hpp"
 #include "session/log_session_presentation.hpp"
+#include "session/open_failure.hpp"
 #include "session/session_filter.hpp"
 #include "support/diagnostics_loggers.hpp"
 
@@ -258,6 +259,17 @@ public:
      * SessionLoader calls it after it removed the rows.
      */
     void ForgetRows();
+
+    /** @brief The logs of the last attempt that could not be opened. */
+    [[nodiscard]] const std::vector<OpenFailure> &OpenFailures() const noexcept
+    {
+        return mOpenFailures;
+    }
+
+    void AddOpenFailure(OpenFailure failure);
+
+    /** @brief Forgets the failures, because something else is opened or the tab is cleared. */
+    void ClearOpenFailures();
 
     /** @brief The filters of the Filters menu by their id. FilterOrder has their order. */
     [[nodiscard]] const std::unordered_map<std::string, SessionFilter> &Filters() const noexcept
@@ -593,7 +605,7 @@ public:
     /** @brief Reports that a file could not be followed. */
     void ReportFailedTail(const QString &path, const std::exception &error);
 
-    /** @brief Reports that the program could not listen on an address, and keeps the reason as ListenError. */
+    /** @brief Keeps why the program could not listen on the address of this session as ListenError. */
     void ReportFailedListener(const QString &address, const QString &reason);
 
     /** @brief Shows a message in the status bar, by emitting statusMessage. */
@@ -877,6 +889,9 @@ signals:
      */
     void errorsReported(const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source);
 
+    /** @brief OpenFailures changed. */
+    void openFailuresChanged();
+
     /** @brief A message has to be shown in the status bar. */
     void statusMessage(const QString &message);
 
@@ -994,6 +1009,8 @@ private:
     bool mDisableRotationHistoryOverride = false;
 
     QString mListenError;
+
+    std::vector<OpenFailure> mOpenFailures;
 
     QString mAutoSaveUuid;
     bool mAutoSaveUuidPublished = false;

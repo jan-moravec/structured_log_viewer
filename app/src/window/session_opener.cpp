@@ -29,6 +29,7 @@
 #include <QUuid>
 #include <QWidget>
 
+#include <algorithm>
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -500,6 +501,21 @@ void SessionOpener::ChooseNetworkStream()
 void SessionOpener::ChangeAddress()
 {
     const LogSession &session = Session();
+    // A stream that never started has no tab of its own. The failure has its choices.
+    const auto failed = std::ranges::find(session.OpenFailures(), OpenFailure::Kind::Listener, &OpenFailure::kind);
+    if (failed != session.OpenFailures().end() && failed->listener.has_value())
+    {
+        // A copy, because opening clears the failures.
+        const NetworkStreamConfig config = *failed->listener;
+        NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
+        dialog.setWindowTitle(tr("Change Address"));
+        dialog.ShowConfiguration(config);
+        if (dialog.exec() == QDialog::Accepted)
+        {
+            OpenNetworkStream(dialog.Configuration());
+        }
+        return;
+    }
     if (!session.IsNetworkStream())
     {
         return;
@@ -545,8 +561,7 @@ void SessionOpener::OpenNetworkStream(
     OpenLiveStream(
         TakesStream(),
         [&](const jspdlog::json_logger &logger) { return OpenNetworkListener(stream, maxQueueBytes, logger); },
-        tr("Error Opening Network Stream"),
-        tr("Failed to start network listener on %1:%2").arg(stream.bindAddress, QString::number(stream.port))
+        [&stream](const std::exception &error) { return OpenFailure::OfListener(stream, error); }
     );
 }
 
@@ -555,19 +570,20 @@ void SessionOpener::OpenStandardInput()
     // Reading from a terminal would wait for the user to type.
     if (loglib::IsStdinInteractive())
     {
-        const QString message =
-            tr("Standard input is a terminal, not a pipe or a redirected file. "
-               "Pipe log data into the viewer (e.g. `mysvc | StructuredLogViewer -`) or redirect "
-               "from a file (`StructuredLogViewer --stdin < mylog.log`).");
-        Session().ReportErrors(tr("Error Opening Standard Input"), MessagesAsParseErrors({message.toStdString()}));
+        Session().ClearOpenFailures();
+        Session().AddOpenFailure(
+            OpenFailure::OfStandardInput(
+                tr("it is a terminal, not a pipe or a redirected file. Pipe log data into the viewer (e.g. `mysvc | "
+                   "StructuredLogViewer -`) or redirect from a file (`StructuredLogViewer --stdin < mylog.log`)")
+            )
+        );
         return;
     }
     // At the start of the program, standard input replaces a file that is still being opened.
     const bool opened = OpenLiveStream(
         Session().HasNoLog(),
         [](const jspdlog::json_logger &logger) { return ::OpenStandardInput(logger); },
-        tr("Error Opening Standard Input"),
-        tr("Failed to attach to stdin")
+        [](const std::exception &error) { return OpenFailure::OfStandardInput(QString::fromUtf8(error.what())); }
     );
     if (opened)
     {
@@ -578,10 +594,10 @@ void SessionOpener::OpenStandardInput()
 bool SessionOpener::OpenLiveStream(
     bool reusesTab,
     const std::function<LiveStream(const jspdlog::json_logger &)> &open,
-    const QString &errorTitle,
-    const QString &errorText
+    const std::function<OpenFailure(const std::exception &)> &describeFailure
 )
 {
+    Session().ClearOpenFailures();
     // The stream logs under the identity of its session, which may not exist yet.
     const SessionInstanceId id = reusesTab ? Session().InstanceId() : SessionInstanceId::Next();
     LiveStream stream;
@@ -591,9 +607,9 @@ bool SessionOpener::OpenLiveStream(
     }
     catch (const std::exception &error)
     {
-        const QString message = errorText + QStringLiteral(": ") + QString::fromUtf8(error.what());
-        mServices.loggers.app.warn(std::runtime_error(message.toStdString()), "opening the stream failed");
-        Session().ReportErrors(errorTitle, MessagesAsParseErrors({message.toStdString()}));
+        OpenFailure failure = describeFailure(error);
+        mServices.loggers.app.warn(std::runtime_error(failure.Text().toStdString()), "opening the stream failed");
+        Session().AddOpenFailure(std::move(failure));
         return false;
     }
     if (!reusesTab)

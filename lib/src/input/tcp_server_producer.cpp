@@ -346,13 +346,13 @@ asio::ssl::context BuildSslContext(const TcpServerProducer::TlsOptions &tls)
     // accepted.
     if (tls.requireClientCertificate && tls.caBundle.empty())
     {
-        throw IoError("TcpServerProducer: requiring a client certificate needs a CA bundle to check it against");
+        throw IoError("requiring a client certificate needs a CA bundle to check it against");
     }
     // On Windows, opening an empty path sets no error code, so the calls below would report success and the listener
     // would start without a certificate.
     if (tls.certificateChain.empty() || tls.privateKey.empty())
     {
-        throw IoError("TcpServerProducer: TLS needs a certificate chain and a private key");
+        throw IoError("TLS needs a certificate chain and a private key");
     }
 
     asio::ssl::context ctx(asio::ssl::context::tls_server);
@@ -367,17 +367,12 @@ asio::ssl::context BuildSslContext(const TcpServerProducer::TlsOptions &tls)
     ctx.use_certificate_chain_file(internal::PathToUtf8(tls.certificateChain), ec);
     if (ec)
     {
-        throw IoError(
-            "TcpServerProducer: failed to load certificate chain '" + internal::PathToUtf8(tls.certificateChain) + "'",
-            ec
-        );
+        throw IoError("failed to load certificate chain '" + internal::PathToUtf8(tls.certificateChain) + "'", ec);
     }
     ctx.use_private_key_file(internal::PathToUtf8(tls.privateKey), asio::ssl::context::pem, ec);
     if (ec)
     {
-        throw IoError(
-            "TcpServerProducer: failed to load private key '" + internal::PathToUtf8(tls.privateKey) + "'", ec
-        );
+        throw IoError("failed to load private key '" + internal::PathToUtf8(tls.privateKey) + "'", ec);
     }
 
     if (!tls.caBundle.empty())
@@ -385,9 +380,7 @@ asio::ssl::context BuildSslContext(const TcpServerProducer::TlsOptions &tls)
         ctx.load_verify_file(internal::PathToUtf8(tls.caBundle), ec);
         if (ec)
         {
-            throw IoError(
-                "TcpServerProducer: failed to load CA bundle '" + internal::PathToUtf8(tls.caBundle) + "'", ec
-            );
+            throw IoError("failed to load CA bundle '" + internal::PathToUtf8(tls.caBundle) + "'", ec);
         }
         int verifyMode = asio::ssl::verify_peer;
         if (tls.requireClientCertificate)
@@ -405,7 +398,7 @@ asio::ssl::context BuildSslContext(const TcpServerProducer::TlsOptions &tls)
                 static_cast<unsigned int>(SESSION_ID_CONTEXT.size())
             ) != 1)
         {
-            throw IoError("TcpServerProducer: failed to set the TLS session id context");
+            throw IoError("failed to set the TLS session id context");
         }
     }
     else
@@ -428,7 +421,7 @@ TcpServerProducerImpl::TcpServerProducerImpl(TcpServerProducer::Options options)
 #ifdef LOGLIB_HAS_TLS
         mSslContext.emplace(BuildSslContext(*mOptions.tls));
 #else
-        throw IoError("TcpServerProducer: TLS support is not built in (rebuild with LOGLIB_NETWORK_TLS=ON)");
+        throw IoError("TLS support is not built in (rebuild with LOGLIB_NETWORK_TLS=ON)");
 #endif
     }
 
@@ -436,14 +429,14 @@ TcpServerProducerImpl::TcpServerProducerImpl(TcpServerProducer::Options options)
     const asio::ip::address bindAddr = asio::ip::make_address(mOptions.bindAddress, ec);
     if (ec)
     {
-        throw IoError("TcpServerProducer: invalid bind address '" + mOptions.bindAddress + "'", ec);
+        throw IoError("invalid bind address '" + mOptions.bindAddress + "'", ec);
     }
 
     const asio::ip::tcp::endpoint endpoint(bindAddr, mOptions.port);
     mAcceptor.open(endpoint.protocol(), ec);
     if (ec)
     {
-        throw IoError("TcpServerProducer: acceptor open failed", ec);
+        throw IoError("acceptor open failed", ec);
     }
 #ifndef _WIN32
     // POSIX needs SO_REUSEADDR to listen again while old connections sit in TIME_WAIT. On Windows the same option lets
@@ -453,14 +446,12 @@ TcpServerProducerImpl::TcpServerProducerImpl(TcpServerProducer::Options options)
     mAcceptor.bind(endpoint, ec);
     if (ec)
     {
-        throw IoError(
-            "TcpServerProducer: bind failed for " + mOptions.bindAddress + ":" + std::to_string(mOptions.port), ec
-        );
+        throw IoError("bind failed for " + mOptions.bindAddress + ":" + std::to_string(mOptions.port), ec);
     }
     mAcceptor.listen(asio::socket_base::max_listen_connections, ec);
     if (ec)
     {
-        throw IoError("TcpServerProducer: listen failed", ec);
+        throw IoError("listen failed", ec);
     }
     mBoundPort = mAcceptor.local_endpoint().port();
 
