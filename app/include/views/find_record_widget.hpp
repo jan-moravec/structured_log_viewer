@@ -66,7 +66,14 @@ public slots:
      */
     void RestoreQuery(const FindQuery &query);
 
-    /** @brief Forgets that the matches should be counted. */
+    /**
+     * @brief Returns whether the user changed the text or an option since the last call.
+     *
+     * Only then may the search move the selection. The matches are also counted for new rows and for another tab.
+     */
+    [[nodiscard]] bool TakeEdit() noexcept;
+
+    /** @brief Forgets that the matches should be counted, and any change that was not taken. */
     void CancelPendingMatchCountRequest();
 
 signals:
@@ -143,4 +150,10 @@ private:
 
     /** @brief Set during the signal, because both timers can run out at the same time. */
     bool mEmittingMatchCountRequest = false;
+
+    /** @brief The user changed the search, and TakeEdit was not called yet. */
+    bool mEdited = false;
+
+    /** @brief Set while RestoreQuery changes the fields, which is not an edit by the user. */
+    bool mRestoring = false;
 };

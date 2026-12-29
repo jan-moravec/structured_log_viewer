@@ -265,7 +265,7 @@ private slots:
         Press(Qt::Key_F, Qt::ControlModifier);
         QTRY_VERIFY(SearchField()->hasFocus());
         Type(QStringLiteral("error"));
-        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("1 of 2"));
 
         mWindow->Trigger("actionNewTab");
         QVERIFY(Open(LINES, QStringLiteral("b.jsonl")));
@@ -277,7 +277,7 @@ private slots:
 
         mWindow->Trigger("actionPreviousTab");
         QCOMPARE(SearchField()->text(), QStringLiteral("error"));
-        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("1 of 2"));
         mWindow->Trigger("actionNextTab");
         QCOMPARE(SearchField()->text(), QStringLiteral("not there"));
         QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));

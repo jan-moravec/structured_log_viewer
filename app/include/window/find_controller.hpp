@@ -4,6 +4,8 @@
  * FindController connects the find bar of a window to the session and the view of the selected tab. It selects the next
  * or the previous match, counts all of them for the find bar, and marks them on the overview rail. The matches belong
  * to the session, so they are still there when the user comes back to a tab.
+ *
+ * While the user types, it selects the first match at or after the row where the search began.
  */
 #pragma once
 
@@ -12,11 +14,14 @@
 #include "support/scoped_connections.hpp"
 
 #include <QObject>
+#include <QPersistentModelIndex>
 #include <QPointer>
 
 class FindBar;
+class FindMatcher;
 class LogSessionView;
 class QAction;
+class QModelIndex;
 class QWidget;
 
 /** @brief The search of one window. */
@@ -61,6 +66,18 @@ private:
     /** @brief Selects the next or the previous match, starting from the current row. Returns whether there is one. */
     bool SelectMatch(const FindQuery &query, bool forward);
 
+    /** @brief Selects the first match at or after the start of the search, or goes back there without a text. */
+    void JumpWhileTyping(const FindQuery &query);
+
+    /** @brief Selects the row of a cell and scrolls as far as needed to read the match in it. */
+    void SelectCell(const QModelIndex &cell, const FindMatcher &matcher);
+
+    /** @brief The next search while typing begins at this row of the table. */
+    void StartSearchAt(const QModelIndex &row);
+
+    /** @brief Returns the start of the search in the table, or an invalid index if the row is gone or hidden. */
+    [[nodiscard]] QModelIndex SearchStart() const;
+
     /** @brief Shows the number of matches and the position of the current row, and searches if that is not known. */
     void ShowMatchCount(const FindQuery &query);
 
@@ -89,4 +106,10 @@ private:
     QPointer<LogSession> mSession;
     QPointer<LogSessionView> mView;
     ScopedConnections mConnections;
+
+    /** @brief A row of the model, because its number in the table changes with sorting, filters and new rows. */
+    QPersistentModelIndex mSearchStart;
+
+    /** @brief Set while typing selects a row, which does not move the start of the search. */
+    bool mSelectingWhileTyping = false;
 };

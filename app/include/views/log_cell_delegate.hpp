@@ -33,6 +33,15 @@ public:
     /** @brief Marks what a search finds from the next painting on. A matcher without a search removes the marks. */
     void SetFindMatcher(const FindMatcher &matcher);
 
+    /**
+     * @brief Returns where the first match of a search is in a cell, or an empty rectangle if none can be seen.
+     *
+     * The option must have the rectangle of the cell. A match in the part of the text that is cut off is not seen.
+     */
+    [[nodiscard]] QRect FirstMarkRect(
+        QStyleOptionViewItem option, const QModelIndex &index, const FindMatcher &matcher
+    ) const;
+
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 
     /** @brief Returns the size the cell needs in bold, whether it is bold now or not. */
@@ -46,7 +55,7 @@ private:
     void PaintFindMarks(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const;
 
     /** @brief Returns where the matches are in a cell. A match in the part of the text that is cut off is left out. */
-    [[nodiscard]] std::vector<QRect> FindMarks(const QStyleOptionViewItem &cell) const;
+    [[nodiscard]] static std::vector<QRect> FindMarks(const QStyleOptionViewItem &cell, const FindMatcher &matcher);
 
     FindMatcher mMatcher;
 };

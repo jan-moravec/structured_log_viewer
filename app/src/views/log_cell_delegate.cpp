@@ -78,7 +78,7 @@ void LogCellDelegate::PaintFindMarks(
     }
     QStyleOptionViewItem cell = option;
     initStyleOption(&cell, index);
-    const std::vector<QRect> marks = FindMarks(cell);
+    const std::vector<QRect> marks = FindMarks(cell, mMatcher);
     if (marks.empty())
     {
         return;
@@ -102,9 +102,18 @@ void LogCellDelegate::PaintFindMarks(
     painter->restore();
 }
 
-std::vector<QRect> LogCellDelegate::FindMarks(const QStyleOptionViewItem &cell) const
+QRect LogCellDelegate::FirstMarkRect(
+    QStyleOptionViewItem option, const QModelIndex &index, const FindMatcher &matcher
+) const
 {
-    std::optional<FindMatcher::Span> match = mMatcher.FirstMatch(cell.text);
+    initStyleOption(&option, index);
+    const std::vector<QRect> marks = FindMarks(option, matcher);
+    return marks.empty() ? QRect() : marks.front();
+}
+
+std::vector<QRect> LogCellDelegate::FindMarks(const QStyleOptionViewItem &cell, const FindMatcher &matcher)
+{
+    std::optional<FindMatcher::Span> match = matcher.FirstMatch(cell.text);
     if (!match.has_value())
     {
         return {};
@@ -157,7 +166,7 @@ std::vector<QRect> LogCellDelegate::FindMarks(const QStyleOptionViewItem &cell) 
             marks.push_back(mark);
         }
         // An expression can match without any text, and then the search has to go on after the next letter.
-        match = mMatcher.FirstMatch(cell.text, std::max(end, match->start + 1));
+        match = matcher.FirstMatch(cell.text, std::max(end, match->start + 1));
     }
     return marks;
 }

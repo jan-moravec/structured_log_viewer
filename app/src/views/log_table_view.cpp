@@ -328,6 +328,54 @@ void LogTableView::SetFindMatcher(const FindMatcher &matcher)
     viewport()->update();
 }
 
+void LogTableView::ShowMatch(const QModelIndex &cell, const FindMatcher &matcher)
+{
+    if (!cell.isValid())
+    {
+        return;
+    }
+    // Not scrollTo: it also moves sideways, to the left edge of a cell that is wider than the table.
+    const int top = rowViewportPosition(cell.row());
+    const int height = rowHeight(cell.row());
+    if (top < 0 || top + height > viewport()->height())
+    {
+        verticalScrollBar()->setValue(verticalScrollBar()->value() + top - ((viewport()->height() - height) / 2));
+    }
+
+    QStyleOptionViewItem option;
+    initViewItemOption(&option);
+    option.rect = visualRect(cell);
+    const auto *const delegate = qobject_cast<const LogCellDelegate *>(itemDelegateForIndex(cell));
+    const QRect mark = delegate != nullptr ? delegate->FirstMarkRect(option, cell, matcher) : QRect();
+    const int width = viewport()->width();
+    int distance = 0;
+    if (mark.isEmpty())
+    {
+        // The match is behind the cut off end of the text, so show where the cell starts.
+        if (option.rect.left() < 0 || option.rect.left() >= width)
+        {
+            distance = option.rect.left();
+        }
+    }
+    else
+    {
+        constexpr int MARGIN = 16;
+        if (mark.left() < 0)
+        {
+            distance = mark.left() - MARGIN;
+        }
+        else if (mark.right() >= width)
+        {
+            // Keep the start of a match that is wider than the table.
+            distance = std::min(mark.right() - width + 1 + MARGIN, mark.left() - MARGIN);
+        }
+    }
+    if (distance != 0)
+    {
+        horizontalScrollBar()->setValue(horizontalScrollBar()->value() + distance);
+    }
+}
+
 void LogTableView::SetCellFont(const QFont &cellFont, bool followsTail, qreal zoom)
 {
     if (mCellFont == cellFont)

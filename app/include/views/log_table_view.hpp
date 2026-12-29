@@ -79,6 +79,14 @@ public:
     /// Override so the view can wire its own structural-change hooks
     /// onto whichever model is attached (used by the reading-position
     /// preservation path -- see `userScrolledAwayFromTail`).
+    /**
+     * @brief Scrolls only as far as needed to read a match in a cell.
+     *
+     * A row that is fully visible stays where it is, and otherwise it lands in the middle. Sideways the table moves
+     * only if the first match in the cell cannot be seen, and by as little as possible, so that the time stays in view.
+     */
+    void ShowMatch(const QModelIndex &cell, const FindMatcher &matcher);
+
     void setModel(QAbstractItemModel *model) override;
 
     /// Switch which scrollbar edge is treated as the tail. Always
