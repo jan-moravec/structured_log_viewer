@@ -1368,13 +1368,9 @@ private slots:
         QVERIFY2(!anchors->ColorFor(*key3).has_value(), "unselected row 3 must not be anchored");
 
         // Clear, then verify both anchors are gone.
-        for (QAction *const action : mWindow->actions())
-        {
-            if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_0))
-            {
-                action->trigger();
-            }
-        }
+        auto *const remove = mWindow->findChild<QAction *>(QStringLiteral("actionRemoveAnchor"));
+        QVERIFY(remove != nullptr);
+        remove->trigger();
         QCoreApplication::processEvents();
         QVERIFY(!anchors->ColorFor(*key0).has_value());
         QVERIFY(!anchors->ColorFor(*key2).has_value());

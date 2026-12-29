@@ -397,6 +397,24 @@ private slots:
         QCOMPARE(Table()->selectionModel()->selectedRows().size(), 2);
     }
 
+    void TestCtrl0ResetsTheZoomAndKeepsTheAnchor()
+    {
+        QVERIFY(Open(LINES));
+        mWindow->show();
+        QVERIFY(QTest::qWaitForWindowActive(&*mWindow));
+        Table()->setFocus();
+        Table()->selectRow(0);
+        mWindow->Trigger("actionAnchorColor1");
+        mWindow->Trigger("actionZoomIn");
+        QVERIFY(TestSettings().TableZoom() > 100);
+
+        QTest::keyClick(Table(), Qt::Key_0, Qt::ControlModifier);
+        // Later tests select rows, which Ctrl would change.
+        QTest::keyRelease(Table(), Qt::Key_Control, Qt::NoModifier);
+        QCOMPARE(TestSettings().TableZoom(), 100);
+        QCOMPARE(mWindow->activeSession()->Anchors()->Count(), 1);
+    }
+
     void TestAnchorsMenuFollowsTheSelection()
     {
         QVERIFY(Open(LINES));

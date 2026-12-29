@@ -312,6 +312,32 @@ private slots:
         QVERIFY(!mWindow->findChild<QAction *>(QStringLiteral("actionUndoRemoveAnchors"))->isEnabled());
     }
 
+    void TestCtrlZUndoesTypingInTheFindFieldAndAnchorsInTheTable()
+    {
+        AnchorAllRows();
+        mWindow->Trigger("actionClearAllAnchors");
+        QVERIFY(Anchors()->Empty());
+
+        Press(Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(SearchField()->hasFocus());
+        QTest::keyClicks(SearchField(), QStringLiteral("one"));
+        Press(Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(SearchField()->text() != QStringLiteral("one"));
+        QVERIFY(Anchors()->Empty());
+
+        // An empty field keeps the key too.
+        SearchField()->clear();
+        SearchField()->setText(QString());
+        Press(Qt::Key_Z, Qt::ControlModifier);
+        Press(Qt::Key_Z, Qt::ControlModifier);
+        Press(Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(Anchors()->Empty());
+
+        Table()->setFocus();
+        Press(Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(!Anchors()->Empty());
+    }
+
     void TestUndoOfAnchorsBelongsToItsTab()
     {
         AnchorAllRows();

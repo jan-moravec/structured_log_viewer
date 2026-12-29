@@ -273,6 +273,8 @@ void MainWindow::ConnectOtherMenus()
     connect(mUi->actionCopyCell, &QAction::triggered, this, [this] { activeSessionView()->CopyCurrentCell(); });
     connect(mUi->actionSelectAll, &QAction::triggered, this, &MainWindow::SelectAll);
     mRowActions->FillAnchorsMenu(mUi->menuAnchors);
+    mUi->menuEdit->insertAction(mUi->actionCopy, mRowActions->UndoRemovalAction());
+    mUi->menuEdit->insertSeparator(mUi->actionCopy);
     mRowActions->PutFirstInRowMenu({mUi->actionCopy, mUi->actionCopyCell});
     connect(mRowActions, &RowActions::detailsRequested, mDocks, &WindowDocks::ShowRecordDetails);
     connect(mUi->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);

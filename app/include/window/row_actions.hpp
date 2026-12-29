@@ -45,6 +45,12 @@ public:
     /** @brief Brings the anchors back that were removed last. */
     void UndoRemoval();
 
+    /** @brief The command that does the same, for a second menu. */
+    [[nodiscard]] QAction *UndoRemovalAction() const noexcept
+    {
+        return mUndoRemoval;
+    }
+
     /** @brief Makes the menu of a row begin with actions of the window, such as Copy. */
     void PutFirstInRowMenu(const QList<QAction *> &actions);
 

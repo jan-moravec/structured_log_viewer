@@ -531,7 +531,7 @@ Anchors let you mark notable rows with one of eight colours, attach a short free
 - In the [Anchors panel](#anchors-panel), select one or more entries and press `Delete`.
 - **Anchors → Clear All Anchors**, or **Clear All** in the Anchors panel.
 
-Removing an anchor also removes its note, so every removal can be undone. For 30 seconds the status bar says how many anchors were removed and offers **Undo**. **Anchors → Undo Clear Anchors** works for longer, and when it is used again it brings back the removal before that. It ends when you add an anchor, open another log in the tab, or close the tab.
+Removing an anchor also removes its note, so every removal can be undone. For 30 seconds the status bar says how many anchors were removed and offers **Undo**. **Anchors → Undo Remove Anchors** works for longer, and when it is used again it brings back the removal before that. It ends when you add an anchor, open another log in the tab, or close the tab.
 
 ### Navigating between anchors
 

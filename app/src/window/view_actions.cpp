@@ -41,6 +41,7 @@ ViewActions::ViewActions(const Actions &actions, AppSettings &settings, QWidget 
     // On most keyboards the plus sign needs Shift, and people press the key without it.
     mActions.zoomIn->setShortcuts({QKeySequence(QStringLiteral("Ctrl++")), QKeySequence(QStringLiteral("Ctrl+="))});
     mActions.zoomOut->setShortcut(QKeySequence(QStringLiteral("Ctrl+-")));
+    mActions.resetZoom->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
     connect(mActions.zoomIn, &QAction::triggered, this, [this] { Zoom(true); });
     connect(mActions.zoomOut, &QAction::triggered, this, [this] { Zoom(false); });
     connect(mActions.resetZoom, &QAction::triggered, this, [this] { mSettings.SetTableZoom(ACTUAL_SIZE); });

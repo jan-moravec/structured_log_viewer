@@ -4689,7 +4689,7 @@ private slots:
         const auto anchors = std::ranges::find(groups, QStringLiteral("Anchors"), &shortcut_catalog::Group::title);
         QVERIFY(anchors != groups.end());
         // The eight colors are one line.
-        QCOMPARE(anchors->entries.size(), 5);
+        QCOMPARE(anchors->entries.size(), 6);
         QCOMPARE(anchors->entries.front().text, QStringLiteral("Set Color"));
         // The names of the keys depend on the platform.
         const QString first = QKeySequence(QStringLiteral("Ctrl+1")).toString(QKeySequence::NativeText);
