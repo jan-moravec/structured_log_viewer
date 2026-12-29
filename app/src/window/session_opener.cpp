@@ -81,7 +81,7 @@ bool SessionOpener::TakesMoreFiles(const LogSession &session)
 {
     // A saved session of standard input has only columns, so its tab can still take a file.
     return !session.IsLiveTailSession() && !session.IsNetworkStream() &&
-           !(session.SavesColumnsOnly() && !session.HasNoLog());
+           (!session.SavesColumnsOnly() || session.HasNoLog());
 }
 
 bool SessionOpener::TakesStream() const

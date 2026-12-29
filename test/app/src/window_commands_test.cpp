@@ -1003,7 +1003,11 @@ private slots:
     void TestAnEmptyTabDisablesTheCommandsThatNeedALog()
     {
         const auto commands = {
-            "actionCopy", "actionCopyCell", "actionSelectAll", "actionFindNext", "actionFindPrevious"
+            "actionCopy",
+            "actionCopyCell",
+            "actionSelectAll",
+            "actionFindNext",
+            "actionFindPrevious",
         };
         for (const char *const name : commands)
         {

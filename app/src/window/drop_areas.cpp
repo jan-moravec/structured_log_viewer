@@ -44,7 +44,8 @@ DropAreas::DropAreas(QWidget *window)
     for (Area *const area : {&mOpen, &mAdd})
     {
         area->frame = new QFrame(this);
-        area->frame->setFrameStyle(static_cast<int>(QFrame::Box) | static_cast<int>(QFrame::Plain));
+        area->frame->setFrameShape(QFrame::Box);
+        area->frame->setFrameShadow(QFrame::Plain);
         area->frame->setAutoFillBackground(true);
         area->title = new QLabel(area->frame);
         area->note = new QLabel(area->frame);
