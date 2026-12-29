@@ -212,7 +212,9 @@ private slots:
 
         QVERIFY(TestPrompts().Messages().isEmpty());
         QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<std::size_t>(1));
-        QCOMPARE(mWindow->activeSession()->Filters().begin()->second.columnKeys, (std::vector<std::string>{"msg"}));
+        QCOMPARE(
+            mWindow->activeSession()->Filters().begin()->second.condition.columnKeys, (std::vector<std::string>{"msg"})
+        );
 
         auto *model = mWindow->activeSession()->Model();
         const int msgColumn = ColumnByHeader(model->Layout().Columns(), "msg");
@@ -372,7 +374,9 @@ private slots:
         QCOMPARE(loaded.view.highlightRules[0].name, std::string("errors"));
 
         QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<std::size_t>(1));
-        QCOMPARE(mWindow->activeSession()->Filters().begin()->second.columnKeys, (std::vector<std::string>{"msg"}));
+        QCOMPARE(
+            mWindow->activeSession()->Filters().begin()->second.condition.columnKeys, (std::vector<std::string>{"msg"})
+        );
 
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);

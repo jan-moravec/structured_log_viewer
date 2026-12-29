@@ -1,5 +1,7 @@
 #include "session/filter_title.hpp"
 
+#include "session/session_filter.hpp"
+
 #include <loglib/config/column.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/core/log_value.hpp>
@@ -105,4 +107,10 @@ QString logapp::FilterTitle(const loglib::FilterCondition &condition, const logl
     }
     const auto *text = std::get_if<loglib::TextCondition>(&condition.test);
     return text == nullptr ? Unset() : PatternText(*text);
+}
+
+QString logapp::FilterTitle(const SessionFilter &filter, const loglib::TimeZoneContext &timeZone)
+{
+    const QString title = FilterTitle(filter.condition, timeZone);
+    return filter.hidesMatches ? QCoreApplication::translate("FilterTitle", "not %1").arg(title) : title;
 }

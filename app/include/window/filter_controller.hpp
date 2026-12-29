@@ -111,11 +111,20 @@ private:
     /** @brief Returns whether the log has rows, and otherwise tells the user to open one first. */
     [[nodiscard]] bool HasRowsToFilter();
 
-    void OpenEditor(const QString &id, const loglib::FilterCondition *condition, std::optional<int> column);
+    /**
+     * @brief Opens the editor. The effect of an existing filter is given also without its condition, so that editing
+     * never turns a filter that hides rows into one that shows only them.
+     */
+    void OpenEditor(
+        const QString &id, const loglib::FilterCondition *condition, std::optional<int> column, bool hidesMatches
+    );
 
     QMenu *mFiltersMenu = nullptr;
     QAction *mClearAll = nullptr;
     QAction *mAfterFilters = nullptr;
+    /** @brief Stands for the conditions that have no entry of their own. It is in the menu only while there are some.
+     */
+    QAction *mAdvancedEntry = nullptr;
     ThemeControl *mTheme = nullptr;
     QWidget *mWindow = nullptr;
     QPointer<LogSession> mSession;

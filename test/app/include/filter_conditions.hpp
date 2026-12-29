@@ -52,7 +52,7 @@ inline void SetFilter(LogSession *session, const QString &id, int column, Filter
     {
         values->exactValues = target.type == loglib::ColumnType::Enumeration && loglib::MayHoldLevels(target);
     }
-    session->SetFilter(id.toStdString(), FilterOn(*session->Model(), column, std::move(test)));
+    session->SetFilter(id.toStdString(), {.condition = FilterOn(*session->Model(), column, std::move(test))});
 }
 
 } // namespace apptest_support

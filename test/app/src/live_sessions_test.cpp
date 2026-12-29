@@ -84,7 +84,7 @@ constexpr int TIMEOUT_MS = TestSessionTabs::TIMEOUT_MS;
 /** Gives a session a filter, a sort order and a highlight rule, as the user would. */
 void ChangeView(LogSession *session)
 {
-    session->SetFilter("range", {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 2.0}});
+    session->SetFilter("range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 2.0}}});
     session->SetHighlightRules(
         {{.name = "kept", .condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 3.0}}}}
     );

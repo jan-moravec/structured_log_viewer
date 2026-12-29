@@ -350,11 +350,11 @@ private slots:
         QVERIFY(TestPrompts().Messages().isEmpty());
         QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
         const auto &revived = mWindow->activeSession()->Filters().begin()->second;
-        QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.test));
-        QCOMPARE(revived.columnKeys, msgKeys);
-        QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.test));
-        QCOMPARE(std::get<loglib::TextCondition>(revived.test).pattern, std::string("m1"));
-        QCOMPARE(std::get<loglib::TextCondition>(revived.test).match, loglib::TextMatch::Contains);
+        QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.condition.test));
+        QCOMPARE(revived.condition.columnKeys, msgKeys);
+        QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.condition.test));
+        QCOMPARE(std::get<loglib::TextCondition>(revived.condition.test).pattern, std::string("m1"));
+        QCOMPARE(std::get<loglib::TextCondition>(revived.condition.test).match, loglib::TextMatch::Contains);
 
         // The wire-format expression also reflects the revived state.
         QCOMPARE(WireLeavesOf(mWindow->activeSession()->View().expression).size(), static_cast<size_t>(1));
@@ -413,15 +413,20 @@ private slots:
         bool sawEnum = false;
         for (const auto &[id, f] : mWindow->activeSession()->Filters())
         {
-            if (std::holds_alternative<loglib::TextCondition>(f.test) && f.columnKeys == msgKeys)
+            if (std::holds_alternative<loglib::TextCondition>(f.condition.test) && f.condition.columnKeys == msgKeys)
             {
                 sawString = true;
-                QCOMPARE(std::get<loglib::TextCondition>(f.test).pattern, std::string("m1"));
+                QCOMPARE(std::get<loglib::TextCondition>(f.condition.test).pattern, std::string("m1"));
             }
-            else if (std::holds_alternative<loglib::EnumerationCondition>(f.test) && f.columnKeys == levelKeys)
+            else if (
+                std::holds_alternative<loglib::EnumerationCondition>(f.condition.test) &&
+                f.condition.columnKeys == levelKeys
+            )
             {
                 sawEnum = true;
-                QCOMPARE(std::get<loglib::EnumerationCondition>(f.test).values.size(), static_cast<size_t>(2));
+                QCOMPARE(
+                    std::get<loglib::EnumerationCondition>(f.condition.test).values.size(), static_cast<size_t>(2)
+                );
             }
         }
         QVERIFY2(sawString, "string filter on msg must revive");
@@ -481,10 +486,12 @@ private slots:
         QVERIFY(TestPrompts().Messages().constFirst().text.startsWith(QStringLiteral("1 saved filter was dropped")));
         QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
         const auto &surviving = mWindow->activeSession()->Filters().begin()->second;
-        QVERIFY(std::holds_alternative<loglib::EnumerationCondition>(surviving.test));
+        QVERIFY(std::holds_alternative<loglib::EnumerationCondition>(surviving.condition.test));
         const int levelColAfterLoad = ColumnByHeader(*model, QStringLiteral("category"));
         QVERIFY2(levelColAfterLoad >= 0, "level column must reload");
-        QCOMPARE(surviving.columnKeys, model->Layout().Columns()[static_cast<size_t>(levelColAfterLoad)].keys);
+        QCOMPARE(
+            surviving.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(levelColAfterLoad)].keys
+        );
     }
 
     // Two consecutive `Save`s of the same filter set must produce

@@ -261,13 +261,13 @@ private slots:
         const loglib::FilterCondition level = TextFilter("level", "error");
         const loglib::FilterCondition message = TextFilter("message", "warn");
 
-        session.SetFilter("id-a", level);
-        session.SetFilter("id-b", message);
+        session.SetFilter("id-a", {.condition = level});
+        session.SetFilter("id-b", {.condition = message});
         QCOMPARE(session.FilterOrder(), (std::vector<std::string>{"id-a", "id-b"}));
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(level), loglib::MakeLeaf(message)}));
 
         const loglib::FilterCondition edited = TextFilter("level", "fatal");
-        session.SetFilter("id-a", edited);
+        session.SetFilter("id-a", {.condition = edited});
         QCOMPARE(session.FilterOrder(), (std::vector<std::string>{"id-b", "id-a"}));
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(message), loglib::MakeLeaf(edited)}));
 
@@ -287,7 +287,7 @@ private slots:
         // The expression has no And at its root, so it becomes one part of a new one.
         session.SetFilterExpression(advanced);
         QVERIFY(session.Filters().empty());
-        session.SetFilter("id-a", simple);
+        session.SetFilter("id-a", {.condition = simple});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(simple), advanced}));
 
         session.RemoveFilter("id-a");
@@ -325,7 +325,7 @@ private slots:
         QCOMPARE(session.Filters().size(), std::size_t{1});
         loglib::FilterCondition withAllKeys = editable;
         withAllKeys.columnKeys = {"msg", "message"};
-        QCOMPARE(session.Filters().begin()->second, withAllKeys);
+        QCOMPARE(session.Filters().begin()->second, SessionFilter{.condition = withAllKeys});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(withAllKeys), And({textOnLevel})}));
 
         // An edit must not lose the condition that the menu does not list.
@@ -340,7 +340,7 @@ private slots:
         const QSignalSpy dirty(&session, &LogSession::filtersDirtyChanged);
         const loglib::FilterCondition fits = TextFilter("msg", "slow");
         const loglib::FilterCondition missing = TextFilter("gone", "x");
-        const loglib::FilterExpression advanced = loglib::MakeNot(loglib::MakeLeaf(fits));
+        const loglib::FilterExpression advanced = loglib::MakeOr({loglib::MakeLeaf(fits)});
 
         loglib::SessionView view;
         view.expression = And({loglib::MakeLeaf(fits), loglib::MakeLeaf(missing), advanced});
@@ -450,7 +450,7 @@ private slots:
     static void TestFilterFollowsColumnsThatArriveAndMove()
     {
         LogSession session(TestSettings());
-        session.SetFilter("id-a", TextFilter("b", "x"));
+        session.SetFilter("id-a", {.condition = TextFilter("b", "x")});
         RowFeed feed(session);
         // A filter without its column hides nothing.
         feed.Append({{"a", "x"}});

@@ -600,7 +600,7 @@ TEST_CASE("slp query --config ignores the filters that are switched off", "[cli]
     const std::string config = WriteConfigText(
         "disabled_filters.json",
         R"({"version":1,"columns":[{"header":"msg","keys":["msg"]}],"view":{"disabledFilters":)"
-        R"([{"kind":"text","columnKeys":["msg"],"match":"exactly","pattern":"one"}]}})"
+        R"([{"kind":"leaf","condition":{"kind":"text","columnKeys":["msg"],"match":"exactly","pattern":"one"}}]}})"
     );
     const auto shown = RunSlp({"query", "--config", config, logPath.string()});
     CHECK(shown.exitCode == 0);

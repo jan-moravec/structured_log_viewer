@@ -94,7 +94,7 @@ private slots:
         QCOMPARE(LabelText("rowsShownLabel"), QStringLiteral("2 lines"));
         QVERIFY(Button("clearFiltersStatusButton")->isHidden());
 
-        mFirst->session.SetFilter("f", LevelIs("warn"));
+        mFirst->session.SetFilter("f", {.condition = LevelIs("warn")});
         QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("1 of 2 shown"), TestTab::TIMEOUT_MS);
         QVERIFY(!Button("clearFiltersStatusButton")->isHidden());
 
@@ -120,7 +120,7 @@ private slots:
         QVERIFY(LabelText("rowsShownLabel").isEmpty());
 
         // Only the other label knows about a filter.
-        mFirst->session.SetFilter("f", LevelIs("warn"));
+        mFirst->session.SetFilter("f", {.condition = LevelIs("warn")});
         QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("1 of 2 shown"), TestTab::TIMEOUT_MS);
         QVERIFY(!Button("clearFiltersStatusButton")->isHidden());
         mFirst->session.ClearFilters();
@@ -199,7 +199,7 @@ private slots:
         mPanel->Bind(&mSecond->session);
         QCOMPARE(LabelText("rowsShownLabel"), QString());
 
-        mFirst->session.SetFilter("f", LevelIs("warn"));
+        mFirst->session.SetFilter("f", {.condition = LevelIs("warn")});
         QCOMPARE(mFirst->session.FilterProxy()->rowCount(), 0);
         QCOMPARE(LabelText("rowsShownLabel"), QString());
         QVERIFY(Button("clearFiltersStatusButton")->isHidden());

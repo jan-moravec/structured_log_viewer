@@ -13,6 +13,7 @@
 #include "models/find_query.hpp"
 #include "session/filter_validation.hpp"
 #include "session/log_session_presentation.hpp"
+#include "session/session_filter.hpp"
 #include "support/diagnostics_loggers.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -259,7 +260,7 @@ public:
     void ForgetRows();
 
     /** @brief The filters of the Filters menu by their id. FilterOrder has their order. */
-    [[nodiscard]] const std::unordered_map<std::string, loglib::FilterCondition> &Filters() const noexcept
+    [[nodiscard]] const std::unordered_map<std::string, SessionFilter> &Filters() const noexcept
     {
         return mFilters;
     }
@@ -276,7 +277,7 @@ public:
      * Like the other functions that change the filters, it compiles and applies them, marks the session as changed and
      * emits filtersChanged.
      */
-    void SetFilter(const std::string &id, loglib::FilterCondition condition);
+    void SetFilter(const std::string &id, SessionFilter filter);
 
     /** @brief Removes one filter of the Filters menu. An unknown id removes nothing. */
     void RemoveFilter(const std::string &id);
@@ -295,11 +296,13 @@ public:
     }
 
     /**
-     * @brief Adds a condition that the filter editor cannot show, such as a negated one. All other filters stay.
-     *
-     * The Filters menu does not list it. It is in the advanced editor, and ClearFilters removes it.
+     * @brief Whether the expression has parts that the Filters menu cannot list, such as an Or. Only the advanced
+     * editor shows them.
      */
-    void AddFilterPart(loglib::FilterExpression part);
+    [[nodiscard]] bool HasAdvancedConditions() const;
+
+    /** @brief Removes those parts. The filters of the Filters menu stay. */
+    void RemoveAdvancedConditions();
 
     /** @brief Removes every filter, also the ones that only the advanced editor can show. */
     void ClearFilters();
@@ -310,8 +313,9 @@ public:
     /**
      * @brief Replaces every filter with an expression from the advanced editor.
      *
-     * The conditions that the filter editor can show go to the Filters menu. The rest of the expression is kept as it
-     * is. Filters that are switched off stay, because the editor did not show them.
+     * The conditions that the filter editor can show go to the Filters menu, negated ones as filters that hide their
+     * matches. The rest of the expression is kept as it is. Filters that are switched off stay, because the editor did
+     * not show them.
      */
     void SetFilterExpression(loglib::FilterExpression expression);
 
@@ -906,10 +910,10 @@ private:
     /** @brief Keeps the enumeration filters and the sort in step with a dictionary that changed. */
     void OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex);
 
-    /** @brief Adds a condition to the ones the Filters menu lists, under a new id. */
-    void AppendFilter(loglib::FilterCondition condition, bool enabled = true);
+    /** @brief Adds a filter to the ones the Filters menu lists, under a new id. */
+    void AppendFilter(SessionFilter filter, bool enabled = true);
 
-    /** @brief Removes a condition from the ones the Filters menu lists. */
+    /** @brief Removes a filter from the ones the Filters menu lists. */
     void EraseFilter(const std::string &id);
 
     /** @brief The source with the files that are not loaded yet. The session needs one. */
@@ -945,7 +949,7 @@ private:
     bool mSortWaits = false;
 
     // The filters of the Filters menu by id, and the order in which it lists them.
-    std::unordered_map<std::string, loglib::FilterCondition> mFilters;
+    std::unordered_map<std::string, SessionFilter> mFilters;
     std::vector<std::string> mFilterOrder;
     // The ones that are switched off.
     std::unordered_set<std::string> mDisabledFilters;

@@ -1840,16 +1840,16 @@ private slots:
 
         QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
         const auto &installed = mWindow->activeSession()->Filters().begin()->second;
-        QVERIFY(std::holds_alternative<loglib::TimeCondition>(installed.test));
-        QCOMPARE(installed.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
-        QVERIFY(std::get<loglib::TimeCondition>(installed.test).begin.has_value());
+        QVERIFY(std::holds_alternative<loglib::TimeCondition>(installed.condition.test));
+        QCOMPARE(installed.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
+        QVERIFY(std::get<loglib::TimeCondition>(installed.condition.test).begin.has_value());
         // Open upper bound encoded as `std::nullopt` (not INT64_MAX).
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(installed.test).end.has_value(),
+            !std::get<loglib::TimeCondition>(installed.condition.test).end.has_value(),
             "open upper bound must be std::nullopt, not INT64_MAX"
         );
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        QCOMPARE(*std::get<loglib::TimeCondition>(installed.test).begin, row1Micros);
+        QCOMPARE(*std::get<loglib::TimeCondition>(installed.condition.test).begin, row1Micros);
     }
 
     // Symmetric: "older" gives `(nullopt, micros)`.
@@ -1874,15 +1874,15 @@ private slots:
 
         QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
         const auto &installed = mWindow->activeSession()->Filters().begin()->second;
-        QVERIFY(std::holds_alternative<loglib::TimeCondition>(installed.test));
-        QCOMPARE(installed.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
+        QVERIFY(std::holds_alternative<loglib::TimeCondition>(installed.condition.test));
+        QCOMPARE(installed.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(installed.test).begin.has_value(),
+            !std::get<loglib::TimeCondition>(installed.condition.test).begin.has_value(),
             "open lower bound must be std::nullopt, not INT64_MIN"
         );
-        QVERIFY(std::get<loglib::TimeCondition>(installed.test).end.has_value());
+        QVERIFY(std::get<loglib::TimeCondition>(installed.condition.test).end.has_value());
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        QCOMPARE(*std::get<loglib::TimeCondition>(installed.test).end, row2Micros);
+        QCOMPARE(*std::get<loglib::TimeCondition>(installed.condition.test).end, row2Micros);
     }
 
     // Regression: editing a `(begin, nullopt)` filter without changes
@@ -1909,7 +1909,8 @@ private slots:
         QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
         const QString filterId = QString::fromStdString(mWindow->activeSession()->Filters().begin()->first);
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(mWindow->activeSession()->Filters().begin()->second.test).end.has_value(),
+            !std::get<loglib::TimeCondition>(mWindow->activeSession()->Filters().begin()->second.condition.test)
+                 .end.has_value(),
             "installed filter must carry an open upper bound (nullopt)"
         );
 
@@ -1961,15 +1962,15 @@ private slots:
         const auto it = mWindow->activeSession()->Filters().find(filterId.toStdString());
         QVERIFY2(it != mWindow->activeSession()->Filters().end(), "filter id must survive Edit -> OK");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
-        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
-        QCOMPARE(it->second.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
-        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).begin.has_value());
+        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.condition.test));
+        QCOMPARE(it->second.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.condition.test).begin.has_value());
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(it->second.test).end.has_value(),
+            !std::get<loglib::TimeCondition>(it->second.condition.test).end.has_value(),
             "open upper bound must round-trip as std::nullopt"
         );
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).begin, row1Micros);
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.condition.test).begin, row1Micros);
 
         // Editor deletes itself via `Qt::WA_DeleteOnClose` on accept;
         // spin the loop to match other editor-using tests.

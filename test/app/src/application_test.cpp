@@ -193,7 +193,9 @@ private slots:
         second->Opener()->Open({WriteLog(QStringLiteral("c.jsonl"), 5)});
         QVERIFY(WaitForRows(second->activeSession(), 5));
         // The session was saved when it was loaded, and this change is newer.
-        second->activeSession()->SetFilter("range", {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}});
+        second->activeSession()->SetFilter(
+            "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
         const QStringList ids = IdsOf(Windows());
         QCOMPARE(ids.size(), 2);
 

@@ -1,1 +1,1 @@
-{"version":1,"columns":[{"header":"n","keys":["n"]}],"view":{"disabledFilters":[{"kind":"number","columnKeys":["n"],"max":5},{"kind":"text","columnKeys":["msg"],"match":"exactly","pattern":"x"}]}}
+{"version":1,"columns":[{"header":"n","keys":["n"]}],"view":{"disabledFilters":[{"kind":"leaf","condition":{"kind":"number","columnKeys":["n"],"max":5}},{"kind":"not","child":{"kind":"leaf","condition":{"kind":"text","columnKeys":["msg"],"match":"exactly","pattern":"x"}}}]}}

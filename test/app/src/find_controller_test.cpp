@@ -206,7 +206,7 @@ private slots:
         loglib::FilterCondition filter;
         filter.columnKeys = {"msg"};
         filter.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "four"};
-        mFirst->session.SetFilter("id", filter);
+        mFirst->session.SetFilter("id", {.condition = filter});
         QTRY_VERIFY(!mFirst->session.FindMatchCacheState().has_value());
         Count(QStringLiteral("error"));
         QCOMPARE(mFirst->session.FindMatchCacheState()->sortedRows, std::vector<int>{0});

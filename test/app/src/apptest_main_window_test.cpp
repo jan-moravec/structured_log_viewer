@@ -3552,12 +3552,12 @@ private slots:
         const auto it = mWindow->activeSession()->Filters().find(preSeededId.toStdString());
         QVERIFY2(it != mWindow->activeSession()->Filters().end(), "pre-seeded filter must survive the menu trigger");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
-        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
-        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).begin.has_value());
-        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).end.has_value());
+        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.condition.test));
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.condition.test).begin.has_value());
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.condition.test).end.has_value());
         // NOLINTBEGIN(bugprone-unchecked-optional-access)
-        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).begin, *preBegin);
-        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).end, *preEnd);
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.condition.test).begin, *preBegin);
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.condition.test).end, *preEnd);
         // NOLINTEND(bugprone-unchecked-optional-access)
     }
 
@@ -3587,7 +3587,7 @@ private slots:
         QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
         const QString filterId = QString::fromStdString(mWindow->activeSession()->Filters().begin()->first);
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(mWindow->activeSession()->Filters().begin()->second.test)
+            !std::get<loglib::TimeCondition>(mWindow->activeSession()->Filters().begin()->second.condition.test)
                  .begin.has_value(),
             "installed filter must carry an open lower bound (nullopt)"
         );
@@ -3677,15 +3677,15 @@ private slots:
         const auto it = mWindow->activeSession()->Filters().find(filterId.toStdString());
         QVERIFY2(it != mWindow->activeSession()->Filters().end(), "filter id must survive Edit -> OK");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
-        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
-        QCOMPARE(it->second.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
+        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.condition.test));
+        QCOMPARE(it->second.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
         QVERIFY2(
-            std::get<loglib::TimeCondition>(it->second.test).begin.has_value(),
+            std::get<loglib::TimeCondition>(it->second.condition.test).begin.has_value(),
             "uncheck must promote begin from nullopt to the seed value"
         );
-        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).end.has_value());
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.condition.test).end.has_value());
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).end, row2Micros);
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.condition.test).end, row2Micros);
 
         QCoreApplication::processEvents();
     }
@@ -3727,17 +3727,13 @@ private slots:
         QVERIFY2(button->isHidden(), "clear-filters button must start hidden");
         QVERIFY2(!clearAction->isEnabled(), "clear-all action must start disabled");
 
-        // Commit a `NOT msg:m1` Advanced tree. Root is `Not`, so
-        // `ApplyAdvancedFilterResult` extracts zero top-level Leaves
-        // and installs the whole tree as the non-Leaf remainder.
-        loglib::FilterExpression advancedTree = loglib::MakeNot(
-            loglib::MakeLeaf(
-                loglib::FilterCondition{
-                    .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
-                }
-            )
-        );
+        // An Or has no entry in the Filters menu, so the session lists no filter for it.
+        loglib::FilterExpression advancedTree = loglib::MakeOr({loglib::MakeLeaf(
+            loglib::FilterCondition{
+                .columnKeys = msgKeys,
+                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
+            }
+        )});
         mWindow->activeSession()->SetFilterExpression(std::move(advancedTree));
         QCoreApplication::processEvents();
 
@@ -3747,7 +3743,7 @@ private slots:
         QVERIFY2(mWindow->activeSession()->Filters().empty(), "Advanced-only commit must not populate mFilters");
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
-            "Advanced NOT tree must produce a non-match-all expression"
+            "Advanced OR tree must produce a non-match-all expression"
         );
         QVERIFY2(clearAction->isEnabled(), "clear-all action must be enabled with an active Advanced tree");
         QVERIFY2(

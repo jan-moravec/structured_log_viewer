@@ -154,7 +154,9 @@ set(PROJECT_SOURCES
     src/session/recent_session_list.cpp
     include/session/recent_session_list.hpp
     src/session/removed_anchors.cpp
+    src/session/session_filter.cpp
     include/session/removed_anchors.hpp
+    include/session/session_filter.hpp
     src/session/stream_pause_scope.cpp
     include/session/stream_pause_scope.hpp
     src/session/log_session.cpp

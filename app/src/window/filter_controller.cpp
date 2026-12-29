@@ -31,8 +31,16 @@
 #include <utility>
 
 FilterController::FilterController(QMenu *filtersMenu, QAction *clearAll, ThemeControl *theme, QWidget *window)
-    : QObject(window), mFiltersMenu(filtersMenu), mClearAll(clearAll), mTheme(theme), mWindow(window)
+    : QObject(window),
+      mFiltersMenu(filtersMenu),
+      mClearAll(clearAll),
+      mAdvancedEntry(new QAction(tr("Advanced Condition\u2026"), this)),
+      mTheme(theme),
+      mWindow(window)
 {
+    mAdvancedEntry->setObjectName(QStringLiteral("advancedConditionEntry"));
+    mAdvancedEntry->setToolTip(tr("Show the conditions that only the advanced filter can express."));
+    connect(mAdvancedEntry, &QAction::triggered, this, &FilterController::OpenAdvancedEditor);
     logapp::SetDisabledReason(clearAll, tr("There are no filters."));
     connect(clearAll, &QAction::triggered, this, [this] {
         if (!mSession.isNull())
@@ -66,7 +74,7 @@ void FilterController::Bind(LogSession *session)
 
 void FilterController::AddFilter(std::optional<int> column)
 {
-    OpenEditor(QUuid::createUuid().toString(), nullptr, column);
+    OpenEditor(QUuid::createUuid().toString(), nullptr, column, /*hidesMatches=*/false);
 }
 
 void FilterController::EditFilter(const QString &id)
@@ -85,18 +93,18 @@ void FilterController::EditFilter(const QString &id)
     {
         return;
     }
-    const loglib::FilterCondition condition = found->second;
-    const auto failure = ValidateFilterAgainstColumns(condition, mSession->Model()->Table());
+    const SessionFilter filter = found->second;
+    const auto failure = ValidateFilterAgainstColumns(filter.condition, mSession->Model()->Table());
     if (!failure.has_value())
     {
-        OpenEditor(id, &condition, std::nullopt);
+        OpenEditor(id, &filter.condition, std::nullopt, filter.hidesMatches);
         return;
     }
     mSession->RemoveFilter(id.toStdString());
-    OpenEditor(id, nullptr, failure->row >= 0 ? std::optional(failure->row) : std::nullopt);
+    OpenEditor(id, nullptr, failure->row >= 0 ? std::optional(failure->row) : std::nullopt, filter.hidesMatches);
     emit statusMessage(tr("The filter \"%1\" was removed: %2.")
                            .arg(
-                               logapp::FilterTitle(condition, mSession->Model()->TimeZone()),
+                               logapp::FilterTitle(filter, mSession->Model()->TimeZone()),
                                FilterValidationReasonString(failure->reason)
                            ));
 }
@@ -112,7 +120,7 @@ bool FilterController::HasRowsToFilter()
 }
 
 void FilterController::OpenEditor(
-    const QString &id, const loglib::FilterCondition *condition, std::optional<int> column
+    const QString &id, const loglib::FilterCondition *condition, std::optional<int> column, bool hidesMatches
 )
 {
     if (mSession.isNull() || !HasRowsToFilter())
@@ -128,8 +136,8 @@ void FilterController::OpenEditor(
         editor,
         &FilterEditor::submitted,
         session,
-        [session](const QString &filterId, const loglib::FilterCondition &submitted) {
-            session->SetFilter(filterId.toStdString(), submitted);
+        [session, hidesMatches](const QString &filterId, const loglib::FilterCondition &submitted) {
+            session->SetFilter(filterId.toStdString(), {.condition = submitted, .hidesMatches = hidesMatches});
         }
     );
     if (const QString label = session->PresentationSnapshot().shortLabel; !label.isEmpty())
@@ -190,10 +198,10 @@ void FilterController::ShowTimeRange(int column, qint64 fromMicros, qint64 toMic
     const auto [begin, end] = std::minmax(fromMicros, toMicros);
     mSession->SetFilter(
         "histogram-time-range",
-        {
-            .columnKeys = columns[static_cast<std::size_t>(column)].keys,
-            .test = loglib::TimeCondition{.begin = begin, .end = end},
-        }
+        {.condition = {
+             .columnKeys = columns[static_cast<std::size_t>(column)].keys,
+             .test = loglib::TimeCondition{.begin = begin, .end = end},
+         }}
     );
 }
 
@@ -202,12 +210,12 @@ std::vector<FilterController::Entry> FilterController::SortedEntries() const
     const LogModel &model = *mSession->Model();
     std::vector<Entry> entries;
     entries.reserve(mSession->Filters().size());
-    for (const auto &[id, condition] : mSession->Filters())
+    for (const auto &[id, filter] : mSession->Filters())
     {
         entries.push_back({
             .id = QString::fromStdString(id),
-            .column = loglib::FindColumnByKeys(condition.columnKeys, model.Layout().Columns()),
-            .title = logapp::FilterTitle(condition, model.TimeZone()),
+            .column = loglib::FindColumnByKeys(filter.condition.columnKeys, model.Layout().Columns()),
+            .title = logapp::FilterTitle(filter, model.TimeZone()),
         });
     }
     // Compare numbers by value, so that 9 comes before 10.
@@ -241,6 +249,7 @@ void FilterController::RebuildFiltersMenu()
         // This may run from an action of the submenu, so the submenu has to live until that action is done.
         action->menu()->deleteLater();
     }
+    mFiltersMenu->removeAction(mAdvancedEntry);
     for (const std::string &key : mSession->FilterOrder())
     {
         const QString title = logapp::FilterTitle(mSession->Filters().at(key), mSession->Model()->TimeZone());
@@ -249,6 +258,10 @@ void FilterController::RebuildFiltersMenu()
         mFiltersMenu->insertMenu(mAfterFilters, menu);
         menu->menuAction()->setData(id);
         AppendFilterEntries(menu, id);
+    }
+    if (mSession->HasAdvancedConditions())
+    {
+        mFiltersMenu->insertAction(mAfterFilters, mAdvancedEntry);
     }
 }
 
@@ -344,6 +357,12 @@ void FilterController::FillRemoveMenu(QMenu *menu)
         remove->setObjectName(entry.id);
         connect(remove, &QAction::triggered, this, [this, id = entry.id] { mSession->RemoveFilter(id.toStdString()); });
     }
+    if (mSession->HasAdvancedConditions())
+    {
+        QAction *const remove = menu->addAction(tr("Remove Advanced Conditions"));
+        remove->setObjectName(QStringLiteral("removeAdvancedConditions"));
+        connect(remove, &QAction::triggered, this, [this] { mSession->RemoveAdvancedConditions(); });
+    }
     if (menu->isEmpty())
     {
         menu->addAction(tr("(no filters)"))->setEnabled(false);
@@ -396,13 +415,13 @@ void FilterController::AppendValueEntries(QMenu *menu, int sourceRow, int column
     menu->setToolTipsVisible(true);
     // NOLINTBEGIN(bugprone-exception-escape): copying the filter only throws when memory runs out
     QAction *const show = menu->addAction(tr("Show Only \"%1\"").arg(value), this, [this, condition = *condition] {
-        mSession->SetFilter(QUuid::createUuid().toString().toStdString(), condition);
+        mSession->SetFilter(QUuid::createUuid().toString().toStdString(), {.condition = condition});
     });
     show->setToolTip(tr("Hide the rows with another value in \"%1\".").arg(label));
     QAction *const hide = menu->addAction(tr("Hide \"%1\"").arg(value), this, [this, condition = *condition] {
-        loglib::FilterExpression part;
-        part.node = loglib::FilterExpression::Not({.node = loglib::FilterExpression::Leaf{condition}});
-        mSession->AddFilterPart(std::move(part));
+        mSession->SetFilter(
+            QUuid::createUuid().toString().toStdString(), {.condition = condition, .hidesMatches = true}
+        );
     });
     hide->setToolTip(tr("Hide the rows with this value in \"%1\".").arg(label));
     // NOLINTEND(bugprone-exception-escape)
@@ -427,7 +446,7 @@ void FilterController::AppendTimeEntries(QMenu *menu, int sourceRow)
         entry->setToolTip(tooltip);
         // NOLINTNEXTLINE(bugprone-exception-escape): copying the filter only throws when memory runs out
         connect(entry, &QAction::triggered, this, [this, condition] {
-            mSession->SetFilter(QUuid::createUuid().toString().toStdString(), condition);
+            mSession->SetFilter(QUuid::createUuid().toString().toStdString(), {.condition = condition});
         });
     };
     const QString label = logapp::ColumnLabel(model.Layout().Columns(), *column);
