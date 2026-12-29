@@ -322,11 +322,11 @@ void LogSession::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int column
         mSortFilterProxyModel->InvalidateOrdering();
     }
 
-    const bool rebuild = std::ranges::any_of(mSimpleLeaves, [&](const auto &entry) {
+    const bool rebuild = std::ranges::any_of(mFilters, [&](const auto &entry) {
         return isAffected(entry.second) &&
                (reason != EnumColumnsChangeReason::Grew || !EnumFilterFullyResolved(*mModel, entry.second));
     });
-    // An advanced expression has no simple leaves, so ask the installed filter whether it tests the column.
+    // An advanced expression is not in the filters, so ask the installed filter whether it tests the column.
     if (rebuild || (reason != EnumColumnsChangeReason::Grew && mSortFilterProxyModel->FiltersByColumn(columnIndex)))
     {
         CompileExpression();
@@ -764,43 +764,43 @@ void LogSession::ForgetRows()
     CompileExpression();
 }
 
-void LogSession::AppendSimpleLeaf(loglib::FilterCondition condition, bool enabled)
+void LogSession::AppendFilter(loglib::FilterCondition condition, bool enabled)
 {
     std::string id = QUuid::createUuid().toString().toStdString();
     if (!enabled)
     {
         mDisabledFilters.insert(id);
     }
-    mSimpleLeafOrder.push_back(id);
-    mSimpleLeaves.insert_or_assign(std::move(id), std::move(condition));
+    mFilterOrder.push_back(id);
+    mFilters.insert_or_assign(std::move(id), std::move(condition));
 }
 
-void LogSession::EraseSimpleLeaf(const std::string &id)
+void LogSession::EraseFilter(const std::string &id)
 {
-    mSimpleLeaves.erase(id);
-    std::erase(mSimpleLeafOrder, id);
+    mFilters.erase(id);
+    std::erase(mFilterOrder, id);
     mDisabledFilters.erase(id);
 }
 
 void LogSession::SetFilter(const std::string &id, loglib::FilterCondition condition)
 {
-    EraseSimpleLeaf(id);
-    mSimpleLeafOrder.push_back(id);
-    mSimpleLeaves.insert_or_assign(id, std::move(condition));
+    EraseFilter(id);
+    mFilterOrder.push_back(id);
+    mFilters.insert_or_assign(id, std::move(condition));
     InstallExpression(AdvancedParts(mView.expression));
     MarkFiltersDirty();
 }
 
 void LogSession::RemoveFilter(const std::string &id)
 {
-    EraseSimpleLeaf(id);
+    EraseFilter(id);
     InstallExpression(AdvancedParts(mView.expression));
     MarkFiltersDirty();
 }
 
 void LogSession::SetFilterEnabled(const std::string &id, bool enabled)
 {
-    if (!mSimpleLeaves.contains(id) || enabled == IsFilterEnabled(id))
+    if (!mFilters.contains(id) || enabled == IsFilterEnabled(id))
     {
         return;
     }
@@ -826,8 +826,8 @@ void LogSession::AddFilterPart(loglib::FilterExpression part)
 
 void LogSession::ClearFilters()
 {
-    mSimpleLeaves.clear();
-    mSimpleLeafOrder.clear();
+    mFilters.clear();
+    mFilterOrder.clear();
     mDisabledFilters.clear();
     InstallExpression({});
     MarkFiltersDirty();
@@ -835,8 +835,8 @@ void LogSession::ClearFilters()
 
 void LogSession::ResetFilters()
 {
-    mSimpleLeaves.clear();
-    mSimpleLeafOrder.clear();
+    mFilters.clear();
+    mFilterOrder.clear();
     mDisabledFilters.clear();
     InstallExpression({});
     ClearFiltersDirty();
@@ -845,8 +845,8 @@ void LogSession::ResetFilters()
 void LogSession::SetFilterExpression(loglib::FilterExpression expression)
 {
     // The editor did not show the ones that are switched off, so the user did not remove them.
-    std::erase_if(mSimpleLeaves, [this](const auto &filter) { return IsFilterEnabled(filter.first); });
-    std::erase_if(mSimpleLeafOrder, [this](const std::string &id) { return IsFilterEnabled(id); });
+    std::erase_if(mFilters, [this](const auto &filter) { return IsFilterEnabled(filter.first); });
+    std::erase_if(mFilterOrder, [this](const std::string &id) { return IsFilterEnabled(id); });
 
     const auto &columns = mModel->Layout().Columns();
     std::vector<loglib::FilterExpression> advanced;
@@ -873,7 +873,7 @@ void LogSession::SetFilterExpression(loglib::FilterExpression expression)
         {
             condition.columnKeys = columns[*column].keys;
         }
-        AppendSimpleLeaf(std::move(condition));
+        AppendFilter(std::move(condition));
     };
 
     if (auto *root = std::get_if<loglib::FilterExpression::And>(&expression.node); root != nullptr)
@@ -893,8 +893,8 @@ void LogSession::SetFilterExpression(loglib::FilterExpression expression)
 
 std::vector<FilterValidationFailure> LogSession::RestoreFilters()
 {
-    mSimpleLeaves.clear();
-    mSimpleLeafOrder.clear();
+    mFilters.clear();
+    mFilterOrder.clear();
     mDisabledFilters.clear();
 
     std::vector<FilterValidationFailure> dropped;
@@ -904,7 +904,7 @@ std::vector<FilterValidationFailure> LogSession::RestoreFilters()
             dropped.push_back(std::move(*failure));
             return;
         }
-        AppendSimpleLeaf(condition, enabled);
+        AppendFilter(condition, enabled);
     };
     const auto restoreLeaf = [&](const loglib::FilterExpression &part) {
         if (const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&part.node); leaf != nullptr)
@@ -932,17 +932,17 @@ std::vector<FilterValidationFailure> LogSession::RestoreFilters()
 void LogSession::InstallExpression(std::vector<loglib::FilterExpression> advanced)
 {
     loglib::FilterExpression::And root;
-    root.children.reserve(mSimpleLeafOrder.size() + advanced.size());
+    root.children.reserve(mFilterOrder.size() + advanced.size());
     mView.disabledFilters.clear();
-    for (const std::string &id : mSimpleLeafOrder)
+    for (const std::string &id : mFilterOrder)
     {
         if (!IsFilterEnabled(id))
         {
-            mView.disabledFilters.push_back(mSimpleLeaves.at(id));
+            mView.disabledFilters.push_back(mFilters.at(id));
             continue;
         }
         loglib::FilterExpression leaf;
-        leaf.node = loglib::FilterExpression::Leaf{mSimpleLeaves.at(id)};
+        leaf.node = loglib::FilterExpression::Leaf{mFilters.at(id)};
         root.children.push_back(std::move(leaf));
     }
     std::ranges::move(advanced, std::back_inserter(root.children));

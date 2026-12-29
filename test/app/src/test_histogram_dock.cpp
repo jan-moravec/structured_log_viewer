@@ -831,7 +831,7 @@ private slots:
 
         emit dock->timeRangeSelected(from, to);
 
-        const auto &filters = window.activeSession()->SimpleLeaves();
+        const auto &filters = window.activeSession()->Filters();
         const auto it = filters.find("histogram-time-range");
         QVERIFY2(it != filters.end(), "sentinel filter ID must be installed");
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
@@ -846,7 +846,7 @@ private slots:
 
         // A second drag must replace the filter, not stack a second.
         emit dock->timeRangeSelected(from, from);
-        const auto &filters2 = window.activeSession()->SimpleLeaves();
+        const auto &filters2 = window.activeSession()->Filters();
         QCOMPARE(filters2.count("histogram-time-range"), std::size_t{1});
         QCOMPARE(*std::get<loglib::TimeCondition>(filters2.at("histogram-time-range").test).end, from);
     }

@@ -2653,7 +2653,7 @@ private slots:
         QCOMPARE(model->rowCount(), 0);
         QCOMPARE(model->columnCount(), 0);
         QVERIFY2(model->Layout().Columns().empty(), "New Session must clear the persisted column configuration");
-        QVERIFY2(mWindow->activeSession()->SimpleLeaves().empty(), "New Session must clear the runtime filter map");
+        QVERIFY2(mWindow->activeSession()->Filters().empty(), "New Session must clear the runtime filter map");
         QCOMPARE(mWindow->activeSession()->FilterProxy()->SortColumn(), -1);
 
         // SaveSession on the cleared state writes no source, empty

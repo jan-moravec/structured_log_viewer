@@ -917,7 +917,7 @@ private slots:
         );
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 1);
-        QCOMPARE(wired->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        QCOMPARE(wired->activeSession()->Filters().size(), static_cast<size_t>(1));
 
         // Pin a deterministic sort so the indicator preservation is
         // also observable.
@@ -945,7 +945,7 @@ private slots:
         );
 
         // Filters and sort survive the failed probe.
-        QCOMPARE(wired->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        QCOMPARE(wired->activeSession()->Filters().size(), static_cast<size_t>(1));
         QCOMPARE(filterModel->rowCount(), 1);
         QCOMPARE(filterModel->SortColumn(), msgCol);
         QCOMPARE(filterModel->SortOrder(), Qt::DescendingOrder);

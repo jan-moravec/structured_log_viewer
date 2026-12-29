@@ -206,7 +206,7 @@ private slots:
         QVERIFY(WaitForRows(windows[0]->Tabs()->SessionAt(0), 3));
         QVERIFY(WaitForRows(windows[0]->Tabs()->SessionAt(1), 4));
         QVERIFY(WaitForRows(windows[1]->activeSession(), 5));
-        QCOMPARE(windows[1]->activeSession()->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(windows[1]->activeSession()->Filters().size(), std::size_t{1});
         QVERIFY(mPrompts->Messages().isEmpty());
     }
 

@@ -1650,7 +1650,7 @@ private slots:
         SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
         QVERIFY2(
-            mWindow->activeSession()->SimpleLeaves().contains(filterId.toStdString()),
+            mWindow->activeSession()->Filters().contains(filterId.toStdString()),
             "filter must land in mFilters before remove"
         );
 
@@ -1678,7 +1678,7 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            !mWindow->activeSession()->SimpleLeaves().contains(filterId.toStdString()),
+            !mWindow->activeSession()->Filters().contains(filterId.toStdString()),
             "Remove must drop the filter from mFilters"
         );
     }
@@ -1833,13 +1833,13 @@ private slots:
 
         QAction *newerAction = FindMenuActionByText(menu, MainWindow::tr("Show Only Newer"));
         QVERIFY2(newerAction != nullptr, "menu must carry the newer-logs action");
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(0));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(0));
 
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
-        const auto &installed = mWindow->activeSession()->SimpleLeaves().begin()->second;
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        const auto &installed = mWindow->activeSession()->Filters().begin()->second;
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(installed.test));
         QCOMPARE(installed.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
         QVERIFY(std::get<loglib::TimeCondition>(installed.test).begin.has_value());
@@ -1872,8 +1872,8 @@ private slots:
         olderAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
-        const auto &installed = mWindow->activeSession()->SimpleLeaves().begin()->second;
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        const auto &installed = mWindow->activeSession()->Filters().begin()->second;
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(installed.test));
         QCOMPARE(installed.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
         QVERIFY2(
@@ -1906,11 +1906,10 @@ private slots:
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
-        const QString filterId = QString::fromStdString(mWindow->activeSession()->SimpleLeaves().begin()->first);
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        const QString filterId = QString::fromStdString(mWindow->activeSession()->Filters().begin()->first);
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(mWindow->activeSession()->SimpleLeaves().begin()->second.test)
-                 .end.has_value(),
+            !std::get<loglib::TimeCondition>(mWindow->activeSession()->Filters().begin()->second.test).end.has_value(),
             "installed filter must carry an open upper bound (nullopt)"
         );
 
@@ -1958,9 +1957,9 @@ private slots:
         QCoreApplication::processEvents();
 
         // Step 4: filter must keep its `(row1Micros, nullopt)` shape.
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
-        const auto it = mWindow->activeSession()->SimpleLeaves().find(filterId.toStdString());
-        QVERIFY2(it != mWindow->activeSession()->SimpleLeaves().end(), "filter id must survive Edit -> OK");
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        const auto it = mWindow->activeSession()->Filters().find(filterId.toStdString());
+        QVERIFY2(it != mWindow->activeSession()->Filters().end(), "filter id must survive Edit -> OK");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
         QCOMPARE(it->second.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
@@ -2276,7 +2275,7 @@ private slots:
         QVERIFY2(clearAction != nullptr, "MainWindow must own actionClearAllFilters");
 
         // `msg:m1 OR msg:m2` -- an `Or` root, so the load path finds
-        // no top-level Leaf to extract into `mSimpleLeaves`.
+        // no top-level Leaf to extract into `mFilters`.
         std::vector<loglib::FilterExpression> orChildren;
         orChildren.push_back(
             loglib::MakeLeaf(
@@ -2309,10 +2308,7 @@ private slots:
         mWindow->UseConfiguration(savedPath);
         QCoreApplication::processEvents();
 
-        QVERIFY2(
-            mWindow->activeSession()->SimpleLeaves().empty(),
-            "an Advanced-only expression must not populate mSimpleLeaves"
-        );
+        QVERIFY2(mWindow->activeSession()->Filters().empty(), "an Advanced-only expression must not populate mFilters");
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
             "precondition: the loaded Advanced tree must still be filtering rows"
@@ -2410,7 +2406,7 @@ private slots:
         mWindow->activeSession()->SetFilterExpression(loglib::MakeLeaf(std::move(exactEmpty)));
         QCoreApplication::processEvents();
 
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->SimpleLeaves().size()), 1);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 1);
         const auto *filtersMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuFilters"));
         QVERIFY2(filtersMenu != nullptr, "MainWindow must expose its Filters menu");
         bool foundExactEmptyTitle = false;
@@ -2437,11 +2433,11 @@ private slots:
 
     // Companion to the bare-Leaf case above: an Advanced commit whose
     // root is `And{[Leaf, Leaf, Or{...}]}` must extract the Leaves
-    // into `mSimpleLeaves` and keep only the Or subtree as the
+    // into `mFilters` and keep only the Or subtree as the
     // non-Leaf remainder, so the Filters-menu entry count matches
     // the extracted-leaf count and Mirror preserves the Or on a
     // follow-up edit.
-    void TestAdvancedFilterMixedTreeExtractsSimpleLeaves()
+    void TestAdvancedFilterMixedTreeExtractsFilters()
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
@@ -2493,7 +2489,7 @@ private slots:
 
         // Two Filters-menu entries (the extracted Leaves); the Or
         // stays under the wire as a non-Leaf child.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->SimpleLeaves().size()), 2);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 2);
 
         const auto &current = mWindow->activeSession()->View().expression;
         const auto *asAnd = std::get_if<loglib::FilterExpression::And>(&current.node);
@@ -2540,7 +2536,7 @@ private slots:
 
         // Commit a mixed tree: one simple leaf + one Or subtree.
         // After `ApplyAdvancedFilterResult` this is one entry in
-        // `mSimpleLeaves` (the Leaf) plus one Or child on the wire
+        // `mFilters` (the Leaf) plus one Or child on the wire
         // expression -- the same shape a user would produce by
         // typing `msg:m1 AND (msg:m2 OR msg:m3)` in the editor.
         std::vector<loglib::FilterExpression> orChildren;
@@ -2573,18 +2569,18 @@ private slots:
         mWindow->activeSession()->SetFilterExpression(loglib::MakeAnd(std::move(andChildren)));
         QCoreApplication::processEvents();
 
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->SimpleLeaves().size()), 1);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 1);
         QVERIFY2(clearAction->isEnabled(), "precondition: action must be enabled with a mixed Advanced tree");
         QVERIFY2(!button->isHidden(), "precondition: button must be visible with a mixed Advanced tree");
 
-        // Remove the sole simple leaf. `mSimpleLeaves` empties, but
+        // Remove the sole simple leaf. `mFilters` empties, but
         // the Or child stays on the expression -- the action / button
         // must not react as if all filters are gone.
-        const QString simpleLeafId = QString::fromStdString(mWindow->activeSession()->SimpleLeaves().begin()->first);
+        const QString simpleLeafId = QString::fromStdString(mWindow->activeSession()->Filters().begin()->first);
         mWindow->activeSession()->RemoveFilter(simpleLeafId.toStdString());
         QCoreApplication::processEvents();
 
-        QVERIFY2(mWindow->activeSession()->SimpleLeaves().empty(), "simple leaf must be gone after ClearFilter");
+        QVERIFY2(mWindow->activeSession()->Filters().empty(), "simple leaf must be gone after ClearFilter");
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
             "the Advanced Or subtree must survive ClearFilter of the sibling simple leaf"
@@ -2601,7 +2597,7 @@ private slots:
 
     // Regression: `Clear All Filters` is the user's explicit signal
     // that they want every row visible. Before the fix,
-    // `ClearAllFilters` cleared `mSimpleLeaves` and then called
+    // `ClearAllFilters` cleared `mFilters` and then called
     // `SyncSessionView`, which preserves any
     // pre-existing Advanced-mode Or/Not root -- so an Advanced tree
     // committed via the editor stayed active with no UI cue (menu
@@ -2643,7 +2639,7 @@ private slots:
             "ClearAllFilters must reset the expression to match-all even when the "
             "root is an Advanced Or/Not/And-with-non-Leaf subtree"
         );
-        QVERIFY2(mWindow->activeSession()->SimpleLeaves().empty(), "simple-mode leaves must be drained too");
+        QVERIFY2(mWindow->activeSession()->Filters().empty(), "simple-mode leaves must be drained too");
     }
 
     // With no active filter, the header has no decoration and no
@@ -2656,7 +2652,7 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        QVERIFY2(mWindow->activeSession()->SimpleLeaves().empty(), "no filters submitted; baseline state");
+        QVERIFY2(mWindow->activeSession()->Filters().empty(), "no filters submitted; baseline state");
         // Fixture precondition: `msg` is type-clean (every cell is
         // a string), so no warning glyph competes for the slot.
         const auto msgHealth = model->ColumnHealth(msgCol);
@@ -2701,7 +2697,7 @@ private slots:
         );
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
 
         const QVariant decoration = model->headerData(msgCol, Qt::Horizontal, Qt::DecorationRole);
         QVERIFY(decoration.canConvert<QIcon>());
@@ -2741,7 +2737,7 @@ private slots:
         );
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(2));
 
         const QString tooltip = model->headerData(msgCol, Qt::Horizontal, Qt::ToolTipRole).toString();
         const qsizetype applePos = tooltip.indexOf(QStringLiteral("apple"));
@@ -2768,13 +2764,13 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
         QVERIFY2(HeaderShowsFilter(*model, msgCol), "precondition: filter recorded on msg column");
 
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
 
-        QVERIFY2(mWindow->activeSession()->SimpleLeaves().empty(), "ClearAllFilters must drain mFilters");
+        QVERIFY2(mWindow->activeSession()->Filters().empty(), "ClearAllFilters must drain mFilters");
         QVERIFY2(!HeaderShowsFilter(*model, msgCol), "ClearAllFilters must remove the filter from the header");
 
         const QVariant decoration = model->headerData(msgCol, Qt::Horizontal, Qt::DecorationRole);
@@ -3911,7 +3907,7 @@ private slots:
         auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("clearFiltersSplitMenu"));
         QVERIFY2(menu != nullptr, "clear-filters dropdown must exist");
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(0));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(0));
         emit menu->aboutToShow();
 
         const QList<QAction *> entries = menu->actions();
@@ -3951,7 +3947,7 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(3));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(3));
 
         auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("clearFiltersSplitMenu"));
         QVERIFY2(menu != nullptr, "clear-filters dropdown must exist");
@@ -4016,7 +4012,7 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "noise"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(2));
 
         auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("clearFiltersSplitMenu"));
         QVERIFY2(menu != nullptr, "clear-filters dropdown must exist");
@@ -4037,13 +4033,13 @@ private slots:
         dropEntry->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
         QVERIFY2(
-            mWindow->activeSession()->SimpleLeaves().contains(keepId.toStdString()),
+            mWindow->activeSession()->Filters().contains(keepId.toStdString()),
             "the un-triggered filter must survive a single-entry remove"
         );
         QVERIFY2(
-            !mWindow->activeSession()->SimpleLeaves().contains(dropId.toStdString()),
+            !mWindow->activeSession()->Filters().contains(dropId.toStdString()),
             "the triggered filter must be gone after a single-entry remove"
         );
         // NOLINTEND(clang-analyzer-core.CallAndMessage)

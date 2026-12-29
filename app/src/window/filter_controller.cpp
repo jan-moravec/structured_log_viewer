@@ -75,7 +75,7 @@ void FilterController::EditFilter(const QString &id)
     {
         return;
     }
-    const auto &filters = mSession->SimpleLeaves();
+    const auto &filters = mSession->Filters();
     const auto found = filters.find(id.toStdString());
     if (found == filters.end())
     {
@@ -201,8 +201,8 @@ std::vector<FilterController::Entry> FilterController::SortedEntries() const
 {
     const LogModel &model = *mSession->Model();
     std::vector<Entry> entries;
-    entries.reserve(mSession->SimpleLeaves().size());
-    for (const auto &[id, condition] : mSession->SimpleLeaves())
+    entries.reserve(mSession->Filters().size());
+    for (const auto &[id, condition] : mSession->Filters())
     {
         entries.push_back({
             .id = QString::fromStdString(id),
@@ -224,8 +224,7 @@ std::vector<FilterController::Entry> FilterController::SortedEntries() const
 void FilterController::ShowFilters()
 {
     RebuildFiltersMenu();
-    const bool hasFilters =
-        !loglib::AcceptsEverything(mSession->View().expression) || !mSession->SimpleLeafOrder().empty();
+    const bool hasFilters = !loglib::AcceptsEverything(mSession->View().expression) || !mSession->FilterOrder().empty();
     logapp::SetDisabledReason(mClearAll, hasFilters ? QString() : tr("There are no filters."));
     MarkFilteredColumns();
 }
@@ -242,9 +241,9 @@ void FilterController::RebuildFiltersMenu()
         // This may run from an action of the submenu, so the submenu has to live until that action is done.
         action->menu()->deleteLater();
     }
-    for (const std::string &key : mSession->SimpleLeafOrder())
+    for (const std::string &key : mSession->FilterOrder())
     {
-        const QString title = logapp::FilterTitle(mSession->SimpleLeaves().at(key), mSession->Model()->TimeZone());
+        const QString title = logapp::FilterTitle(mSession->Filters().at(key), mSession->Model()->TimeZone());
         const QString id = QString::fromStdString(key);
         auto *const menu = new QMenu(logapp::LiteralMenuText(title), mFiltersMenu);
         mFiltersMenu->insertMenu(mAfterFilters, menu);

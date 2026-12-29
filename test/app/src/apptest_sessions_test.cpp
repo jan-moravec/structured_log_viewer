@@ -317,7 +317,7 @@ private slots:
         );
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
 
         // The eager mirror must have copied the filter into the
@@ -338,7 +338,7 @@ private slots:
         // wire-format expression too (match-all).
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(0));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(0));
         QVERIFY(loglib::AcceptsEverything(mWindow->activeSession()->View().expression));
 
         // Suppress the modal so the test thread does not block.
@@ -348,8 +348,8 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY(TestPrompts().Messages().isEmpty());
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
-        const auto &revived = mWindow->activeSession()->SimpleLeaves().begin()->second;
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        const auto &revived = mWindow->activeSession()->Filters().begin()->second;
         QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.test));
         QCOMPARE(revived.columnKeys, msgKeys);
         QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.test));
@@ -387,7 +387,7 @@ private slots:
         SetFilter(mWindow->activeSession(), enumId, levelCol, Values(enumValues));
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(2));
         QCOMPARE(WireLeavesOf(mWindow->activeSession()->View().expression).size(), static_cast<size_t>(2));
 
         const QTemporaryDir savedDir;
@@ -397,13 +397,13 @@ private slots:
 
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(0));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(0));
 
         mWindow->UseConfiguration(savedPath);
         QCoreApplication::processEvents();
 
         QVERIFY(TestPrompts().Messages().isEmpty());
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(2));
 
         // Verify both types survived. UUIDs are regenerated on load
         // so look up by (type, columnKeys) rather than original IDs.
@@ -411,7 +411,7 @@ private slots:
         const std::vector<std::string> levelKeys = model->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
         bool sawString = false;
         bool sawEnum = false;
-        for (const auto &[id, f] : mWindow->activeSession()->SimpleLeaves())
+        for (const auto &[id, f] : mWindow->activeSession()->Filters())
         {
             if (std::holds_alternative<loglib::TextCondition>(f.test) && f.columnKeys == msgKeys)
             {
@@ -479,8 +479,8 @@ private slots:
 
         QCOMPARE(TestPrompts().Messages().size(), 1);
         QVERIFY(TestPrompts().Messages().constFirst().text.startsWith(QStringLiteral("1 saved filter was dropped")));
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
-        const auto &surviving = mWindow->activeSession()->SimpleLeaves().begin()->second;
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        const auto &surviving = mWindow->activeSession()->Filters().begin()->second;
         QVERIFY(std::holds_alternative<loglib::EnumerationCondition>(surviving.test));
         const int levelColAfterLoad = ColumnByHeader(*model, QStringLiteral("category"));
         QVERIFY2(levelColAfterLoad >= 0, "level column must reload");
@@ -645,7 +645,7 @@ private slots:
         tableView->sortByColumn(levelCol, Qt::DescendingOrder);
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
 
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
@@ -1953,7 +1953,7 @@ private slots:
         QCOMPARE(static_cast<int>(model->Layout().Columns().size()), 2);
 
         // Full-scope filter survived; proxy hides non-`alpha`.
-        QCOMPARE(wired->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
+        QCOMPARE(wired->activeSession()->Filters().size(), static_cast<size_t>(1));
         auto *proxy = wired->activeSession()->FilterProxy();
         QVERIFY(proxy != nullptr);
         QCOMPARE(proxy->rowCount(), 2);

@@ -263,16 +263,16 @@ private slots:
 
         session.SetFilter("id-a", level);
         session.SetFilter("id-b", message);
-        QCOMPARE(session.SimpleLeafOrder(), (std::vector<std::string>{"id-a", "id-b"}));
+        QCOMPARE(session.FilterOrder(), (std::vector<std::string>{"id-a", "id-b"}));
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(level), loglib::MakeLeaf(message)}));
 
         const loglib::FilterCondition edited = TextFilter("level", "fatal");
         session.SetFilter("id-a", edited);
-        QCOMPARE(session.SimpleLeafOrder(), (std::vector<std::string>{"id-b", "id-a"}));
+        QCOMPARE(session.FilterOrder(), (std::vector<std::string>{"id-b", "id-a"}));
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(message), loglib::MakeLeaf(edited)}));
 
         session.RemoveFilter("id-b");
-        QCOMPARE(session.SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(session.Filters().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(edited)}));
         QCOMPARE(changed.count(), 4);
         QVERIFY(session.IsFiltersDirty());
@@ -286,7 +286,7 @@ private slots:
 
         // The expression has no And at its root, so it becomes one part of a new one.
         session.SetFilterExpression(advanced);
-        QVERIFY(session.SimpleLeaves().empty());
+        QVERIFY(session.Filters().empty());
         session.SetFilter("id-a", simple);
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(simple), advanced}));
 
@@ -322,14 +322,14 @@ private slots:
         const loglib::FilterExpression textOnLevel = loglib::MakeLeaf(TextFilter("level", "err"));
         session.SetFilterExpression(And({loglib::MakeLeaf(editable), textOnLevel}));
 
-        QCOMPARE(session.SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(session.Filters().size(), std::size_t{1});
         loglib::FilterCondition withAllKeys = editable;
         withAllKeys.columnKeys = {"msg", "message"};
-        QCOMPARE(session.SimpleLeaves().begin()->second, withAllKeys);
+        QCOMPARE(session.Filters().begin()->second, withAllKeys);
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(withAllKeys), And({textOnLevel})}));
 
         // An edit must not lose the condition that the menu does not list.
-        session.RemoveFilter(session.SimpleLeafOrder().front());
+        session.RemoveFilter(session.FilterOrder().front());
         QCOMPARE(session.View().expression, And({And({textOnLevel})}));
     }
 
@@ -359,7 +359,7 @@ private slots:
         const std::vector<FilterValidationFailure> dropped = session.RestoreFilters();
         QCOMPARE(dropped.size(), std::size_t{1});
         QCOMPARE(dropped.front().reason, FilterValidationReason::OutOfRangeRow);
-        QCOMPARE(session.SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(session.Filters().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits), advanced}));
         QVERIFY(!session.IsFiltersDirty());
         QCOMPARE(dirty.count(), 0);
@@ -387,19 +387,19 @@ private slots:
 
         const loglib::FilterCondition fits = TextFilter("msg", "slow");
         QVERIFY(restore(loglib::MakeLeaf(fits)).empty());
-        QCOMPARE(session.SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(session.Filters().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits)}));
 
         // A condition that does not fit is gone from the view too, so the next save does not bring it back.
         const std::vector<FilterValidationFailure> dropped = restore(loglib::MakeLeaf(TextFilter("gone", "x")));
         QCOMPARE(dropped.size(), std::size_t{1});
         QCOMPARE(dropped.front().reason, FilterValidationReason::OutOfRangeRow);
-        QVERIFY(session.SimpleLeaves().empty());
+        QVERIFY(session.Filters().empty());
         QVERIFY(loglib::AcceptsEverything(session.View().expression));
 
         const loglib::FilterExpression advanced = loglib::MakeOr({loglib::MakeLeaf(fits)});
         QVERIFY(restore(advanced).empty());
-        QVERIFY(session.SimpleLeaves().empty());
+        QVERIFY(session.Filters().empty());
         QCOMPARE(session.View().expression, And({advanced}));
     }
 

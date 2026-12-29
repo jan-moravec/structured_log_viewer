@@ -258,15 +258,15 @@ public:
      */
     void ForgetRows();
 
-    /** @brief The filters of the Filters menu by their id. SimpleLeafOrder has their order. */
-    [[nodiscard]] const std::unordered_map<std::string, loglib::FilterCondition> &SimpleLeaves() const noexcept
+    /** @brief The filters of the Filters menu by their id. FilterOrder has their order. */
+    [[nodiscard]] const std::unordered_map<std::string, loglib::FilterCondition> &Filters() const noexcept
     {
-        return mSimpleLeaves;
+        return mFilters;
     }
 
-    [[nodiscard]] const std::vector<std::string> &SimpleLeafOrder() const noexcept
+    [[nodiscard]] const std::vector<std::string> &FilterOrder() const noexcept
     {
-        return mSimpleLeafOrder;
+        return mFilterOrder;
     }
 
     /**
@@ -907,10 +907,10 @@ private:
     void OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex);
 
     /** @brief Adds a condition to the ones the Filters menu lists, under a new id. */
-    void AppendSimpleLeaf(loglib::FilterCondition condition, bool enabled = true);
+    void AppendFilter(loglib::FilterCondition condition, bool enabled = true);
 
     /** @brief Removes a condition from the ones the Filters menu lists. */
-    void EraseSimpleLeaf(const std::string &id);
+    void EraseFilter(const std::string &id);
 
     /** @brief The source with the files that are not loaded yet. The session needs one. */
     [[nodiscard]] loglib::SourceDescriptor SourceWithWaitingFiles() const;
@@ -918,7 +918,7 @@ private:
     /** @brief Changes the id, and tells the history which one is in use. */
     void AssignAutoSaveUuid(const QString &uuid);
 
-    /** @brief Builds the expression of the view from the simple leaves and the given other parts, and applies it. */
+    /** @brief Builds the expression of the view from the filters and the given other parts, and applies it. */
     void InstallExpression(std::vector<loglib::FilterExpression> advanced);
 
     /** @brief Compiles the expression of the view for the current columns and hands it to the filter model. */
@@ -945,8 +945,8 @@ private:
     bool mSortWaits = false;
 
     // The filters of the Filters menu by id, and the order in which it lists them.
-    std::unordered_map<std::string, loglib::FilterCondition> mSimpleLeaves;
-    std::vector<std::string> mSimpleLeafOrder;
+    std::unordered_map<std::string, loglib::FilterCondition> mFilters;
+    std::vector<std::string> mFilterOrder;
     // The ones that are switched off.
     std::unordered_set<std::string> mDisabledFilters;
 
