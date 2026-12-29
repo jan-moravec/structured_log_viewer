@@ -1,4 +1,4 @@
-/** Tests that every dialog has room for its content, also at its smallest size and with a large font. */
+/** Tests that dialogs have room for their content, also with a large font, and that panels leave room for the table. */
 
 #include "apptest_support.hpp"
 #include "dialogs/about_dialog.hpp"
@@ -14,11 +14,13 @@
 #include "dialogs/regex_templates_editor.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "dialogs/shortcuts_dialog.hpp"
+#include "docks/anchors_dock.hpp"
 #include "models/log_model.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
+#include "views/log_session_view.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -29,6 +31,7 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QFont>
 #include <QLabel>
 #include <QLineEdit>
@@ -315,6 +318,60 @@ private slots:
         widget->resize(1, 1);
         QCoreApplication::processEvents();
         CheckThatNothingOverlaps(widget.get(), /*isStartSize=*/false);
+    }
+
+    void TestPanelsLeaveRoomForTheTable_data()
+    {
+        QTest::addColumn<QString>("action");
+        QTest::newRow("anchors") << QStringLiteral("actionToggleAnchors");
+        QTest::newRow("record details") << QStringLiteral("actionToggleRecordDetails");
+        QTest::newRow("parse errors") << QStringLiteral("actionToggleParseErrors");
+    }
+
+    static void TestPanelsLeaveRoomForTheTable()
+    {
+        QFETCH(const QString, action);
+        QSettings().remove(QStringLiteral("ui/mainWindow"));
+        TestWindow window;
+        window.resize(900, 600);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.Trigger(action.toLatin1().constData());
+        QCoreApplication::processEvents();
+        const int width = window.activeSessionView()->width();
+        QVERIFY2(width >= 900 * 0.6, qPrintable(QString::number(width)));
+    }
+
+    /** The first width is only a start. What the user chooses comes back, also in the next window. */
+    static void TestAPanelKeepsTheWidthOfTheUser()
+    {
+        QSettings().remove(QStringLiteral("ui/mainWindow"));
+        constexpr int WIDTH = 370;
+        {
+            TestWindow window;
+            window.resize(1200, 700);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *const anchors = window.findChild<AnchorsDock *>();
+            window.Trigger("actionToggleAnchors");
+            QTRY_COMPARE(anchors->width(), 1200 / 4);
+            window.resizeDocks({anchors}, {WIDTH}, Qt::Horizontal);
+            QTRY_COMPARE(anchors->width(), WIDTH);
+            window.Trigger("actionToggleAnchors");
+            window.Trigger("actionToggleAnchors");
+            QTRY_COMPARE(anchors->width(), WIDTH);
+            window.Trigger("actionToggleAnchors");
+            window.close();
+        }
+        TestWindow next;
+        next.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&next));
+        auto *const anchors = next.findChild<AnchorsDock *>();
+        QVERIFY(anchors->isHidden());
+        next.Trigger("actionToggleAnchors");
+        QCoreApplication::processEvents();
+        QCOMPARE(anchors->width(), WIDTH);
+        QSettings().remove(QStringLiteral("ui/mainWindow"));
     }
 
     void TestHelpTextsNameNoInternalKeys()
