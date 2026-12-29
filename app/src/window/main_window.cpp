@@ -388,6 +388,13 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     });
     connect(session, &LogSession::firstLiveRowsArrived, this, &MainWindow::UpdateTitle);
     connect(session, &LogSession::configurationApplied, this, &MainWindow::UpdateTitle);
+    // Its columns are something to save.
+    connect(session, &LogSession::configurationApplied, this, [this, session] {
+        if (session == activeSession())
+        {
+            UpdateActions();
+        }
+    });
     connect(session->Loader(), &SessionLoader::loadingFinished, this, &MainWindow::UpdateTitle);
 
     connect(session, &LogSession::statusMessage, this, [this, session](const QString &message) {
@@ -573,9 +580,23 @@ void MainWindow::UpdateActions()
         reason = activeSession()->IsLiveTailSession() ? tr("Stop the stream first.")
                                                       : tr("Wait until the log has been read.");
     }
-    for (QAction *const action : {mUi->actionLoadConfiguration, mUi->actionSaveConfiguration, mUi->actionSaveSession})
+    for (QAction *const action : {mUi->actionLoadConfiguration, mUi->actionSaveConfiguration})
     {
         logapp::SetDisabledReason(action, reason);
+    }
+    // A tab without a log can still have a loaded configuration with changed filters.
+    QString saveReason = reason;
+    if (saveReason.isEmpty() && !activeSession()->CurrentSource().has_value() &&
+        activeSession()->Model()->columnCount() == 0 && !activeSession()->HasUnsavedChanges())
+    {
+        saveReason = tr("There is nothing to save.");
+    }
+    logapp::SetDisabledReason(mUi->actionSaveSession, saveReason);
+    const QString noLog = activeSession()->HasNoLog() ? tr("This tab has no log.") : QString();
+    for (QAction *const action :
+         {mUi->actionCopy, mUi->actionCopyCell, mUi->actionSelectAll, mUi->actionFindNext, mUi->actionFindPrevious})
+    {
+        logapp::SetDisabledReason(action, noLog);
     }
     QString addReason;
     if (!SessionOpener::TakesMoreFiles(*activeSession()))

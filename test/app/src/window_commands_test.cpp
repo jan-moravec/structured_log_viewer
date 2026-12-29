@@ -941,8 +941,6 @@ private slots:
         };
         checkAll();
         const QAction *const save = mWindow->Action("actionSaveSession");
-        const QString normal = save->toolTip();
-        QVERIFY(save->isEnabled());
 
         QVERIFY(Follow(LINES));
         checkAll();
@@ -985,7 +983,8 @@ private slots:
         mWindow->Trigger("actionStopStream");
         QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->IsSessionActive(), TIMEOUT_MS);
         QVERIFY(save->isEnabled());
-        QCOMPARE(save->toolTip(), normal);
+        // The reason is gone from the tool tip as well.
+        QVERIFY(!save->toolTip().contains(QStringLiteral("Stop the stream first.")));
         QVERIFY(header->sectionsMovable());
         QVERIFY(!headerToolTip().contains(QStringLiteral("cannot be moved")));
         checkAll();
@@ -999,6 +998,39 @@ private slots:
         QVERIFY(Follow(LINES));
         QVERIFY(!add->isEnabled());
         QCOMPARE(logapp::DisabledReason(add), QStringLiteral("A stream cannot take more files."));
+    }
+
+    void TestAnEmptyTabDisablesTheCommandsThatNeedALog()
+    {
+        const auto commands = {
+            "actionCopy", "actionCopyCell", "actionSelectAll", "actionFindNext", "actionFindPrevious"
+        };
+        for (const char *const name : commands)
+        {
+            QVERIFY2(!mWindow->Action(name)->isEnabled(), name);
+            QCOMPARE(logapp::DisabledReason(mWindow->Action(name)), QStringLiteral("This tab has no log."));
+        }
+        const QAction *const save = mWindow->Action("actionSaveSession");
+        QCOMPARE(logapp::DisabledReason(save), QStringLiteral("There is nothing to save."));
+        const LogTableView *const table = Table();
+        QVERIFY(table->OverviewRail() == nullptr);
+
+        // A loaded configuration is something to save, also without a log.
+        const QTemporaryDir dir;
+        loglib::LogConfiguration configuration;
+        configuration.columns.push_back({.header = "n", .keys = {"n"}});
+        const QString path = dir.filePath(QStringLiteral("view.json"));
+        loglib::SaveConfiguration(configuration, path.toStdString(), loglib::SaveScope::Columns);
+        mWindow->UseConfiguration(path);
+        QTRY_VERIFY(save->isEnabled());
+        QVERIFY(!mWindow->Action("actionCopy")->isEnabled());
+
+        QVERIFY(Follow(LINES));
+        for (const char *const name : commands)
+        {
+            QVERIFY2(mWindow->Action(name)->isEnabled(), name);
+        }
+        QTRY_VERIFY(table->OverviewRail() != nullptr);
     }
 
     void TestPreferencesOpenDuringALiveTail()

@@ -304,11 +304,18 @@ void LogSessionView::ConnectAppearance(const ThemeControl *theme)
 
 void LogSessionView::SetOverviewRailVisible(bool visible)
 {
+    mWantsOverviewRail = visible;
+    UpdateOverviewRail();
+}
+
+void LogSessionView::UpdateOverviewRail()
+{
     if (mTableView == nullptr || mOverviewRailWidget == nullptr)
     {
         return;
     }
-    if (visible)
+    // The rail and its margin would stand beside the start page with nothing to show.
+    if (mWantsOverviewRail && (mStartPage == nullptr || mStartPage->isHidden()))
     {
         mTableView->AttachOverviewRail(mOverviewRailWidget);
         return;
@@ -1239,6 +1246,7 @@ void LogSessionView::UpdateStartPage()
         PlaceStartPage();
         mStartPage->raise();
         mStartPage->show();
+        UpdateOverviewRail();
         setFocusProxy(mStartPage->focusProxy());
         if (focused == mTableView)
         {
@@ -1253,6 +1261,7 @@ void LogSessionView::UpdateStartPage()
         mTableView->setFocus(Qt::OtherFocusReason);
     }
     mStartPage->hide();
+    UpdateOverviewRail();
     if (hadFocus && !mTableView->isEnabled())
     {
         mFocusDuringOperation = window()->focusWidget();

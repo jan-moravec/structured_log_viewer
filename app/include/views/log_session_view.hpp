@@ -342,6 +342,9 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
+    /** @brief Shows the overview rail if the preference asks for it and there is a log to draw. */
+    void UpdateOverviewRail();
+
     /**
      * @brief Creates and wires the table, rail, and layout.
      * @param theme Theme service to borrow, or `nullptr`.
@@ -377,6 +380,9 @@ private:
     OverviewRailModel *mOverviewRailModel = nullptr;
     OverviewRailWidget *mOverviewRailWidget = nullptr;
     QVBoxLayout *mLayout = nullptr;
+
+    // What the preference says. The rail is also hidden while the start page is shown.
+    bool mWantsOverviewRail = false;
 
     // Draws the level icons. Null without a theme.
     LevelCellDelegate *mLevelCellDelegate = nullptr;

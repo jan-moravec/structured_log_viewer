@@ -18,6 +18,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "row_rules.hpp"
 #include "session/log_session.hpp"
+#include "session/session_loader.hpp"
 #include "support/time_zones.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
@@ -45,6 +46,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
+#include <QFile>
 #include <QIdentityProxyModel>
 #include <QImage>
 #include <QItemSelectionModel>
@@ -185,6 +187,18 @@ public:
     using LogTableView::updateGeometries;
     using LogTableView::viewportMargins;
 };
+
+/** Opens a log of two rows in the session and waits for them. */
+void OpenSmallLog(LogSession *session)
+{
+    static const QTemporaryDir DIRECTORY;
+    const QString path = DIRECTORY.filePath(QStringLiteral("rail.jsonl"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write("{\"n\":1}\n{\"n\":2}\n") > 0);
+    file.close();
+    session->Loader()->OpenFiles({path});
+    QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive() && session->Model()->rowCount() == 2, 60000);
+}
 
 } // namespace
 
@@ -1658,6 +1672,8 @@ private slots:
 
         TestWindow window;
         window.show();
+        // A tab without a log has no rail.
+        OpenSmallLog(window.activeSession());
 
         auto *action = window.findChild<QAction *>(QStringLiteral("actionToggleOverviewRail"));
         QVERIFY2(action != nullptr, "MainWindow must expose actionToggleOverviewRail");
@@ -1711,6 +1727,8 @@ private slots:
         }
         TestWindow window;
         window.show();
+        // A tab without a log has no rail.
+        OpenSmallLog(window.activeSession());
 
         auto *action = window.findChild<QAction *>(QStringLiteral("actionToggleOverviewRail"));
         QVERIFY(action != nullptr);
@@ -1766,9 +1784,13 @@ private slots:
             return table != nullptr && table->OverviewRail() == nullptr && table->ReservedRightMargin() == 0;
         };
 
+        // A tab without a log has no rail.
+        QVERIFY(railDetached(window.Tabs()->ViewAt(0)));
+        OpenSmallLog(window.activeSession());
         QVERIFY2(railAttached(window.Tabs()->ViewAt(0)), "initial tab inherits default-on rail");
 
         window.Tabs()->AddTab();
+        OpenSmallLog(window.activeSession());
         QCoreApplication::processEvents();
         QVERIFY2(railAttached(window.Tabs()->ViewAt(0)), "first tab keeps the rail after New Tab");
         QVERIFY2(railAttached(window.Tabs()->ViewAt(1)), "new tab must attach the rail while the window toggle is on");
@@ -1779,7 +1801,7 @@ private slots:
         QVERIFY2(railDetached(window.Tabs()->ViewAt(1)), "hiding the rail must detach the active tab");
 
         window.Tabs()->AddTab(/*select=*/false);
-        QCoreApplication::processEvents();
+        OpenSmallLog(window.Tabs()->SessionAt(2));
         QVERIFY2(
             railDetached(window.Tabs()->ViewAt(2)), "a new tab must stay rail-less while the window toggle is off"
         );
@@ -1793,7 +1815,7 @@ private slots:
         );
 
         window.Tabs()->AddTab(/*select=*/false);
-        QCoreApplication::processEvents();
+        OpenSmallLog(window.Tabs()->SessionAt(3));
         QVERIFY2(
             railAttached(window.Tabs()->ViewAt(3)), "a background New Tab must attach the rail while the toggle is on"
         );
