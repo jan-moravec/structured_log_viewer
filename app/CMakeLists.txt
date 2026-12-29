@@ -135,7 +135,9 @@ set(PROJECT_SOURCES
     include/views/log_session_view.hpp
     src/views/log_table_view.cpp
     include/views/log_table_view.hpp
+    src/views/no_rows_notice.cpp
     src/views/overview_rail_widget.cpp
+    include/views/no_rows_notice.hpp
     include/views/overview_rail_widget.hpp
     src/views/record_detail_widget.cpp
     include/views/record_detail_widget.hpp

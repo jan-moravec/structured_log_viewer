@@ -404,6 +404,8 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     connect(view, &LogSessionView::statusMessageRequested, this, [this, session](const QString &message) {
         ShowStatus(session, message);
     });
+    connect(view, &LogSessionView::clearFiltersRequested, mUi->actionClearAllFilters, &QAction::trigger);
+    connect(view, &LogSessionView::advancedFilterRequested, mUi->actionAdvancedFilter, &QAction::trigger);
     connect(view, &LogSessionView::startListeningRequested, this, [session] { session->Loader()->StartListening(); });
     connect(view, &LogSessionView::changeAddressRequested, mOpener, &SessionOpener::ChangeAddress);
     connect(view, &LogSessionView::rowNotVisible, this, [this, session] {

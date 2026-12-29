@@ -110,6 +110,16 @@
     </message>
 </context>
 <context>
+    <name>NoRowsNotice</name>
+    <message numerus="yes">
+        <source>%Ln rows are hidden.</source>
+        <translation>
+            <numerusform>%Ln row is hidden.</numerusform>
+            <numerusform>%Ln rows are hidden.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ParseErrorsDock</name>
     <message numerus="yes">
         <source>(… %Ln earlier errors dropped)</source>
