@@ -59,6 +59,7 @@ void RecordDetails::Bind(LogSession *session, LogSessionView *view)
         table->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &RecordDetails::FollowSelection
     );
     mConnections += connect(table, &QAbstractItemView::doubleClicked, this, &RecordDetails::ShowRow);
+    mConnections += connect(table, &LogTableView::detailsRequested, this, &RecordDetails::ShowRow);
 }
 
 void RecordDetails::ShowRow(const QModelIndex &row)

@@ -26,6 +26,9 @@ class QWheelEvent;
 ///   - Horizontal click-drag -> `timeRangeSelected(fromUs, toUs)` on
 ///     release (epoch microseconds, inclusive).
 ///
+/// With the keyboard, Left, Right, Home and End choose a bar, Enter clicks
+/// it and the context menu acts on it.
+///
 /// Uses a plain `QWidget::paintEvent` (no chart framework) so live-tail
 /// updates cost one `update()` per coalesced batch. Owns no data:
 /// borrows `HistogramModel` and `ThemeControl`; both must outlive it.
@@ -36,9 +39,9 @@ class HistogramWidget : public QWidget
 public:
     HistogramWidget(HistogramModel *model, ThemeControl *theme, QWidget *parent = nullptr);
 
-    /// Text of the details strip: the hovered column with its time
-    /// range and level counts, or a summary of the plot when nothing
-    /// is hovered. Empty without a time axis.
+    /// Text of the details strip: the hovered column, or the one chosen
+    /// with the keyboard, with its time range and level counts. A
+    /// summary of the plot without such a column. Empty without a time axis.
     [[nodiscard]] QString DetailsText() const;
 
     /** @brief Why there are no bars. Empty if there are some. */
@@ -86,6 +89,12 @@ private:
 
     /** @brief Asks to show only the rows in a range of buckets. The end is not part of it. */
     void SelectTimeOf(std::size_t firstBucket, std::size_t endBucket);
+
+    /** @brief The visual column of the bar that was chosen with the keyboard. */
+    [[nodiscard]] std::optional<std::size_t> CurrentColumn() const;
+
+    /** @brief Chooses a bar for Left, Right, Home or End. Returns false for other keys, or without bars. */
+    bool MoveCurrentColumn(int key);
 
     void ZoomIn();
     void ZoomOut();
@@ -135,6 +144,9 @@ private:
     /// Stored as a visual-column index (not raw bucket) so the details
     /// text matches exactly what paint drew.
     int mLastHoverBucket = -1;
+
+    /** @brief The start of the chosen bar. A time, because new rows and another bucket size move the columns. */
+    std::optional<loglib::TimeStamp> mCurrentTime;
 
     static constexpr int DRAG_THRESHOLD_PIXELS = 3;
 };

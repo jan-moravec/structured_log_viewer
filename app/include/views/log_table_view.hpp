@@ -239,6 +239,9 @@ signals:
     /// filter as `userScrolledAwayFromTail`.
     void userScrolledToTail();
 
+    /** @brief The user pressed Enter to see all fields of the current row. */
+    void detailsRequested(const QModelIndex &row);
+
     /// User clicked the floating "jump to newest" pill. Forwarded
     /// to `MainWindow`, which owns the proxy-aware scroll and the
     /// Follow re-engage; the view stays ignorant of both.

@@ -762,6 +762,56 @@ private slots:
         QCOMPARE(clickSpy.count(), 1);
     }
 
+    static void TestTheKeyboardChoosesABarAndActsOnIt()
+    {
+        LogModel model;
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        const HistogramFixture fixture(30, /*stepSeconds=*/1);
+        StreamJsonInto(model, fixture);
+        WaitForBucketsChanged(hm);
+        widget.resize(400, 100);
+        widget.show();
+        widget.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&widget));
+        widget.setFocus();
+        QCOMPARE(widget.accessibleName(), QStringLiteral("Histogram"));
+
+        const QString summary = widget.DetailsText();
+        const QSignalSpy clicks(&widget, &HistogramWidget::bucketClicked);
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.count(), 0);
+
+        QTest::keyClick(&widget, Qt::Key_Home);
+        const QString first = widget.DetailsText();
+        QVERIFY(first != summary);
+        QCOMPARE(widget.accessibleDescription(), first);
+        QTest::keyClick(&widget, Qt::Key_Right);
+        QVERIFY(widget.DetailsText() != first);
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.count(), 1);
+        QCOMPARE(clicks.front().at(0).value<std::size_t>(), std::size_t{1});
+        QTest::keyClick(&widget, Qt::Key_Left);
+        QCOMPARE(widget.DetailsText(), first);
+        QTest::keyClick(&widget, Qt::Key_End);
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.back().at(0).value<std::size_t>(), hm.Index().Buckets().size() - 1);
+
+        const QSignalSpy ranges(&widget, &HistogramWidget::timeRangeSelected);
+        QContextMenuEvent request(QContextMenuEvent::Keyboard, QPoint(), widget.mapToGlobal(QPoint()));
+        QApplication::sendEvent(&widget, &request);
+        auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu != nullptr);
+        QVERIFY(menu->actions().front()->isEnabled());
+        menu->actions().front()->trigger();
+        QCOMPARE(ranges.count(), 1);
+        QCOMPARE(
+            ranges.front().at(0).toLongLong(),
+            hm.Index().BucketStart(hm.Index().Buckets().size() - 1).time_since_epoch().count()
+        );
+        menu->close();
+    }
+
     static void TestTheMenuActsOnTheBarUnderThePointer()
     {
         LogModel model;
@@ -781,7 +831,7 @@ private slots:
         const QPoint bar(widget.width() / 2, widget.height() / 2);
         const QPoint details(bar.x(), widget.height() - 4);
 
-        // There is no bar in the strip below the bars, and the keyboard points at none.
+        // There is no bar in the strip below the bars, and the keyboard has not chosen one.
         for (const auto &[reason, position] :
              {std::pair(QContextMenuEvent::Mouse, details), std::pair(QContextMenuEvent::Keyboard, bar)})
         {

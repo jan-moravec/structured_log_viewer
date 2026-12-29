@@ -301,6 +301,14 @@ void LogTableView::keyPressEvent(QKeyEvent *event)
         CopySelectedRowsToClipboard();
         return;
     }
+    // Not QAbstractItemView::activated, which a double click or a single click can emit as well.
+    const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+    if (enter && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier && currentIndex().isValid())
+    {
+        emit detailsRequested(currentIndex());
+        event->accept();
+        return;
+    }
     // Keyboard navigation may synchronously update the scrollbar; mark
     // the next `valueChanged` as user-initiated so it counts as a real
     // scroll away. Cleared on the way out so a non-scrolling key event

@@ -128,6 +128,21 @@ QList<Group> Build(const QMainWindow *root)
         result.append(std::move(other));
     }
 
+    // Keys that a panel handles itself, so no action has them.
+    const auto tr = [](const char *text) { return QCoreApplication::translate("shortcut_catalog", text); };
+    const auto key = [](Qt::Key code) { return QKeySequence(code).toString(QKeySequence::NativeText); };
+    result.append({
+        .title = tr("Table and Histogram"),
+        .entries = {
+            {.text = tr("Show the Record Details of a Row"), .shortcut = key(Qt::Key_Return)},
+            {.text = tr("Choose a Bar of the Histogram"),
+             .shortcut = QStringLiteral("%1, %2, %3, %4")
+                             .arg(key(Qt::Key_Left), key(Qt::Key_Right), key(Qt::Key_Home), key(Qt::Key_End))},
+            {.text = tr("Go to the Rows of the Chosen Bar"), .shortcut = key(Qt::Key_Return)},
+            {.text = tr("Open the Menu of the Chosen Bar"), .shortcut = key(Qt::Key_Menu)},
+        },
+    });
+
     return result;
 }
 } // namespace shortcut_catalog

@@ -1,6 +1,7 @@
 /** Tests for using a main window with the keyboard. They send real keys to a window that is shown. */
 
 #include "docks/anchors_dock.hpp"
+#include "docks/record_detail_dock.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
@@ -336,6 +337,16 @@ private slots:
         Table()->setFocus();
         Press(Qt::Key_Z, Qt::ControlModifier);
         QVERIFY(!Anchors()->Empty());
+    }
+
+    void TestEnterOpensTheRecordDetails()
+    {
+        auto *const details = mWindow->findChild<RecordDetailDock *>();
+        QVERIFY(!details->isVisible());
+        Table()->selectRow(2);
+        Press(Qt::Key_Return);
+        QTRY_VERIFY(details->isVisible());
+        QCOMPARE(details->CurrentSourceRow(), 2);
     }
 
     void TestUndoOfAnchorsBelongsToItsTab()
