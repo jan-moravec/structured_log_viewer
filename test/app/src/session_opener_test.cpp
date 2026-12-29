@@ -35,7 +35,7 @@ private:
     /** Opens a log and saves the session of it to a file. Returns the path of that file. */
     [[nodiscard]] QString SaveSessionOf(const QString &log, int rows) const
     {
-        mOpener->Open({log}, Mode::Replace);
+        mOpener->Open({log});
         if (!TestSessionTabs::WaitForRows(Session(), rows))
         {
             return {};

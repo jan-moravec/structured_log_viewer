@@ -175,7 +175,7 @@ private slots:
             {QStringLiteral(R"({"value": 1})"), QStringLiteral(R"({"value": 2})"), QStringLiteral(R"({"value": 3})")}
         );
         const QSignalSpy finished(model, &LogModel::streamingFinished);
-        mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({fixture.Path()});
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QCOMPARE(model->rowCount(), 3);
 
@@ -797,7 +797,7 @@ private slots:
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         for (int i = 0; i < 2; ++i)
         {
             QVERIFY2(finishedSpy.wait(60000), "two per-file streamingFinished emits expected");
@@ -2163,7 +2163,7 @@ private slots:
 
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        QCOMPARE(wired->Opener()->Open({moved}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedLogs);
+        QCOMPARE(wired->Opener()->Open({moved}), SessionOpener::Outcome::OpenedLogs);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -2236,7 +2236,7 @@ private slots:
 
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        QCOMPARE(wired->Opener()->Open({bundle}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedLogs);
+        QCOMPARE(wired->Opener()->Open({bundle}), SessionOpener::Outcome::OpenedLogs);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -2277,7 +2277,7 @@ private slots:
         {
             auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
             const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-            wired->Opener()->Open({bundle}, SessionOpener::Mode::Replace);
+            wired->Opener()->Open({bundle});
             QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 60000);
 
             wired->activeSession()->Model()->Table().SetColumnHeader(0, "Autosaved");
@@ -2310,7 +2310,7 @@ private slots:
 
         const TempJsonFile initial({QStringLiteral(R"({"msg":"plain"})")});
         const QSignalSpy initialSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({initial.Path()}, SessionOpener::Mode::Replace);
+        wired->Opener()->Open({initial.Path()});
         QTRY_VERIFY_WITH_TIMEOUT(initialSpy.count() >= 1, 60000);
 
         wired->activeSession()->Model()->Table().SetColumnHeader(0, "Active");

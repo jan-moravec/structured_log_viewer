@@ -91,7 +91,7 @@ void LoadFileIntoActiveTab(MainWindow &window, const QString &path)
     LogModel *model = window.activeSession() != nullptr ? window.activeSession()->Model() : nullptr;
     QVERIFY(model != nullptr);
     const QSignalSpy spy(model, &LogModel::streamingFinished);
-    window.Opener()->Open({path}, SessionOpener::Mode::Replace);
+    window.Opener()->Open({path});
     QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 180'000);
     QCOMPARE(model->rowCount(), ROW_COUNT);
 }

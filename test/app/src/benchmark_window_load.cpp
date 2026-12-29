@@ -166,7 +166,7 @@ private slots:
             Clock::time_point finished;
             QObject::connect(model, &LogModel::streamingFinished, &window, [&finished] { finished = Clock::now(); });
             const LoopWatch watch;
-            window.Opener()->Open({path}, SessionOpener::Mode::Replace);
+            window.Opener()->Open({path});
             const bool quiet = watch.RunUntilQuiet(finished, LOAD_LIMIT);
             QVERIFY2(finished != Clock::time_point{}, "the load did not finish in time");
             QVERIFY2(quiet, "the load finished, but the window did not become quiet in time");

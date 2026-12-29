@@ -870,7 +870,7 @@ private slots:
         LogModel *model = window.activeSession()->Model();
         const LogTableView *table = window.Tabs()->ViewAt(0)->TableView();
         const QSignalSpy finished(model, &LogModel::streamingFinished);
-        window.Opener()->Open({path}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({path});
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QCOMPARE(model->rowCount(), 0);
         QVERIFY(!table->ShowsStartPage());
@@ -938,7 +938,7 @@ private slots:
         TestWindow window;
         window.show();
         const QTabBar *bar = window.Tabs()->tabBar();
-        window.Opener()->Open({temp.filePath(QStringLiteral("missing.jsonl"))}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({temp.filePath(QStringLiteral("missing.jsonl"))});
         QTRY_VERIFY_WITH_TIMEOUT(!window.activeSession()->Loader()->IsOpeningFile(), 60000);
         QCoreApplication::processEvents();
         QVERIFY(window.activeSession()->IsBlank());
@@ -1231,7 +1231,7 @@ private slots:
 
         TestWindow window;
         window.Tabs()->AddTab(/*select=*/false);
-        window.Opener()->Open({gzipPath}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({gzipPath});
         LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
         if (sessionA == nullptr)
@@ -1260,7 +1260,7 @@ private slots:
 
         TestWindow window;
         window.Tabs()->AddTab(/*select=*/false);
-        window.Opener()->Open({gzipPath}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({gzipPath});
         LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
         if (sessionA == nullptr)
@@ -2538,7 +2538,7 @@ private slots:
         QVERIFY(!pathB.isEmpty());
 
         TestWindow window;
-        window.Opener()->Open({pathA}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({pathA});
         LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
         QVERIFY(sessionA->Loader()->IsOpeningFile());
@@ -2572,7 +2572,7 @@ private slots:
         QVERIFY(!path.isEmpty());
 
         TestWindow window;
-        window.Opener()->Open({path}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({path});
         LogSession *session = window.activeSession();
         QVERIFY(session != nullptr);
         QVERIFY(session->Loader()->IsOpeningFile());
@@ -2595,9 +2595,9 @@ private slots:
         QVERIFY(!pathB.isEmpty());
 
         TestWindow window;
-        window.Opener()->Open({pathA}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({pathA});
         window.Tabs()->AddTab();
-        window.Opener()->Open({pathB}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({pathB});
 
         LogSession *sessionA = window.Tabs()->SessionAt(0);
         LogSession *sessionB = window.Tabs()->SessionAt(1);
@@ -2631,9 +2631,9 @@ private slots:
         QVERIFY(!pathB.isEmpty());
 
         TestWindow window;
-        window.Opener()->Open({pathA}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({pathA});
         window.Tabs()->AddTab();
-        window.Opener()->Open({pathB}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({pathB});
 
         LogSession *sessionA = window.Tabs()->SessionAt(0);
         LogSession *sessionB = window.Tabs()->SessionAt(1);
@@ -2696,7 +2696,7 @@ private slots:
         LogModel *originModel = sessionA->Model();
         QVERIFY(originModel != nullptr);
         const QSignalSpy originFinished(originModel, &LogModel::streamingFinished);
-        QCOMPARE(window.Opener()->Open({bundlePath}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedLogs);
+        QCOMPARE(window.Opener()->Open({bundlePath}), SessionOpener::Outcome::OpenedLogs);
         window.Tabs()->setCurrentIndex(1);
         QCOMPARE(window.activeSession(), sessionB);
 
@@ -2797,7 +2797,7 @@ private slots:
         QVERIFY(!pathB.isEmpty());
 
         TestWindow window;
-        window.Opener()->Open({gzipPath}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({gzipPath});
         LogSession *sessionA = window.Tabs()->SessionAt(0);
         QVERIFY(sessionA != nullptr);
         window.Tabs()->AddTab();
@@ -3404,7 +3404,7 @@ private slots:
         LogModel *primaryModel = source.activeSession() != nullptr ? source.activeSession()->Model() : nullptr;
         QVERIFY(primaryModel != nullptr);
         const QSignalSpy primarySpy(primaryModel, &LogModel::streamingFinished);
-        QCOMPARE(source.Opener()->Open({primary}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedLogs);
+        QCOMPARE(source.Opener()->Open({primary}), SessionOpener::Outcome::OpenedLogs);
         QTRY_VERIFY_WITH_TIMEOUT(primarySpy.count() >= 1, 60000);
         LogSession *rotated = source.activeSession();
         QVERIFY(rotated != nullptr);
@@ -4049,7 +4049,7 @@ private slots:
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Prompt);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        QCOMPARE(window.Opener()->Open({log}, SessionOpener::Mode::Replace), SessionOpener::Outcome::Cancelled);
+        QCOMPARE(window.Opener()->Open({log}), SessionOpener::Outcome::Cancelled);
         QVERIFY(session->Model()->IsStreamingActive());
         QVERIFY2(
             !window.Action("actionUndoRotationExpansion")->isEnabled(),
@@ -4059,7 +4059,7 @@ private slots:
 
         // Undo saves the session first. When that fails, nothing changes and Undo stays available.
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
-        window.Opener()->Open({log}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({log});
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 60000);
         QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive(), 60000);
         AddContainsFilter(window, QStringLiteral("1"));
@@ -4178,7 +4178,7 @@ private slots:
         LogSession *session = window.activeSession();
         window.activeSession()->SetDisableRotationHistoryOverride(true);
         const QSignalSpy finished(session->Model(), &LogModel::streamingFinished);
-        window.Opener()->Open({path}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({path});
         window.Tabs()->setCurrentIndex(1);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QVERIFY(session->CurrentSource().has_value());
@@ -4200,7 +4200,7 @@ private slots:
         window.Tabs()->AddTab(/*select=*/false);
         const LogSession *session = window.activeSession();
         const QSignalSpy finished(session->Model(), &LogModel::streamingFinished);
-        window.Opener()->Open({path}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({path});
         window.Tabs()->setCurrentIndex(1);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QCOMPARE(window.Tabs()->ViewAt(0)->TableView()->columnWidth(0), expected);

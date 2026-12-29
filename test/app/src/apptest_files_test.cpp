@@ -506,7 +506,7 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         // The mixed dispatcher is required to exercise expansion.
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         while (finishedSpy.count() < 3)
         {
             QVERIFY2(finishedSpy.wait(60000), "three per-file streamingFinished emits expected");
@@ -528,7 +528,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(mWindow->activeSession()->Model()->rowCount(), 1, 60000);
         QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Model()->IsStreamingActive(), 60000);
 
-        (void)mWindow->Opener()->Open({QString{}}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({QString{}});
         QCOMPARE(mWindow->activeSession()->Model()->rowCount(), 1);
     }
 
@@ -568,7 +568,7 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         // The mixed dispatcher is required to exercise expansion.
-        (void)mWindow->Opener()->Open({oldPath, primaryPath, olderPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({oldPath, primaryPath, olderPath});
         while (finishedSpy.count() < 3)
         {
             QVERIFY2(finishedSpy.wait(60000), "three per-file streamingFinished emits expected");
@@ -707,7 +707,7 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         mWindow->statusBar()->clearMessage();
-        (void)mWindow->Opener()->Open({appPrimary, otherPrimary}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({appPrimary, otherPrimary});
         while (finishedSpy.count() < 3)
         {
             QVERIFY2(finishedSpy.wait(60000), "three per-file streamingFinished emits expected");
@@ -755,7 +755,7 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         mWindow->statusBar()->clearMessage();
-        (void)mWindow->Opener()->Open({oldPath, primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({oldPath, primaryPath});
         while (finishedSpy.count() < 2)
         {
             QVERIFY2(finishedSpy.wait(60000), "two per-file streamingFinished emits expected");
@@ -805,7 +805,7 @@ private slots:
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         QVERIFY2(finishedSpy.wait(60000), "single-file open must finish");
         QCoreApplication::processEvents();
 
@@ -851,7 +851,7 @@ private slots:
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         for (int i = 0; i < 2; ++i)
         {
             QVERIFY2(finishedSpy.wait(60000), "two per-file streamingFinished emits expected");
@@ -882,7 +882,7 @@ private slots:
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         QVERIFY2(finishedSpy.wait(60000), "single-file open must finish");
         QCoreApplication::processEvents();
 
@@ -937,7 +937,7 @@ private slots:
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         for (int i = 0; i < 2; ++i)
         {
             QVERIFY2(finishedSpy.wait(60000), "two per-file streamingFinished emits expected");
@@ -1043,7 +1043,7 @@ private slots:
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         QVERIFY2(finishedSpy.wait(60000), "single-file open must finish");
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 1);
@@ -1218,7 +1218,7 @@ private slots:
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        (void)mWindow->Opener()->Open({primaryPath, otherPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath, otherPath});
         for (int i = 0; i < 3; ++i)
         {
             QVERIFY2(finishedSpy.wait(60000), "three per-file streamingFinished emits expected");
@@ -1309,7 +1309,7 @@ private slots:
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         for (int i = 0; i < 2; ++i)
         {
             QVERIFY2(finishedSpy.wait(60000), "two per-file streamingFinished emits expected");
@@ -1365,7 +1365,7 @@ private slots:
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        (void)mWindow->Opener()->Open({primaryPath, oldPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath, oldPath});
         for (int i = 0; i < 2; ++i)
         {
             QVERIFY2(finishedSpy.wait(60000), "both hand-picked files must stream to completion");
@@ -1431,7 +1431,7 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         // Static Replace exercises both expansion and queue reopening.
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         for (int i = 0; i < 2; ++i)
         {
             QVERIFY2(
@@ -1469,7 +1469,7 @@ private slots:
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         QVERIFY2(finishedSpy.wait(60000), "primary must stream to completion");
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 1);
@@ -1485,8 +1485,7 @@ private slots:
         QVERIFY(!mWindow->activeSession()->CurrentSource().has_value());
 
         finishedSpy.clear();
-        const SessionOpener::Outcome outcome =
-            mWindow->Opener()->Open({sessionPath, primaryPath}, SessionOpener::Mode::Replace);
+        const SessionOpener::Outcome outcome = mWindow->Opener()->Open({sessionPath, primaryPath});
         QCOMPARE(outcome, SessionOpener::Outcome::AppliedConfigurationToLogs);
         QVERIFY2(finishedSpy.wait(60000), "post-config log must stream to completion");
         QCoreApplication::processEvents();
@@ -1850,7 +1849,7 @@ private slots:
         // One open, two queued files: first uses `BeginStreaming`,
         // second uses `AppendStreaming` after the first finishes
         // -> two `streamingFinished` emits.
-        mWindow->Opener()->Open({jsonFixture.Path(), logfmtFixture.Path()}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({jsonFixture.Path(), logfmtFixture.Path()});
         while (finishedSpy.count() < 2)
         {
             QVERIFY2(finishedSpy.wait(60000), "both queued files must finish parsing");
@@ -2071,7 +2070,7 @@ private slots:
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        mWindow->Opener()->Open({path}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({path});
         // The decompression flag must be set synchronously (before
         // any events pump). Same precondition as the Append-during-
         // decompression regression; fixture size ensures it holds.
@@ -2150,7 +2149,7 @@ private slots:
         // Step 1: arm the compressed open WITHOUT pumping events so
         // the append races a synchronously-armed decompression worker
         // (deterministic timing).
-        mWindow->Opener()->Open({gzipPath}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({gzipPath});
         QVERIFY2(
             mWindow->activeSession()->Loader()->IsOpeningFile(),
             "test precondition: gzip decompression must be in flight before the append call lands"
@@ -2321,7 +2320,7 @@ private slots:
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        mWindow->Opener()->Open({gzipPath}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({gzipPath});
         QVERIFY2(
             mWindow->activeSession()->Loader()->IsOpeningFile(),
             "precondition: decompression worker must be armed synchronously so the cancel has a target"
@@ -2350,7 +2349,7 @@ private slots:
             QStringLiteral(R"({"idx": 1, "msg": "after-cancel-1"})"),
         };
         const TempJsonFile followUp(followUpLines);
-        mWindow->Opener()->Open({followUp.Path()}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({followUp.Path()});
         QVERIFY2(finishedSpy.wait(60000), "follow-up open after cancel must produce a streamingFinished event");
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), followUpLines.size());
@@ -2369,7 +2368,7 @@ private slots:
 
         const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        mWindow->Opener()->Open({gzipPath}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({gzipPath});
         LogSession *session = mWindow->activeSession();
         QVERIFY(session != nullptr);
 
@@ -2415,7 +2414,7 @@ private slots:
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        mWindow->Opener()->Open({gzipPath}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({gzipPath});
         LogSession *session = mWindow->activeSession();
         QVERIFY(session != nullptr);
 
@@ -2448,7 +2447,7 @@ private slots:
         QVERIFY(mWindow->statusBar()->currentMessage().contains(QStringLiteral("cancelled")));
 
         const TempJsonFile followUp({QStringLiteral(R"({"idx": 0, "msg": "after-mid-cancel"})")});
-        mWindow->Opener()->Open({followUp.Path()}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({followUp.Path()});
         QVERIFY(finishedSpy.wait(60000));
         QCOMPARE(model->rowCount(), 1);
     }
@@ -2470,7 +2469,7 @@ private slots:
         WriteBinaryForTest(bundlePath, QByteArrayLiteral("{\"idx\": 0, \"msg\": \"not a bundle\"}\n"));
 
         const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        mWindow->Opener()->Open({bundlePath}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({bundlePath});
         QVERIFY(test_common::WaitUntil([this, dock] {
             QCoreApplication::processEvents();
             return !mWindow->activeSession()->Loader()->IsOpeningFile() && !FailureText().isEmpty();
