@@ -122,12 +122,12 @@ You can open a finished log file in two ways:
 
 An empty tab takes the files itself. If the tab has a log already, that log stays as it is:
 
-| How you open                              | Where the files go                        |
-| ----------------------------------------- | ----------------------------------------- |
-| **File → Open…**, the start page          | A new tab                                 |
-| A drop on **Open in New Tab**             | A new tab                                 |
-| **File → Add to This Tab…**               | Into the table of the current tab         |
-| A drop on **Add to This Log**             | Into the table of the current tab         |
+| How you open                     | Where the files go                |
+| -------------------------------- | --------------------------------- |
+| **File → Open…**, the start page | A new tab                         |
+| A drop on **Open in New Tab**    | A new tab                         |
+| **File → Add to This Tab…**      | Into the table of the current tab |
+| A drop on **Add to This Log**    | Into the table of the current tab |
 
 While you drag files over the window, it shows the areas to drop on. A drop anywhere else does what **Open…** does. A network stream, a followed file and rows from standard input cannot take more files, so **Add to This Tab…** is disabled there. Configurations and sessions have no **Add to This Log** area, see [Configurations](#configurations).
 
