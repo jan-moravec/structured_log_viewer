@@ -403,7 +403,7 @@ You can persist a customized column layout and filter set via [configurations](#
   - **Right-clicking a column header** offers **Sort Ascending by "\<col>"**, **Sort Descending by "\<col>"**, and **Clear Sort**.
   - The status bar shows a **Clear Sort** indicator while a sort is active.
 - **Column resizing**: drag the column header dividers. The last column stretches automatically to fill remaining space.
-- **Zoom**: **View → Zoom In** (`Ctrl++`) and **View → Zoom Out** (`Ctrl+-`) change the size of the text in the table, in every tab and window. **View → Reset Zoom** goes back to the size from the [Preferences](#preferences).
+- **Zoom**: **View → Zoom In** (`Ctrl++`) and **View → Zoom Out** (`Ctrl+-`) change the size of the text in the table, in every tab and window. **View → Reset Zoom** (`Ctrl+0`) goes back to the size from the [Preferences](#preferences).
 - **Full screen**: **View → Full Screen** (`F11`).
 - **Smooth scrolling** is enabled by default (per-pixel) both vertically and horizontally.
 - **Alternating row colors** improve readability on dense logs. The table respects the application's light/dark palette.
@@ -477,9 +477,9 @@ After opening, a bundle is a normal static compressed file (`Source::Kind::File`
 
 ### Inspecting a Record
 
-For per-row drill-down, Structured Log Viewer ships a **Record Details** pane that shows every parsed field plus the raw source record. Open it any of three ways:
+For per-row drill-down, Structured Log Viewer ships a **Record Details** pane that shows every parsed field plus the raw source record. Open it in any of these ways:
 
-- **Double-click** any row in the table.
+- **Double-click** any row in the table, or press `Enter` on the current row.
 - **View → Record Details** (`Ctrl+I`).
 - Click the dock back open if you had closed it via its title-bar `X`.
 
@@ -527,11 +527,11 @@ Anchors let you mark notable rows with one of eight colours, attach a short free
 
 ### Clearing
 
-- Right-click a row → **Anchor** → **Remove**, or `Ctrl+0` on the selection.
+- Right-click a row → **Anchor** → **Remove**, or `Ctrl+9` on the selection.
 - In the [Anchors panel](#anchors-panel), select one or more entries and press `Delete`.
 - **Anchors → Clear All Anchors**, or **Clear All** in the Anchors panel.
 
-Removing an anchor also removes its note, so every removal can be undone. For 30 seconds the status bar says how many anchors were removed and offers **Undo**. **Anchors → Undo Clear Anchors** works for longer, and when it is used again it brings back the removal before that. It ends when you add an anchor, open another log in the tab, or close the tab.
+Removing an anchor also removes its note, so every removal can be undone. For 30 seconds the status bar says how many anchors were removed and offers **Undo**. **Anchors → Undo Remove Anchors** (also the first entry of the **Edit** menu, `Ctrl+Z`) works for longer, and when it is used again it brings back the removal before that. It ends when you add an anchor, open another log in the tab, or close the tab.
 
 ### Navigating between anchors
 
@@ -639,6 +639,7 @@ Manual zoom pins the rung until you reset it, so appending new rows in a live st
 - **Left-drag across bars** — brushes a time range. On mouse release the app installs (or replaces) a `Type::Time` filter on the timestamp column covering the selected span; the filter appears in the **Filters** menu under its time range and can be edited or removed like any other filter. The axis still covers the whole log, so you can drag another range right away.
 - **Right-click → Show Only This Time Range** — installs the same filter for the bar under the pointer.
 - **`Esc`** during a drag — cancels the brush without installing a filter.
+- **Keyboard** — with the focus in the strip, `Left`, `Right`, `Home` and `End` choose a bar, and the line below the bars describes it. `Enter` scrolls the table to its rows, and the Menu key or `Shift+F10` offers **Show Only This Time Range** for it.
 - **Filter removal** — deleting the time range in the **Filters** menu (or **Filters → Clear All Filters**) removes it and the strip counts all rows again.
 
 ### Streaming behaviour
@@ -656,8 +657,8 @@ Width is DPI-fluent (anchored to the system scrollbar extent) and selectable in 
 ### What the rail shows
 
 - **Level underlay** — every bucket shows the [canonical levels](#automatic-column-detection) of the rows it covers, in the same [colors](#colors-of-the-charts) as the histogram. A wall of red immediately says "errors down there". Errors are always drawn large enough to see, even a single one among many thousands of rows.
-- **Match ticks** — while the [Find bar](#searching) is open, current-search matches are folded into their buckets and drawn as bright ticks. Closing the Find bar clears the ticks; reopening it restores them from the cached result set.
-- **Anchor bands** — buckets with any [anchored](#anchors) row show a coloured band in the anchor's slot colour along the rail's right edge. When a bucket carries anchors from multiple slots the lowest-index slot wins (deterministic, and rare given the rail's coarse bucketing).
+- **Match ticks** — while the [Find bar](#searching) is open, the matches of the search are drawn as bright ticks in a narrow lane at the right edge, so the level bars stay visible beside them. Closing the Find bar clears the ticks; reopening it brings them back.
+- **Anchor bands** — buckets with any [anchored](#anchors) row show a coloured band in the anchor's slot colour across the rail. When a bucket carries anchors from multiple slots the lowest-index slot wins (deterministic, and rare given the rail's coarse bucketing).
 - **Viewport indicator** — a translucent rectangle marks the slice of the stream that is currently visible in the table, so scrolling the table slides the indicator up or down the rail.
 
 The rail is computed off the current proxy chain (post filter, post sort), so it always agrees with what the table would show if you scrolled to that point.
@@ -684,7 +685,11 @@ Open the Find bar with **Edit → Find** (`Ctrl+F`). It appears as one line abov
 
 A term is either a regular expression or has wildcards, so turning one option on turns the other one off.
 
-Search matches any cell in any visible column. Results wrap at the end/beginning of the table. The found row is selected and scrolled into view.
+Search matches any cell in any visible column. Results wrap at the end/beginning of the table.
+
+While you type, or change an option, the first match is selected, starting at the row where the search began. That is the selected row when you open the bar, or the first row in view if none is selected, and then the row of your last **Next**, **Previous** or click in the table. Deleting the text goes back there. In a live tail that follows the newest rows, typing does not move the table.
+
+A found row that is in view stays where it is, and another one lands in the middle. The table scrolls sideways only if the match cannot be seen, and only as far as needed, so the time stays in view where possible. **Next**, **Previous**, `Enter`, `F3` and `Shift+F3` turn **Follow Newest** off, so new rows do not scroll the match away.
 
 While the bar is open, the found text is marked in the cells, and the rows with a match are marked on the [overview rail](#match-overview-rail).
 
@@ -700,6 +705,7 @@ Structured Log Viewer supports two ways to filter rows: a **simple mode** (any n
 
 1. Choose **Filters → Add Filter…** (`Ctrl+L`) to open the **Filter Editor** dialog.
 1. Pick the column in the **Column** list. If you opened the dialog from a column, that column is selected.
+1. Under **Rows that match**, keep **Show Only**, or choose **Hide** to hide these rows and show the others.
 1. Depending on the column type:
    - **Text columns** — pick how to match and enter the text. The choices are *Contains*, which is the default, *Exactly*, *Wildcards* and *Regular Expression*. The dialog shows what is wrong with an invalid regular expression, and **OK** stays disabled until it is fixed.
    - **Timestamp columns** — pick a date and time for **From** and **To**. They start with the first and the last time in the table, and **From** cannot be later than **To**. Tick **No start limit** or **No end limit** to leave one side open.
@@ -708,7 +714,7 @@ Structured Log Viewer supports two ways to filter rows: a **simple mode** (any n
    - **Enumeration columns** — see [Filtering an enumeration column](#filtering-an-enumeration-column).
 1. Click **OK**. The active filter is added as an entry in the **Filters** menu, titled with its value (or range, or comma-separated list of enum values). In a number range, a round bracket marks a bound that does not match itself: `latency > 100` is titled `(100, +inf]`, and `latency >= 100` is titled `[100, +inf]`.
 
-Multiple simple-mode filters combine with **AND** — a row shows only if every filter matches. To introduce **OR** or **NOT**, switch to the [advanced filter query](#advanced-filter-query-syntax).
+Multiple simple-mode filters combine with **AND** — a row shows only if every filter lets it through. To combine conditions with **OR**, or to negate a group of them, switch to the [advanced filter query](#advanced-filter-query-syntax).
 
 ### Advanced filter query syntax
 
@@ -716,7 +722,7 @@ Multiple simple-mode filters combine with **AND** — a row shows only if every 
 
 - Every keystroke re-parses. The status label beneath the field shows either **Valid query.** (or **Valid query. It is saved as: …** when the pretty-printer normalises the input, e.g. lower-cases `in` to `IN` or trims whitespace), or **Parse error at position N: …** with a caret offset into the text.
 - If the log has no column with a name in the query, the label says so and suggests a similar name. You can still click **OK**, because the column may come with later lines. Until then its condition has no effect.
-- **OK** is enabled only when the query parses. On accept the expression replaces the current filter tree wholesale. Top-level leaves the simple editor can represent (a plain per-column rule) reappear as individual entries in the Filters menu, so Edit / Remove still work on them; any `OR` / `NOT` structure that the simple menu can't represent stays under **Advanced Filter…** and roundtrips through save/load.
+- **OK** is enabled only when the query parses. On accept the expression replaces the current filter tree wholesale. Top-level leaves the simple editor can represent (a per-column rule, or `NOT` with a single one) reappear as individual entries in the Filters menu, so Edit / Remove still work on them; any other structure, such as an `OR`, is listed as **Advanced Condition…** and roundtrips through save/load.
 - Leave the field empty to match every row (equivalent to **Filters → Clear All Filters**).
 - The same syntax drives `slp --filter` on the command line (see [Companion CLI](#companion-cli)).
 
@@ -781,7 +787,7 @@ The value list of an enumeration column shows each spelling on its own. If you t
 Right-click a cell in the table, or a field in [Record Details](#inspecting-a-record):
 
 - **Show Only "\<value>"** adds a filter that keeps the rows with this value. It is listed in the **Filters** menu.
-- **Hide "\<value>"** hides the rows with this value and keeps all other filters. It is a `NOT` condition, so you find it in **Filters → Advanced Filter…**.
+- **Hide "\<value>"** hides the rows with this value and keeps all other filters. It is listed in the **Filters** menu as **not \<value>**.
 
 The menu shows long values shortened, but the filter uses the whole value. An empty cell has no such entries, and the time column has **Show Only Newer** and **Show Only Older** instead.
 
@@ -790,7 +796,7 @@ The menu shows long values shortened, but the filter uses the whole value. An em
 Each filter entry in the Filters menu has these sub-actions:
 
 - **Enabled** switches the filter off and on again. A filter that is off hides nothing, but stays in the menu and is saved with the session. The advanced editor does not show it.
-- **Edit…** re-opens the Filter Editor pre-populated with the current values.
+- **Edit…** re-opens the Filter Editor pre-populated with the current values. **Rows that match** says whether the filter shows only these rows or hides them.
 - **Remove** drops just that filter.
 - **Filters → Clear All Filters** removes every filter at once.
 
@@ -798,7 +804,9 @@ You can also right-click a column header for the same actions scoped to that col
 
 Columns with one or more filters that are switched on carry a small funnel icon in their header; hovering shows a tooltip listing the filter values. The level column shows the funnel after its name, because it already has an icon. The status bar also displays a **Clear Filters** button while any filter is active.
 
-Filters are live: the table updates immediately when a filter is added, edited, or removed.
+Filters are live: the table updates immediately when a filter is added, edited, or removed. If the filters hide every row, a notice over the empty table says how many rows are hidden and offers **Clear All Filters** and **Advanced Filter…**.
+
+Conditions that are not a single filter, such as an `OR` of two columns, are listed as **Advanced Condition…**. **Remove Advanced Conditions** removes them and keeps the filters.
 
 ## Configurations
 
@@ -998,6 +1006,8 @@ Preferences can be changed while a stream runs, and apply to it at once. A small
 | Find                          | `Ctrl+F`                       |
 | Find next match               | `F3`                           |
 | Find previous match           | `Shift+F3`                     |
+| Show Record Details of a row  | `Enter` (in the table)         |
+| Undo removing anchors         | `Ctrl+Z`                       |
 | Go to Line                    | `Ctrl+G`                       |
 | Go to Timestamp               | `Ctrl+Shift+G`                 |
 | Copy selected rows            | `Ctrl+C`                       |
@@ -1010,13 +1020,16 @@ Preferences can be changed while a stream runs, and apply to it at once. A small
 | Toggle Overview Rail          | `Ctrl+Shift+R`                 |
 | Zoom in                       | `Ctrl++` / `Ctrl+=`            |
 | Zoom out                      | `Ctrl+-`                       |
+| Reset zoom                    | `Ctrl+0`                       |
 | Full screen                   | `F11`                          |
 | Anchor selection (color 1..8) | `Ctrl+1` … `Ctrl+8`            |
-| Remove anchor from selection  | `Ctrl+0`                       |
+| Remove anchor from selection  | `Ctrl+9`                       |
 | Remove selected anchors       | `Delete` (Anchors panel)       |
 | Jump to next anchor           | `F8`                           |
 | Jump to previous anchor       | `Shift+F8`                     |
 | Edit anchor note              | `F4`, or `F2` in the panel     |
+| Choose a bar (Histogram)      | `Left` / `Right`, `Home`/`End` |
+| Go to its rows (Histogram)    | `Enter`                        |
 | Pause / Resume stream         | `Ctrl+Shift+P`                 |
 | Toggle Follow Newest          | `Ctrl+Shift+T`                 |
 | Stop stream                   | `Ctrl+Shift+X`                 |

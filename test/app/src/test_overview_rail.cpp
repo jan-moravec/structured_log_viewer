@@ -39,6 +39,8 @@
 #include <loglib/query/time_histogram.hpp>
 #include <loglib/support/theme.hpp>
 
+#include <numeric>
+
 #include <QAbstractItemModel>
 #include <QAction>
 #include <QApplication>
@@ -1128,110 +1130,72 @@ private slots:
         delete widget;
     }
 
-    /// Overlay contract: match ticks repaint the *entire content
-    /// width* of any bucket carrying a match row, overriding the
-    /// base-layer bin painting. Verifies the single-section
-    /// rework -- the old three-column layout dedicated only ~20 %
-    /// of the underlay to matches, which was hard to spot on a
-    /// narrow rail; the overlay approach makes every match bucket
-    /// paint as a solid full-width Highlight band. The test
-    /// pushes a single match into a known bucket and confirms
-    /// the whole content slot at that Y band is dominated by
-    /// the palette Highlight colour.
-    static void TestMatchOverlayCoversFullContentWidth()
+    /// The matches of a search have the right lane to themselves, so the
+    /// error bars stay visible even if every bucket has a match.
+    static void TestMatchesUseOnlyTheRightLane_data()
     {
+        QTest::addColumn<QString>("themeName");
+        QTest::newRow("light") << QStringLiteral("Light");
+        QTest::newRow("dark") << QStringLiteral("Dark");
+    }
+
+    static void TestMatchesUseOnlyTheRightLane()
+    {
+        QFETCH(QString, themeName);
         ThemeControl theme(TestSettings());
-        TestSettings().SetTheme(QStringLiteral("Dark"));
+        TestSettings().SetTheme(themeName);
 
         LogModel model;
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel railModel(chain.filter, &model, &anchors, &owner);
-
-        // Small bucket count so a single match row lights up a
-        // sizeable Y band we can sample confidently.
         railModel.SetBucketCount(20);
 
         constexpr int ROWS = 200;
         const RailFixture fixture(ROWS);
         StreamJsonPathInto(model, fixture.Path());
         WaitForBucketsChanged(railModel);
-        QVERIFY(railModel.BucketCount() > 0);
 
-        // Push a match at row 50 (roughly the middle). Every
-        // bucket has activity by construction, so the base layer
-        // paints level bars first and the overlay must repaint
-        // the matched bucket in Highlight over the top.
-        railModel.SetMatchProxyRows({50});
+        std::vector<int> everyRow(ROWS);
+        std::iota(everyRow.begin(), everyRow.end(), 0);
+        railModel.SetMatchProxyRows(everyRow);
         QVERIFY(railModel.HasMatchTicks());
 
-        auto *widget = new OverviewRailWidget(&railModel, &theme, /*tableView=*/nullptr);
-        widget->resize(60, 200);
-        widget->show();
-
-        QImage image(widget->size(), QImage::Format_ARGB32);
+        OverviewRailWidget widget(&railModel, &theme, /*tableView=*/nullptr);
+        widget.resize(60, 200);
+        widget.show();
+        QImage image(widget.size(), QImage::Format_ARGB32);
         image.fill(Qt::transparent);
-        widget->render(&image);
+        widget.render(&image);
 
-        const QColor highlight = widget->palette().color(QPalette::Highlight);
-
-        // Locate the Y band of the bucket that received the
-        // match by scanning for the row whose content slot is
-        // dominantly Highlight-coloured. `matchProxyRow / rows *
-        // bucketCount` gives the target bucket; use the widget's
-        // helper to resolve it to a Y range.
-        const std::size_t matchBucket = std::min<std::size_t>(
-            railModel.BucketCount() - 1,
-            ((static_cast<std::size_t>(50) * railModel.BucketCount()) / static_cast<std::size_t>(ROWS))
-        );
-        const int yTop = widget->BucketTop(matchBucket);
-        const int yBottom = widget->BucketTop(matchBucket + 1);
-
-        // Sample the *right* portion of the content slot (columns
-        // past where the level bar could ever reach at ~20 % row
-        // density). If the overlay repainted the full content
-        // width, we expect Highlight there; if only the old
-        // match column painted (right 20 % of the underlay), the
-        // sample also passes -- but the left portion of the
-        // content slot must also be Highlight for the overlay
-        // semantic to hold.
-        constexpr int CONTENT_LEFT = 2;
-        const int contentRight = std::max(CONTENT_LEFT + 4, image.width() - 1);
-        int highlightPixelsLeftHalf = 0;
-        int highlightPixelsRightHalf = 0;
-        const int mid = (CONTENT_LEFT + contentRight) / 2;
-        for (int y = yTop; y < yBottom; ++y)
+        const QColor base = widget.palette().color(QPalette::Base);
+        const QRgb match = ThemeControl::WithContrast(
+                               ThemeControl::MatchColorsFor(base).background, base, ThemeControl::SHAPE_CONTRAST
+        )
+                               .rgb();
+        const QRgb error = theme.ChartColorFor(loglib::LogLevel::Error).rgb();
+        const int y = (widget.BucketTop(10) + widget.BucketTop(11)) / 2;
+        int firstMatch = image.width();
+        int lastError = -1;
+        int matchPixels = 0;
+        for (int x = 0; x < image.width(); ++x)
         {
-            for (int x = CONTENT_LEFT; x < contentRight; ++x)
+            if (image.pixel(x, y) == match)
             {
-                const QColor c(image.pixel(x, y));
-                const int delta = std::abs(c.red() - highlight.red()) + std::abs(c.green() - highlight.green()) +
-                                  std::abs(c.blue() - highlight.blue());
-                if (delta < 30)
-                {
-                    if (x < mid)
-                    {
-                        ++highlightPixelsLeftHalf;
-                    }
-                    else
-                    {
-                        ++highlightPixelsRightHalf;
-                    }
-                }
+                firstMatch = std::min(firstMatch, x);
+                ++matchPixels;
+            }
+            if (image.pixel(x, y) == error)
+            {
+                lastError = x;
             }
         }
-        QVERIFY2(
-            highlightPixelsLeftHalf > 0 && highlightPixelsRightHalf > 0,
-            qPrintable(QStringLiteral(
-                           "match overlay must span the full content width -- found %1 Highlight px on the "
-                           "left half and %2 on the right half of the matched bucket's Y band"
-            )
-                           .arg(highlightPixelsLeftHalf)
-                           .arg(highlightPixelsRightHalf))
-        );
-
-        delete widget;
+        QVERIFY(matchPixels >= 3);
+        QVERIFY(matchPixels < image.width() / 2);
+        QVERIFY(firstMatch > image.width() / 2);
+        QVERIFY(lastError >= 0);
+        QVERIFY(lastError < firstMatch - 1);
     }
 
     /// Same as `TestRailPaintsVisibleLevelBars` but with the real

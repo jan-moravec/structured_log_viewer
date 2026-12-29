@@ -13,6 +13,7 @@
 #include "theme/theme_control.hpp"
 #include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
+#include "views/no_rows_notice.hpp"
 #include "views/overview_rail_widget.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -171,6 +172,18 @@ void LogSessionView::Initialise(ThemeControl *theme)
         connect(filterProxy, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateStartPage);
         connect(filterProxy, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateStartPage);
         connect(filterProxy, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateStartPage);
+
+        // The proxy was connected to the model first, so both counts are up to date here.
+        for (const QAbstractItemModel *const rows : {
+                 static_cast<const QAbstractItemModel *>(filterProxy),
+                 static_cast<const QAbstractItemModel *>(sourceModel),
+             })
+        {
+            connect(rows, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateNoRowsNotice);
+            connect(rows, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateNoRowsNotice);
+            connect(rows, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateNoRowsNotice);
+            connect(rows, &QAbstractItemModel::layoutChanged, this, &LogSessionView::UpdateNoRowsNotice);
+        }
     }
     mTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     // The arrow keys go from cell to cell. Tab has to lead out of the table.
@@ -1186,6 +1199,32 @@ bool LogSessionView::eventFilter(QObject *watched, QEvent *event)
         PlaceStartPage();
     }
     return QWidget::eventFilter(watched, event);
+}
+
+void LogSessionView::UpdateNoRowsNotice()
+{
+    if (mSession == nullptr)
+    {
+        return;
+    }
+    const int rows = mSession->Model()->rowCount();
+    if (rows == 0 || mSession->FilterProxy()->rowCount() > 0)
+    {
+        if (mNoRowsNotice != nullptr)
+        {
+            mNoRowsNotice->hide();
+        }
+        return;
+    }
+    if (mNoRowsNotice == nullptr)
+    {
+        mNoRowsNotice = new NoRowsNotice(mTableView);
+        connect(mNoRowsNotice, &NoRowsNotice::clearFiltersRequested, this, &LogSessionView::clearFiltersRequested);
+        connect(mNoRowsNotice, &NoRowsNotice::advancedFilterRequested, this, &LogSessionView::advancedFilterRequested);
+    }
+    mNoRowsNotice->SetHiddenRows(rows);
+    mNoRowsNotice->raise();
+    mNoRowsNotice->show();
 }
 
 void LogSessionView::UpdateListenStrip()

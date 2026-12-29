@@ -19,6 +19,7 @@
 #include <QFont>
 #include <QHeaderView>
 #include <QItemSelectionModel>
+#include <QLabel>
 #include <QObject>
 #include <QPointer>
 #include <QProgressBar>
@@ -45,6 +46,40 @@ private slots:
     static void initTestCase()
     {
         UseTestProfile();
+    }
+
+    static void TestNoticeSaysThatTheFilterHidesEveryRow()
+    {
+        TestTab tab;
+        QVERIFY(tab.Open("{\"msg\":\"one\"}\n{\"msg\":\"two\"}\n"));
+        const auto notice = [&tab] { return tab.view.findChild<QWidget *>(QStringLiteral("noRowsNotice")); };
+        QVERIFY(notice() == nullptr);
+        const auto hideEveryRow = [&tab] {
+            tab.session.SetFilter(
+                "a", {.condition = {.columnKeys = {"msg"}, .test = loglib::TextCondition{.pattern = "three"}}}
+            );
+        };
+        hideEveryRow();
+        QVERIFY(notice() != nullptr);
+        QVERIFY(!notice()->isHidden());
+        QCOMPARE(
+            notice()->findChild<QLabel *>(QStringLiteral("noRowsNoticeCount"))->text(),
+            QStringLiteral("2 rows are hidden.")
+        );
+        // The window runs the commands.
+        const QSignalSpy clear(&tab.view, &LogSessionView::clearFiltersRequested);
+        const QSignalSpy advanced(&tab.view, &LogSessionView::advancedFilterRequested);
+        notice()->findChild<QPushButton *>(QStringLiteral("noRowsClearFiltersButton"))->click();
+        notice()->findChild<QPushButton *>(QStringLiteral("noRowsAdvancedFilterButton"))->click();
+        QCOMPARE(clear.count(), 1);
+        QCOMPARE(advanced.count(), 1);
+
+        tab.session.ClearFilters();
+        QVERIFY(notice()->isHidden());
+        hideEveryRow();
+        QVERIFY(!notice()->isHidden());
+        tab.session.RemoveFilter("a");
+        QVERIFY(notice()->isHidden());
     }
 
     static void TestViewBindsToInjectedSessionForLifetime()

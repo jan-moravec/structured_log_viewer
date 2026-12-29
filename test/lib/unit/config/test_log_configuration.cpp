@@ -268,16 +268,18 @@ TEST_CASE("A Full save writes the documented keys", "[log_configuration]")
     CHECK_FALSE(raw.contains("autoDetect"));
 }
 
-TEST_CASE("Disabled filters round-trip and are written only when there are some", "[log_configuration]")
+TEST_CASE("Disabled filters round-trip and a filter that hides stays one", "[log_configuration]")
 {
     LogConfiguration configuration = MakeFullConfiguration();
-    CHECK_FALSE(SerializeConfiguration(configuration).contains("disabledFilters"));
+    CHECK(SerializeConfiguration(configuration).contains("disabledFilters"));
     CHECK(ParseConfiguration(SerializeConfiguration(configuration)).view.disabledFilters.empty());
 
     configuration.view.disabledFilters = {
-        {.columnKeys = {"msg", "message"}, .test = TextCondition{.match = TextMatch::Wildcard, .pattern = "a*"}},
-        {.columnKeys = {"latency"}, .test = NumberCondition{.min = 1.5}},
-        {.columnKeys = {"ts"}, .test = TimeCondition{.end = 12}},
+        MakeLeaf(
+            {.columnKeys = {"msg", "message"}, .test = TextCondition{.match = TextMatch::Wildcard, .pattern = "a*"}}
+        ),
+        MakeLeaf({.columnKeys = {"latency"}, .test = NumberCondition{.min = 1.5}}),
+        MakeNot(MakeLeaf({.columnKeys = {"ts"}, .test = TimeCondition{.end = 12}})),
     };
     const LogConfiguration loaded = ParseConfiguration(SerializeConfiguration(configuration));
     CHECK(loaded.view.disabledFilters == configuration.view.disabledFilters);

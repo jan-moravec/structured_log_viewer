@@ -1145,7 +1145,7 @@ private slots:
 
         SetFilter(mWindow->activeSession(), QStringLiteral("number"), flagCol, loglib::NumberCondition{.min = 0.0});
         mWindow->findChild<FilterController *>()->EditFilter(QStringLiteral("number"));
-        QVERIFY(mWindow->activeSession()->SimpleLeaves().empty());
+        QVERIFY(mWindow->activeSession()->Filters().empty());
 
         for (QWidget *widget : QApplication::topLevelWidgets())
         {
@@ -1571,7 +1571,9 @@ private slots:
         SetFilter(mWindow->activeSession(), QStringLiteral("msg-filter"), msgColumn, Values({QStringLiteral("Info")}));
 
         const auto valuesOf = [this](const std::string &filterId) {
-            return std::get<loglib::EnumerationCondition>(mWindow->activeSession()->SimpleLeaves().at(filterId).test)
+            return std::get<loglib::EnumerationCondition>(
+                       mWindow->activeSession()->Filters().at(filterId).condition.test
+            )
                 .values;
         };
         stream.Append({"access", "audit"});
@@ -1648,7 +1650,7 @@ private slots:
         QCOMPARE(ShownLevels(*rows, stream.Column()), (QStringList{QStringLiteral("info"), QStringLiteral("info")}));
 
         const auto &saved = std::get<loglib::EnumerationCondition>(
-            mWindow->activeSession()->SimpleLeaves().at("level-stream-filter").test
+            mWindow->activeSession()->Filters().at("level-stream-filter").condition.test
         );
         QVERIFY(saved.exactValues);
         FilterEditor editor(*model, QStringLiteral("exact-editor"));
@@ -2241,7 +2243,7 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(3));
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(3));
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
@@ -2397,9 +2399,9 @@ private slots:
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
-        const auto &installed = mWindow->activeSession()->SimpleLeaves().begin()->second;
-        QCOMPARE(installed.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeColAfter)].keys);
+        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        const auto &installed = mWindow->activeSession()->Filters().begin()->second;
+        QCOMPARE(installed.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeColAfter)].keys);
     }
 
     // `Column::visible` survives the Save / Reset / Load round-trip
@@ -2532,12 +2534,9 @@ private slots:
         QCoreApplication::processEvents();
 
         const std::string filterKey = filterId.toStdString();
-        QVERIFY2(
-            mWindow->activeSession()->SimpleLeaves().contains(filterKey),
-            "filter must land in mSimpleLeaves after submit"
-        );
+        QVERIFY2(mWindow->activeSession()->Filters().contains(filterKey), "filter must land in mFilters after submit");
         const std::vector<std::string> expectedKeys = model->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().at(filterKey).columnKeys, expectedKeys);
+        QCOMPARE(mWindow->activeSession()->Filters().at(filterKey).condition.columnKeys, expectedKeys);
 
         // Bypass `OnHeaderSectionMoved` and emit `columnsMoved`
         // directly via `LogModel::MoveColumn` -- the streaming
@@ -2551,10 +2550,8 @@ private slots:
 
         // Runtime map and wire-format expression both survive the
         // move unchanged; the leaf still binds by keys.
-        QVERIFY2(
-            mWindow->activeSession()->SimpleLeaves().contains(filterKey), "filter must survive the source-side move"
-        );
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().at(filterKey).columnKeys, expectedKeys);
+        QVERIFY2(mWindow->activeSession()->Filters().contains(filterKey), "filter must survive the source-side move");
+        QCOMPARE(mWindow->activeSession()->Filters().at(filterKey).condition.columnKeys, expectedKeys);
         const auto &loadedExpr = mWindow->activeSession()->View().expression;
         const auto *loadedAnd = std::get_if<loglib::FilterExpression::And>(&loadedExpr.node);
         QVERIFY(loadedAnd != nullptr);
@@ -2755,13 +2752,10 @@ private slots:
         QCoreApplication::processEvents();
 
         const std::string filterKey = filterId.toStdString();
-        QVERIFY2(
-            mWindow->activeSession()->SimpleLeaves().contains(filterKey),
-            "filter must land in mSimpleLeaves after submit"
-        );
+        QVERIFY2(mWindow->activeSession()->Filters().contains(filterKey), "filter must land in mFilters after submit");
         const std::vector<std::string> levelKeysAtSubmit =
             model->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().at(filterKey).columnKeys, levelKeysAtSubmit);
+        QCOMPARE(mWindow->activeSession()->Filters().at(filterKey).condition.columnKeys, levelKeysAtSubmit);
 
         // Reorder `level` via the production header-drag slot; the
         // source column shifts, but the leaf's `columnKeys` stay
@@ -2774,8 +2768,8 @@ private slots:
 
         const int levelColAfter = ColumnByHeader(*model, QStringLiteral("category"));
         QCOMPARE(levelColAfter, dest);
-        QVERIFY2(mWindow->activeSession()->SimpleLeaves().contains(filterKey), "filter must survive the reorder");
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().at(filterKey).columnKeys, levelKeysAtSubmit);
+        QVERIFY2(mWindow->activeSession()->Filters().contains(filterKey), "filter must survive the reorder");
+        QCOMPARE(mWindow->activeSession()->Filters().at(filterKey).condition.columnKeys, levelKeysAtSubmit);
 
         const auto *filtersMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuFilters"));
         QVERIFY2(filtersMenu != nullptr, "MainWindow must expose its Filters menu");
@@ -2813,10 +2807,10 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            mWindow->activeSession()->SimpleLeaves().contains(filterKey),
-            "Edit must not drop the filter; the lambda must look up the live mSimpleLeaves[id]"
+            mWindow->activeSession()->Filters().contains(filterKey),
+            "Edit must not drop the filter; the lambda must look up the live mFilters[id]"
         );
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().at(filterKey).columnKeys, levelKeysAtSubmit);
+        QCOMPARE(mWindow->activeSession()->Filters().at(filterKey).condition.columnKeys, levelKeysAtSubmit);
 
         // The opened `FilterEditor` should be pointing at `dest`,
         // not the stale `src`.
@@ -2842,7 +2836,7 @@ private slots:
     // that matches correctly at runtime because
     // `TextRowPredicate` compares the *formatted* value.
     // But `ApplyAdvancedFilterResult` used to extract every top-level
-    // Leaf into `mSimpleLeaves`, and `ValidateFilterAgainstColumns`
+    // Leaf into `mFilters`, and `ValidateFilterAgainstColumns`
     // rejects a String leaf on an Enumeration column (the simple
     // editor is type-driven and cannot load one). The clause worked
     // for the rest of the session and was then dropped on the next
@@ -2890,8 +2884,8 @@ private slots:
         QCoreApplication::processEvents();
 
         // Only the `msg` leaf reaches the simple surface.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->SimpleLeaves().size()), 1);
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().begin()->second.columnKeys, msgKeys);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 1);
+        QCOMPARE(mWindow->activeSession()->Filters().begin()->second.condition.columnKeys, msgKeys);
 
         const auto findEnumStringLeaf = [&levelKeys](const loglib::FilterExpression &expression) {
             const auto leaves = AllLeavesOf(expression);
@@ -2922,8 +2916,8 @@ private slots:
             "a String leaf on an enum column must survive Save/Load instead of being dropped"
         );
         // The representable sibling still round-trips into simple mode.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->SimpleLeaves().size()), 1);
-        QCOMPARE(mWindow->activeSession()->SimpleLeaves().begin()->second.columnKeys, msgKeys);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 1);
+        QCOMPARE(mWindow->activeSession()->Filters().begin()->second.condition.columnKeys, msgKeys);
     }
 
     // Regression: the query parser records exactly one column key
@@ -2934,7 +2928,7 @@ private slots:
     // built via the FilterEditor bind the *full* alias vector so
     // the rule survives future edits (rename, alias drop). Before
     // the fix, `ApplyAdvancedFilterResult` extracted the parser's
-    // single-key binding verbatim into `mSimpleLeaves`, silently
+    // single-key binding verbatim into `mFilters`, silently
     // narrowing the rule to the typed alias only. Now the
     // extractor promotes each leaf's `columnKeys` to the resolved
     // column's canonical vector, matching what the FilterEditor
@@ -2984,12 +2978,12 @@ private slots:
 
         // One extracted simple leaf; its `columnKeys` now covers
         // the full alias vector, not just the typed alias.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->SimpleLeaves().size()), 1);
-        const auto &extracted = mWindow->activeSession()->SimpleLeaves().begin()->second;
-        QCOMPARE(static_cast<int>(extracted.columnKeys.size()), 3);
-        QCOMPARE(QString::fromStdString(extracted.columnKeys[0]), QStringLiteral("svc"));
-        QCOMPARE(QString::fromStdString(extracted.columnKeys[1]), QStringLiteral("service"));
-        QCOMPARE(QString::fromStdString(extracted.columnKeys[2]), QStringLiteral("svcname"));
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 1);
+        const auto &extracted = mWindow->activeSession()->Filters().begin()->second;
+        QCOMPARE(static_cast<int>(extracted.condition.columnKeys.size()), 3);
+        QCOMPARE(QString::fromStdString(extracted.condition.columnKeys[0]), QStringLiteral("svc"));
+        QCOMPARE(QString::fromStdString(extracted.condition.columnKeys[1]), QStringLiteral("service"));
+        QCOMPARE(QString::fromStdString(extracted.condition.columnKeys[2]), QStringLiteral("svcname"));
 
         // Mirror consistency: the persisted expression carries
         // the same promoted key set, so a follow-up load / mirror
@@ -3238,9 +3232,7 @@ private slots:
         // and the two filter bullets don't collide.
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
-        QVERIFY2(
-            mWindow->activeSession()->SimpleLeaves().empty(), "ClearAllFilters must drain mFilters between branches"
-        );
+        QVERIFY2(mWindow->activeSession()->Filters().empty(), "ClearAllFilters must drain mFilters between branches");
 
         // Numeric branch: `BuildFilterTitle` formats from
         // `LogFilter::Type`, not the column's declared type, so a

@@ -258,6 +258,7 @@ HistogramWidget::HistogramWidget(HistogramModel *model, ThemeControl *theme, QWi
     : QWidget(parent), mModel(model), mTheme(theme)
 {
     setObjectName(QStringLiteral("histogramWidget"));
+    setAccessibleName(tr("Histogram"));
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
     setMinimumHeight(MIN_WIDGET_HEIGHT);
@@ -348,9 +349,18 @@ QString HistogramWidget::DetailsText() const
     // routine drew under the pointer. Falls through to the plot
     // summary if the hover cache went stale (column shrank away
     // between the mouse move and the paint).
-    if (mLastHoverBucket >= 0 && !idx.Empty())
+    std::optional<std::size_t> column;
+    if (mLastHoverBucket >= 0)
     {
-        const auto columnIdx = static_cast<std::size_t>(mLastHoverBucket);
+        column = static_cast<std::size_t>(mLastHoverBucket);
+    }
+    else if (hasFocus())
+    {
+        column = CurrentColumn();
+    }
+    if (column.has_value() && !idx.Empty())
+    {
+        const std::size_t columnIdx = *column;
         const auto [begin, end] = BucketRangeForVisualColumn(columnIdx);
         if (begin < end)
         {
@@ -638,6 +648,24 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
     // on top of any bar that reaches the plot's top edge.
     PaintAnchorTickStrip(painter);
 
+    // The bar that the keys act on.
+    if (const std::optional<std::size_t> current = CurrentColumn(); hasFocus() && current.has_value())
+    {
+        const double columnX = plotRect.left() + (static_cast<double>(*current) * layout.columnWidth);
+        const QRectF bar(columnX, plotRect.top(), std::max<double>(FRAME_PEN_WIDTH, layout.columnWidth), plotHeight);
+        painter.setBrush(Qt::NoBrush);
+        // The frame lies on bars of any color, so a wider line in the color of the surface sets it off from them.
+        for (const auto &[role, width] :
+             {std::pair(QPalette::Base, 2 * FRAME_PEN_WIDTH), std::pair(QPalette::Text, FRAME_PEN_WIDTH)})
+        {
+            QPen focusPen(palette().color(role), width);
+            focusPen.setCosmetic(true);
+            focusPen.setJoinStyle(Qt::MiterJoin);
+            painter.setPen(focusPen);
+            painter.drawRect(bar);
+        }
+    }
+
     // Drag brush overlay. Fill and frame use the same `QRectF` so
     // the outline stays symmetric.
     if (mDragging)
@@ -717,6 +745,65 @@ std::size_t HistogramWidget::FirstNonEmptyBucketInColumn(std::size_t columnIndex
     // the click still resolves; the caller then surfaces a "no
     // visible row" toast.
     return begin;
+}
+
+std::optional<std::size_t> HistogramWidget::CurrentColumn() const
+{
+    if (mModel == nullptr || !mCurrentTime.has_value() || mModel->Index().Empty())
+    {
+        return std::nullopt;
+    }
+    const auto &index = mModel->Index();
+    const std::size_t nBuckets = index.Buckets().size();
+    const VisualLayout layout = ComputeVisualLayout(nBuckets, PlotRect().width());
+    // The bar is gone if another log is open now, or if a stream dropped its oldest rows.
+    const bool isGone = *mCurrentTime < index.BucketStart(0) || *mCurrentTime >= index.BucketEnd(nBuckets - 1);
+    if (layout.columnCount == 0 || isGone)
+    {
+        return std::nullopt;
+    }
+    const auto bucket = static_cast<std::size_t>((*mCurrentTime - index.BucketStart(0)) / index.BucketWidth());
+    return bucket / layout.stride;
+}
+
+bool HistogramWidget::MoveCurrentColumn(int key)
+{
+    if (mModel == nullptr || mModel->Index().Empty())
+    {
+        return false;
+    }
+    const std::size_t nBuckets = mModel->Index().Buckets().size();
+    const VisualLayout layout = ComputeVisualLayout(nBuckets, PlotRect().width());
+    if (layout.columnCount == 0)
+    {
+        return false;
+    }
+    const std::size_t last = layout.columnCount - 1;
+    const std::optional<std::size_t> current = CurrentColumn();
+    std::size_t column = 0;
+    switch (key)
+    {
+    case Qt::Key_Home:
+        column = 0;
+        break;
+    case Qt::Key_End:
+        column = last;
+        break;
+    case Qt::Key_Left:
+        column = current.has_value() ? *current - std::min<std::size_t>(*current, 1) : last;
+        break;
+    case Qt::Key_Right:
+        column = current.has_value() ? std::min(*current + 1, last) : 0;
+        break;
+    default:
+        return false;
+    }
+    mCurrentTime = mModel->Index().BucketStart(BucketRangeForColumn(column, layout, nBuckets).first);
+    // The pointer may rest on another bar.
+    mLastHoverBucket = -1;
+    setAccessibleDescription(DetailsText());
+    update();
+    return true;
 }
 
 void HistogramWidget::UpdateHoverState(const QPoint &pos)
@@ -937,6 +1024,20 @@ void HistogramWidget::keyPressEvent(QKeyEvent *event)
         event->accept();
         return;
     }
+    if (MoveCurrentColumn(event->key()))
+    {
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+    {
+        if (const std::optional<std::size_t> current = CurrentColumn(); current.has_value())
+        {
+            emit bucketClicked(FirstNonEmptyBucketInColumn(*current));
+            event->accept();
+            return;
+        }
+    }
     QWidget::keyPressEvent(event);
 }
 
@@ -947,9 +1048,17 @@ void HistogramWidget::contextMenuEvent(QContextMenuEvent *event)
 
     menu->setToolTipsVisible(true);
 
-    // The keyboard points at no bar, and neither does a click beside or below the bars.
-    const bool atBars = event->reason() != QContextMenuEvent::Keyboard && PlotRect().contains(event->pos());
-    const std::optional<std::size_t> bar = atBars ? VisualColumnAtX(event->pos().x()) : std::nullopt;
+    // The keyboard points at the chosen bar. A click beside or below the bars points at none.
+    const bool byKeyboard = event->reason() == QContextMenuEvent::Keyboard;
+    std::optional<std::size_t> bar;
+    if (byKeyboard)
+    {
+        bar = CurrentColumn();
+    }
+    else if (PlotRect().contains(event->pos()))
+    {
+        bar = VisualColumnAtX(event->pos().x());
+    }
     const auto [begin, end] =
         bar.has_value() ? BucketRangeForVisualColumn(*bar) : std::pair<std::size_t, std::size_t>();
     QAction *const show =
@@ -1001,7 +1110,15 @@ void HistogramWidget::contextMenuEvent(QContextMenuEvent *event)
     sizes->setEnabled(mModel != nullptr);
     reset->setEnabled(mModel != nullptr);
 
-    menu->popup(event->globalPos());
+    QPoint position = event->globalPos();
+    if (byKeyboard && bar.has_value())
+    {
+        const std::size_t nBuckets = mModel->Index().Buckets().size();
+        const VisualLayout layout = ComputeVisualLayout(nBuckets, PlotRect().width());
+        const double middle = PlotRect().left() + ((static_cast<double>(*bar) + 0.5) * layout.columnWidth);
+        position = mapToGlobal(QPoint(static_cast<int>(middle), PlotRect().center().y()));
+    }
+    menu->popup(position);
     event->accept();
 }
 

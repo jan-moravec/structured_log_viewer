@@ -2993,14 +2993,14 @@ private slots:
     // bare `Leaf` (user typed a single `service:auth`-style query in
     // the empty editor) must not be silently dropped by a subsequent
     // mirror. Before the fix, `OpenAdvancedFilter` wrote the bare
-    // Leaf onto the configuration and cleared `mSimpleLeaves`. Any
+    // Leaf onto the configuration and cleared `mFilters`. Any
     // later trigger of `SyncSessionView`
     // (`AddLogFilter`, `ClearFilter`, `AutoSaveSessionSnapshot` on
     // close) rebuilt the expression from the empty simple set, saw
     // the existing bare Leaf, matched neither the And / Or / Not
     // preservation branch, and wrote back match-all -- the user's
     // rule disappeared without warning. The fix extracts the Leaf
-    // into `mSimpleLeaves` on commit so the mirror's "existing And
+    // into `mFilters` on commit so the mirror's "existing And
     // with Leaf children skipped" branch handles it uniformly.
     void TestAdvancedFilterBareLeafSurvivesFollowUpMirror()
     {
@@ -3023,9 +3023,9 @@ private slots:
         QCoreApplication::processEvents();
 
         // After the commit, the leaf must be visible in the simple-mode
-        // surface (Filters menu entry + `mSimpleLeaves`), and the wire
+        // surface (Filters menu entry + `mFilters`), and the wire
         // expression must be `And{[Leaf]}` -- not match-all.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->SimpleLeaves().size()), 1);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 1);
         {
             const auto &current = mWindow->activeSession()->View().expression;
             const auto *asAnd = std::get_if<loglib::FilterExpression::And>(&current.node);

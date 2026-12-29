@@ -83,6 +83,11 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     : QDialog(parent), mModel(model), mFilterID(std::move(filterID))
 {
     setWindowTitle(tr("Filter Editor"));
+    mEffectComboBox = new QComboBox(this);
+    mEffectComboBox->setObjectName(QStringLiteral("filterEffectCombo"));
+    // The position is whether the filter hides its matches.
+    mEffectComboBox->addItem(tr("Show Only"));
+    mEffectComboBox->addItem(tr("Hide"));
     mRowComboBox = new QComboBox(this);
 
     mStringLineEdit = new QLineEdit(this);
@@ -273,6 +278,8 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     }
 
     UpdateSelectedColumn(0);
+    // Most filters show their matches, so the user starts with the column.
+    mRowComboBox->setFocus();
 }
 
 void FilterEditor::Load(const FilterCondition &condition)
@@ -392,6 +399,11 @@ void FilterEditor::SetNumbers(const NumberCondition &numbers)
     show(mNumericMaxEdit, numbers.max);
 }
 
+void FilterEditor::SetHidesMatches(bool hidesMatches)
+{
+    mEffectComboBox->setCurrentIndex(hidesMatches ? 1 : 0);
+}
+
 void FilterEditor::SetInitialColumn(int row)
 {
     const auto &columns = mModel.Layout().Columns();
@@ -507,6 +519,7 @@ void FilterEditor::SetupLayout()
     };
 
     auto *const columnForm = new QFormLayout();
+    addField(columnForm, tr("Rows that match:"), mEffectComboBox);
     addField(columnForm, tr("Column:"), mRowComboBox);
 
     QFormLayout *const textForm = addForm(PAGE_STRING);
@@ -550,7 +563,7 @@ void FilterEditor::SetupLayout()
 
     auto *const valuesLayout = new QVBoxLayout(addPage(PAGE_ENUM));
     valuesLayout->setContentsMargins(0, 0, 0, 0);
-    valuesLayout->addWidget(new QLabel(tr("Values to include:"), this));
+    valuesLayout->addWidget(new QLabel(tr("Values to match:"), this));
     valuesLayout->addWidget(mEnumSearchEdit);
     auto *const selectLayout = new QHBoxLayout();
     selectLayout->addWidget(mEnumSelectAllButton);
@@ -768,7 +781,11 @@ void FilterEditor::OnOkClicked()
     {
         return;
     }
-    emit submitted(mFilterID, FilterCondition{.columnKeys = column.keys, .test = std::move(*test)});
+    emit submitted(
+        mFilterID,
+        FilterCondition{.columnKeys = column.keys, .test = std::move(*test)},
+        mEffectComboBox->currentIndex() == 1
+    );
     accept();
 }
 
@@ -995,7 +1012,7 @@ void FilterEditor::UpdateSelectedColumn(int index)
         mStackedWidget->setCurrentIndex(PAGE_STRING);
         break;
     }
-    mBooleanQuestion->setText(tr("Show rows where %1 is").arg(QString::fromStdString(column.header)));
+    mBooleanQuestion->setText(tr("Match rows where %1 is").arg(QString::fromStdString(column.header)));
     // Marks on the page that was shown before must not be there when the user comes back to it.
     ClearWarningStyles();
     UpdateEnumSelectionCount();

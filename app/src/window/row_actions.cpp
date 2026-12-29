@@ -57,7 +57,7 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
       mWindow(window),
       mColorMenu(new QMenu(tr("Set &Color"), window)),
       mClearAll(new QAction(tr("C&lear All Anchors"), this)),
-      mUndoRemoval(new QAction(tr("&Undo Clear Anchors"), this))
+      mUndoRemoval(new QAction(tr("&Undo Remove Anchors"), this))
 {
     window->installEventFilter(this);
 
@@ -83,7 +83,7 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
     mEditNote->setToolTip(tr("Edit the note of the current anchor."));
     connect(mEditNote, &QAction::triggered, this, &RowActions::EditCurrentNote);
 
-    mRemove = AddAction(tr("&Remove"), QKeySequence(Qt::CTRL | Qt::Key_0));
+    mRemove = AddAction(tr("&Remove"), QKeySequence(Qt::CTRL | Qt::Key_9));
     mRemove->setObjectName(QStringLiteral("actionRemoveAnchor"));
     mRemove->setToolTip(tr("Remove the anchors of the selected rows."));
     connect(mRemove, &QAction::triggered, this, &RowActions::RemoveFromSelection);
@@ -113,6 +113,9 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
     });
     mUndoRemoval->setObjectName(QStringLiteral("actionUndoRemoveAnchors"));
     mUndoRemoval->setToolTip(tr("Bring back the anchors that were removed last, with their notes."));
+    // A text field with the focus takes the key for its own undo.
+    mUndoRemoval->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Z));
+    window->addAction(mUndoRemoval);
     connect(mUndoRemoval, &QAction::triggered, this, &RowActions::UndoRemoval);
     RefreshActions();
 }

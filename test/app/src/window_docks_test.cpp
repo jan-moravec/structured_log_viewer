@@ -187,7 +187,7 @@ private slots:
         QVERIFY(range.has_value());
         const qint64 from = range->min.time_since_epoch().count();
         emit dock->timeRangeSelected(from, from);
-        QCOMPARE(mTab->session.SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
         QTRY_COMPARE(mTab->Table()->model()->rowCount(), 1);
     }
 

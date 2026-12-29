@@ -19,6 +19,7 @@
 #include <QPen>
 #include <QPixmap>
 #include <QPointF>
+#include <QScopedValueRollback>
 #include <QShortcut>
 #include <QSizePolicy>
 #include <QStyle>
@@ -26,6 +27,7 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <utility>
 
 namespace
 {
@@ -337,6 +339,8 @@ FindQuery FindRecordWidget::Query() const
 
 void FindRecordWidget::RestoreQuery(const FindQuery &query)
 {
+    const QScopedValueRollback restoring(mRestoring, true);
+    mEdited = false;
     ClearResult();
     // Set the mode before the text, so that the signal of the text already sees it.
     mCaseAction->setChecked(query.caseSensitive);
@@ -351,6 +355,12 @@ void FindRecordWidget::CancelPendingMatchCountRequest()
 {
     mMatchCountTimer->stop();
     mMatchCountMaxAgeTimer->stop();
+    mEdited = false;
+}
+
+bool FindRecordWidget::TakeEdit() noexcept
+{
+    return std::exchange(mEdited, false);
 }
 
 void FindRecordWidget::keyPressEvent(QKeyEvent *event)
@@ -413,6 +423,7 @@ void FindRecordWidget::FindPrevious()
 
 void FindRecordWidget::RequestMatchCountSoon()
 {
+    mEdited = mEdited || !mRestoring;
     if (mEdit->text().isEmpty())
     {
         // There is nothing to wait for. The signal lets the marks of the last search go away too.

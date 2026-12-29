@@ -3,6 +3,7 @@
 #include "models/find_matcher.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/overview_rail_model.hpp"
+#include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
@@ -14,6 +15,7 @@
 #include <QItemSelectionModel>
 #include <QModelIndex>
 #include <QModelIndexList>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QWidget>
 
@@ -42,11 +44,21 @@ FindController::FindController(FindBar *bar, QWidget *window)
     });
 
     connect(bar->Widget(), &FindRecordWidget::FindRecords, this, &FindController::SelectMatch);
-    connect(bar->Widget(), &FindRecordWidget::MatchCountRequested, this, &FindController::ShowMatchCount);
+    connect(bar->Widget(), &FindRecordWidget::MatchCountRequested, this, [this](const FindQuery &query) {
+        ShowMatchCount(query);
+        if (mBar->Widget()->TakeEdit())
+        {
+            JumpWhileTyping(query);
+        }
+    });
     connect(bar, &FindBar::closeRequested, this, &FindController::Close);
     connect(bar, &FindBar::revealed, this, [this] {
         const QSignalBlocker blocker(mToggleAction);
         mToggleAction->setChecked(true);
+        if (!mView.isNull())
+        {
+            StartSearchAt(ChosenRow());
+        }
         // The matches or the current row may have changed while the bar was hidden.
         mBar->Widget()->BumpMatchCountDebounce();
         MarkMatches();
@@ -54,6 +66,8 @@ FindController::FindController(FindBar *bar, QWidget *window)
     connect(bar, &FindBar::closed, this, [this] {
         const QSignalBlocker blocker(mToggleAction);
         mToggleAction->setChecked(false);
+        // A change that was not searched yet must not move the selection when the bar opens again.
+        (void)mBar->Widget()->TakeEdit();
         // The marks belong to the count in the bar.
         ClearMarks();
     });
@@ -73,10 +87,21 @@ void FindController::Bind(LogSession *session, LogSessionView *view)
     mBar->Bind(session);
     mSession = session;
     mView = view;
+    mSearchStart = QPersistentModelIndex();
     if (session == nullptr || view == nullptr)
     {
         return;
     }
+    const LogTableView *const table = view->TableView();
+    StartSearchAt(ChosenRow());
+    // Every row that the user selects starts the next search, also one that is current already.
+    mConnections += connect(table->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] {
+        if (!mSelectingWhileTyping)
+        {
+            StartSearchAt(ChosenRow());
+        }
+    });
+    mConnections += connect(table, &QAbstractItemView::pressed, this, &FindController::StartSearchAt);
     mConnections += connect(session, &LogSession::findMatchesOutdated, this, [this] {
         ClearMatches();
         if (mBar->isVisible())
@@ -154,23 +179,120 @@ bool FindController::SelectMatch(const FindQuery &query, bool forward)
     {
         return false;
     }
-    LogTableView *const table = mView->TableView();
-    QItemSelectionModel *const selection = table->selectionModel();
-    const QModelIndex start = table->currentIndex().isValid() ? table->currentIndex() : table->model()->index(0, 0);
+    // Pressing Enter or an arrow searches, so a waiting edit must not move the selection again.
+    (void)mBar->Widget()->TakeEdit();
+    const QModelIndex chosen = ChosenRow();
+    const QModelIndex start = chosen.isValid() ? chosen : FirstRowInView();
     // The selected row is the match that was found last.
-    const int skipped = selection->isRowSelected(start.row()) ? 1 : 0;
-    const QModelIndexList matches =
-        mSession->FilterProxy()->MatchRow(start, FindMatcher(query), /*hits=*/1, forward, skipped);
+    const int skipped = chosen.isValid() ? 1 : 0;
+    const FindMatcher matcher(query);
+    const QModelIndexList matches = mSession->FilterProxy()->MatchRow(start, matcher, /*hits=*/1, forward, skipped);
     if (!matches.isEmpty())
     {
-        const QModelIndex &match = matches.front();
-        table->clearSelection();
-        table->scrollTo(match);
-        selection->select(match, QItemSelectionModel::Select | QItemSelectionModel::Rows);
-        selection->setCurrentIndex(match, QItemSelectionModel::NoUpdate);
+        // The user wants to read the match, so new rows must not scroll it away.
+        emit mView->followTailDisengageRequested();
+        SelectCell(matches.front(), matcher);
+        StartSearchAt(matches.front());
     }
     ShowMatchCount(query);
     return !matches.isEmpty();
+}
+
+void FindController::JumpWhileTyping(const FindQuery &query)
+{
+    if (mSession.isNull() || mView.isNull() || !mBar->isVisible())
+    {
+        return;
+    }
+    // The next rows would scroll back to the newest one at once.
+    if (mSession->IsLiveTailSession() && mSession->FollowsNewest())
+    {
+        return;
+    }
+    const FindMatcher matcher(query);
+    if (!matcher.IsValid() || mSession->FilterProxy()->rowCount() == 0)
+    {
+        return;
+    }
+    const QScopedValueRollback selecting(mSelectingWhileTyping, true);
+    if (matcher.IsEmpty())
+    {
+        // An option can also change without a text. Then nothing has moved, and the user may have selected many rows.
+        const QModelIndex start = SearchStart();
+        const QModelIndex current = mView->TableView()->currentIndex();
+        if (start.isValid() && current.isValid() && current.row() != start.row())
+        {
+            SelectCell(mView->TableView()->FirstShownCell(start.row()), matcher);
+        }
+        return;
+    }
+    // The matches are counted already, so a search that finds nothing does not read all rows again.
+    if (const LogSession::FindMatchCache *const counted = Matches(); counted == nullptr || counted->totalMatches == 0)
+    {
+        return;
+    }
+    if (!SearchStart().isValid())
+    {
+        // Remember it, so that deleting the text finds the way back.
+        StartSearchAt(FirstRowInView());
+    }
+    const QModelIndexList matches = mSession->FilterProxy()->MatchRow(SearchStart(), matcher);
+    if (!matches.isEmpty())
+    {
+        SelectCell(matches.front(), matcher);
+        // The bar also shows the position of the selected match.
+        ShowMatchCount(query);
+    }
+}
+
+void FindController::SelectCell(const QModelIndex &cell, const FindMatcher &matcher)
+{
+    LogTableView *const table = mView->TableView();
+    QItemSelectionModel *const selection = table->selectionModel();
+    // The table would scroll to the current cell by itself, also sideways.
+    const bool scrollsItself = table->hasAutoScroll();
+    table->setAutoScroll(false);
+    table->clearSelection();
+    selection->select(cell, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    selection->setCurrentIndex(cell, QItemSelectionModel::NoUpdate);
+    table->setAutoScroll(scrollsItself);
+    table->ShowMatch(cell, matcher);
+}
+
+void FindController::StartSearchAt(const QModelIndex &row)
+{
+    if (mSession.isNull() || mView.isNull())
+    {
+        return;
+    }
+    // Without a row, the start stays where it was.
+    if (const int sourceRow = mView->SourceRowOf(row); sourceRow >= 0)
+    {
+        mSearchStart = mSession->Model()->index(sourceRow, 0);
+    }
+}
+
+QModelIndex FindController::SearchStart() const
+{
+    if (!mSearchStart.isValid())
+    {
+        return {};
+    }
+    const QModelIndex ordered = mSession->RowOrderProxy()->mapFromSource(mSearchStart);
+    return mSession->FilterProxy()->mapFromSource(ordered);
+}
+
+QModelIndex FindController::ChosenRow() const
+{
+    const LogTableView *const table = mView->TableView();
+    const QModelIndex current = table->currentIndex();
+    return current.isValid() && table->selectionModel()->isRowSelected(current.row()) ? current : QModelIndex();
+}
+
+QModelIndex FindController::FirstRowInView() const
+{
+    const LogTableView *const table = mView->TableView();
+    return table->model()->index(std::max(0, table->rowAt(0)), 0);
 }
 
 void FindController::ShowMatchCount(const FindQuery &query)

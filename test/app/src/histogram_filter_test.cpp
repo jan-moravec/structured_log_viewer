@@ -315,7 +315,7 @@ private slots:
         QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("No rows match the filter."));
         // The axis is still there, so a drag works.
         Drag(10, 14);
-        QTRY_COMPARE(mTab->session.SimpleLeaves().size(), std::size_t{2});
+        QTRY_COMPARE(mTab->session.Filters().size(), std::size_t{2});
         mTab->session.ClearFilters();
         QTRY_VERIFY(mWidget->EmptyText().isEmpty());
     }
@@ -353,7 +353,7 @@ private slots:
         QTRY_COMPARE(ShownRows(), 5);
         QCOMPARE(mModel->Bars()[10].Total(), 0U);
         QCOMPARE(mModel->Bars()[40].Total(), 1U);
-        QCOMPARE(mTab->session.SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
     }
 
     void TestHistogramClickSelectsAShownRow()

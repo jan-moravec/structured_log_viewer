@@ -312,7 +312,7 @@ void AddContainsFilter(MainWindow &window, const QString &token)
     loglib::FilterCondition rule;
     rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = token.toStdString()};
     rule.columnKeys = {"n"};
-    window.activeSession()->SetFilter(QUuid::createUuid().toString().toStdString(), rule);
+    window.activeSession()->SetFilter(QUuid::createUuid().toString().toStdString(), {.condition = rule});
 }
 
 /** Leaves a change in the editor of the highlight rules. It is not saved without a question. */
@@ -323,12 +323,12 @@ void AddHighlightDraft(LogSession &session)
     session.SetHighlightEditorDraft(draft);
 }
 
-[[nodiscard]] QStringList SimpleLeafFilterStrings(const LogSession &session)
+[[nodiscard]] QStringList FilterStrings(const LogSession &session)
 {
     QStringList values;
-    for (const auto &entry : session.SimpleLeaves())
+    for (const auto &entry : session.Filters())
     {
-        if (const auto *text = std::get_if<loglib::TextCondition>(&entry.second.test))
+        if (const auto *text = std::get_if<loglib::TextCondition>(&entry.second.condition.test))
         {
             values.append(QString::fromStdString(text->pattern));
         }
@@ -1697,7 +1697,7 @@ private slots:
         QVERIFY2(sessionB->IsFiltersDirty(), "ClearFiltersDirty on session A must not clear session B's dirty flag.");
     }
 
-    static void TestTwoStaticTabsHaveIndependentSimpleLeaves()
+    static void TestTwoStaticTabsHaveIndependentFilters()
     {
         TestWindow window;
         window.Tabs()->AddTab(/*select=*/false);
@@ -1710,17 +1710,17 @@ private slots:
             return;
         }
 
-        sessionA->SetFilter("leaf-A", loglib::FilterCondition{});
-        sessionB->SetFilter("leaf-B", loglib::FilterCondition{});
+        sessionA->SetFilter("leaf-A", {});
+        sessionB->SetFilter("leaf-B", {});
 
-        QCOMPARE(sessionA->SimpleLeafOrder().size(), std::size_t{1});
-        QCOMPARE(sessionB->SimpleLeafOrder().size(), std::size_t{1});
-        QCOMPARE(sessionA->SimpleLeafOrder().front(), std::string{"leaf-A"});
-        QCOMPARE(sessionB->SimpleLeafOrder().front(), std::string{"leaf-B"});
-        QVERIFY(sessionA->SimpleLeaves().contains(std::string{"leaf-A"}));
-        QVERIFY(!sessionA->SimpleLeaves().contains(std::string{"leaf-B"}));
-        QVERIFY(sessionB->SimpleLeaves().contains(std::string{"leaf-B"}));
-        QVERIFY(!sessionB->SimpleLeaves().contains(std::string{"leaf-A"}));
+        QCOMPARE(sessionA->FilterOrder().size(), std::size_t{1});
+        QCOMPARE(sessionB->FilterOrder().size(), std::size_t{1});
+        QCOMPARE(sessionA->FilterOrder().front(), std::string{"leaf-A"});
+        QCOMPARE(sessionB->FilterOrder().front(), std::string{"leaf-B"});
+        QVERIFY(sessionA->Filters().contains(std::string{"leaf-A"}));
+        QVERIFY(!sessionA->Filters().contains(std::string{"leaf-B"}));
+        QVERIFY(sessionB->Filters().contains(std::string{"leaf-B"}));
+        QVERIFY(!sessionB->Filters().contains(std::string{"leaf-A"}));
     }
 
     static void TestTwoStaticTabsHaveIndependentModels()
@@ -2299,7 +2299,7 @@ private slots:
         const int filteredA = sessionA->FilterProxy()->rowCount();
         QVERIFY(sessionA->CurrentSource().has_value());
         const auto locatorsA = sessionA->CurrentSource()->locators;
-        QVERIFY(!sessionA->SimpleLeaves().empty());
+        QVERIFY(!sessionA->Filters().empty());
         QVERIFY(filteredA < rowsA);
 
         window.Tabs()->AddTab();
@@ -2312,7 +2312,7 @@ private slots:
         const int filteredB = sessionB->FilterProxy()->rowCount();
         QVERIFY(sessionB->CurrentSource().has_value());
         const auto locatorsB = sessionB->CurrentSource()->locators;
-        QVERIFY(!sessionB->SimpleLeaves().empty());
+        QVERIFY(!sessionB->Filters().empty());
         QVERIFY(filteredB < rowsB);
 
         QSignalSpy resetA(sessionA->Model(), &QAbstractItemModel::modelReset);
@@ -2725,7 +2725,7 @@ private slots:
             "Background bundle filters must not appear in the selected tab's Filters menu."
         );
 
-        const QStringList originLeafStrings = SimpleLeafFilterStrings(*sessionA);
+        const QStringList originLeafStrings = FilterStrings(*sessionA);
         const bool originHasBundleFilter =
             originLeafStrings.contains(QStringLiteral("bundle-only-token")) ||
             ExpressionContainsFilterString(sessionA->View().expression, "bundle-only-token");
@@ -3354,7 +3354,7 @@ private slots:
             LogSession *session = window.activeSession();
             QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 4, 60000);
             window.activeSession()->SetFilter(
-                "range", {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}
+                "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
             );
             view = session->View();
             connect(
@@ -3688,10 +3688,10 @@ private slots:
         );
         editor->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
 
-        QCOMPARE(window.Tabs()->SessionAt(0)->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(window.Tabs()->SessionAt(0)->Filters().size(), std::size_t{1});
         QCOMPARE(window.Tabs()->SessionAt(0)->FilterProxy()->rowCount(), 5);
         QVERIFY(window.Tabs()->SessionAt(0)->IsFiltersDirty());
-        QVERIFY(window.Tabs()->SessionAt(1)->SimpleLeaves().empty());
+        QVERIFY(window.Tabs()->SessionAt(1)->Filters().empty());
         QCOMPARE(window.Tabs()->SessionAt(1)->FilterProxy()->rowCount(), 20);
         QVERIFY2(FilterMenuTitles(window).isEmpty(), "the menu lists the filters of the tab that is shown");
 
@@ -3734,7 +3734,7 @@ private slots:
             )
         );
         QCOMPARE(session->FilterProxy()->rowCount(), 3);
-        QVERIFY(window.activeSession()->SimpleLeaves().empty());
+        QVERIFY(window.activeSession()->Filters().empty());
     }
 
     static void TestFilterEditorClosesWithItsTab()
@@ -3784,8 +3784,8 @@ private slots:
         session->Model()->MoveColumn(0, 1);
         editor->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
 
-        QCOMPARE(session->SimpleLeaves().size(), std::size_t{1});
-        QCOMPARE(session->SimpleLeaves().begin()->second.columnKeys, std::vector<std::string>{"first"});
+        QCOMPARE(session->Filters().size(), std::size_t{1});
+        QCOMPARE(session->Filters().begin()->second.condition.columnKeys, std::vector<std::string>{"first"});
         QCOMPARE(session->FilterProxy()->rowCount(), 1);
     }
 
@@ -3810,7 +3810,7 @@ private slots:
         loglib::FilterCondition rule;
         rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "yes"};
         rule.columnKeys = {"late"};
-        window.activeSession()->SetFilter("late", rule);
+        window.activeSession()->SetFilter("late", {.condition = rule});
         if (background)
         {
             window.Tabs()->AddTab();
@@ -3845,7 +3845,7 @@ private slots:
         loglib::FilterCondition rule;
         rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "apple"};
         rule.columnKeys = {"first"};
-        window.activeSession()->SetFilter("id", rule);
+        window.activeSession()->SetFilter("id", {.condition = rule});
         QCOMPARE(session->FilterProxy()->rowCount(), 2);
         loglib::HighlightRule highlight = MakeDraftHighlightRule();
         highlight.condition = rule;
@@ -4093,7 +4093,7 @@ private slots:
         );
         QVERIFY(session->Model()->IsStreamingActive());
         QCOMPARE(session->Model()->rowCount(), 5);
-        QCOMPARE(session->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(session->Filters().size(), std::size_t{1});
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
         QCOMPARE(
@@ -4218,8 +4218,7 @@ private slots:
         TestWindow source;
         LoadFileIntoActiveTab(source, log);
         source.activeSession()->SetFilter(
-            "range",
-            loglib::FilterCondition{.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 3.0, .max = 6.0}}
+            "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 3.0, .max = 6.0}}}
         );
         source.Tabs()->ViewAt(0)->TableView()->sortByColumn(0, Qt::DescendingOrder);
         source.activeSession()->SaveToFile(session, loglib::SaveScope::Full);
@@ -4612,8 +4611,7 @@ private slots:
         LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
         LogSession *session = window.activeSession();
         window.activeSession()->SetFilter(
-            "range",
-            loglib::FilterCondition{.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0, .max = 2.0}}
+            "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0, .max = 2.0}}}
         );
         QVERIFY(session->IsFiltersDirty());
 
@@ -4647,9 +4645,11 @@ private slots:
         LoadFileIntoActiveTab(window, log);
         window.activeSession()->SetFilter(
             "text",
-            loglib::FilterCondition{
-                .columnKeys = {"R&D"},
-                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "a & b"},
+            {
+                .condition = {
+                    .columnKeys = {"R&D"},
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "a & b"},
+                },
             }
         );
         window.Tabs()->SessionAt(0)->SetCustomTabLabel(QStringLiteral("R&D logs"));
@@ -4691,7 +4691,7 @@ private slots:
         const auto anchors = std::ranges::find(groups, QStringLiteral("Anchors"), &shortcut_catalog::Group::title);
         QVERIFY(anchors != groups.end());
         // The eight colors are one line.
-        QCOMPARE(anchors->entries.size(), 5);
+        QCOMPARE(anchors->entries.size(), 6);
         QCOMPARE(anchors->entries.front().text, QStringLiteral("Set Color"));
         // The names of the keys depend on the platform.
         const QString first = QKeySequence(QStringLiteral("Ctrl+1")).toString(QKeySequence::NativeText);
@@ -4957,7 +4957,9 @@ private slots:
             QVERIFY(parsed.has_value());
             const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&parsed->node);
             QVERIFY(leaf != nullptr);
-            window.activeSession()->SetFilter(QUuid::createUuid().toString().toStdString(), leaf->condition);
+            window.activeSession()->SetFilter(
+                QUuid::createUuid().toString().toStdString(), {.condition = leaf->condition}
+            );
         };
         add("n > 1");
         add("n < 4");

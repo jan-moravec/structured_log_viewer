@@ -84,7 +84,7 @@ constexpr int TIMEOUT_MS = TestSessionTabs::TIMEOUT_MS;
 /** Gives a session a filter, a sort order and a highlight rule, as the user would. */
 void ChangeView(LogSession *session)
 {
-    session->SetFilter("range", {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 2.0}});
+    session->SetFilter("range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 2.0}}});
     session->SetHighlightRules(
         {{.name = "kept", .condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 3.0}}}}
     );
@@ -512,7 +512,7 @@ private slots:
         mOpener->OpenRecent(uuid);
         QVERIFY(!Session()->Model()->IsStreamingActive());
         QVERIFY(!Session()->ListenError().isEmpty());
-        QCOMPARE(Session()->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(Session()->Filters().size(), std::size_t{1});
         QCOMPARE(Entries().size(), 1);
         QCOMPARE(Session()->AutoSaveUuid(), uuid);
     }
@@ -531,7 +531,7 @@ private slots:
         QVERIFY(other->bind(QHostAddress::LocalHost, config.port, QUdpSocket::DontShareAddress));
         mOpener->OpenRecent(uuid);
         QVERIFY(!Session()->Model()->IsStreamingActive());
-        QCOMPARE(Session()->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(Session()->Filters().size(), std::size_t{1});
         QCOMPARE(Entries().size(), 1);
         const LogSessionView *const view = mTest->tabs->ActiveView();
         const auto *const label = view->findChild<QLabel *>(QStringLiteral("listenLabel"));
@@ -677,7 +677,7 @@ private slots:
         QCOMPARE(shownPort, config.port);
         QCOMPARE(Session(), session);
         QCOMPARE(session->Model()->rowCount(), 0);
-        QCOMPARE(session->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(session->Filters().size(), std::size_t{1});
         QCOMPARE(session->View().highlightRules.size(), std::size_t{1});
         QCOMPARE(session->AutoSaveUuid(), uuid);
         QVERIFY(SendAndWait(session, config, R"({"n":5})"));
@@ -688,7 +688,7 @@ private slots:
         QVERIFY(session->Loader()->Listen(next));
         QCOMPARE(Entries().size(), 2);
         QVERIFY(session->AutoSaveUuid() != uuid);
-        QCOMPARE(session->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(session->Filters().size(), std::size_t{1});
         QVERIFY(SendAndWait(session, next, R"({"n":6})"));
         QCOMPARE(mTest->tabs->count(), 1);
     }
@@ -702,7 +702,7 @@ private slots:
         config.bindAddress = QStringLiteral("not an address");
         QVERIFY(!Session()->Loader()->Listen(config));
         QVERIFY(!Session()->ListenError().isEmpty());
-        QCOMPARE(Session()->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(Session()->Filters().size(), std::size_t{1});
         QVERIFY(Session()->CanStartListening());
         QCOMPARE(Entries().size(), 1);
     }
@@ -745,7 +745,7 @@ private slots:
         mOpener->ChooseFileToFollow();
         QCOMPARE(mTest->tabs->count(), 1);
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 4, TIMEOUT_MS);
-        QCOMPARE(Session()->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(Session()->Filters().size(), std::size_t{1});
         QCOMPARE(Session()->FilterProxy()->rowCount(), 2);
         QCOMPARE(Session()->Model()->headerData(0, Qt::Horizontal).toString(), QStringLiteral("number"));
         CloseTab();
@@ -762,7 +762,7 @@ private slots:
         TestPrompts().ChooseNext({mTest->Path(QStringLiteral("app.log"))});
         mOpener->ChooseFileToFollow();
         QCOMPARE(mTest->tabs->count(), 2);
-        QVERIFY(Session()->SimpleLeaves().empty());
+        QVERIFY(Session()->Filters().empty());
     }
 };
 

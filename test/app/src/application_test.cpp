@@ -193,7 +193,9 @@ private slots:
         second->Opener()->Open({WriteLog(QStringLiteral("c.jsonl"), 5)});
         QVERIFY(WaitForRows(second->activeSession(), 5));
         // The session was saved when it was loaded, and this change is newer.
-        second->activeSession()->SetFilter("range", {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}});
+        second->activeSession()->SetFilter(
+            "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
         const QStringList ids = IdsOf(Windows());
         QCOMPARE(ids.size(), 2);
 
@@ -206,7 +208,7 @@ private slots:
         QVERIFY(WaitForRows(windows[0]->Tabs()->SessionAt(0), 3));
         QVERIFY(WaitForRows(windows[0]->Tabs()->SessionAt(1), 4));
         QVERIFY(WaitForRows(windows[1]->activeSession(), 5));
-        QCOMPARE(windows[1]->activeSession()->SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(windows[1]->activeSession()->Filters().size(), std::size_t{1});
         QVERIFY(mPrompts->Messages().isEmpty());
     }
 

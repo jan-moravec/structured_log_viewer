@@ -1,6 +1,7 @@
 /** Tests for using a main window with the keyboard. They send real keys to a window that is shown. */
 
 #include "docks/anchors_dock.hpp"
+#include "docks/record_detail_dock.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
@@ -265,7 +266,7 @@ private slots:
         Press(Qt::Key_F, Qt::ControlModifier);
         QTRY_VERIFY(SearchField()->hasFocus());
         Type(QStringLiteral("error"));
-        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("1 of 2"));
 
         mWindow->Trigger("actionNewTab");
         QVERIFY(Open(LINES, QStringLiteral("b.jsonl")));
@@ -277,7 +278,7 @@ private slots:
 
         mWindow->Trigger("actionPreviousTab");
         QCOMPARE(SearchField()->text(), QStringLiteral("error"));
-        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("1 of 2"));
         mWindow->Trigger("actionNextTab");
         QCOMPARE(SearchField()->text(), QStringLiteral("not there"));
         QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
@@ -310,6 +311,42 @@ private slots:
         QCOMPARE(Anchors()->Count(), 1);
         QVERIFY(!UndoButton()->isVisible());
         QVERIFY(!mWindow->findChild<QAction *>(QStringLiteral("actionUndoRemoveAnchors"))->isEnabled());
+    }
+
+    void TestCtrlZUndoesTypingInTheFindFieldAndAnchorsInTheTable()
+    {
+        AnchorAllRows();
+        mWindow->Trigger("actionClearAllAnchors");
+        QVERIFY(Anchors()->Empty());
+
+        Press(Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(SearchField()->hasFocus());
+        QTest::keyClicks(SearchField(), QStringLiteral("one"));
+        Press(Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(SearchField()->text() != QStringLiteral("one"));
+        QVERIFY(Anchors()->Empty());
+
+        // An empty field keeps the key too.
+        SearchField()->clear();
+        SearchField()->setText(QString());
+        Press(Qt::Key_Z, Qt::ControlModifier);
+        Press(Qt::Key_Z, Qt::ControlModifier);
+        Press(Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(Anchors()->Empty());
+
+        Table()->setFocus();
+        Press(Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(!Anchors()->Empty());
+    }
+
+    void TestEnterOpensTheRecordDetails()
+    {
+        auto *const details = mWindow->findChild<RecordDetailDock *>();
+        QVERIFY(!details->isVisible());
+        Table()->selectRow(2);
+        Press(Qt::Key_Return);
+        QTRY_VERIFY(details->isVisible());
+        QCOMPARE(details->CurrentSourceRow(), 2);
     }
 
     void TestUndoOfAnchorsBelongsToItsTab()

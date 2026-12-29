@@ -7,12 +7,15 @@
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
+#include "views/log_session_view.hpp"
+#include "views/log_table_view.hpp"
 #include "window/find_controller.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 
 #include <QAction>
 #include <QColor>
+#include <QFontMetrics>
 #include <QImage>
 #include <QItemSelectionModel>
 #include <QLabel>
@@ -20,8 +23,10 @@
 #include <QMainWindow>
 #include <QPalette>
 #include <QRegularExpression>
+#include <QScrollBar>
 #include <QTest>
 #include <QToolButton>
+#include <cstdlib>
 
 #include <optional>
 
@@ -113,6 +118,35 @@ private:
         return rows.size() == 1 ? rows.front().row() : -1;
     }
 
+    /** How long it takes until a change of the search would have moved the selection. */
+    static constexpr int SETTLE_MS = 1000;
+
+    void ClickRow(int row) const
+    {
+        const LogTableView *const table = mFirst->Table();
+        mFirst->Table()->selectRow(row);
+        emit mFirst->Table()->pressed(table->model()->index(row, 0));
+    }
+
+    /** Shows the first tab with 100 rows, whose messages are much wider than the table. */
+    void ShowWideTable()
+    {
+        QByteArray lines;
+        for (int i = 0; i < 100; ++i)
+        {
+            lines += "{\"msg\":\"start row-" + QByteArray::number(i) + " " + QByteArray(300, 'x') + " finish\"}\n";
+        }
+        mFirst.emplace();
+        QVERIFY(mFirst->Open(lines));
+        mFind->Bind(&mFirst->session, &mFirst->view);
+        mFirst->view.resize(400, 300);
+        mFirst->view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&mFirst->view));
+        // Wide enough that the end of the text is not cut off.
+        mFirst->Table()->resizeColumnToContents(mFirst->session.FindColumnIndexByKeys({"msg"}));
+        QTRY_VERIFY(mFirst->Table()->horizontalScrollBar()->maximum() > 0);
+    }
+
     // The tabs come before the window, because the find bar must be gone before they are.
     std::optional<TestTab> mFirst;
     std::optional<TestTab> mSecond;
@@ -166,14 +200,158 @@ private slots:
         QCOMPARE(SelectedRow(), 3);
     }
 
+    /** Deleting the text goes back to the row where the search began. */
+    void TestTypingSelectsTheFirstMatchFromWhereTheSearchBegan()
+    {
+        auto *const edit = Part<QLineEdit>("findEdit");
+        edit->setFocus();
+        ClickRow(2);
+        QTest::keyClicks(edit, QStringLiteral("rro"));
+        // The rows from the start on come first, so this is not the error in row 1.
+        QTRY_COMPARE(SelectedRow(), 3);
+        Type(QStringLiteral("one"));
+        QTRY_COMPARE(SelectedRow(), 0);
+        QVERIFY(edit->hasFocus());
+        edit->clear();
+        QTRY_COMPARE(SelectedRow(), 2);
+    }
+
+    void TestTypingSearchesFromTheRightRowAfterSortingAndAfterAClick()
+    {
+        ClickRow(2);
+        // By text: five, four, one, three, two. The start stays on "three", which is now in row 3.
+        mFirst->Table()->sortByColumn(mFirst->session.FindColumnIndexByKeys({"msg"}), Qt::AscendingOrder);
+        Type(QStringLiteral("rro"));
+        QTRY_COMPARE(SelectedRow(), 4);
+        ClickRow(0);
+        Type(QStringLiteral("error"));
+        QTRY_COMPARE(SelectedRow(), 1);
+    }
+
+    void TestOnlyAnEditMovesTheSelection()
+    {
+        Type(QStringLiteral("o"));
+        QTRY_COMPARE(SelectedRow(), 0);
+        ClickRow(2);
+
+        loglib::FilterCondition filter;
+        filter.columnKeys = {"msg"};
+        filter.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "e"};
+        mFirst->session.SetFilter("id", {.condition = filter});
+        const QModelIndex before = mFirst->Table()->currentIndex();
+        QTest::qWait(SETTLE_MS);
+        QCOMPARE(mFirst->Table()->currentIndex(), before);
+
+        mFirst->session.ClearFilters();
+        mBar->hide();
+        ClickRow(4);
+        mBar->RevealAndFocus();
+        QTest::qWait(SETTLE_MS);
+        QCOMPARE(SelectedRow(), 4);
+
+        mFind->Bind(&mSecond->session, &mSecond->view);
+        mFind->Bind(&mFirst->session, &mFirst->view);
+        QTest::qWait(SETTLE_MS);
+        QCOMPARE(SelectedRow(), 4);
+        QCOMPARE(mSecond->Table()->currentIndex().row(), -1);
+    }
+
+    void TestJumpKeepsTheViewSidewaysUnlessTheMatchIsHidden()
+    {
+        ShowWideTable();
+        QScrollBar *const across = mFirst->Table()->horizontalScrollBar();
+        QCOMPARE(across->value(), 0);
+
+        // Near the start of the long message, which fits the view.
+        Search(QStringLiteral("start"));
+        QCOMPARE(across->value(), 0);
+
+        Search(QStringLiteral("finish"));
+        QVERIFY(across->value() > 0);
+        const QModelIndex current = mFirst->Table()->currentIndex();
+        const QRect cell = mFirst->Table()->visualRect(current);
+        // The match ends the text, and the table stops just after it.
+        const int textEnd =
+            cell.left() + QFontMetrics(mFirst->Table()->font()).horizontalAdvance(current.data().toString());
+        const int width = mFirst->Table()->viewport()->width();
+        QVERIFY2(textEnd > width / 2 && textEnd <= width, qPrintable(QString::number(textEnd)));
+    }
+
+    void TestARowOutOfSightLandsInTheMiddle()
+    {
+        ShowWideTable();
+        Search(QStringLiteral("row-60"));
+        const LogTableView *const table = mFirst->Table();
+        const int middle = table->visualRect(table->currentIndex()).center().y();
+        QVERIFY(std::abs(middle - (table->viewport()->height() / 2)) <= table->rowHeight(0));
+
+        // A row that is visible does not move.
+        const int value = table->verticalScrollBar()->value();
+        Search(QStringLiteral("row-61"));
+        QCOMPARE(table->verticalScrollBar()->value(), value);
+    }
+
+    /** Without a selected row the search begins where the user reads, not at the first row of the log. */
+    void TestWithoutASelectedRowTheSearchBeginsInTheView()
+    {
+        ShowWideTable();
+        const LogTableView *const table = mFirst->Table();
+        table->verticalScrollBar()->setValue(table->verticalScrollBar()->maximum() / 2);
+        const int first = table->rowAt(0);
+        QVERIFY(first > 10);
+        QCOMPARE(SelectedRow(), -1);
+        Type(QStringLiteral("start"));
+        QTRY_COMPARE(SelectedRow(), first);
+
+        table->selectionModel()->clear();
+        Search(QStringLiteral("start"));
+        QVERIFY(SelectedRow() > 10);
+    }
+
+    void TestAnOptionWithoutATextKeepsTheSelection()
+    {
+        ClickRow(1);
+        QItemSelectionModel *const selection = mFirst->Table()->selectionModel();
+        selection->select(
+            mFirst->Table()->model()->index(3, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows
+        );
+        QCOMPARE(selection->selectedRows().size(), 2);
+        Part<QAction>("caseToggle")->trigger();
+        QCOMPARE(selection->selectedRows().size(), 2);
+    }
+
+    void TestALiveTailThatFollowsIsNotMovedByTyping()
+    {
+        TestTab tail;
+        QVERIFY(tail.Follow(LINES));
+        QTRY_COMPARE(tail.Model()->rowCount(), 5);
+        mFind->Bind(&tail.session, &tail.view);
+        connect(&tail.view, &LogSessionView::followTailDisengageRequested, &tail.session, [&tail] {
+            tail.session.SetFollowsNewest(false);
+        });
+        QVERIFY(tail.session.IsLiveTailSession() && tail.session.FollowsNewest());
+
+        Type(QStringLiteral("error"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QVERIFY(!tail.Table()->currentIndex().isValid());
+
+        QTest::keyClick(Part<QLineEdit>("findEdit"), Qt::Key_F3);
+        QTest::keyClick(Part<QLineEdit>("findEdit"), Qt::Key_Return);
+        QVERIFY(!tail.session.FollowsNewest());
+        QCOMPARE(tail.Table()->currentIndex().row(), 1);
+        mFind->Bind(&mFirst->session, &mFirst->view);
+    }
+
     void TestTheArrowButtonsGoThroughTheMatches()
     {
         Type(QStringLiteral("error"));
         QTRY_VERIFY(ArrowsAreEnabled());
+        // Typing has selected the first match already.
+        QTRY_COMPARE(SelectedRow(), 1);
         QTest::mouseClick(Part<QToolButton>("findNext"), Qt::LeftButton);
-        QCOMPARE(SelectedRow(), 1);
-        QTest::mouseClick(Part<QToolButton>("findPrevious"), Qt::LeftButton);
         QCOMPARE(SelectedRow(), 3);
+        QTest::mouseClick(Part<QToolButton>("findPrevious"), Qt::LeftButton);
+        QCOMPARE(SelectedRow(), 1);
     }
 
     void TestSearchKeepsToTheSelectedTab()
@@ -206,7 +384,7 @@ private slots:
         loglib::FilterCondition filter;
         filter.columnKeys = {"msg"};
         filter.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "four"};
-        mFirst->session.SetFilter("id", filter);
+        mFirst->session.SetFilter("id", {.condition = filter});
         QTRY_VERIFY(!mFirst->session.FindMatchCacheState().has_value());
         Count(QStringLiteral("error"));
         QCOMPARE(mFirst->session.FindMatchCacheState()->sortedRows, std::vector<int>{0});
@@ -230,7 +408,7 @@ private slots:
         QVERIFY(!ArrowsAreEnabled());
 
         Type(QStringLiteral("error"));
-        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("1 of 2"));
         QVERIFY(ArrowsAreEnabled());
         QVERIFY(ResultColor() != ErrorColor());
 
@@ -248,18 +426,19 @@ private slots:
     void TestFindIgnoresCaseUnlessAsked()
     {
         Type(QStringLiteral("ERROR"));
-        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("1 of 2"));
         Part<QAction>("caseToggle")->trigger();
         QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
         Type(QStringLiteral("error"));
-        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("1 of 2"));
 
         Part<QAction>("caseToggle")->trigger();
         Part<QAction>("regexToggle")->trigger();
         Type(QStringLiteral("^F(OUR|IVE)$"));
-        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("1 of 2"));
         QTest::keyClick(Part<QLineEdit>("findEdit"), Qt::Key_Return);
-        QCOMPARE(SelectedRow(), 3);
+        // Typing selected the first match already, so this is the next one.
+        QCOMPARE(SelectedRow(), 4);
         Part<QAction>("caseToggle")->trigger();
         QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
     }
@@ -312,12 +491,12 @@ private slots:
         QVERIFY(ResultText().isEmpty());
         QVERIFY(!ArrowsAreEnabled());
         Type(QStringLiteral("error"));
-        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("1 of 2"));
         select(*mFirst);
         QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
         QCOMPARE(ResultColor(), ErrorColor());
         select(*mSecond);
-        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("1 of 2"));
         QVERIFY(ArrowsAreEnabled());
     }
 

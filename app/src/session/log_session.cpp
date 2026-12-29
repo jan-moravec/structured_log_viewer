@@ -119,25 +119,67 @@ namespace
     });
 }
 
+/** Whether any condition of an expression passes a test. */
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the depth of the expression.
+template <class Test> [[nodiscard]] bool AnyCondition(const loglib::FilterExpression &expression, const Test &test)
+{
+    return std::visit(
+        // NOLINTBEGIN(misc-no-recursion): bounded by the depth of the expression.
+        [&test]<class N>(const N &node) -> bool {
+            if constexpr (std::is_same_v<N, loglib::FilterExpression::Leaf>)
+            {
+                return test(node.condition);
+            }
+            else if constexpr (std::is_same_v<N, loglib::FilterExpression::Not>)
+            {
+                return node.child != nullptr && AnyCondition(*node.child, test);
+            }
+            else
+            {
+                return std::ranges::any_of(node.children, [&test](const loglib::FilterExpression &child) {
+                    return AnyCondition(child, test);
+                });
+            }
+        },
+        // NOLINTEND(misc-no-recursion)
+        expression.node
+    );
+}
+
+/** Returns the parts that an expression combines with And. An expression of another kind is its only part. */
+[[nodiscard]] std::vector<loglib::FilterExpression> TopLevelParts(loglib::FilterExpression expression)
+{
+    if (auto *root = std::get_if<loglib::FilterExpression::And>(&expression.node); root != nullptr)
+    {
+        return std::move(root->children);
+    }
+    std::vector<loglib::FilterExpression> parts;
+    parts.push_back(std::move(expression));
+    return parts;
+}
+
 /**
- * The parts of an expression that the Filters menu cannot list, which are the top-level parts that are not a single
- * condition. An edit of a listed filter has to keep them.
+ * The parts of an expression that the Filters menu cannot list, which are the top-level parts that are neither a
+ * condition nor a negated one. An edit of a listed filter has to keep them.
  */
 [[nodiscard]] std::vector<loglib::FilterExpression> AdvancedParts(const loglib::FilterExpression &expression)
 {
-    const auto isAdvanced = [](const loglib::FilterExpression &part) {
-        return !std::holds_alternative<loglib::FilterExpression::Leaf>(part.node);
-    };
-    std::vector<loglib::FilterExpression> parts;
-    if (const auto *root = std::get_if<loglib::FilterExpression::And>(&expression.node); root != nullptr)
-    {
-        std::ranges::copy_if(root->children, std::back_inserter(parts), isAdvanced);
-    }
-    else if (isAdvanced(expression))
-    {
-        parts.push_back(expression);
-    }
+    std::vector<loglib::FilterExpression> parts = TopLevelParts(expression);
+    std::erase_if(parts, [](const loglib::FilterExpression &part) {
+        return logapp::ExpressionToFilter(part).has_value();
+    });
     return parts;
+}
+
+/**
+ * Wraps a part that looks like a filter but does not fit its column, so that AdvancedParts keeps it instead of taking
+ * it for a filter of the menu.
+ */
+[[nodiscard]] loglib::FilterExpression AsAdvancedPart(loglib::FilterExpression part)
+{
+    std::vector<loglib::FilterExpression> wrapped;
+    wrapped.push_back(std::move(part));
+    return loglib::MakeAnd(std::move(wrapped));
 }
 
 } // namespace
@@ -322,11 +364,12 @@ void LogSession::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int column
         mSortFilterProxyModel->InvalidateOrdering();
     }
 
-    const bool rebuild = std::ranges::any_of(mSimpleLeaves, [&](const auto &entry) {
-        return isAffected(entry.second) &&
-               (reason != EnumColumnsChangeReason::Grew || !EnumFilterFullyResolved(*mModel, entry.second));
+    // Also the conditions inside an Or or a Not, which are not listed filters.
+    const bool rebuild = AnyCondition(mView.expression, [&](const loglib::FilterCondition &condition) {
+        return isAffected(condition) &&
+               (reason != EnumColumnsChangeReason::Grew || !EnumFilterFullyResolved(*mModel, condition));
     });
-    // An advanced expression has no simple leaves, so ask the installed filter whether it tests the column.
+    // The installed filter can also test the column by something else than selected values.
     if (rebuild || (reason != EnumColumnsChangeReason::Grew && mSortFilterProxyModel->FiltersByColumn(columnIndex)))
     {
         CompileExpression();
@@ -764,43 +807,43 @@ void LogSession::ForgetRows()
     CompileExpression();
 }
 
-void LogSession::AppendSimpleLeaf(loglib::FilterCondition condition, bool enabled)
+void LogSession::AppendFilter(SessionFilter filter, bool enabled)
 {
     std::string id = QUuid::createUuid().toString().toStdString();
     if (!enabled)
     {
         mDisabledFilters.insert(id);
     }
-    mSimpleLeafOrder.push_back(id);
-    mSimpleLeaves.insert_or_assign(std::move(id), std::move(condition));
+    mFilterOrder.push_back(id);
+    mFilters.insert_or_assign(std::move(id), std::move(filter));
 }
 
-void LogSession::EraseSimpleLeaf(const std::string &id)
+void LogSession::EraseFilter(const std::string &id)
 {
-    mSimpleLeaves.erase(id);
-    std::erase(mSimpleLeafOrder, id);
+    mFilters.erase(id);
+    std::erase(mFilterOrder, id);
     mDisabledFilters.erase(id);
 }
 
-void LogSession::SetFilter(const std::string &id, loglib::FilterCondition condition)
+void LogSession::SetFilter(const std::string &id, SessionFilter filter)
 {
-    EraseSimpleLeaf(id);
-    mSimpleLeafOrder.push_back(id);
-    mSimpleLeaves.insert_or_assign(id, std::move(condition));
+    EraseFilter(id);
+    mFilterOrder.push_back(id);
+    mFilters.insert_or_assign(id, std::move(filter));
     InstallExpression(AdvancedParts(mView.expression));
     MarkFiltersDirty();
 }
 
 void LogSession::RemoveFilter(const std::string &id)
 {
-    EraseSimpleLeaf(id);
+    EraseFilter(id);
     InstallExpression(AdvancedParts(mView.expression));
     MarkFiltersDirty();
 }
 
 void LogSession::SetFilterEnabled(const std::string &id, bool enabled)
 {
-    if (!mSimpleLeaves.contains(id) || enabled == IsFilterEnabled(id))
+    if (!mFilters.contains(id) || enabled == IsFilterEnabled(id))
     {
         return;
     }
@@ -816,18 +859,21 @@ void LogSession::SetFilterEnabled(const std::string &id, bool enabled)
     MarkFiltersDirty();
 }
 
-void LogSession::AddFilterPart(loglib::FilterExpression part)
+bool LogSession::HasAdvancedConditions() const
 {
-    std::vector<loglib::FilterExpression> advanced = AdvancedParts(mView.expression);
-    advanced.push_back(std::move(part));
-    InstallExpression(std::move(advanced));
+    return !AdvancedParts(mView.expression).empty();
+}
+
+void LogSession::RemoveAdvancedConditions()
+{
+    InstallExpression({});
     MarkFiltersDirty();
 }
 
 void LogSession::ClearFilters()
 {
-    mSimpleLeaves.clear();
-    mSimpleLeafOrder.clear();
+    mFilters.clear();
+    mFilterOrder.clear();
     mDisabledFilters.clear();
     InstallExpression({});
     MarkFiltersDirty();
@@ -835,8 +881,8 @@ void LogSession::ClearFilters()
 
 void LogSession::ResetFilters()
 {
-    mSimpleLeaves.clear();
-    mSimpleLeafOrder.clear();
+    mFilters.clear();
+    mFilterOrder.clear();
     mDisabledFilters.clear();
     InstallExpression({});
     ClearFiltersDirty();
@@ -845,47 +891,33 @@ void LogSession::ResetFilters()
 void LogSession::SetFilterExpression(loglib::FilterExpression expression)
 {
     // The editor did not show the ones that are switched off, so the user did not remove them.
-    std::erase_if(mSimpleLeaves, [this](const auto &filter) { return IsFilterEnabled(filter.first); });
-    std::erase_if(mSimpleLeafOrder, [this](const std::string &id) { return IsFilterEnabled(id); });
+    std::erase_if(mFilters, [this](const auto &filter) { return IsFilterEnabled(filter.first); });
+    std::erase_if(mFilterOrder, [this](const std::string &id) { return IsFilterEnabled(id); });
 
     const auto &columns = mModel->Layout().Columns();
     std::vector<loglib::FilterExpression> advanced;
-    const auto addPart = [&](loglib::FilterExpression part) {
-        const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&part.node);
-        if (leaf == nullptr)
+    for (loglib::FilterExpression &part : TopLevelParts(std::move(expression)))
+    {
+        std::optional<SessionFilter> filter = logapp::ExpressionToFilter(part);
+        if (!filter.has_value())
         {
             advanced.push_back(std::move(part));
-            return;
+            continue;
         }
         // The query language accepts conditions that the filter editor cannot show, such as a text test on an
-        // enumeration column. AdvancedParts skips a bare leaf, so wrap such a condition to keep it.
-        if (ValidateFilterAgainstColumns(leaf->condition, mModel->Table()).has_value())
+        // enumeration column.
+        if (ValidateFilterAgainstColumns(filter->condition, mModel->Table()).has_value())
         {
-            std::vector<loglib::FilterExpression> wrapped;
-            wrapped.push_back(std::move(part));
-            advanced.push_back(loglib::MakeAnd(std::move(wrapped)));
-            return;
+            advanced.push_back(AsAdvancedPart(std::move(part)));
+            continue;
         }
         // The query names one key of the column. Take all of them, so that the filter still finds the column after one
         // of its keys is removed.
-        loglib::FilterCondition condition = leaf->condition;
-        if (const auto column = loglib::FindColumnByKeys(condition.columnKeys, columns); column.has_value())
+        if (const auto column = loglib::FindColumnByKeys(filter->condition.columnKeys, columns); column.has_value())
         {
-            condition.columnKeys = columns[*column].keys;
+            filter->condition.columnKeys = columns[*column].keys;
         }
-        AppendSimpleLeaf(std::move(condition));
-    };
-
-    if (auto *root = std::get_if<loglib::FilterExpression::And>(&expression.node); root != nullptr)
-    {
-        for (loglib::FilterExpression &child : root->children)
-        {
-            addPart(std::move(child));
-        }
-    }
-    else
-    {
-        addPart(std::move(expression));
+        AppendFilter(std::move(*filter));
     }
     InstallExpression(std::move(advanced));
     MarkFiltersDirty();
@@ -893,38 +925,46 @@ void LogSession::SetFilterExpression(loglib::FilterExpression expression)
 
 std::vector<FilterValidationFailure> LogSession::RestoreFilters()
 {
-    mSimpleLeaves.clear();
-    mSimpleLeafOrder.clear();
+    mFilters.clear();
+    mFilterOrder.clear();
     mDisabledFilters.clear();
 
     std::vector<FilterValidationFailure> dropped;
-    const auto restore = [&](const loglib::FilterCondition &condition, bool enabled) {
-        if (auto failure = ValidateFilterAgainstColumns(condition, mModel->Table()); failure.has_value())
+    std::vector<loglib::FilterExpression> advanced;
+    const auto restore = [&](SessionFilter filter, bool enabled) {
+        if (auto failure = ValidateFilterAgainstColumns(filter.condition, mModel->Table()); failure.has_value())
         {
             dropped.push_back(std::move(*failure));
             return;
         }
-        AppendSimpleLeaf(condition, enabled);
+        AppendFilter(std::move(filter), enabled);
     };
-    const auto restoreLeaf = [&](const loglib::FilterExpression &part) {
-        if (const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&part.node); leaf != nullptr)
+    for (loglib::FilterExpression &part : TopLevelParts(mView.expression))
+    {
+        std::optional<SessionFilter> filter = logapp::ExpressionToFilter(part);
+        if (!filter.has_value())
         {
-            restore(leaf->condition, true);
+            advanced.push_back(std::move(part));
         }
-    };
-    if (const auto *root = std::get_if<loglib::FilterExpression::And>(&mView.expression.node); root != nullptr)
-    {
-        std::ranges::for_each(root->children, restoreLeaf);
+        // Dropping a condition that hides rows would show them again, so it stays for the advanced editor.
+        else if (filter->hidesMatches && ValidateFilterAgainstColumns(filter->condition, mModel->Table()).has_value())
+        {
+            advanced.push_back(AsAdvancedPart(std::move(part)));
+        }
+        else
+        {
+            restore(std::move(*filter), true);
+        }
     }
-    else
+    // InstallExpression writes this list again, so go through a copy.
+    for (const loglib::FilterExpression &part : std::vector(mView.disabledFilters))
     {
-        restoreLeaf(mView.expression);
+        if (std::optional<SessionFilter> filter = logapp::ExpressionToFilter(part); filter.has_value())
+        {
+            restore(std::move(*filter), false);
+        }
     }
-    for (const loglib::FilterCondition &condition : mView.disabledFilters)
-    {
-        restore(condition, false);
-    }
-    InstallExpression(AdvancedParts(mView.expression));
+    InstallExpression(std::move(advanced));
     ClearFiltersDirty();
     return dropped;
 }
@@ -932,18 +972,16 @@ std::vector<FilterValidationFailure> LogSession::RestoreFilters()
 void LogSession::InstallExpression(std::vector<loglib::FilterExpression> advanced)
 {
     loglib::FilterExpression::And root;
-    root.children.reserve(mSimpleLeafOrder.size() + advanced.size());
+    root.children.reserve(mFilterOrder.size() + advanced.size());
     mView.disabledFilters.clear();
-    for (const std::string &id : mSimpleLeafOrder)
+    for (const std::string &id : mFilterOrder)
     {
         if (!IsFilterEnabled(id))
         {
-            mView.disabledFilters.push_back(mSimpleLeaves.at(id));
+            mView.disabledFilters.push_back(logapp::FilterToExpression(mFilters.at(id)));
             continue;
         }
-        loglib::FilterExpression leaf;
-        leaf.node = loglib::FilterExpression::Leaf{mSimpleLeaves.at(id)};
-        root.children.push_back(std::move(leaf));
+        root.children.push_back(logapp::FilterToExpression(mFilters.at(id)));
     }
     std::ranges::move(advanced, std::back_inserter(root.children));
     mView.expression.node = std::move(root);

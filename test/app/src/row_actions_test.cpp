@@ -144,7 +144,7 @@ private slots:
         Action(QStringLiteral("Shift+F8"))->trigger();
         QCOMPARE(mTab->Table()->currentIndex().row(), 0);
 
-        Action(QStringLiteral("Ctrl+0"))->trigger();
+        Action(QStringLiteral("Ctrl+9"))->trigger();
         QVERIFY(!anchors->ColorFor(Key(0)).has_value());
         NamedAction("actionClearAllAnchors")->trigger();
         QVERIFY(anchors->Empty());
@@ -166,7 +166,7 @@ private slots:
         QVERIFY(clear->isEnabled());
 
         Select(1);
-        Action(QStringLiteral("Ctrl+0"))->trigger();
+        Action(QStringLiteral("Ctrl+9"))->trigger();
         QCOMPARE(anchors->Count(), 2);
         QVERIFY(undo->isEnabled());
         clear->trigger();

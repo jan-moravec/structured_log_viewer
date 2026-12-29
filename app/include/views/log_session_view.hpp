@@ -14,6 +14,7 @@
 class LogSession;
 class LevelCellDelegate;
 class LogTableView;
+class NoRowsNotice;
 class OverviewRailModel;
 class OverviewRailWidget;
 class ThemeControl;
@@ -299,6 +300,12 @@ signals:
     /** @brief The user wants to hide the overview rail, which is a preference for all tabs. */
     void hideOverviewRailRequested();
 
+    /** @brief The user wants to remove all filters, from the notice that they hide every row. */
+    void clearFiltersRequested();
+
+    /** @brief The user wants to see the advanced filter, from the same notice. */
+    void advancedFilterRequested();
+
     /** @brief Emitted when a requested source row is not visible. */
     void rowNotVisible();
 
@@ -374,6 +381,12 @@ private:
     QLabel *mProgressLabel = nullptr;
     QProgressBar *mProgressBar = nullptr;
     QPushButton *mProgressCancelButton = nullptr;
+
+    /** @brief Shows the notice while the log has rows and the filter shows none of them. */
+    void UpdateNoRowsNotice();
+
+    /** @brief Null until the filter hides every row for the first time. */
+    NoRowsNotice *mNoRowsNotice = nullptr;
 
     /** @brief Creates the progress strip on first use. */
     void EnsureProgressStrip();

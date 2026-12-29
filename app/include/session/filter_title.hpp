@@ -8,6 +8,8 @@
 
 #include <QString>
 
+struct SessionFilter;
+
 namespace loglib
 {
 struct FilterCondition;
@@ -24,5 +26,8 @@ namespace logapp
  * gives "(unset)", so that a damaged configuration can be recognized in the menu.
  */
 [[nodiscard]] QString FilterTitle(const loglib::FilterCondition &condition, const loglib::TimeZoneContext &timeZone);
+
+/** @brief Returns what a filter of the Filters menu looks for. A filter that hides its matches starts with "not". */
+[[nodiscard]] QString FilterTitle(const SessionFilter &filter, const loglib::TimeZoneContext &timeZone);
 
 } // namespace logapp

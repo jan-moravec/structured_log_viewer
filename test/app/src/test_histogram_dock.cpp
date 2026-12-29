@@ -71,7 +71,7 @@ namespace
 class HistogramFixture
 {
 public:
-    HistogramFixture(int rows, int stepSeconds = 1)
+    explicit HistogramFixture(int rows, int stepSeconds = 1, const QString &date = QStringLiteral("2026-01-01"))
     {
         QVERIFY2(mDir.isValid(), "QTemporaryDir creation must succeed");
         mPath = mDir.filePath("histogram.jsonl");
@@ -91,12 +91,13 @@ public:
             const int second = totalSeconds % 60;
             // Time column ships parseFormats {%FT%T%Ez, %F %T%Ez,
             // %FT%T, %F %T}; no trailing "Z" form, so use %FT%T.
-            const QString line = QStringLiteral(R"({"time": "2026-01-01T%1:%2:%3", "level": "%4", "body": "msg %5"})")
+            const QString line = QStringLiteral(R"({"time": "%6T%1:%2:%3", "level": "%4", "body": "msg %5"})")
                                      .arg(hour, 2, 10, QChar('0'))
                                      .arg(minute, 2, 10, QChar('0'))
                                      .arg(second, 2, 10, QChar('0'))
                                      .arg(LEVELS[i % LEVELS.size()])
-                                     .arg(i);
+                                     .arg(i)
+                                     .arg(date);
             stream << line.toStdString() << '\n';
         }
     }
@@ -762,6 +763,90 @@ private slots:
         QCOMPARE(clickSpy.count(), 1);
     }
 
+    /** Another log in the tab, or a stream that drops rows, removes the bar. The keys must not act on another one. */
+    static void TestAChosenBarThatIsGoneIsNotReplacedByAnother()
+    {
+        LogModel model;
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        const HistogramFixture fixture(30, /*stepSeconds=*/1);
+        StreamJsonInto(model, fixture);
+        WaitForBucketsChanged(hm);
+        widget.resize(400, 100);
+        widget.show();
+        widget.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&widget));
+        widget.setFocus();
+        const QSignalSpy clicks(&widget, &HistogramWidget::bucketClicked);
+        QTest::keyClick(&widget, Qt::Key_Home);
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.count(), 1);
+
+        model.Reset();
+        StreamJsonInto(model, HistogramFixture(20, /*stepSeconds=*/1, QStringLiteral("2026-02-01")));
+        QTRY_COMPARE(hm.Index().TotalRowCount(), std::uint64_t{20});
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.count(), 1);
+        QTest::keyClick(&widget, Qt::Key_Right);
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.count(), 2);
+        QCOMPARE(clicks.back().at(0).value<std::size_t>(), std::size_t{0});
+    }
+
+    static void TestTheKeyboardChoosesABarAndActsOnIt()
+    {
+        LogModel model;
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        const HistogramFixture fixture(30, /*stepSeconds=*/1);
+        StreamJsonInto(model, fixture);
+        WaitForBucketsChanged(hm);
+        widget.resize(400, 100);
+        widget.show();
+        widget.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&widget));
+        widget.setFocus();
+        QCOMPARE(widget.accessibleName(), QStringLiteral("Histogram"));
+
+        const QString summary = widget.DetailsText();
+        const QSignalSpy clicks(&widget, &HistogramWidget::bucketClicked);
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.count(), 0);
+
+        const QImage without = widget.grab().toImage();
+        QTest::keyClick(&widget, Qt::Key_Home);
+        // The chosen bar has a frame.
+        const QRect plot = widget.PlotRect();
+        QVERIFY(widget.grab(plot).toImage() != without.copy(plot));
+        const QString first = widget.DetailsText();
+        QVERIFY(first != summary);
+        QCOMPARE(widget.accessibleDescription(), first);
+        QTest::keyClick(&widget, Qt::Key_Right);
+        QVERIFY(widget.DetailsText() != first);
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.count(), 1);
+        QCOMPARE(clicks.front().at(0).value<std::size_t>(), std::size_t{1});
+        QTest::keyClick(&widget, Qt::Key_Left);
+        QCOMPARE(widget.DetailsText(), first);
+        QTest::keyClick(&widget, Qt::Key_End);
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.back().at(0).value<std::size_t>(), hm.Index().Buckets().size() - 1);
+
+        const QSignalSpy ranges(&widget, &HistogramWidget::timeRangeSelected);
+        QContextMenuEvent request(QContextMenuEvent::Keyboard, QPoint(), widget.mapToGlobal(QPoint()));
+        QApplication::sendEvent(&widget, &request);
+        auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu != nullptr);
+        QVERIFY(menu->actions().front()->isEnabled());
+        menu->actions().front()->trigger();
+        QCOMPARE(ranges.count(), 1);
+        QCOMPARE(
+            ranges.front().at(0).toLongLong(),
+            hm.Index().BucketStart(hm.Index().Buckets().size() - 1).time_since_epoch().count()
+        );
+        menu->close();
+    }
+
     static void TestTheMenuActsOnTheBarUnderThePointer()
     {
         LogModel model;
@@ -781,7 +866,7 @@ private slots:
         const QPoint bar(widget.width() / 2, widget.height() / 2);
         const QPoint details(bar.x(), widget.height() - 4);
 
-        // There is no bar in the strip below the bars, and the keyboard points at none.
+        // There is no bar in the strip below the bars, and the keyboard has not chosen one.
         for (const auto &[reason, position] :
              {std::pair(QContextMenuEvent::Mouse, details), std::pair(QContextMenuEvent::Keyboard, bar)})
         {
@@ -831,24 +916,24 @@ private slots:
 
         emit dock->timeRangeSelected(from, to);
 
-        const auto &filters = window.activeSession()->SimpleLeaves();
+        const auto &filters = window.activeSession()->Filters();
         const auto it = filters.find("histogram-time-range");
         QVERIFY2(it != filters.end(), "sentinel filter ID must be installed");
-        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
+        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.condition.test));
         QCOMPARE(
-            it->second.columnKeys,
+            it->second.condition.columnKeys,
             window.activeSession()->Model()->Layout().Columns()[static_cast<size_t>(hm->TimeColumnIndex())].keys
         );
-        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).begin.has_value());
-        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).end.has_value());
-        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).begin, from);
-        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).end, to);
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.condition.test).begin.has_value());
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.condition.test).end.has_value());
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.condition.test).begin, from);
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.condition.test).end, to);
 
         // A second drag must replace the filter, not stack a second.
         emit dock->timeRangeSelected(from, from);
-        const auto &filters2 = window.activeSession()->SimpleLeaves();
+        const auto &filters2 = window.activeSession()->Filters();
         QCOMPARE(filters2.count("histogram-time-range"), std::size_t{1});
-        QCOMPARE(*std::get<loglib::TimeCondition>(filters2.at("histogram-time-range").test).end, from);
+        QCOMPARE(*std::get<loglib::TimeCondition>(filters2.at("histogram-time-range").condition.test).end, from);
     }
 
     /// End-to-end: `JumpToFirstRowInBucket` moves the table's
