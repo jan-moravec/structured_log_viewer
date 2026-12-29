@@ -516,13 +516,14 @@ void SessionOpener::ChangeAddress()
     const LogSession &session = Session();
     // A stream that never started has no tab of its own. The failure has its choices.
     const auto failed = std::ranges::find(session.OpenFailures(), OpenFailure::Kind::Listener, &OpenFailure::kind);
-    if (failed != session.OpenFailures().end() && failed->listener.has_value())
+    // A copy, because opening clears the failures.
+    if (const std::optional<NetworkStreamConfig> listener =
+            failed != session.OpenFailures().end() ? failed->listener : std::nullopt;
+        listener.has_value())
     {
-        // A copy, because opening clears the failures.
-        const NetworkStreamConfig config = *failed->listener;
         NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
         dialog.setWindowTitle(tr("Change Address"));
-        dialog.ShowConfiguration(config);
+        dialog.ShowConfiguration(*listener);
         if (dialog.exec() == QDialog::Accepted)
         {
             OpenNetworkStream(dialog.Configuration());

@@ -99,9 +99,9 @@ bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fi
 
     const auto filters = static_cast<int>(session->Filters().size()) + (session->HasAdvancedConditions() ? 1 : 0);
     auto rules = static_cast<int>(session->View().highlightRules.size());
-    if (session->HasDirtyHighlightEditorDraft())
+    if (const auto &draft = session->HighlightEditorDraft(); draft.has_value() && draft->isDirty())
     {
-        rules = std::max(rules, static_cast<int>(session->HighlightEditorDraft()->localRules.size()));
+        rules = std::max(rules, static_cast<int>(draft->localRules.size()));
     }
     const auto anchors = static_cast<int>(session->Anchors()->Entries().size());
 

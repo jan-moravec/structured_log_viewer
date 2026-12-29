@@ -186,16 +186,17 @@ const DropAreas::Area *DropAreas::AreaAt(const QPoint &point) const
 
 void DropAreas::Highlight(const Area *target)
 {
-    for (const Area *const area : {&mOpen, &mAdd})
-    {
+    const auto paint = [target](const Area &area) {
         // The wider frame marks the target as well as the color.
-        const bool isTarget = area == target;
-        area->frame->setLineWidth(isTarget ? TARGET_FRAME_WIDTH : FRAME_WIDTH);
-        area->frame->setBackgroundRole(isTarget ? QPalette::Highlight : QPalette::Base);
-        area->frame->setForegroundRole(isTarget ? QPalette::HighlightedText : QPalette::Text);
-        for (QLabel *const label : {area->title, area->note})
+        const bool isTarget = &area == target;
+        area.frame->setLineWidth(isTarget ? TARGET_FRAME_WIDTH : FRAME_WIDTH);
+        area.frame->setBackgroundRole(isTarget ? QPalette::Highlight : QPalette::Base);
+        area.frame->setForegroundRole(isTarget ? QPalette::HighlightedText : QPalette::Text);
+        for (QLabel *const label : {area.title, area.note})
         {
             label->setForegroundRole(isTarget ? QPalette::HighlightedText : QPalette::Text);
         }
-    }
+    };
+    paint(mOpen);
+    paint(mAdd);
 }
