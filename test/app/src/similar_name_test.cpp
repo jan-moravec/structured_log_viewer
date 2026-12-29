@@ -14,7 +14,7 @@ private slots:
     {
         QTest::addColumn<QString>("name");
         QTest::addColumn<QString>("expected");
-        QTest::newRow("missing letter") << QStringLiteral("sevice") << QStringLiteral("service");
+        QTest::newRow("missing letter") << QStringLiteral("evel") << QStringLiteral("level");
         QTest::newRow("extra letter") << QStringLiteral("levell") << QStringLiteral("level");
         QTest::newRow("swapped letters") << QStringLiteral("sevrice") << QStringLiteral("service");
         QTest::newRow("other case") << QStringLiteral("SERVICE") << QStringLiteral("service");

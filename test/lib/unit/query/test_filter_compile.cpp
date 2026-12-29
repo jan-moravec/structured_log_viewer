@@ -668,7 +668,7 @@ TEST_CASE("FindUnknownColumns names each missing column once", "[filter_compile]
         return FindUnknownColumns(*expression, layout);
     };
     CHECK(unknown("service:a AND svc:b").empty());
-    CHECK(unknown("sevice:a OR (NOT level:b AND sevice:c)") == std::vector<std::string>{"sevice", "level"});
+    CHECK(unknown("other:a OR (NOT level:b AND other:c)") == std::vector<std::string>{"other", "level"});
     CHECK(unknown("").empty());
 }
 
