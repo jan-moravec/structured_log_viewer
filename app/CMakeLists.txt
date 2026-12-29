@@ -241,6 +241,8 @@ set(PROJECT_SOURCES
     include/support/translations.hpp
     include/support/user_prompts.hpp
     include/support/uuid_utils.hpp
+    src/support/wrapping_layout.cpp
+    include/support/wrapping_layout.hpp
     src/dialogs/dialog_prompts.cpp
     include/dialogs/dialog_prompts.hpp
     src/settings/regex_template_registry.cpp
