@@ -120,6 +120,7 @@ namespace
 }
 
 /** Whether any condition of an expression passes a test. */
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the depth of the expression.
 template <class Test> [[nodiscard]] bool AnyCondition(const loglib::FilterExpression &expression, const Test &test)
 {
     return std::visit(

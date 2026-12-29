@@ -3724,12 +3724,14 @@ private slots:
         QVERIFY2(!clearAction->isEnabled(), "clear-all action must start disabled");
 
         // An Or has no entry in the Filters menu, so the session lists no filter for it.
-        loglib::FilterExpression advancedTree = loglib::MakeOr({loglib::MakeLeaf(
-            loglib::FilterCondition{
-                .columnKeys = msgKeys,
-                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
-            }
-        )});
+        loglib::FilterExpression advancedTree = loglib::MakeOr({
+            loglib::MakeLeaf(
+                loglib::FilterCondition{
+                    .columnKeys = msgKeys,
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
+                }
+            ),
+        });
         mWindow->activeSession()->SetFilterExpression(std::move(advancedTree));
         QCoreApplication::processEvents();
 

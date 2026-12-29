@@ -470,10 +470,10 @@ private slots:
     void TestAnOrIsListedAsAnAdvancedCondition()
     {
         mTab->session.SetFilterExpression(
-            loglib::MakeOr(
-                {loglib::MakeLeaf(Condition("msg", Contains("one"))),
-                 loglib::MakeLeaf(Condition("msg", Contains("two")))}
-            )
+            loglib::MakeOr({
+                loglib::MakeLeaf(Condition("msg", Contains("one"))),
+                loglib::MakeLeaf(Condition("msg", Contains("two"))),
+            })
         );
         QCOMPARE(
             Texts(*mFiltersMenu), (QStringList{QStringLiteral("Clear"), QStringLiteral("Advanced Condition\u2026")})

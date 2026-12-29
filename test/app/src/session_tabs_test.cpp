@@ -4645,10 +4645,12 @@ private slots:
         LoadFileIntoActiveTab(window, log);
         window.activeSession()->SetFilter(
             "text",
-            {.condition = {
-                 .columnKeys = {"R&D"},
-                 .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "a & b"},
-             }}
+            {
+                .condition = {
+                    .columnKeys = {"R&D"},
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "a & b"},
+                },
+            }
         );
         window.Tabs()->SessionAt(0)->SetCustomTabLabel(QStringLiteral("R&D logs"));
 
