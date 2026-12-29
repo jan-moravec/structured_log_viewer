@@ -49,6 +49,9 @@ public:
     /** @brief Shows a filter, so that it can be changed. Ignored if the log has no such column. */
     void Load(const loglib::FilterCondition &condition);
 
+    /** @brief Chooses whether the filter hides the rows that match, or shows only them. A new editor shows them. */
+    void SetHidesMatches(bool hidesMatches);
+
     /// Preselect a column on a fresh editor (no filter payload).
     /// Used by the header right-click "Add filter on ..." entry.
     /// No-op when @p row is out of range or hidden.
@@ -71,15 +74,17 @@ signals:
      * @brief Reports the filter that the user confirmed. The dialog closes after it.
      *
      * The dialog refuses what would hide every row or none, such as a range without limits or a regular expression that
-     * does not compile. So the condition can be used as it is.
+     * does not compile. So the condition can be used as it is. hidesMatches says whether the filter hides the rows
+     * that match the condition.
      */
-    void submitted(const QString &filterId, const loglib::FilterCondition &condition);
+    void submitted(const QString &filterId, const loglib::FilterCondition &condition, bool hidesMatches = false);
 
 private:
     const LogModel &mModel;
     const QString mFilterID;
 
     QStackedWidget *mStackedWidget;
+    QComboBox *mEffectComboBox;
     QComboBox *mRowComboBox;
     /** @brief The keys of the listed columns, in the order of the list. */
     std::vector<std::vector<std::string>> mColumnKeys;

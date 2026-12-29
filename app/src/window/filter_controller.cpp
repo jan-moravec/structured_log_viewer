@@ -136,14 +136,15 @@ void FilterController::OpenEditor(
         editor,
         &FilterEditor::submitted,
         session,
-        [session, hidesMatches](const QString &filterId, const loglib::FilterCondition &submitted) {
-            session->SetFilter(filterId.toStdString(), {.condition = submitted, .hidesMatches = hidesMatches});
+        [session](const QString &filterId, const loglib::FilterCondition &submitted, bool hides) {
+            session->SetFilter(filterId.toStdString(), {.condition = submitted, .hidesMatches = hides});
         }
     );
     if (const QString label = session->PresentationSnapshot().shortLabel; !label.isEmpty())
     {
         editor->setWindowTitle(tr("Filter Editor — %1").arg(label));
     }
+    editor->SetHidesMatches(hidesMatches);
     if (condition != nullptr)
     {
         editor->Load(*condition);

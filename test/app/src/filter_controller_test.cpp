@@ -15,6 +15,7 @@
 
 #include <QAction>
 #include <QByteArray>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFont>
 #include <QLabel>
@@ -483,6 +484,52 @@ private slots:
         menu.actions().front()->trigger();
         QCOMPARE(ShownRows(), 3);
         QCOMPARE(Texts(*mFiltersMenu), QStringList{QStringLiteral("Clear")});
+    }
+
+    void TestEditingAHiddenValueKeepsItHidden()
+    {
+        QMenu cell;
+        mFilters->AppendValueEntries(&cell, 0, Column("msg"));
+        Entry(cell, QStringLiteral("Hide \"one\""))->trigger();
+        const QString id = QString::fromStdString(mTab->session.FilterOrder().front());
+        mFilters->EditFilter(id);
+        FilterEditor *const editor = Editor();
+        QVERIFY(editor != nullptr);
+        auto *const effect = editor->findChild<QComboBox *>(QStringLiteral("filterEffectCombo"));
+        QVERIFY(effect != nullptr);
+        QCOMPARE(effect->currentText(), QStringLiteral("Hide"));
+        editor->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
+        QCOMPARE(ShownRows(), 2);
+
+        mFilters->EditFilter(id);
+        Editor()->findChild<QComboBox *>(QStringLiteral("filterEffectCombo"))->setCurrentIndex(0);
+        Editor()->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
+        QCOMPARE(ShownRows(), 1);
+    }
+
+    /** The editor of a filter that was removed starts empty, but it must not create the opposite filter. */
+    void TestEditingAHideFilterThatDoesNotFitStartsWithHide()
+    {
+        mTab->session.SetFilter("a", {.condition = Condition("n", Contains("1")), .hidesMatches = true});
+        mFilters->EditFilter(QStringLiteral("a"));
+        QVERIFY(mTab->session.Filters().empty());
+        QVERIFY(Editor() != nullptr);
+        QCOMPARE(
+            Editor()->findChild<QComboBox *>(QStringLiteral("filterEffectCombo"))->currentText(), QStringLiteral("Hide")
+        );
+    }
+
+    void TestAddedFilterCanHideItsMatches()
+    {
+        mFilters->AddFilter(Column("msg"));
+        FilterEditor *const editor = Editor();
+        QVERIFY(editor != nullptr);
+        auto *const effect = editor->findChild<QComboBox *>(QStringLiteral("filterEffectCombo"));
+        QCOMPARE(effect->currentText(), QStringLiteral("Show Only"));
+        effect->setCurrentIndex(1);
+        editor->findChild<QLineEdit *>(QStringLiteral("filterText"))->setText(QStringLiteral("one"));
+        editor->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
+        QCOMPARE(ShownRows(), 2);
     }
 
     void TestTimeRangeReplacesTheOneBefore()
