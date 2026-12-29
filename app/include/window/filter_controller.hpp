@@ -122,8 +122,7 @@ private:
     QMenu *mFiltersMenu = nullptr;
     QAction *mClearAll = nullptr;
     QAction *mAfterFilters = nullptr;
-    /** @brief Stands for the conditions that have no entry of their own. It is in the menu only while there are some.
-     */
+    /** @brief Stands for the conditions without an entry of their own. It is in the menu only while there are some. */
     QAction *mAdvancedEntry = nullptr;
     ThemeControl *mTheme = nullptr;
     QWidget *mWindow = nullptr;

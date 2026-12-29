@@ -90,7 +90,7 @@ private:
     /** @brief Asks to show only the rows in a range of buckets. The end is not part of it. */
     void SelectTimeOf(std::size_t firstBucket, std::size_t endBucket);
 
-    /** @brief The visual column of the bar that was chosen with the keyboard. */
+    /** @brief The visual column of the bar that was chosen with the keyboard, or nothing if that bar is gone. */
     [[nodiscard]] std::optional<std::size_t> CurrentColumn() const;
 
     /** @brief Chooses a bar for Left, Right, Home or End. Returns false for other keys, or without bars. */

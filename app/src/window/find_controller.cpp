@@ -45,11 +45,11 @@ FindController::FindController(FindBar *bar, QWidget *window)
 
     connect(bar->Widget(), &FindRecordWidget::FindRecords, this, &FindController::SelectMatch);
     connect(bar->Widget(), &FindRecordWidget::MatchCountRequested, this, [this](const FindQuery &query) {
+        ShowMatchCount(query);
         if (mBar->Widget()->TakeEdit())
         {
             JumpWhileTyping(query);
         }
-        ShowMatchCount(query);
     });
     connect(bar, &FindBar::closeRequested, this, &FindController::Close);
     connect(bar, &FindBar::revealed, this, [this] {
@@ -57,7 +57,7 @@ FindController::FindController(FindBar *bar, QWidget *window)
         mToggleAction->setChecked(true);
         if (!mView.isNull())
         {
-            StartSearchAt(mView->TableView()->currentIndex());
+            StartSearchAt(ChosenRow());
         }
         // The matches or the current row may have changed while the bar was hidden.
         mBar->Widget()->BumpMatchCountDebounce();
@@ -93,16 +93,14 @@ void FindController::Bind(LogSession *session, LogSessionView *view)
         return;
     }
     const LogTableView *const table = view->TableView();
-    StartSearchAt(table->currentIndex());
+    StartSearchAt(ChosenRow());
     // Every row that the user selects starts the next search, also one that is current already.
-    mConnections += connect(
-        table->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this](const QModelIndex &current) {
-            if (!mSelectingWhileTyping)
-            {
-                StartSearchAt(current);
-            }
+    mConnections += connect(table->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] {
+        if (!mSelectingWhileTyping)
+        {
+            StartSearchAt(ChosenRow());
         }
-    );
+    });
     mConnections += connect(table, &QAbstractItemView::pressed, this, &FindController::StartSearchAt);
     mConnections += connect(session, &LogSession::findMatchesOutdated, this, [this] {
         ClearMatches();
@@ -183,10 +181,10 @@ bool FindController::SelectMatch(const FindQuery &query, bool forward)
     }
     // Pressing Enter or an arrow searches, so a waiting edit must not move the selection again.
     (void)mBar->Widget()->TakeEdit();
-    const LogTableView *const table = mView->TableView();
-    const QModelIndex start = table->currentIndex().isValid() ? table->currentIndex() : table->model()->index(0, 0);
+    const QModelIndex chosen = ChosenRow();
+    const QModelIndex start = chosen.isValid() ? chosen : FirstRowInView();
     // The selected row is the match that was found last.
-    const int skipped = table->selectionModel()->isRowSelected(start.row()) ? 1 : 0;
+    const int skipped = chosen.isValid() ? 1 : 0;
     const FindMatcher matcher(query);
     const QModelIndexList matches = mSession->FilterProxy()->MatchRow(start, matcher, /*hits=*/1, forward, skipped);
     if (!matches.isEmpty())
@@ -212,29 +210,38 @@ void FindController::JumpWhileTyping(const FindQuery &query)
         return;
     }
     const FindMatcher matcher(query);
+    if (!matcher.IsValid() || mSession->FilterProxy()->rowCount() == 0)
+    {
+        return;
+    }
     const QScopedValueRollback selecting(mSelectingWhileTyping, true);
-    const QModelIndex start = SearchStart();
     if (matcher.IsEmpty())
     {
-        if (start.isValid())
+        // An option can also change without a text. Then nothing has moved, and the user may have selected many rows.
+        const QModelIndex start = SearchStart();
+        const QModelIndex current = mView->TableView()->currentIndex();
+        if (start.isValid() && current.isValid() && current.row() != start.row())
         {
-            SelectCell(start, matcher);
-        }
-        else
-        {
-            mView->TableView()->selectionModel()->clear();
+            SelectCell(mView->TableView()->FirstShownCell(start.row()), matcher);
         }
         return;
     }
-    const LogFilterModel *const rows = mSession->FilterProxy();
-    if (!matcher.IsValid() || rows->rowCount() == 0)
+    // The matches are counted already, so a search that finds nothing does not read all rows again.
+    if (const LogSession::FindMatchCache *const counted = Matches(); counted == nullptr || counted->totalMatches == 0)
     {
         return;
     }
-    const QModelIndexList matches = rows->MatchRow(start.isValid() ? start : rows->index(0, 0), matcher);
+    if (!SearchStart().isValid())
+    {
+        // Remember it, so that deleting the text finds the way back.
+        StartSearchAt(FirstRowInView());
+    }
+    const QModelIndexList matches = mSession->FilterProxy()->MatchRow(SearchStart(), matcher);
     if (!matches.isEmpty())
     {
         SelectCell(matches.front(), matcher);
+        // The bar also shows the position of the selected match.
+        ShowMatchCount(query);
     }
 }
 
@@ -258,7 +265,7 @@ void FindController::StartSearchAt(const QModelIndex &row)
     {
         return;
     }
-    // Without a current row, the start stays where it was.
+    // Without a row, the start stays where it was.
     if (const int sourceRow = mView->SourceRowOf(row); sourceRow >= 0)
     {
         mSearchStart = mSession->Model()->index(sourceRow, 0);
@@ -272,8 +279,20 @@ QModelIndex FindController::SearchStart() const
         return {};
     }
     const QModelIndex ordered = mSession->RowOrderProxy()->mapFromSource(mSearchStart);
-    const QModelIndex shown = mSession->FilterProxy()->mapFromSource(ordered);
-    return shown.isValid() ? mView->TableView()->FirstShownCell(shown.row()) : QModelIndex();
+    return mSession->FilterProxy()->mapFromSource(ordered);
+}
+
+QModelIndex FindController::ChosenRow() const
+{
+    const LogTableView *const table = mView->TableView();
+    const QModelIndex current = table->currentIndex();
+    return current.isValid() && table->selectionModel()->isRowSelected(current.row()) ? current : QModelIndex();
+}
+
+QModelIndex FindController::FirstRowInView() const
+{
+    const LogTableView *const table = mView->TableView();
+    return table->model()->index(std::max(0, table->rowAt(0)), 0);
 }
 
 void FindController::ShowMatchCount(const FindQuery &query)

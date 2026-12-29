@@ -477,9 +477,9 @@ After opening, a bundle is a normal static compressed file (`Source::Kind::File`
 
 ### Inspecting a Record
 
-For per-row drill-down, Structured Log Viewer ships a **Record Details** pane that shows every parsed field plus the raw source record. Open it any of three ways:
+For per-row drill-down, Structured Log Viewer ships a **Record Details** pane that shows every parsed field plus the raw source record. Open it in any of these ways:
 
-- **Double-click** any row in the table.
+- **Double-click** any row in the table, or press `Enter` on the current row.
 - **View → Record Details** (`Ctrl+I`).
 - Click the dock back open if you had closed it via its title-bar `X`.
 
@@ -687,7 +687,7 @@ A term is either a regular expression or has wildcards, so turning one option on
 
 Search matches any cell in any visible column. Results wrap at the end/beginning of the table.
 
-While you type, or change an option, the first match is selected, starting at the row where the search began. That is the current row when you open the bar, and then the row of your last **Next**, **Previous** or click in the table. Deleting the text goes back there. In a live tail that follows the newest rows, typing does not move the table.
+While you type, or change an option, the first match is selected, starting at the row where the search began. That is the selected row when you open the bar, or the first row in view if none is selected, and then the row of your last **Next**, **Previous** or click in the table. Deleting the text goes back there. In a live tail that follows the newest rows, typing does not move the table.
 
 A found row that is in view stays where it is, and another one lands in the middle. The table scrolls sideways only if the match cannot be seen, and only as far as needed, so the time stays in view where possible. **Next**, **Previous**, `Enter`, `F3` and `Shift+F3` turn **Follow Newest** off, so new rows do not scroll the match away.
 
@@ -705,6 +705,7 @@ Structured Log Viewer supports two ways to filter rows: a **simple mode** (any n
 
 1. Choose **Filters → Add Filter…** (`Ctrl+L`) to open the **Filter Editor** dialog.
 1. Pick the column in the **Column** list. If you opened the dialog from a column, that column is selected.
+1. Under **Rows that match**, keep **Show Only**, or choose **Hide** to hide these rows and show the others.
 1. Depending on the column type:
    - **Text columns** — pick how to match and enter the text. The choices are *Contains*, which is the default, *Exactly*, *Wildcards* and *Regular Expression*. The dialog shows what is wrong with an invalid regular expression, and **OK** stays disabled until it is fixed.
    - **Timestamp columns** — pick a date and time for **From** and **To**. They start with the first and the last time in the table, and **From** cannot be later than **To**. Tick **No start limit** or **No end limit** to leave one side open.
@@ -713,7 +714,7 @@ Structured Log Viewer supports two ways to filter rows: a **simple mode** (any n
    - **Enumeration columns** — see [Filtering an enumeration column](#filtering-an-enumeration-column).
 1. Click **OK**. The active filter is added as an entry in the **Filters** menu, titled with its value (or range, or comma-separated list of enum values). In a number range, a round bracket marks a bound that does not match itself: `latency > 100` is titled `(100, +inf]`, and `latency >= 100` is titled `[100, +inf]`.
 
-Multiple simple-mode filters combine with **AND** — a row shows only if every filter matches. To introduce **OR** or **NOT**, switch to the [advanced filter query](#advanced-filter-query-syntax).
+Multiple simple-mode filters combine with **AND** — a row shows only if every filter lets it through. To combine conditions with **OR**, or to negate a group of them, switch to the [advanced filter query](#advanced-filter-query-syntax).
 
 ### Advanced filter query syntax
 
@@ -721,7 +722,7 @@ Multiple simple-mode filters combine with **AND** — a row shows only if every 
 
 - Every keystroke re-parses. The status label beneath the field shows either **Valid query.** (or **Valid query. It is saved as: …** when the pretty-printer normalises the input, e.g. lower-cases `in` to `IN` or trims whitespace), or **Parse error at position N: …** with a caret offset into the text.
 - If the log has no column with a name in the query, the label says so and suggests a similar name. You can still click **OK**, because the column may come with later lines. Until then its condition has no effect.
-- **OK** is enabled only when the query parses. On accept the expression replaces the current filter tree wholesale. Top-level leaves the simple editor can represent (a plain per-column rule) reappear as individual entries in the Filters menu, so Edit / Remove still work on them; any `OR` / `NOT` structure that the simple menu can't represent stays under **Advanced Filter…** and roundtrips through save/load.
+- **OK** is enabled only when the query parses. On accept the expression replaces the current filter tree wholesale. Top-level leaves the simple editor can represent (a per-column rule, or `NOT` with a single one) reappear as individual entries in the Filters menu, so Edit / Remove still work on them; any other structure, such as an `OR`, is listed as **Advanced Condition…** and roundtrips through save/load.
 - Leave the field empty to match every row (equivalent to **Filters → Clear All Filters**).
 - The same syntax drives `slp --filter` on the command line (see [Companion CLI](#companion-cli)).
 

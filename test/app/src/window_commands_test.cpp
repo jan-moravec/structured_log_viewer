@@ -397,6 +397,26 @@ private slots:
         QCOMPARE(Table()->selectionModel()->selectedRows().size(), 2);
     }
 
+    /** The button goes away with the notice, and the arrow keys have to work in the rows again. */
+    void TestClearingTheFilterFromTheNoticeGivesTheFocusToTheRows()
+    {
+        QVERIFY(Open(LINES));
+        mWindow->show();
+        QVERIFY(QTest::qWaitForWindowActive(&*mWindow));
+        const int rows = Table()->model()->rowCount();
+        mWindow->activeSession()->SetFilter(
+            "a", {.condition = {.columnKeys = {"msg"}, .test = loglib::TextCondition{.pattern = "no such text"}}}
+        );
+        QCOMPARE(Table()->model()->rowCount(), 0);
+        auto *const clear =
+            mWindow->activeSessionView()->findChild<QPushButton *>(QStringLiteral("noRowsClearFiltersButton"));
+        QVERIFY(clear != nullptr && clear->isVisible());
+        clear->setFocus();
+        QTest::keyClick(clear, Qt::Key_Space);
+        QCOMPARE(Table()->model()->rowCount(), rows);
+        QVERIFY(Table()->hasFocus());
+    }
+
     void TestCtrl0ResetsTheZoomAndKeepsTheAnchor()
     {
         QVERIFY(Open(LINES));

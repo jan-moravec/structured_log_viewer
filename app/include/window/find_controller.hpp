@@ -66,7 +66,11 @@ private:
     /** @brief Selects the next or the previous match, starting from the current row. Returns whether there is one. */
     bool SelectMatch(const FindQuery &query, bool forward);
 
-    /** @brief Selects the first match at or after the start of the search, or goes back there without a text. */
+    /**
+     * @brief Selects the first match at or after the start of the search, or goes back there without a text.
+     *
+     * Call it after ShowMatchCount, which finds out whether there is a match.
+     */
     void JumpWhileTyping(const FindQuery &query);
 
     /** @brief Selects the row of a cell and scrolls as far as needed to read the match in it. */
@@ -77,6 +81,16 @@ private:
 
     /** @brief Returns the start of the search in the table, or an invalid index if the row is gone or hidden. */
     [[nodiscard]] QModelIndex SearchStart() const;
+
+    /**
+     * @brief Returns the current cell if its row is selected, and otherwise an invalid index.
+     *
+     * Qt makes the first row current when the table gets the focus. The user did not choose that row.
+     */
+    [[nodiscard]] QModelIndex ChosenRow() const;
+
+    /** @brief Returns the first row that the user sees, where a search without a chosen row begins. */
+    [[nodiscard]] QModelIndex FirstRowInView() const;
 
     /** @brief Shows the number of matches and the position of the current row, and searches if that is not known. */
     void ShowMatchCount(const FindQuery &query);

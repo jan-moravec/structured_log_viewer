@@ -291,6 +291,35 @@ private slots:
         QCOMPARE(table->verticalScrollBar()->value(), value);
     }
 
+    /** Without a selected row the search begins where the user reads, not at the first row of the log. */
+    void TestWithoutASelectedRowTheSearchBeginsInTheView()
+    {
+        ShowWideTable();
+        const LogTableView *const table = mFirst->Table();
+        table->verticalScrollBar()->setValue(table->verticalScrollBar()->maximum() / 2);
+        const int first = table->rowAt(0);
+        QVERIFY(first > 10);
+        QCOMPARE(SelectedRow(), -1);
+        Type(QStringLiteral("start"));
+        QTRY_COMPARE(SelectedRow(), first);
+
+        table->selectionModel()->clear();
+        Search(QStringLiteral("start"));
+        QVERIFY(SelectedRow() > 10);
+    }
+
+    void TestAnOptionWithoutATextKeepsTheSelection()
+    {
+        ClickRow(1);
+        QItemSelectionModel *const selection = mFirst->Table()->selectionModel();
+        selection->select(
+            mFirst->Table()->model()->index(3, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows
+        );
+        QCOMPARE(selection->selectedRows().size(), 2);
+        Part<QAction>("caseToggle")->trigger();
+        QCOMPARE(selection->selectedRows().size(), 2);
+    }
+
     void TestALiveTailThatFollowsIsNotMovedByTyping()
     {
         TestTab tail;

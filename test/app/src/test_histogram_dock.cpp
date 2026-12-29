@@ -71,7 +71,7 @@ namespace
 class HistogramFixture
 {
 public:
-    HistogramFixture(int rows, int stepSeconds = 1)
+    explicit HistogramFixture(int rows, int stepSeconds = 1, const QString &date = QStringLiteral("2026-01-01"))
     {
         QVERIFY2(mDir.isValid(), "QTemporaryDir creation must succeed");
         mPath = mDir.filePath("histogram.jsonl");
@@ -91,12 +91,13 @@ public:
             const int second = totalSeconds % 60;
             // Time column ships parseFormats {%FT%T%Ez, %F %T%Ez,
             // %FT%T, %F %T}; no trailing "Z" form, so use %FT%T.
-            const QString line = QStringLiteral(R"({"time": "2026-01-01T%1:%2:%3", "level": "%4", "body": "msg %5"})")
+            const QString line = QStringLiteral(R"({"time": "%6T%1:%2:%3", "level": "%4", "body": "msg %5"})")
                                      .arg(hour, 2, 10, QChar('0'))
                                      .arg(minute, 2, 10, QChar('0'))
                                      .arg(second, 2, 10, QChar('0'))
                                      .arg(LEVELS[i % LEVELS.size()])
-                                     .arg(i);
+                                     .arg(i)
+                                     .arg(date);
             stream << line.toStdString() << '\n';
         }
     }
@@ -760,6 +761,36 @@ private slots:
         QApplication::sendEvent(&widget, &barPress);
         QApplication::sendEvent(&widget, &barRelease);
         QCOMPARE(clickSpy.count(), 1);
+    }
+
+    /** Another log in the tab, or a stream that drops rows, removes the bar. The keys must not act on another one. */
+    static void TestAChosenBarThatIsGoneIsNotReplacedByAnother()
+    {
+        LogModel model;
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        const HistogramFixture fixture(30, /*stepSeconds=*/1);
+        StreamJsonInto(model, fixture);
+        WaitForBucketsChanged(hm);
+        widget.resize(400, 100);
+        widget.show();
+        widget.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&widget));
+        widget.setFocus();
+        const QSignalSpy clicks(&widget, &HistogramWidget::bucketClicked);
+        QTest::keyClick(&widget, Qt::Key_Home);
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.count(), 1);
+
+        model.Reset();
+        StreamJsonInto(model, HistogramFixture(20, /*stepSeconds=*/1, QStringLiteral("2026-02-01")));
+        QTRY_COMPARE(hm.Index().TotalRowCount(), std::uint64_t{20});
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.count(), 1);
+        QTest::keyClick(&widget, Qt::Key_Right);
+        QTest::keyClick(&widget, Qt::Key_Return);
+        QCOMPARE(clicks.count(), 2);
+        QCOMPARE(clicks.back().at(0).value<std::size_t>(), std::size_t{0});
     }
 
     static void TestTheKeyboardChoosesABarAndActsOnIt()

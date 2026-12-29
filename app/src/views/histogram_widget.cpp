@@ -651,18 +651,19 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
     // The bar that the keys act on.
     if (const std::optional<std::size_t> current = CurrentColumn(); hasFocus() && current.has_value())
     {
-        const QColor surface = palette().color(QPalette::Base);
-        QPen focusPen(
-            ThemeControl::WithContrast(palette().color(QPalette::Highlight), surface, ThemeControl::SHAPE_CONTRAST)
-        );
-        focusPen.setCosmetic(true);
-        focusPen.setWidth(FRAME_PEN_WIDTH);
-        painter.setPen(focusPen);
-        painter.setBrush(Qt::NoBrush);
         const double columnX = plotRect.left() + (static_cast<double>(*current) * layout.columnWidth);
-        painter.drawRect(
-            QRectF(columnX, plotRect.top(), std::max<double>(FRAME_PEN_WIDTH, layout.columnWidth), plotHeight)
-        );
+        const QRectF bar(columnX, plotRect.top(), std::max<double>(FRAME_PEN_WIDTH, layout.columnWidth), plotHeight);
+        painter.setBrush(Qt::NoBrush);
+        // The frame lies on bars of any color, so a wider line in the color of the surface sets it off from them.
+        for (const auto &[role, width] :
+             {std::pair(QPalette::Base, 2 * FRAME_PEN_WIDTH), std::pair(QPalette::Text, FRAME_PEN_WIDTH)})
+        {
+            QPen focusPen(palette().color(role), width);
+            focusPen.setCosmetic(true);
+            focusPen.setJoinStyle(Qt::MiterJoin);
+            painter.setPen(focusPen);
+            painter.drawRect(bar);
+        }
     }
 
     // Drag brush overlay. Fill and frame use the same `QRectF` so
@@ -755,15 +756,13 @@ std::optional<std::size_t> HistogramWidget::CurrentColumn() const
     const auto &index = mModel->Index();
     const std::size_t nBuckets = index.Buckets().size();
     const VisualLayout layout = ComputeVisualLayout(nBuckets, PlotRect().width());
-    if (layout.columnCount == 0)
+    // The bar is gone if another log is open now, or if a stream dropped its oldest rows.
+    const bool isGone = *mCurrentTime < index.BucketStart(0) || *mCurrentTime >= index.BucketEnd(nBuckets - 1);
+    if (layout.columnCount == 0 || isGone)
     {
         return std::nullopt;
     }
-    std::size_t bucket = 0;
-    while (bucket + 1 < nBuckets && index.BucketStart(bucket + 1) <= *mCurrentTime)
-    {
-        ++bucket;
-    }
+    const auto bucket = static_cast<std::size_t>((*mCurrentTime - index.BucketStart(0)) / index.BucketWidth());
     return bucket / layout.stride;
 }
 
