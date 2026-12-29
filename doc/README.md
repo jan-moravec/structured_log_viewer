@@ -656,8 +656,8 @@ Width is DPI-fluent (anchored to the system scrollbar extent) and selectable in 
 ### What the rail shows
 
 - **Level underlay** — every bucket shows the [canonical levels](#automatic-column-detection) of the rows it covers, in the same [colors](#colors-of-the-charts) as the histogram. A wall of red immediately says "errors down there". Errors are always drawn large enough to see, even a single one among many thousands of rows.
-- **Match ticks** — while the [Find bar](#searching) is open, current-search matches are folded into their buckets and drawn as bright ticks. Closing the Find bar clears the ticks; reopening it restores them from the cached result set.
-- **Anchor bands** — buckets with any [anchored](#anchors) row show a coloured band in the anchor's slot colour along the rail's right edge. When a bucket carries anchors from multiple slots the lowest-index slot wins (deterministic, and rare given the rail's coarse bucketing).
+- **Match ticks** — while the [Find bar](#searching) is open, the matches of the search are drawn as bright ticks in a narrow lane at the right edge, so the level bars stay visible beside them. Closing the Find bar clears the ticks; reopening it brings them back.
+- **Anchor bands** — buckets with any [anchored](#anchors) row show a coloured band in the anchor's slot colour across the rail. When a bucket carries anchors from multiple slots the lowest-index slot wins (deterministic, and rare given the rail's coarse bucketing).
 - **Viewport indicator** — a translucent rectangle marks the slice of the stream that is currently visible in the table, so scrolling the table slides the indicator up or down the rail.
 
 The rail is computed off the current proxy chain (post filter, post sort), so it always agrees with what the table would show if you scrolled to that point.

@@ -59,6 +59,12 @@ constexpr int RAIL_VERTICAL_INSET = 2;
 /// from the wash so the two read as concentric bands.
 constexpr int RAIL_UNDERLAY_INSET = 1;
 
+/// The lane of the search matches takes this part of the width, but it
+/// never gets narrower than this.
+constexpr int MATCH_LANE_DIVISOR = 4;
+constexpr int MIN_MATCH_LANE_PX = 3;
+constexpr int MATCH_LANE_GAP_PX = 1;
+
 /// Minimum bar width for a non-empty bucket; guarantees a single
 /// row still paints as a visible tick.
 constexpr int MIN_BAR_WIDTH_PX = 2;
@@ -401,6 +407,11 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
         }
     }
 
+    // The matches of a search have a lane of their own at the right edge, so the levels stay visible beside them.
+    const bool searching = mModel->HasMatchTicks();
+    const int laneWidth = std::min(contentWidth, std::max(MIN_MATCH_LANE_PX, contentWidth / MATCH_LANE_DIVISOR));
+    const int barsWidth = searching ? std::max(1, contentWidth - laneWidth - MATCH_LANE_GAP_PX) : contentWidth;
+
     // Pass 1 (base): one bin bar per non-empty bucket, split into
     // severity segments in descending order (Fatal → Unknown).
     // Bar width = log-scaled total density; per-segment width =
@@ -448,7 +459,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
             const int y = yEdges[i];
             const int height = std::max(1, yEdges[i + 1] - y);
 
-            const int barWidth = BarWidth(count, maxCount, contentWidth);
+            const int barWidth = BarWidth(count, maxCount, barsWidth);
 
             // Two-pass segment sizing:
             //   1. Assign every non-zero level a
@@ -551,11 +562,14 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
         }
     }
 
-    // Pass 2 (overlay): match ticks. Repaint the full content
-    // width for every bucket with at least one match so the
-    // "there is a match here" signal is unambiguously visible.
-    if (mModel->HasMatchTicks() && contentWidth > 0)
+    // Pass 2 (overlay): match ticks, in their lane.
+    if (searching && contentWidth > 0)
     {
+        const QColor base = pal.color(QPalette::Base);
+        const QColor matchColor = ThemeControl::WithContrast(
+            ThemeControl::MatchColorsFor(base).background, base, ThemeControl::SHAPE_CONTRAST
+        );
+        const int laneLeft = contentLeft + contentWidth - laneWidth;
         for (std::size_t i = 0; i < nBuckets; ++i)
         {
             if (buckets[i].matchCount == 0)
@@ -564,7 +578,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
             }
             const int y = yEdges[i];
             const int height = std::max(1, yEdges[i + 1] - y);
-            painter.fillRect(QRect(contentLeft, y, contentWidth, height), highlightColor);
+            painter.fillRect(QRect(laneLeft, y, laneWidth, height), matchColor);
         }
     }
 

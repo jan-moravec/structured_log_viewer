@@ -40,9 +40,10 @@ class QWheelEvent;
 ///   theme's row background (`ThemeControl::BackgroundFor`), which
 ///   also respects the "high contrast levels" preference; unstyled
 ///   levels fall back to `QPalette::PlaceholderText`.
-/// - **Match / anchor overlays** repaint the full content width
-///   for buckets that carry a hit. Anchors > matches so a user
-///   marker wins over live search state.
+/// - **Match overlay** has a narrow lane at the right edge while a
+///   search is active, and the bars end before it.
+/// - **Anchor overlay** repaints the full content width of a bucket
+///   with an anchor, so a user marker wins over live search state.
 /// - **Viewport indicator** — anti-aliased translucent fill with
 ///   a cosmetic outline, tracking the attached view's scrollbar
 ///   (the "glass thumb" look).
