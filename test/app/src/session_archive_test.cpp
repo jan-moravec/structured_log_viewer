@@ -107,7 +107,8 @@ private slots:
         session->SetHighlightRules({{.name = "rule"}});
         session->SetHighlightEditorDraft(
             HighlightRulesEditorDraft{
-                .localRules = {{.name = "rule"}, {.name = "draft"}}, .baseline = {{.name = "rule"}}
+                .localRules = {{.name = "rule"}, {.name = "draft"}},
+                .baseline = {{.name = "rule"}},
             }
         );
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
