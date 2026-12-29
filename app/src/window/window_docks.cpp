@@ -127,7 +127,7 @@ void WindowDocks::CreateParseErrors()
             }
         }
     );
-    connect(mParseErrors, &ParseErrorsDock::firstBatchArrived, this, &WindowDocks::RevealParseErrors);
+    connect(mParseErrors, &ParseErrorsDock::firstBatchArrived, this, &WindowDocks::OfferParseErrors);
 }
 
 void WindowDocks::CreateRecordDetails(FilterController *filters)
@@ -240,6 +240,7 @@ bool WindowDocks::eventFilter(QObject *watched, QEvent *event)
 void WindowDocks::ArrangeByDefault()
 {
     mWindow->tabifyDockWidget(mAnchors, mRecordDetails);
+    mWindow->tabifyDockWidget(mHistogram, mParseErrors);
 }
 
 Qt::DockWidgetArea WindowDocks::SideOf(QDockWidget *dock) const
@@ -306,6 +307,22 @@ void WindowDocks::ShowRecordDetails(const QModelIndex &row)
 void WindowDocks::RevealParseErrors()
 {
     Reveal(mParseErrors);
+}
+
+void WindowDocks::OfferParseErrors()
+{
+    const bool wasHidden = mParseErrors->isHidden();
+    mParseErrors->show();
+    if (!mHistogram->isHidden() && mWindow->tabifiedDockWidgets(mHistogram).contains(mParseErrors))
+    {
+        // Only the tab appears, so that the chart stays in view. A panel that was open before stays where it is.
+        if (wasHidden)
+        {
+            mHistogram->raise();
+        }
+        return;
+    }
+    mParseErrors->raise();
 }
 
 void WindowDocks::SelectRow(int sourceRow)

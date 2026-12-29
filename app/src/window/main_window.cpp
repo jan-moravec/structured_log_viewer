@@ -521,7 +521,7 @@ void MainWindow::ShowPendingMessages()
     }
     if (pending.raiseParseErrors)
     {
-        mDocks->RevealParseErrors();
+        mDocks->OfferParseErrors();
     }
     if (!pending.failureMessage.isEmpty())
     {

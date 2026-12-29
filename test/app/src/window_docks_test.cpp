@@ -170,6 +170,29 @@ private slots:
         QCOMPARE(dock->Count(), 1);
     }
 
+    void TestAFirstErrorDoesNotCoverTheHistogram()
+    {
+        Show();
+        mDocks->ArrangeByDefault();
+        auto *const errors = Find<ParseErrorsDock>();
+        auto *const histogram = Find<HistogramDock>();
+        mDocks->ToggleHistogram()->trigger();
+        QTRY_VERIFY(!histogram->visibleRegion().isEmpty());
+
+        mDocks->ShowParseErrors(&mTab->session, QStringLiteral("This"), MessagesAsParseErrors({"broken"}), {});
+        QCoreApplication::processEvents();
+        QVERIFY(!errors->isHidden());
+        QVERIFY(mWindow->tabifiedDockWidgets(histogram).contains(errors));
+        QTRY_VERIFY(!histogram->visibleRegion().isEmpty());
+        QVERIFY(errors->visibleRegion().isEmpty());
+        QCOMPARE(errors->windowTitle(), QStringLiteral("Parse Errors (1)"));
+
+        mDocks->RevealParseErrors();
+        QTRY_VERIFY(!errors->visibleRegion().isEmpty());
+        errors->ClearErrors();
+        QCOMPARE(errors->windowTitle(), QStringLiteral("Parse Errors"));
+    }
+
     void TestTheHistogramSelectsAndFilters()
     {
         auto *const dock = Find<HistogramDock>();

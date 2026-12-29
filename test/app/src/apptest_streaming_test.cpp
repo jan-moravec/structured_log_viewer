@@ -22,6 +22,7 @@
 #include "row_rules.hpp"
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -3546,14 +3547,33 @@ private slots:
         dock->raise();
         QCoreApplication::processEvents();
 
-        // Seed enough entries that the list scrolls. We start at
-        // the tail (list was empty), so auto-follow pins us there.
+        // Seed enough entries that the list scrolls.
         std::vector<std::string> seed;
         seed.reserve(200);
         for (int i = 0; i < 200; ++i)
         {
             seed.emplace_back(std::string("seed-") + std::to_string(i));
         }
+
+        // The errors of a file are read from the first one.
+        dock->AppendErrors(QStringLiteral("Seed"), seed);
+        QCoreApplication::processEvents();
+        QCOMPARE(list->verticalScrollBar()->value(), list->verticalScrollBar()->minimum());
+        dock->AppendErrors(QStringLiteral("More"), {"more"});
+        QCoreApplication::processEvents();
+        QCOMPARE(list->verticalScrollBar()->value(), list->verticalScrollBar()->minimum());
+
+        // A live tail follows the newest error. Following starts with an empty list, which is at its end.
+        QTemporaryDir directory;
+        const QString followed = directory.filePath(QStringLiteral("followed.jsonl"));
+        {
+            QFile file(followed);
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write("{\"n\":1}\n") > 0);
+        }
+        LogSession *const session = mWindow->activeSession();
+        session->Loader()->OpenLiveTail(followed);
+        QTRY_VERIFY_WITH_TIMEOUT(session->IsLiveTailSession() && session->Model()->rowCount() == 1, 60000);
+        dock->ClearErrors();
         dock->AppendErrors(QStringLiteral("Seed"), seed);
         QCoreApplication::processEvents();
 
