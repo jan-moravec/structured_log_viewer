@@ -10,6 +10,7 @@
 #include "settings/app_settings.hpp"
 #include "support/user_prompts.hpp"
 #include "window/main_window.hpp"
+#include "window/session_opener.hpp"
 
 #include <QFile>
 #include <QList>
@@ -125,8 +126,12 @@ public:
     /** @brief Chooses an action, as a click in the menu does. A disabled action does nothing. */
     void Trigger(const char *name) const;
 
-    /** @brief Drops files on the window. */
-    void Drop(const QStringList &files, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
+    /**
+     * @brief Drags files over the window and drops them on the area of the given mode.
+     *
+     * The area to add to a log is only offered over a log that can take more files.
+     */
+    void Drop(const QStringList &files, SessionOpener::Mode mode = SessionOpener::Mode::NewTab);
 
     /** @brief Clicks the close button of a tab. */
     void CloseTab(int index) const;

@@ -36,12 +36,13 @@ class SessionOpener : public QObject
     Q_OBJECT
 
 public:
-    /** @brief What happens to the files that the selected tab already shows. */
+    /** @brief Where logs go if the selected tab has a log already. An empty tab takes them in both cases. */
     enum class Mode : std::uint8_t
     {
-        /** @brief New files are added to them. A stream is replaced anyway. */
-        Append,
-        Replace,
+        /** @brief Into a tab of their own, so the log of the selected tab stays as it is. */
+        NewTab,
+        /** @brief Into the table of the selected tab. A stream cannot take files, so they get a tab of their own. */
+        AddToTab,
     };
 
     /** @brief What Open did. */
@@ -65,7 +66,21 @@ public:
 
     /** @brief Whether a drop contains files. */
     [[nodiscard]] static bool AcceptsDrop(const QMimeData &data);
-    void OpenDropped(const QMimeData &data, Qt::KeyboardModifiers modifiers);
+
+    /** @brief The files of a drop. */
+    [[nodiscard]] static QStringList DroppedFiles(const QMimeData &data);
+
+    void OpenDropped(const QMimeData &data, Mode mode = Mode::NewTab);
+
+    /**
+     * @brief Whether a tab has no log that opening another one there would take away.
+     *
+     * Such a tab can still have columns and filters, or name a source that could not be opened.
+     */
+    [[nodiscard]] static bool HasNoLogToKeep(const LogSession &session);
+
+    /** @brief Whether more files can join the log of a tab. A stream has only one source. */
+    [[nodiscard]] static bool TakesMoreFiles(const LogSession &session);
 
     /**
      * @brief Opens logs, a configuration, or a configuration together with the logs it is for.
@@ -73,19 +88,21 @@ public:
      * A saved session opens its own logs, in a tab of its own if this one is in use. The session of a network stream
      * waits there until the user starts it, because a file must not open a port on its own.
      */
-    Outcome Open(const QStringList &files, Mode mode = Mode::Append);
+    Outcome Open(const QStringList &files, Mode mode = Mode::NewTab);
 
     /** @brief Opens files from the command line or another program, and says how a configuration was used. */
     void OpenFromOutside(const QStringList &files);
 
-    /** @brief Opens files that the user chooses. With Shift they replace the current ones. */
+    /** @brief Opens files that the user chooses, in a new tab if this one has a log. */
     void ChooseFiles();
-    void ChooseFilesForNewTab();
+
+    /** @brief Adds files that the user chooses to the log of this tab. */
+    void ChooseFilesToAdd();
 
     /** @brief Follows a file that the user chooses. */
     void ChooseFileToFollow();
 
-    /** @brief Loads a configuration or a session that the user chooses into this tab. */
+    /** @brief Loads a configuration or a session that the user chooses, as a drop of the file does. */
     void ChooseConfiguration();
     void LoadConfiguration(const QString &path);
 
@@ -124,6 +141,8 @@ public:
 
 private:
     [[nodiscard]] LogSession &Session() const;
+
+    /** @brief Whether the selected tab has neither a log nor a source, so a session can open in it. */
     [[nodiscard]] bool IsTabEmpty() const;
 
     /** @brief Whether a stream can open in this tab. It then keeps the columns and filters that were loaded there. */
@@ -131,13 +150,13 @@ private:
 
     [[nodiscard]] QStringList AskForFiles();
 
-    bool OpenLogs(const QStringList &files, Mode mode);
+    void OpenLogs(const QStringList &files, Mode mode);
 
     /** @brief Handles a configuration without logs. */
-    Outcome OpenConfigurationAlone(const QString &path, Mode mode);
+    Outcome OpenConfigurationAlone(const QString &path);
 
     /** @brief Opens a session that names its own logs. */
-    Outcome OpenSessionWithLogs(loglib::LogConfiguration session, const QString &path, Mode mode);
+    Outcome OpenSessionWithLogs(loglib::LogConfiguration session, const QString &path);
 
     /** @brief Opens a session in the selected tab if that is empty, and in a new one otherwise. */
     void OpenInEmptyTab(loglib::LogConfiguration session, const QString &path, const QString &uuid = {});

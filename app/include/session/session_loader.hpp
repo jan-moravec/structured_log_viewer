@@ -94,7 +94,8 @@ public:
     /**
      * @brief Adds files to those that are open. They wait if others are still loading.
      *
-     * A single session bundle opened into an empty session brings its own columns and view.
+     * A single session bundle opened into an empty session brings its own columns and view. A live stream has only one
+     * source, so do not call it while one runs.
      */
     void OpenFiles(const QStringList &files, RotatedHistory history = RotatedHistory::Add);
 
@@ -255,9 +256,6 @@ private:
     [[nodiscard]] static OpenResult OpenFile(
         const std::filesystem::path &path, const loglib::DecompressedFile::Options &options
     );
-
-    /** @brief Opens files in a session that is not a live stream. A bundle that is the first file brings its view. */
-    void AddFiles(const QStringList &files, RotatedHistory history);
 
     /** @brief Adds files to those that are open or waiting, and starts to open them if nothing else is loading. */
     void Enqueue(const QStringList &files, RotatedHistory history);

@@ -137,9 +137,11 @@ set(PROJECT_SOURCES
     include/views/log_table_view.hpp
     src/views/no_rows_notice.cpp
     src/views/open_failure_strip.cpp
+    src/window/drop_areas.cpp
     src/views/overview_rail_widget.cpp
     include/views/no_rows_notice.hpp
     include/views/open_failure_strip.hpp
+    include/window/drop_areas.hpp
     include/views/overview_rail_widget.hpp
     src/views/record_detail_widget.cpp
     include/views/record_detail_widget.hpp

@@ -487,18 +487,6 @@ private slots:
         QCOMPARE(session.Model()->rowCount(), LIMIT);
     }
 
-    void TestFilesReplaceAStream()
-    {
-        LogSession session(TestSettings());
-        session.Loader()->OpenLiveTail(Write(QStringLiteral("tail.jsonl"), Lines(5, 1)));
-        QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 1, TIMEOUT_MS);
-        const QString file = Write(QStringLiteral("a.jsonl"), Lines(0, 2));
-        session.Loader()->OpenFiles({file});
-        QVERIFY(!session.IsLiveTailSession());
-        QTRY_COMPARE_WITH_TIMEOUT(Numbers(session), QList<int>({0, 1}), TIMEOUT_MS);
-        QCOMPARE(SourceFiles(session), QStringList{logapp::CanonicalDisplayPath(file)});
-    }
-
     static void TestANetworkStreamGetsTheChosenFormat()
     {
         using Format = NetworkStreamConfig::Format;

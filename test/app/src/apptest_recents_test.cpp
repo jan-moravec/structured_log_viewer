@@ -653,7 +653,7 @@ private slots:
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
@@ -667,7 +667,7 @@ private slots:
         QCoreApplication::processEvents();
 
         finishedSpy.clear();
-        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -685,46 +685,6 @@ private slots:
         QCOMPARE(
             QString::fromStdString(probeA.source->locators.front().path), logapp::CanonicalDisplayPath(fixtureA.Path())
         );
-    }
-
-    // Companion: `OpenMode::Replace` must detach the window from
-    // the previous uuid so the replaced session gets a fresh entry.
-    void TestReplaceOpenDoesNotOverwritePreviousRecentsEntry()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-
-        const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
-        const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
-
-        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
-        QVERIFY(finishedSpy.wait(60000));
-        QCoreApplication::processEvents();
-        QCOMPARE(manager.List().size(), 1);
-        const QString uuidA = manager.List().front().uuid;
-
-        // Shift-Open (destructive Replace) must produce a NEW uuid.
-        finishedSpy.clear();
-        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Replace);
-        QVERIFY(finishedSpy.wait(60000));
-        QCoreApplication::processEvents();
-
-        const QList<RecentSessionEntry> entries = manager.List();
-        QCOMPARE(entries.size(), 2);
-        QVERIFY2(
-            entries.front().uuid != entries.back().uuid, "Replace mode must not reuse the previous session's uuid"
-        );
-
-        const QString pathA = manager.PathForUuid(uuidA);
-        QVERIFY2(QFileInfo::exists(pathA), "previous session's JSON must survive a Replace open");
     }
 
     // `LoadConfiguration` must detach the previous recents pin so
@@ -746,7 +706,7 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         // Establish session A.
-        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
@@ -771,7 +731,7 @@ private slots:
         );
 
         finishedSpy.clear();
-        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -818,7 +778,7 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         // Establish session A and pin its uuid into the window.
-        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
@@ -849,7 +809,7 @@ private slots:
         // Append fires AutoSave; with the detach, a brand-new uuid
         // is minted instead of clobbering session A.
         finishedSpy.clear();
-        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -894,7 +854,7 @@ private slots:
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);

@@ -146,19 +146,6 @@ void SessionLoader::RemoveRows()
 
 void SessionLoader::OpenFiles(const QStringList &files, RotatedHistory history)
 {
-    if (mSession.IsLiveTailSession())
-    {
-        // A stream has only one source.
-        ReplaceWithFiles(files, history);
-    }
-    else
-    {
-        AddFiles(files, history);
-    }
-}
-
-void SessionLoader::AddFiles(const QStringList &files, RotatedHistory history)
-{
     mSession.ClearOpenFailures();
     if (files.size() == 1 && IsSessionBundlePath(files.front()) && mModel.rowCount() == 0 &&
         !mSession.CurrentSource().has_value())
@@ -224,7 +211,7 @@ void SessionLoader::ReplaceWithFiles(const QStringList &files, RotatedHistory hi
     // The source of the session can turn the rotated files off, so ask before it is gone.
     const bool addRotated = history == RotatedHistory::Add && mSession.EffectiveAutoDetectRotationHistory();
     ResetForNewSource();
-    AddFiles(files, addRotated ? RotatedHistory::Add : RotatedHistory::Leave);
+    OpenFiles(files, addRotated ? RotatedHistory::Add : RotatedHistory::Leave);
 }
 
 void SessionLoader::ReplaceWithFiles(
@@ -232,7 +219,7 @@ void SessionLoader::ReplaceWithFiles(
 )
 {
     StartWithConfiguration(std::move(configuration), path, /*rowsFollow=*/!files.isEmpty());
-    // Not AddFiles, because a session bundle must not replace the configuration that was opened with it.
+    // Not OpenFiles, because a session bundle must not replace the configuration that was opened with it.
     Enqueue(files, RotatedHistory::Add);
 }
 

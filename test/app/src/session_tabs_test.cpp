@@ -163,7 +163,7 @@ void LoadFileIntoActiveTab(MainWindow &window, const QString &path)
         return;
     }
     const QSignalSpy spy(model, &LogModel::streamingFinished);
-    window.Opener()->Open({path}, SessionOpener::Mode::Replace);
+    window.Opener()->Open({path});
     QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 60000);
     QVERIFY(model->rowCount() > 0);
 }
@@ -1300,7 +1300,6 @@ private slots:
         QCOMPARE(shortcuts("actionPreviousTab"), QStringLiteral("Ctrl+Shift+Tab; Ctrl+PgUp"));
         QCOMPARE(shortcuts("actionRenameTab"), QStringLiteral("F2"));
         // Ctrl+Shift+T follows the newest row.
-        QCOMPARE(shortcuts("actionOpenInNewTab"), QString());
     }
 
     static void TestNextPreviousTabWrapsAtBoundary()
@@ -1757,9 +1756,9 @@ private slots:
         const QString second = WriteGzipJsonl(temp.filePath(QStringLiteral("b.jsonl.gz")), 2000);
 
         TestWindow window;
-        window.Opener()->Open({first}, SessionOpener::Mode::Append);
+        window.Opener()->Open({first}, SessionOpener::Mode::AddToTab);
         window.Tabs()->AddTab();
-        window.Opener()->Open({second}, SessionOpener::Mode::Append);
+        window.Opener()->Open({second}, SessionOpener::Mode::AddToTab);
         const LogSession *sessionA = window.Tabs()->SessionAt(0);
         const LogSession *sessionB = window.Tabs()->SessionAt(1);
         QCOMPARE(sessionA->Loader()->OpeningPath(), first);
@@ -1974,7 +1973,7 @@ private slots:
         const QString second = WriteJsonlFixture(temp.filePath(QStringLiteral("b.jsonl")), 7);
 
         TestWindow window;
-        window.Opener()->Open({first, second}, SessionOpener::Mode::Append);
+        window.Opener()->Open({first, second}, SessionOpener::Mode::AddToTab);
         window.Tabs()->AddTab();
         const LogSession *sessionA = window.Tabs()->SessionAt(0);
         const LogSession *sessionB = window.Tabs()->SessionAt(1);
@@ -1998,7 +1997,7 @@ private slots:
         const QString second = WriteJsonlFixture(temp.filePath(QStringLiteral("b.jsonl")), 7);
 
         TestWindow window;
-        window.Opener()->Open({first, second}, SessionOpener::Mode::Append);
+        window.Opener()->Open({first, second}, SessionOpener::Mode::AddToTab);
         window.Tabs()->AddTab();
         LogSession *sessionA = window.Tabs()->SessionAt(0);
         LogSession *sessionB = window.Tabs()->SessionAt(1);
@@ -3072,7 +3071,7 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 2);
     }
 
-    static void TestFileDropAppendAndReplace()
+    static void TestEachDropAreaOpensItsOwnWay()
     {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
@@ -3083,27 +3082,22 @@ private slots:
         TestWindow window;
         QVERIFY(window.acceptDrops());
 
-        auto dropFiles = [&window](const QString &path, Qt::KeyboardModifiers modifiers) {
-            window.Drop({path}, modifiers);
-        };
+        const LogSession *const first = window.activeSession();
+        window.Drop({pathA});
+        QTRY_COMPARE_WITH_TIMEOUT(first->Model()->rowCount(), 4, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!first->IsSessionActive(), 60000);
+        QCOMPARE(window.Tabs()->count(), 1);
 
-        LogModel *model = window.activeSession()->Model();
-        QVERIFY(model != nullptr);
-        QSignalSpy firstSpy(model, &LogModel::streamingFinished);
-        dropFiles(pathA, Qt::NoModifier);
-        QTRY_VERIFY_WITH_TIMEOUT(firstSpy.count() >= 1, 60000);
-        const int rowsAfterA = model->rowCount();
-        QVERIFY(rowsAfterA > 0);
+        window.Drop({pathB}, SessionOpener::Mode::AddToTab);
+        QTRY_COMPARE_WITH_TIMEOUT(first->Model()->rowCount(), 10, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!first->IsSessionActive(), 60000);
+        QCOMPARE(window.Tabs()->count(), 1);
 
-        QSignalSpy appendSpy(model, &LogModel::streamingFinished);
-        dropFiles(pathB, Qt::NoModifier);
-        QTRY_VERIFY_WITH_TIMEOUT(appendSpy.count() >= 1, 60000);
-        QVERIFY(model->rowCount() > rowsAfterA);
-
-        QSignalSpy replaceSpy(model, &LogModel::streamingFinished);
-        dropFiles(pathB, Qt::ShiftModifier);
-        QTRY_VERIFY_WITH_TIMEOUT(replaceSpy.count() >= 1, 60000);
-        QCOMPARE(model->rowCount(), 6);
+        window.Drop({pathB});
+        QCOMPARE(window.Tabs()->count(), 2);
+        QVERIFY(window.activeSession() != first);
+        QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 6, 60000);
+        QCOMPARE(first->Model()->rowCount(), 10);
     }
 
     static void TestOsFileOpenUsesEnsureFreshActiveTab()
@@ -3541,7 +3535,7 @@ private slots:
 
         TestWindow window;
         const LogSession *session = window.activeSession();
-        window.Opener()->Open({path}, SessionOpener::Mode::Append);
+        window.Opener()->Open({path}, SessionOpener::Mode::AddToTab);
         window.Opener()->OpenNetworkStream(
             {.protocol = NetworkStreamDialog::Protocol::Udp, .bindAddress = QStringLiteral("127.0.0.1"), .port = 0},
             1024
@@ -3601,7 +3595,7 @@ private slots:
                                 .source->locators;
                 }
             });
-        window.Opener()->Open(files, SessionOpener::Mode::Append);
+        window.Opener()->Open(files, SessionOpener::Mode::AddToTab);
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 15, 60000);
         disconnect(onFinished);
         QCOMPARE(saved.size(), std::size_t{3});
@@ -4006,7 +4000,7 @@ private slots:
 
         // The change also reaches the finished tab, and a file added to it later must stay complete.
         TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES + 1);
-        window.Opener()->Open({second}, SessionOpener::Mode::Append);
+        window.Opener()->Open({second}, SessionOpener::Mode::AddToTab);
         QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive() && model->rowCount() != ROWS, 60000);
         QCOMPARE(model->rowCount(), 2 * ROWS);
     }
@@ -4028,13 +4022,12 @@ private slots:
         QCOMPARE(session->Model()->RetentionCap(), loglib::MIN_RETENTION_LINES);
     }
 
-    static void TestCancelledReplaceKeepsTheTail()
+    static void TestUndoKeepsTheRotatedFilesIfSavingFails()
     {
         const QTemporaryDir dir;
         const QTemporaryDir sessionsDir;
         QVERIFY(dir.isValid());
         QVERIFY(sessionsDir.isValid());
-        const QString current = WriteJsonlFixture(dir.filePath(QStringLiteral("current.jsonl")), 5);
         const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("app.log")), 5);
         QVERIFY(!WriteJsonlFixture(dir.filePath(QStringLiteral("app.log.1")), 5).isEmpty());
 
@@ -4042,28 +4035,14 @@ private slots:
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
         TestWindow window(nullptr, &manager);
-        window.activeSession()->Loader()->OpenLiveTail(current);
-        LogSession *session = window.activeSession();
-        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
-        AddHighlightDraft(*session);
-        QCOMPARE(session->CloseDecision(), SessionCloseDecision::Prompt);
-
-        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        QCOMPARE(window.Opener()->Open({log}), SessionOpener::Outcome::Cancelled);
-        QVERIFY(session->Model()->IsStreamingActive());
-        QVERIFY2(
-            !window.Action("actionUndoRotationExpansion")->isEnabled(),
-            "nothing was opened, so there is nothing to undo"
-        );
-        QVERIFY(session->Loader()->FilesBeforeRotation().isEmpty());
-
-        // Undo saves the session first. When that fails, nothing changes and Undo stays available.
-        TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
+        const LogSession *const session = window.activeSession();
         window.Opener()->Open({log});
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 60000);
         QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive(), 60000);
         AddContainsFilter(window, QStringLiteral("1"));
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
+
+        // Undo saves the session first. When that fails, nothing changes and Undo stays available.
         const FolderBlocker blocker(sessionsDir.path());
         window.Trigger("actionUndoRotationExpansion");
         QCOMPARE(session->Model()->rowCount(), 10);
@@ -4071,7 +4050,7 @@ private slots:
         QCOMPARE(session->Loader()->FilesBeforeRotation(), QStringList{log});
     }
 
-    static void TestConfigurationWithLogsAsksBeforeItReplacesATail()
+    static void TestAConfigurationWithLogsLeavesATailRunning()
     {
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -4088,20 +4067,14 @@ private slots:
         AddHighlightDraft(*session);
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Prompt);
 
-        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        QCOMPARE(
-            window.Opener()->Open({configuration, log}, SessionOpener::Mode::Append), SessionOpener::Outcome::Cancelled
-        );
-        QVERIFY(session->Model()->IsStreamingActive());
+        // The log goes into a tab of its own, so there is nothing to ask and the tail goes on.
+        QCOMPARE(window.Opener()->Open({configuration, log}), SessionOpener::Outcome::AppliedConfigurationToLogs);
+        QVERIFY(TestPrompts().Questions().isEmpty());
+        QCOMPARE(window.Tabs()->count(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 7, 60000);
+        QVERIFY(session->IsLiveTailSession());
         QCOMPARE(session->Model()->rowCount(), 5);
         QCOMPARE(session->Filters().size(), std::size_t{1});
-
-        TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
-        QCOMPARE(
-            window.Opener()->Open({configuration, log}, SessionOpener::Mode::Append),
-            SessionOpener::Outcome::AppliedConfigurationToLogs
-        );
-        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 7, 60000);
     }
 
     static void TestDroppedConfigurationAppliesItsHighlights()
@@ -4128,7 +4101,7 @@ private slots:
         QVERIFY(editor->CaptureDraft().localRules.empty());
 
         QCOMPARE(
-            window.Opener()->Open({configuration}, SessionOpener::Mode::Append),
+            window.Opener()->Open({configuration}, SessionOpener::Mode::AddToTab),
             SessionOpener::Outcome::AppliedConfiguration
         );
         QCOMPARE(session->Highlights()->Rules().size(), std::size_t{2});
@@ -4158,7 +4131,7 @@ private slots:
         const QSignalSpy resets(session->Model(), &QAbstractItemModel::modelReset);
 
         QCOMPARE(
-            window.Opener()->Open({configuration}, SessionOpener::Mode::Append),
+            window.Opener()->Open({configuration}, SessionOpener::Mode::AddToTab),
             SessionOpener::Outcome::RejectedWhileReading
         );
         QCOMPARE(resets.count(), 0);
@@ -4226,7 +4199,9 @@ private slots:
         QVERIFY(QFile::exists(session));
 
         TestWindow window;
-        QCOMPARE(window.Opener()->Open({session}, SessionOpener::Mode::Append), SessionOpener::Outcome::OpenedSession);
+        QCOMPARE(
+            window.Opener()->Open({session}, SessionOpener::Mode::AddToTab), SessionOpener::Outcome::OpenedSession
+        );
         QCOMPARE(window.Tabs()->count(), 1);
         const LogSession *opened = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(opened->Model()->rowCount(), 10, 60000);
@@ -4246,19 +4221,14 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, second);
         window.activeSession()->SaveToFile(session, loglib::SaveScope::Full);
+        window.activeSession()->Clear();
         LoadFileIntoActiveTab(window, first);
 
-        QCOMPARE(window.Opener()->Open({session}, SessionOpener::Mode::Append), SessionOpener::Outcome::OpenedSession);
+        QCOMPARE(window.Opener()->Open({session}), SessionOpener::Outcome::OpenedSession);
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0)->Model()->rowCount(), 3);
         QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(1)->Model()->rowCount(), 5, 60000);
         QCOMPARE(QFileInfo(window.Tabs()->SessionAt(1)->PresentationSnapshot().sourceLabel).fileName(), "second.jsonl");
-
-        // Shift replaces the tab instead.
-        window.Tabs()->setCurrentIndex(0);
-        QCOMPARE(window.Opener()->Open({session}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedSession);
-        QCOMPARE(window.Tabs()->count(), 2);
-        QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(0)->Model()->rowCount(), 5, 60000);
     }
 
     static void TestLoadingASessionAsksAboutUnsavedChanges()
@@ -4304,7 +4274,7 @@ private slots:
 
         TestWindow window;
         // Suppressed dialogs answer with No.
-        QCOMPARE(window.Opener()->Open({path}, SessionOpener::Mode::Append), SessionOpener::Outcome::Cancelled);
+        QCOMPARE(window.Opener()->Open({path}, SessionOpener::Mode::AddToTab), SessionOpener::Outcome::Cancelled);
         window.Opener()->LoadConfiguration(path);
         QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
         QVERIFY(!window.activeSession()->CurrentSource().has_value());
@@ -4336,7 +4306,7 @@ private slots:
         loglib::SaveConfiguration(configuration, logapp::QStringToFsPath(two), loglib::SaveScope::Full);
 
         TestWindow window;
-        QCOMPARE(window.Opener()->Open({two}, SessionOpener::Mode::Append), SessionOpener::Outcome::Cancelled);
+        QCOMPARE(window.Opener()->Open({two}, SessionOpener::Mode::AddToTab), SessionOpener::Outcome::Cancelled);
         QCOMPARE(TestPrompts().Questions().size(), 1);
         const UserPrompts::Question refused = TestPrompts().Questions().constLast();
         QVERIFY(refused.text.contains(QStringLiteral("another computer")));
@@ -4346,7 +4316,7 @@ private slots:
         QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
-        QCOMPARE(window.Opener()->Open({one}, SessionOpener::Mode::Append), SessionOpener::Outcome::OpenedSession);
+        QCOMPARE(window.Opener()->Open({one}, SessionOpener::Mode::AddToTab), SessionOpener::Outcome::OpenedSession);
         QCOMPARE(TestPrompts().Questions().constLast().explanation, path);
         QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 5, 60000);
     }
@@ -4596,7 +4566,8 @@ private slots:
         LoadFileIntoActiveTab(window, log);
         window.activeSession()->SaveToFile(columns, loglib::SaveScope::Columns);
         QCOMPARE(
-            window.Opener()->Open({columns}, SessionOpener::Mode::Append), SessionOpener::Outcome::AppliedConfiguration
+            window.Opener()->Open({columns}, SessionOpener::Mode::AddToTab),
+            SessionOpener::Outcome::AppliedConfiguration
         );
         QCOMPARE(window.activeSession()->Model()->rowCount(), 5);
         QVERIFY(loglib::HasLocators(window.activeSession()->CurrentSource()));
@@ -4755,7 +4726,7 @@ private slots:
         QCOMPARE(session->Anchors()->Count(), std::size_t{1});
 
         // Opening the saved session leaves the tail alone.
-        QCOMPARE(window.Opener()->Open({path}, SessionOpener::Mode::Append), SessionOpener::Outcome::OpenedSession);
+        QCOMPARE(window.Opener()->Open({path}, SessionOpener::Mode::AddToTab), SessionOpener::Outcome::OpenedSession);
         QCOMPARE(window.Tabs()->count(), 2);
         QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(1)->Model()->rowCount(), 5, 60000);
     }
@@ -4982,7 +4953,7 @@ private slots:
         const auto open = [&window, &finished](const QString &path) {
             window.statusBar()->clearMessage();
             const qsizetype before = finished.count();
-            window.Opener()->Open({path}, SessionOpener::Mode::Append);
+            window.Opener()->Open({path}, SessionOpener::Mode::AddToTab);
             QTRY_VERIFY_WITH_TIMEOUT(finished.count() > before, 60000);
         };
 

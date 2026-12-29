@@ -43,6 +43,8 @@ class RegexTemplatesEditor;
 class RotationActions;
 class RowActions;
 class SessionArchive;
+class DropAreas;
+class QDragMoveEvent;
 class SessionOpener;
 class SessionTabs;
 class ShortcutsDialog;
@@ -166,6 +168,9 @@ private:
 
     /** @brief Disables what must not happen while the selected tab is reading a log. */
     void UpdateActions();
+
+    /** @brief Shows the areas to drop on, if the dragged files are over the part of the window that they cover. */
+    void OfferDropAreas(const QDragMoveEvent &event);
     void FillViewMenu();
 
     /** @brief Tells macOS which entries belong into the menu of the application, so that it does not guess. */
@@ -182,6 +187,7 @@ private:
     SessionTabs *mTabs = nullptr;
     SessionArchive *mArchive = nullptr;
     SessionOpener *mOpener = nullptr;
+    DropAreas *mDropAreas = nullptr;
     ProgressPresenter *mProgress = nullptr;
     ThemedIcons *mIcons = nullptr;
     StreamControls *mStreamControls = nullptr;

@@ -63,17 +63,34 @@ private slots:
         mTest.reset();
     }
 
-    void TestLogsAreAddedOrReplaceTheOldOnes()
+    void TestASecondLogGetsATabOfItsOwn()
     {
         const QString first = mTest->WriteLog(QStringLiteral("a.jsonl"), 3);
         const QString second = mTest->WriteLog(QStringLiteral("b.jsonl"), 5);
         QCOMPARE(mOpener->Open({first}), Outcome::OpenedLogs);
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
         QCOMPARE(mOpener->Open({second}), Outcome::OpenedLogs);
-        QVERIFY(TestSessionTabs::WaitForRows(Session(), 8));
-        QCOMPARE(mOpener->Open({second}, Mode::Replace), Outcome::OpenedLogs);
+        QCOMPARE(mTest->tabs->count(), 2);
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 5));
-        QCOMPARE(mTest->tabs->count(), 1);
+        QCOMPARE(mTest->tabs->SessionAt(0)->Model()->rowCount(), 3);
+
+        TestPrompts().ChooseNext({first});
+        mOpener->ChooseFilesToAdd();
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 8));
+        QCOMPARE(mTest->tabs->count(), 2);
+    }
+
+    void TestALogOpenedOverAStreamLeavesItRunning()
+    {
+        Session()->Loader()->OpenLiveTail(mTest->WriteLog(QStringLiteral("tail.jsonl"), 3));
+        QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 3, TestSessionTabs::TIMEOUT_MS);
+        LogSession *const stream = Session();
+        // A stream cannot take files, also if a caller asks for it.
+        QCOMPARE(mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 5)}, Mode::AddToTab), Outcome::OpenedLogs);
+        QCOMPARE(mTest->tabs->count(), 2);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 5));
+        QVERIFY(stream->IsLiveTailSession());
+        QCOMPARE(stream->Model()->rowCount(), 3);
     }
 
     void TestADropOpensLocalFilesOnly()
@@ -84,10 +101,21 @@ private slots:
         QVERIFY(!SessionOpener::AcceptsDrop(data));
         data.setUrls({QUrl::fromLocalFile(mTest->WriteLog(QStringLiteral("a.jsonl"), 3))});
         QVERIFY(SessionOpener::AcceptsDrop(data));
-        mOpener->OpenDropped(data, Qt::NoModifier);
+        mOpener->OpenDropped(data);
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
-        mOpener->OpenDropped(data, Qt::ShiftModifier);
+        QCOMPARE(mTest->tabs->count(), 1);
+        mOpener->OpenDropped(data);
+        QCOMPARE(mTest->tabs->count(), 2);
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+    }
+
+    void TestAConfigurationFromTheMenuKeepsTheRows()
+    {
+        mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        mOpener->LoadConfiguration(WriteConfiguration());
+        QCOMPARE(mTest->tabs->count(), 1);
+        QCOMPARE(Session()->Model()->rowCount(), 3);
     }
 
     void TestASessionOpensItsLogsInAnEmptyTab()
@@ -98,7 +126,8 @@ private slots:
         QCOMPARE(mOpener->Open({session}), Outcome::AppliedConfiguration);
         QCOMPARE(mTest->tabs->count(), 1);
 
-        mOpener->Open({mTest->WriteLog(QStringLiteral("b.jsonl"), 5)}, Mode::Replace);
+        Session()->Clear();
+        mOpener->Open({mTest->WriteLog(QStringLiteral("b.jsonl"), 5)});
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 5));
         QCOMPARE(mOpener->Open({session}), Outcome::OpenedSession);
         QCOMPARE(mTest->tabs->count(), 2);
@@ -129,20 +158,6 @@ private slots:
         QVERIFY(Session()->IsLiveTailSession());
     }
 
-    void TestCancellingKeepsTheTab()
-    {
-        Session()->Loader()->OpenLiveTail(mTest->WriteLog(QStringLiteral("tail.jsonl"), 3));
-        QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 3, TestSessionTabs::TIMEOUT_MS);
-        // Only the drafts of the highlight rules are not saved without a question.
-        HighlightRulesEditorDraft draft;
-        draft.localRules.push_back({.name = "draft"});
-        Session()->SetHighlightEditorDraft(draft);
-        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        QCOMPARE(mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 5)}), Outcome::Cancelled);
-        QVERIFY(Session()->IsLiveTailSession());
-        QCOMPARE(Session()->Model()->rowCount(), 3);
-    }
-
     void TestOnlyAnEmptyTabIsUsedAgain()
     {
         mOpener->SelectEmptyTab();
@@ -159,12 +174,12 @@ private slots:
         mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
         // Without a choice there is no new tab.
-        mOpener->ChooseFilesForNewTab();
+        mOpener->ChooseFiles();
         QCOMPARE(TestPrompts().FileChoices().size(), 1);
         QCOMPARE(mTest->tabs->count(), 1);
 
         TestPrompts().ChooseNext({mTest->WriteLog(QStringLiteral("b.jsonl"), 5)});
-        mOpener->ChooseFilesForNewTab();
+        mOpener->ChooseFiles();
         QCOMPARE(mTest->tabs->count(), 2);
         QCOMPARE(mTest->tabs->currentIndex(), 1);
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 5));

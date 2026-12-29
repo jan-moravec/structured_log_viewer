@@ -410,7 +410,7 @@ private slots:
         QCOMPARE(run.model->Table().LevelAt(5, col).value(), loglib::LogLevel::Fatal);
     }
 
-    // `OpenMode::Append` keeps the active static session's rows / filters /
+    // `OpenMode::AddToTab` keeps the active static session's rows / filters /
     // source intact and queues the new file via `AppendStreaming`. Row
     // count after the second open must equal the sum of both fixtures
     // and `mCurrentSource->locators` must list both file paths in load
@@ -435,14 +435,14 @@ private slots:
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        mWindow->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY2(finishedSpy.wait(60000), "first open must finish");
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), fixtureLinesA.size());
         QVERIFY(mWindow->activeSession()->Model() == model);
 
         finishedSpy.clear();
-        mWindow->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY2(finishedSpy.wait(60000), "appended open must finish");
         QCoreApplication::processEvents();
 
@@ -524,7 +524,7 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly));
         QVERIFY(file.write("{\"n\":1}\n") > 0);
         file.close();
-        mWindow->Opener()->Open({file.fileName()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({file.fileName()}, SessionOpener::Mode::AddToTab);
         QTRY_COMPARE_WITH_TIMEOUT(mWindow->activeSession()->Model()->rowCount(), 1, 60000);
         QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Model()->IsStreamingActive(), 60000);
 
@@ -626,7 +626,8 @@ private slots:
         QVERIFY(dir.isValid());
         const QString banner = dir.filePath(QStringLiteral("banner.log"));
         WriteBinaryForTest(banner, QByteArrayLiteral("Starting server\n{\"n\":1}\n{\"n\":2}\n"));
-        mWindow->Drop({banner}, Qt::ShiftModifier);
+        mWindow->activeSession()->Clear();
+        mWindow->Drop({banner});
         QTRY_COMPARE_WITH_TIMEOUT(mWindow->activeSession()->Model()->rowCount(), 2, 10000);
         QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Model()->IsStreamingActive(), 10000);
 
@@ -634,7 +635,8 @@ private slots:
         const QString longRecord = dir.filePath(QStringLiteral("long.log"));
         const QByteArray padding(static_cast<qsizetype>(loglib::PROBE_BYTES_BUDGET) * 2, 'x');
         WriteBinaryForTest(longRecord, "{\"text\":\"" + padding + "\"}\n");
-        mWindow->Drop({longRecord}, Qt::ShiftModifier);
+        mWindow->activeSession()->Clear();
+        mWindow->Drop({longRecord});
         QTRY_COMPARE_WITH_TIMEOUT(mWindow->activeSession()->Model()->rowCount(), 1, 10000);
     }
 
@@ -658,7 +660,8 @@ private slots:
             const QString path = dir.filePath(QStringLiteral("blank%1.log").arg(i));
             WriteBinaryForTest(path, contents[i]);
             const QSignalSpy finishedSpy(mWindow->activeSession()->Model(), &LogModel::streamingFinished);
-            mWindow->Drop({path}, Qt::ShiftModifier);
+            mWindow->activeSession()->Clear();
+            mWindow->Drop({path});
             QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 10000);
             QCOMPARE(mWindow->activeSession()->Model()->rowCount(), 0);
             // The JSON parser may still report a line that holds only spaces or the byte order mark.
@@ -978,7 +981,7 @@ private slots:
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         for (int i = 0; i < 2; ++i)
         {
             QVERIFY2(finishedSpy.wait(60000), "two per-file streamingFinished emits expected");
@@ -991,66 +994,15 @@ private slots:
             QCOMPARE(source->locators.size(), static_cast<std::size_t>(2));
         }
 
+        mWindow->activeSession()->Clear();
         finishedSpy.clear();
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         for (int i = 0; i < 2; ++i)
         {
-            QVERIFY2(finishedSpy.wait(60000), "second Replace must stream both files again");
+            QVERIFY2(finishedSpy.wait(60000), "opening the cleared tab again must stream both files");
         }
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 2);
-    }
-
-    // Replace opens honor the current session's effective opt-out.
-    void TestReplaceOpenHonoursSessionOptOutEffectivePreference()
-    {
-        auto *model = mWindow->activeSession()->Model();
-        QVERIFY(model != nullptr);
-
-        const QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString primaryPath = dir.filePath(QStringLiteral("app.log"));
-        const QString oldPath = dir.filePath(QStringLiteral("app.log.1"));
-        const auto write = [](const QString &p, const QString &content) {
-            std::ofstream stream(p.toStdString(), std::ios::binary);
-            QVERIFY2(stream.is_open(), "fixture write must succeed");
-            stream << content.toStdString();
-        };
-        write(
-            primaryPath,
-            R"({"msg":"p"})"
-            "\n"
-        );
-        write(
-            oldPath,
-            R"({"msg":"g1"})"
-            "\n"
-        );
-
-        // Use an unrelated source so deduplication cannot mask the opt-out.
-        loglib::SourceDescriptor spoof;
-        spoof.kind = loglib::SourceDescriptor::Kind::File;
-        spoof.format.format = loglib::LogFormat::Json;
-        spoof.locators = {
-            {
-                .path = dir.filePath(QStringLiteral("unrelated.log")).toStdString(),
-                .key = dir.filePath(QStringLiteral("unrelated.log")).toStdString(),
-            },
-        };
-        spoof.followRotationSiblings = false;
-        mWindow->activeSession()->SetCurrentSource(spoof);
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        (void)mWindow->Opener()->Open({primaryPath});
-        QVERIFY2(finishedSpy.wait(60000), "single-file open must finish");
-        QCoreApplication::processEvents();
-        QCOMPARE(model->rowCount(), 1);
-        QVERIFY2(
-            !mWindow->Action("actionUndoRotationExpansion")->isEnabled(),
-            "session opt-out must suppress the Undo affordance the same way an unchecked box does"
-        );
     }
 
     // Stopping a sibling-prefix drain still promotes the requested live tail.
@@ -1894,14 +1846,14 @@ private slots:
         // First open arms the worker but does NOT wait. No events are
         // pumped before the second open: the session only ends on the
         // GUI thread, so it is still active however fast the worker is.
-        mWindow->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(PumpUntilStreamingActive(model));
 
         // Second open is the regression case: with an in-flight
         // streaming worker, the file must defer onto
         // `mPendingOpenFiles` instead of tripping `AppendStreaming`'s
         // `!isRunning()` assert.
-        mWindow->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::AddToTab);
 
         // Drain both `streamingFinished` events; the deferred file
         // produces a second one after the first worker terminates.
@@ -1952,11 +1904,11 @@ private slots:
         const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        mWindow->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(PumpUntilStreamingActive(model));
         // Second open lands in `mPendingOpenFiles` because the
         // first session is still active.
-        mWindow->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::AddToTab);
 
         mWindow->statusBar()->clearMessage();
 
@@ -1988,51 +1940,6 @@ private slots:
             return false;
         }();
         QVERIFY2(!seesFixtureB, "discarded queued file's rows must not be in the model");
-    }
-
-    // `OpenMode::Replace` is the destructive path: rows wiped, filters
-    // cleared, source descriptor reset to just the new file.
-    void TestOpenFilesReplaceWipesPreviousSession()
-    {
-        auto *model = mWindow->activeSession()->Model();
-        QVERIFY(model != nullptr);
-
-        const QStringList fixtureLinesA{
-            QStringLiteral(R"({"msg": "a-0"})"),
-            QStringLiteral(R"({"msg": "a-1"})"),
-        };
-        const QStringList fixtureLinesB{
-            QStringLiteral(R"({"msg": "b-0"})"),
-        };
-        const TempJsonFile fixtureA(fixtureLinesA);
-        const TempJsonFile fixtureB(fixtureLinesB);
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        mWindow->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
-        QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 60000);
-        QCoreApplication::processEvents();
-        QCOMPARE(model->rowCount(), fixtureLinesA.size());
-
-        finishedSpy.clear();
-        mWindow->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Replace);
-        QVERIFY(finishedSpy.wait(60000));
-        QCoreApplication::processEvents();
-
-        QCOMPARE(model->rowCount(), fixtureLinesB.size());
-
-        const QTemporaryDir saved;
-        QVERIFY(saved.isValid());
-        const QString sessionPath = saved.filePath(QStringLiteral("replaced.json"));
-        mWindow->activeSession()->SaveToFile(sessionPath, loglib::SaveScope::Full);
-
-        const loglib::LogConfiguration probe = loglib::LoadConfiguration(sessionPath.toStdString());
-        QVERIFY(probe.source.has_value());
-        QCOMPARE(probe.source->locators.size(), static_cast<std::size_t>(1));
-        QCOMPARE(
-            QString::fromStdString(probe.source->locators.front().path), logapp::CanonicalDisplayPath(fixtureB.Path())
-        );
     }
 
     // Transparent decompression happy path: a gzip JSONL fixture
@@ -2160,7 +2067,7 @@ private slots:
         // `BeginStreaming` (row loss when decompression resets the
         // model), or fall through and dispatch a second worker that
         // tripped `AppendStreaming`'s assert.
-        mWindow->Opener()->Open({appendFixture.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({appendFixture.Path()}, SessionOpener::Mode::AddToTab);
         // Append must have taken the "queue" branch; only the
         // finished / cancel slots clear the flag, and neither runs
         // synchronously here.
@@ -2248,12 +2155,12 @@ private slots:
 
         // Step 1: arm the uncompressed open and pump so the parse
         // worker actually starts.
-        mWindow->Opener()->Open({uncompressedFixture.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({uncompressedFixture.Path()}, SessionOpener::Mode::AddToTab);
         QCoreApplication::processEvents();
 
         // Step 2: append the gzip while the parse is still running;
         // it queues in `mPendingOpenFiles`.
-        mWindow->Opener()->Open({gzipPath}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({gzipPath}, SessionOpener::Mode::AddToTab);
 
         // Both files land in load order. Pre-fix, the gzip's
         // `BeginStreaming` (taken because teardown had set Idle)
@@ -2531,12 +2438,12 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         // Arm the uncompressed open and pump so the parse starts.
-        mWindow->Opener()->Open({uncompressedFixture.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({uncompressedFixture.Path()}, SessionOpener::Mode::AddToTab);
         QCoreApplication::processEvents();
 
         // Append the corrupt .gz while the parse is running --
         // queues in `mPendingOpenFiles`.
-        mWindow->Opener()->Open({gzipPath}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({gzipPath}, SessionOpener::Mode::AddToTab);
 
         // Wait for `good.log` to finish (chains into decompression). A
         // fast parse may already have finished while events were pumped
@@ -2573,7 +2480,7 @@ private slots:
         // session, not a wedged Replace that clears them).
         const QStringList followUpLines{QStringLiteral(R"({"idx": 0, "msg": "after-chain-failure"})")};
         const TempJsonFile followUp(followUpLines);
-        mWindow->Opener()->Open({followUp.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({followUp.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY2(finishedSpy.wait(60000), "follow-up open after chain-terminal failure must produce streamingFinished");
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), uncompressedLines.size() + followUpLines.size());
@@ -2598,7 +2505,7 @@ private slots:
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
+        mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), fixtureLines.size());
@@ -2735,7 +2642,7 @@ private slots:
         // Drain `changed` before the assertion window.
         const TempJsonFile staticFixture({QStringLiteral(R"({"msg": "static"})")});
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({staticFixture.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({staticFixture.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 

@@ -991,6 +991,16 @@ private slots:
         checkAll();
     }
 
+    void TestAddToThisTabNeedsALogThatCanTakeFiles()
+    {
+        const QAction *const add = mWindow->Action("actionAddToThisTab");
+        QVERIFY(!add->isEnabled());
+        QCOMPARE(logapp::DisabledReason(add), QStringLiteral("This tab has no log to add to. Use Open instead."));
+        QVERIFY(Follow(LINES));
+        QVERIFY(!add->isEnabled());
+        QCOMPARE(logapp::DisabledReason(add), QStringLiteral("A stream cannot take more files."));
+    }
+
     void TestPreferencesOpenDuringALiveTail()
     {
         QByteArray lines;
