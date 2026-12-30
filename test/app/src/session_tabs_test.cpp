@@ -3927,7 +3927,7 @@ private slots:
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 1200);
-        ThemeControl theme(TestSettings(), TestFolders().themes);
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         TestWindow windowA(&theme);
         TestWindow windowB(&theme);
         // The first tab of both windows follows a file and the second one shows a file.

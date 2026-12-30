@@ -264,7 +264,7 @@ void AppTestBase::init()
     // A fresh `ThemeControl` per test mirrors the production `main()` flow: the dependency is constructed after
     // `QApplication` and outlives the window. The themed `MainWindow` overload threads the pointer down into
     // `LogModel`, so theme-aware assertions see real brushes.
-    mTheme.reset(new ThemeControl(TestSettings(), TestFolders().themes));
+    mTheme.reset(new ThemeControl(TestSettings(), TestFolders().themes, QApplication::font()));
     mWindow = new TestWindow(mTheme.data());
 }
 

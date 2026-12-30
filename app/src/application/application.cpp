@@ -8,6 +8,7 @@
 #include "window/session_opener.hpp"
 #include "window/window_services.hpp"
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QStatusBar>
@@ -39,7 +40,8 @@ Application::Application(Environment environment)
       mSettings(*mStore),
       mRemembered(*mStore),
       mPrompts(std::move(environment.prompts)),
-      mTheme(mSettings, environment.folders.themes),
+      mTheme(mSettings, environment.folders.themes, QApplication::font(), std::move(environment.colorScheme)),
+      mAppearance(mTheme),
       mTemplates(environment.folders.regexTemplates),
       mHistory(mSettings, environment.folders.sessions, std::make_unique<QSettingsRecentsIndexStorage>(*mStore)),
       mWorkspace(environment.folders.sessions),

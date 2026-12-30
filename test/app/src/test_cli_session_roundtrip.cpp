@@ -168,7 +168,7 @@ private slots:
     void init()
     {
         QSettings().clear();
-        mTheme.reset(new ThemeControl(TestSettings(), TestFolders().themes));
+        mTheme.reset(new ThemeControl(TestSettings(), TestFolders().themes, QApplication::font()));
         mWindow = new TestWindow(mTheme.data());
     }
 

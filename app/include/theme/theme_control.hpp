@@ -18,20 +18,16 @@
 
 class AppSettings;
 
-/// Owns the active theme, exposes per-`LogLevel` brushes and
-/// fonts to the table model, and auto-switches between Light and
-/// Dark based on the OS palette.
-///
-/// One instance per process, constructed by `main()` after
-/// `QApplication` and passed by pointer through `MainWindow` to
-/// the widgets that need it (`LogModel`, `FilterEditor`,
-/// `PreferencesEditor`). Connecting to `themeChanged()` keeps
-/// dependent views in sync.
-///
-/// The chosen theme and the high contrast of the levels come from
-/// `AppSettings`, and a change there is applied at once. Theme files live in `resources/themes/*.json` (read-only
-/// built-ins) and `<AppDataLocation>/themes/*.json` (user files,
-/// which shadow built-ins by `name`).
+/**
+ * @brief Knows the active theme and the fonts of the log, and announces when they change.
+ *
+ * The chosen theme, the contrast of the levels, the font of the log and the zoom come from AppSettings, and a change
+ * there is applied at once. Without a chosen theme, the active one is light or dark like the desktop. The built-in
+ * themes are resources. A theme of the user with the same name replaces one of them.
+ *
+ * It does not change the application: ApplicationAppearance applies the theme, and tells this class about changes of
+ * the desktop. It only overrides the color scheme of the desktop for a chosen theme.
+ */
 class ThemeControl : public QObject
 {
     Q_OBJECT
@@ -40,28 +36,24 @@ public:
     /// Value of the theme preference meaning "Auto: follow the OS scheme".
     static constexpr const char *AUTO_TOKEN = "";
 
-    /// Discover themes, resolve the active selection, and push it
-    /// onto `qApp`. Construct after `QApplication` so the
-    /// startup-style/font snapshot reads the real defaults.
-    /// @p settings is not owned and must outlive this object.
-    /// The themes of the user are the files in @p themesFolder.
-    /// @p systemColorScheme decides between Light and Dark in Auto mode.
+    /**
+     * @brief Reads the themes and picks the active one.
+     *
+     * @param settings Not owned, and must outlive this object.
+     * @param themesFolder The folder with the themes of the user.
+     * @param desktopFont The font of the desktop, which a theme without a font keeps.
+     * @param systemColorScheme Tells whether the desktop is light or dark.
+     */
     ThemeControl(
         const AppSettings &settings,
         QDir themesFolder,
+        const QFont &desktopFont,
         std::unique_ptr<SystemColorScheme> systemColorScheme = SystemColorScheme::OfDesktop(),
         QObject *parent = nullptr
     );
 
-    /// Re-run the auto-switch (e.g. after an OS dark-mode toggle).
-    /// No-op when the resolved theme is unchanged.
+    /** @brief Picks the light or dark theme again after the desktop may have changed. Keeps a chosen theme. */
     void Reevaluate();
-
-    /// True while an `ApplyTheme` is in flight. `MainWindow::event`
-    /// uses this to skip the table-QSS re-apply on our own
-    /// self-induced `StyleChange` / `ApplicationPaletteChange`
-    /// events.
-    [[nodiscard]] bool IsApplyingTheme() const noexcept;
 
     /// Re-scan disk and re-resolve. Surfaced by the Preferences
     /// "Reload themes from disk" button.
@@ -87,12 +79,13 @@ public:
     [[nodiscard]] qreal TableZoom() const noexcept;
 
     /**
-     * @brief Takes over the font of the program after the desktop has changed it.
-     *
-     * MainWindow calls it, because Qt tells only widgets about the change. Does nothing while a theme is applied, which
-     * also sets that font.
+     * @brief Returns the font of the application with the active theme: the font of the desktop, with the family and
+     * size that the theme names.
      */
-    void FollowApplicationFont();
+    [[nodiscard]] QFont ApplicationFont() const;
+
+    /** @brief Takes over a new font of the desktop. */
+    void SetDesktopFont(const QFont &font);
 
     /// The theme that the user chose (empty = Auto). It is also
     /// Auto if the chosen theme does not exist any more.
@@ -159,14 +152,19 @@ private:
     void LoadConfiguration();
     void DiscoverThemes();
     void ResolveAndApplyActive(bool emitWhenUnchanged);
-    void ApplyTheme(const loglib::Theme &theme);
     void ApplyColorSchemeHint(const loglib::Theme &theme);
 
-    /** @brief Works out the font of the log text again, and tells if it is another one. */
+    /** @brief Works out the font of the log text again, and announces another one. */
     void UpdateLogFont();
 
-    /** @brief Works out the font of the log tables again, and tells if it is another one. */
+    /** @brief Works out the font of the log tables again, and announces another one. */
     void UpdateTableFont();
+
+    /** @brief Works out the font of the log text, and returns whether it is another one. */
+    [[nodiscard]] bool TakeLogFont();
+
+    /** @brief Works out the font of the log tables, and returns whether it is another one. */
+    [[nodiscard]] bool TakeTableFont();
 
     /// Per-name index. User-dir entries shadow built-ins.
     struct IndexEntry
@@ -208,19 +206,7 @@ private:
     /** @brief The style of the active theme, or none until something asks for it. */
     mutable std::optional<ThemeStyle> mStyle;
 
-    /// Re-entrancy guard for `ApplyTheme`. `qApp->setPalette` /
-    /// `qApp->setStyle` fire events that round-trip back through
-    /// `MainWindow::event` -> `Reevaluate`.
-    bool mApplyingTheme = false;
-
-    /// Process style/font captured at the first `LoadConfiguration`,
-    /// before any theme runs. Restored when a theme omits the
-    /// corresponding `app.*` field, so switching themes reverts
-    /// cleanly to the startup defaults. The font follows later
-    /// changes of the desktop, see FollowApplicationFont.
-    bool mStartupCaptured = false;
-    QString mStartupStyleName;
-    QFont mStartupFont;
+    QFont mDesktopFont;
 
     /** @brief The font of the log text. */
     QFont mLogFont;

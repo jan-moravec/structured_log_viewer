@@ -27,6 +27,7 @@
 #include "session/session_loader.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_appearance.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
@@ -999,6 +1000,7 @@ private slots:
     /** A row without a color of its own takes the background of the new theme. */
     void TestThemeSwitchRepaintsPlainRows()
     {
+        const ScopedAppearance appearance(*mTheme);
         const TempJsonFile fixture({QStringLiteral(R"({"level": "info"})"), QStringLiteral(R"({"level": "error"})")});
         TestSettings().SetTheme(QStringLiteral("Light"));
         mWindow->show();
@@ -3395,6 +3397,7 @@ private slots:
     // fg while keeping the same luma gap.
     void TestDiagnosticsDialogHighlightAdaptsToDarkTheme()
     {
+        const ScopedAppearance appearance(*mTheme);
         QVERIFY(mTheme != nullptr);
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");

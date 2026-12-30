@@ -16,6 +16,8 @@
 #include "settings/regex_template_registry.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/diagnostics_loggers.hpp"
+#include "theme/application_appearance.hpp"
+#include "theme/system_color_scheme.hpp"
 #include "theme/theme_control.hpp"
 #include "window/main_window.hpp"
 
@@ -47,6 +49,8 @@ public:
         /** @brief Where the preferences, the remembered state and the list of recent sessions are saved. */
         std::unique_ptr<QSettings> settings;
         DataFolders folders;
+        /** @brief Tells whether the desktop is light or dark. */
+        std::unique_ptr<SystemColorScheme> colorScheme = SystemColorScheme::OfDesktop();
         /** @brief The zone in which the windows show times. */
         loglib::TimeZoneContext timeZone = {};
         DiagnosticsLoggers loggers = {};
@@ -132,6 +136,8 @@ private:
     RememberedState mRemembered;
     std::unique_ptr<UserPrompts> mPrompts;
     ThemeControl mTheme;
+    /** @brief Created before any window, so that it applies a theme before the widgets hear about it. */
+    ApplicationAppearance mAppearance;
     RegexTemplateRegistry mTemplates;
     SessionHistoryManager mHistory;
     logapp::persistence::WorkspacePersistence mWorkspace;

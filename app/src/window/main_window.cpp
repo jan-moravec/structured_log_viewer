@@ -55,7 +55,6 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QEvent>
-#include <QIcon>
 #include <QKeySequence>
 #include <QLatin1Char>
 #include <QMenu>
@@ -82,15 +81,6 @@ void ShowDialog(QWidget &dialog)
     dialog.activateWindow();
 }
 
-/** Uses the icon that stands out from the theme. */
-void ApplyApplicationIcon(const ThemeControl *theme)
-{
-    const bool isLight = theme == nullptr || theme->Active().kind == loglib::ThemeKind::Light;
-    QApplication::setWindowIcon(
-        QIcon(isLight ? QStringLiteral(":/icon-black.png") : QStringLiteral(":/icon-white.png"))
-    );
-}
-
 } // namespace
 
 MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWidget *parent)
@@ -100,7 +90,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
       mWorkspaceUuid(QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
     mUi->setupUi(this);
-    ApplyApplicationIcon(mServices.theme);
     setAcceptDrops(true);
 
     CreateParts();
@@ -217,10 +206,7 @@ void MainWindow::ConnectParts()
 
     if (mServices.theme != nullptr)
     {
-        connect(mServices.theme, &ThemeControl::themeChanged, this, [this] {
-            ApplyApplicationIcon(mServices.theme);
-            mIcons->Refresh();
-        });
+        connect(mServices.theme, &ThemeControl::themeChanged, this, [this] { mIcons->Refresh(); });
     }
 }
 
@@ -808,22 +794,6 @@ void MainWindow::dropEvent(QDropEvent *event)
         mOpener->OpenDropped(*event->mimeData());
         event->acceptProposedAction();
     }
-}
-
-bool MainWindow::event(QEvent *event)
-{
-    const QEvent::Type type = event->type();
-    // The theme changes the palette itself, which must not look like a change of the system.
-    if ((type == QEvent::ApplicationPaletteChange || type == QEvent::ThemeChange) && mServices.theme != nullptr &&
-        !mServices.theme->IsApplyingTheme())
-    {
-        mServices.theme->Reevaluate();
-    }
-    if (type == QEvent::ApplicationFontChange && mServices.theme != nullptr)
-    {
-        mServices.theme->FollowApplicationFont();
-    }
-    return QMainWindow::event(event);
 }
 
 void MainWindow::changeEvent(QEvent *event)

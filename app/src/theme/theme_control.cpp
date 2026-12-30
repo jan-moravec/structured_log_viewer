@@ -3,17 +3,14 @@
 #include "theme/color_math.hpp"
 
 #include "settings/app_settings.hpp"
-#include "theme/dark_outline_style.hpp"
 #include "theme/icon_loader.hpp"
 #include "theme/log_font.hpp"
-#include "theme/theme_palette.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/highlight_rule.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/support/theme.hpp>
 
-#include <QApplication>
 #include <QColor>
 #include <QDebug>
 #include <QDesktopServices>
@@ -21,12 +18,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLatin1String>
-#include <QPalette>
 #include <QSaveFile>
 #include <QString>
 #include <QStringList>
-#include <QStyle>
-#include <QStyleFactory>
 #include <QTextStream>
 #include <QUrl>
 #include <QVariant>
@@ -272,6 +266,7 @@ bool NamesFontSize(const loglib::Theme &theme)
 ThemeControl::ThemeControl(
     const AppSettings &settings,
     QDir themesFolder,
+    const QFont &desktopFont,
     std::unique_ptr<SystemColorScheme> systemColorScheme,
     QObject *parent
 )
@@ -279,6 +274,7 @@ ThemeControl::ThemeControl(
       mSettings(settings),
       mThemesFolder(std::move(themesFolder)),
       mHighContrast(settings.HighContrastLevels()),
+      mDesktopFont(desktopFont),
       mSystemColorScheme(std::move(systemColorScheme))
 {
     LoadConfiguration();
@@ -292,23 +288,12 @@ ThemeControl::ThemeControl(
 
 void ThemeControl::Reevaluate()
 {
-    // Re-entrancy guard: `ApplyTheme` fires palette events that
-    // round-trip back here via `MainWindow::event`.
-    if (mApplyingTheme)
-    {
-        return;
-    }
-    // Force mode honours the user's pick regardless of OS scheme.
+    // A theme that the user chose stays, whatever the desktop does.
     if (!mActiveSelection.isEmpty())
     {
         return;
     }
     ResolveAndApplyActive(/*emitWhenUnchanged=*/false);
-}
-
-bool ThemeControl::IsApplyingTheme() const noexcept
-{
-    return mApplyingTheme;
 }
 
 void ThemeControl::ReloadAll()
@@ -338,30 +323,48 @@ const QFont &ThemeControl::LogFont() const noexcept
     return mLogFont;
 }
 
-void ThemeControl::FollowApplicationFont()
+QFont ThemeControl::ApplicationFont() const
 {
-    if (mApplyingTheme)
+    QFont font = mDesktopFont;
+    if (NamesFontFamily(mActive))
+    {
+        font.setFamily(log_font::FamilyOf(mActive));
+    }
+    if (NamesFontSize(mActive))
+    {
+        font.setPointSize(*mActive.app.fontSize);
+    }
+    return font;
+}
+
+void ThemeControl::SetDesktopFont(const QFont &font)
+{
+    if (font == mDesktopFont)
     {
         return;
     }
-    // Without a font in the theme, this is the font of the desktop. The next theme must not bring back the old one.
-    if (!NamesFontFamily(mActive) && !NamesFontSize(mActive))
-    {
-        mStartupFont = qApp->font();
-    }
+    mDesktopFont = font;
     UpdateLogFont();
 }
 
 void ThemeControl::UpdateLogFont()
 {
-    const QFont font = log_font::Resolve(mSettings.LogFont(), mActive, qApp->font());
+    if (TakeLogFont())
+    {
+        emit logFontChanged();
+        UpdateTableFont();
+    }
+}
+
+bool ThemeControl::TakeLogFont()
+{
+    const QFont font = log_font::Resolve(mSettings.LogFont(), mActive, ApplicationFont());
     if (font == mLogFont)
     {
-        return;
+        return false;
     }
     mLogFont = font;
-    emit logFontChanged();
-    UpdateTableFont();
+    return true;
 }
 
 const QFont &ThemeControl::TableFont() const noexcept
@@ -375,6 +378,14 @@ qreal ThemeControl::TableZoom() const noexcept
 }
 
 void ThemeControl::UpdateTableFont()
+{
+    if (TakeTableFont())
+    {
+        emit tableFontChanged();
+    }
+}
+
+bool ThemeControl::TakeTableFont()
 {
     constexpr qreal PERCENT = 100.0;
     mTableZoom = mSettings.TableZoom() / PERCENT;
@@ -390,10 +401,10 @@ void ThemeControl::UpdateTableFont()
     }
     if (font == mTableFont)
     {
-        return;
+        return false;
     }
     mTableFont = std::move(font);
-    emit tableFontChanged();
+    return true;
 }
 
 void ThemeControl::SetHighContrast(bool on)
@@ -560,19 +571,6 @@ void ThemeControl::SaveUserTheme(const QString &name, loglib::Theme theme)
 
 void ThemeControl::LoadConfiguration()
 {
-    // Capture the style and font defaults before any apply
-    // mutates them, so themes that omit those fields can revert
-    // cleanly.
-    if (!mStartupCaptured)
-    {
-        if (qApp->style() != nullptr)
-        {
-            mStartupStyleName = StyleName(qApp->style());
-        }
-        mStartupFont = qApp->font();
-        mStartupCaptured = true;
-    }
-
     DiscoverThemes();
     mActiveSelection = mSettings.Theme();
     ResolveAndApplyActive(/*emitWhenUnchanged=*/false);
@@ -691,10 +689,7 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     {
         // Auto: pick by the scheme of the desktop. Release a pin of
         // the previous theme first, because it hides that scheme.
-        const bool wasApplying = mApplyingTheme;
-        mApplyingTheme = true;
         mSystemColorScheme->Release();
-        mApplyingTheme = wasApplying;
         const bool osDark = (mSystemColorScheme->Current() == Qt::ColorScheme::Dark);
         const QString desiredName =
             osDark ? QString::fromLatin1(BUILTIN_DARK_NAME) : QString::fromLatin1(BUILTIN_LIGHT_NAME);
@@ -726,8 +721,7 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     // `ApplyColorSchemeHint` to pin or release the scheme of the desktop.
     const bool selectionModeChanged = mActiveSelection.isEmpty() != mAppliedSelection.isEmpty();
 
-    // Skip the re-apply when the resolved name is unchanged --
-    // also breaks the `setPalette` -> event -> Reevaluate loop.
+    // A theme of the same name is not announced again.
     if (unchanged && !emitWhenUnchanged)
     {
         if (selectionModeChanged)
@@ -751,93 +745,22 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     mActiveSourceDir = chosenSourceDir;
     mActiveFromUser = chosenFromUser;
     mAppliedSelection = mActiveSelection;
-    ApplyTheme(mActive);
-    UpdateLogFont();
-    if (!unchanged || emitWhenUnchanged)
-    {
-        emit themeChanged();
-    }
-}
-
-void ThemeControl::ApplyTheme(const loglib::Theme &theme)
-{
-    // Re-entrancy guard for the palette/style events fired below.
-    if (mApplyingTheme)
-    {
-        return;
-    }
-    mApplyingTheme = true;
-
-    // Set the style first so the standard palette we mutate below
-    // is the *new* style's palette. Themes that omit `qtStyle`
-    // revert to the startup style.
-    QString targetStyleName;
-    if (theme.app.qtStyle.has_value() && !theme.app.qtStyle->empty())
-    {
-        targetStyleName = QString::fromStdString(*theme.app.qtStyle);
-    }
-    else
-    {
-        targetStyleName = mStartupStyleName;
-    }
-    const bool wantsFusion = targetStyleName.compare(QStringLiteral("fusion"), Qt::CaseInsensitive) == 0;
-    if (wantsFusion)
-    {
-        // The startup style can be a plain Fusion, so compare the type and not the name.
-        if (dynamic_cast<const DarkOutlineStyle *>(qApp->style()) == nullptr)
-        {
-            qApp->setStyle(new DarkOutlineStyle());
-        }
-    }
-    else if (
-        !targetStyleName.isEmpty() && qApp->style() != nullptr &&
-        StyleName(qApp->style()).compare(targetStyleName, Qt::CaseInsensitive) != 0
-    )
-    {
-        if (QStyle *newStyle = QStyleFactory::create(targetStyleName); newStyle != nullptr)
-        {
-            qApp->setStyle(newStyle);
-        }
-    }
-
-    // Push the colour-scheme hint so platform-native chrome
-    // (Windows menus, native dialogs) follows the active theme,
-    // and so Qt 6.8+ rebuilds its standard palette in the right
-    // scheme before we layer overrides on top.
-    ApplyColorSchemeHint(theme);
-
-    qApp->setPalette(ThemePalette(theme, qApp->style()->standardPalette()));
-
-    // Font: revert to the startup font when the theme omits the
-    // overrides; overlay family/size onto the startup font
-    // otherwise.
-    const bool hasFamily = NamesFontFamily(theme);
-    const bool hasSize = NamesFontSize(theme);
-    if (hasFamily || hasSize)
-    {
-        QFont font = mStartupFont;
-        if (hasFamily)
-        {
-            font.setFamily(QString::fromStdString(*theme.app.fontFamily));
-        }
-        if (hasSize)
-        {
-            font.setPointSize(*theme.app.fontSize);
-        }
-        if (qApp->font() != font)
-        {
-            qApp->setFont(font);
-        }
-    }
-    else if (qApp->font() != mStartupFont)
-    {
-        qApp->setFont(mStartupFont);
-    }
-
     // Built again when something asks for it.
     mStyle.reset();
-
-    mApplyingTheme = false;
+    // Whoever applies the theme needs the scheme of the desktop to be set, and the fonts have to be right by then.
+    ApplyColorSchemeHint(mActive);
+    const bool logFontIsNew = TakeLogFont();
+    const bool tableFontIsNew = TakeTableFont();
+    emit themeChanged();
+    // The widgets take the fonts after the application has the look of the theme.
+    if (logFontIsNew)
+    {
+        emit logFontChanged();
+    }
+    if (tableFontIsNew)
+    {
+        emit tableFontChanged();
+    }
 }
 
 void ThemeControl::ApplyColorSchemeHint(const loglib::Theme &theme)

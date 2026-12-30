@@ -6,6 +6,7 @@
 #include "session/log_session.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
+#include "test_appearance.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/log_font.hpp"
@@ -27,6 +28,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
@@ -174,7 +176,8 @@ private:
     void ChangeApplicationFont(const QFont &font)
     {
         QApplication::setFont(font);
-        mTheme->FollowApplicationFont();
+        // Only the check that the appearance queued, so that the widgets are as they are right after the change.
+        QCoreApplication::sendPostedEvents(&mAppearance->Appearance(), QEvent::MetaCall);
     }
 
     [[nodiscard]] LogTableView *Table() const
@@ -200,6 +203,7 @@ private:
 
     QFont mAppFont;
     std::optional<ThemeControl> mTheme;
+    std::optional<ScopedAppearance> mAppearance;
     std::optional<TestTab> mTab;
 
 private slots:
@@ -219,7 +223,8 @@ private slots:
         TestSettings().SetTheme(QStringLiteral("Light"));
         TestSettings().SetLogFont({});
         TestSettings().SetCompactRows(true);
-        mTheme.emplace(TestSettings(), TestFolders().themes);
+        mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());
+        mAppearance.emplace(*mTheme);
         mTab.emplace(&*mTheme);
         QVERIFY(mTab->Open(LOG));
         mTab->view.resize(1000, 400);
@@ -230,6 +235,7 @@ private slots:
     void cleanup()
     {
         mTab.reset();
+        mAppearance.reset();
         mTheme.reset();
         QApplication::setFont(mAppFont);
     }

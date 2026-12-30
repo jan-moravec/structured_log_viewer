@@ -221,6 +221,8 @@ set(PROJECT_SOURCES
     include/models/row_batch_receiver.hpp
     src/models/row_order_proxy_model.cpp
     include/models/row_order_proxy_model.hpp
+    src/theme/application_appearance.cpp
+    include/theme/application_appearance.hpp
     src/theme/color_math.cpp
     include/theme/color_math.hpp
     src/theme/dark_outline_style.cpp

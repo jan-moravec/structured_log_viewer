@@ -108,7 +108,7 @@ private slots:
     {
         TestSettings().SetTheme(QStringLiteral("Light"));
         TestSettings().SetShowLevelIcons(true);
-        mTheme.emplace(TestSettings(), TestFolders().themes);
+        mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());
         mTab.emplace(&*mTheme);
         QVERIFY(mTab->Open(LOG));
     }

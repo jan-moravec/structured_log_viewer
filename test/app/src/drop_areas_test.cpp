@@ -2,6 +2,7 @@
 
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
+#include "test_appearance.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
@@ -234,7 +235,8 @@ private slots:
 
     void TestTheTextIsReadableInEveryTheme()
     {
-        const ThemeControl theme(TestSettings(), TestFolders().themes);
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
+        const ScopedAppearance appearance(theme);
         const TestTab tab;
         for (const ThemeControl::ThemeListing &listing : theme.AvailableThemes())
         {

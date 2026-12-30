@@ -27,6 +27,7 @@
 #include "settings/regex_template_registry.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_appearance.hpp"
 #include "theme/anchor_colors.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
@@ -178,12 +179,14 @@ private slots:
 
     void TestWindowIcon()
     {
+        const ScopedAppearance appearance(*mTheme);
         QVERIFY(!mWindow->windowIcon().isNull());
     }
 
     /** A black icon cannot be seen on a dark title bar, so a dialog that is open has to follow the theme too. */
     void TestOpenDialogFollowsTheIconOfTheTheme()
     {
+        const ScopedAppearance appearance(*mTheme);
         constexpr QSize ICON_SIZE{32, 32};
         auto *editor = mWindow->findChild<PreferencesEditor *>();
         QVERIFY(editor != nullptr);
@@ -1256,7 +1259,7 @@ private slots:
     // repaints that row.
     void TestLogModelAnchorOverlay()
     {
-        ThemeControl theme(TestSettings(), TestFolders().themes);
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         AnchorManager anchors;
         LogModel model(nullptr, &theme, &anchors);
 
@@ -1996,7 +1999,7 @@ private slots:
     // `dataChanged` so the view repaints every visible row.
     void TestLogModelAnchorBulkRefresh()
     {
-        ThemeControl theme(TestSettings(), TestFolders().themes);
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         AnchorManager anchors;
         LogModel model(nullptr, &theme, &anchors);
 
@@ -2041,7 +2044,7 @@ private slots:
     // survivors stay put.
     void TestAnchorsAreDroppedOnFifoEviction()
     {
-        ThemeControl theme(TestSettings(), TestFolders().themes);
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         AnchorManager anchors;
         LogModel model(nullptr, &theme, &anchors);
 

@@ -433,7 +433,7 @@ private slots:
     void initTestCase()
     {
         UseTestProfile();
-        mTheme.emplace(TestSettings(), TestFolders().themes);
+        mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
     }

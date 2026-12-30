@@ -496,7 +496,7 @@ private slots:
 
     static void TestAChosenWidthStays()
     {
-        ThemeControl theme(TestSettings(), TestFolders().themes);
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         const auto restore = qScopeGuard([] { TestSettings().SetTableZoom(100); });
         TestSettings().SetTableZoom(100);
         TestTab tab(&theme);

@@ -12,6 +12,7 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
 #include "support/time_zones.hpp"
+#include "test_appearance.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/histogram_widget.hpp"
@@ -595,7 +596,7 @@ private slots:
                        << '\n';
             }
         }
-        ThemeControl theme(TestSettings(), TestFolders().themes);
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         TestSettings().SetTheme(QStringLiteral("Dark"));
         LogModel model;
         HistogramModel hm(&model, /*anchors=*/nullptr);
@@ -642,7 +643,8 @@ private slots:
                        << '\n';
             }
         }
-        ThemeControl theme(TestSettings(), TestFolders().themes);
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
+        const ScopedAppearance appearance(theme);
         TestSettings().SetTheme(QStringLiteral("Dark"));
         LogModel model;
         HistogramModel hm(&model, /*anchors=*/nullptr);
@@ -1107,7 +1109,7 @@ private slots:
         AnchorManager anchors;
         LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
         HistogramModel hm(&model, /*anchors=*/&anchors);
-        ThemeControl theme(TestSettings(), TestFolders().themes);
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         HistogramWidget widget(&hm, &theme);
 
         // 120 buckets against a ~40 px plot width forces stride >= 3.

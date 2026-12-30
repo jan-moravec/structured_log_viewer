@@ -135,6 +135,16 @@ target_include_directories(apptest_theme PRIVATE ${CMAKE_SOURCE_DIR}/lib/include
 
 add_test(NAME apptest_theme COMMAND apptest_theme WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_theme>)
 
+# How the application takes the look of a theme. Needs a QApplication and the built-in themes.
+qt_add_resources(APPEARANCE_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
+qt_add_executable(apptest_appearance src/test_application_appearance.cpp ${APPEARANCE_RESOURCES})
+
+target_link_libraries(apptest_appearance PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+
+target_include_directories(apptest_appearance PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+
+add_test(NAME apptest_appearance COMMAND apptest_appearance WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_appearance>)
+
 # Unit tests for the histogram / activity-rate strip (ROADMAP item 2).
 # Focused binary so the histogram concern doesn't inflate the
 # other GUI test executables. Runs the same offscreen QPA pattern.
