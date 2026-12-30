@@ -4,7 +4,10 @@
 // `QtStreamingLogSink` is covered in `apptest_streaming_test.cpp`.
 
 #include "models/bounded_batch_queue.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "models/row_batch_receiver.hpp"
 
+#include <loglib/core/key_index.hpp>
 #include <loglib/parse/parse_sink.hpp>
 
 #include <test_common/wait.hpp>
@@ -29,6 +32,30 @@ loglib::RowBatch MakeBatch(std::size_t id)
     batch.firstLineNumber = id;
     return batch;
 }
+
+/** Remembers the batches that a sink brings over. */
+class BatchRecorder final : public RowBatchReceiver
+{
+public:
+    std::vector<std::size_t> batches;
+
+    loglib::KeyIndex &StreamKeys() override
+    {
+        return mKeys;
+    }
+
+    void AppendBatch(loglib::RowBatch batch) override
+    {
+        batches.push_back(batch.firstLineNumber);
+    }
+
+    void EndStreaming(bool /*cancelled*/) override
+    {
+    }
+
+private:
+    loglib::KeyIndex mKeys;
+};
 
 constexpr auto SHORT_WAIT = std::chrono::milliseconds(50);
 constexpr auto STOP_DEADLINE = std::chrono::seconds(5);
@@ -255,6 +282,25 @@ private slots:
         {
             QCOMPARE(received[i], i);
         }
+    }
+
+    /** A call that a dropped parse left in the event queue must not take the rows of the next parse with it. */
+    static void TestALateDrainOfADroppedParseKeepsTheRowsOfTheNext()
+    {
+        BatchRecorder recorder;
+        QtStreamingLogSink sink(recorder);
+        (void)sink.Arm();
+        sink.OnBatch(MakeBatch(1));
+        sink.DropPendingBatches();
+
+        (void)sink.Arm();
+        sink.OnBatch(MakeBatch(2));
+        QCoreApplication::processEvents();
+        QCOMPARE(recorder.batches, std::vector<std::size_t>{2});
+
+        sink.OnBatch(MakeBatch(3));
+        QCoreApplication::processEvents();
+        QCOMPARE(recorder.batches, (std::vector<std::size_t>{2, 3}));
     }
 };
 

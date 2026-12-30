@@ -345,17 +345,17 @@ void QtStreamingLogSink::Finish(uint64_t gen, bool cancelled)
 void QtStreamingLogSink::DrainGeneration(uint64_t gen)
 {
     Q_ASSERT(QThread::currentThread() == thread());
+    if (mGeneration.load(std::memory_order_acquire) != gen)
+    {
+        // The parse was dropped after this drain was queued. The queue and the flag belong to the next parse now.
+        return;
+    }
     // Clear the flag before taking the batches. A batch that arrives in between is either taken now or queues another
     // drain, so none is left behind. That drain may find nothing, which does no harm.
     mDrainScheduled.store(false, std::memory_order_release);
     auto batches = mPending.DrainAll();
     if (batches.empty())
     {
-        return;
-    }
-    if (mGeneration.load(std::memory_order_acquire) != gen)
-    {
-        // The parse was dropped after this drain was queued, so its batches no longer count.
         return;
     }
     if (mHolds > 0)
