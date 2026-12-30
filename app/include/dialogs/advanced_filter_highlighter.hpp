@@ -33,6 +33,9 @@ public:
     AdvancedFilterHighlighter(AdvancedFilterHighlighter &&) = delete;
     AdvancedFilterHighlighter &operator=(AdvancedFilterHighlighter &&) = delete;
 
+    /** @brief Takes the colors of the current palette and highlights the text again. Call it after a theme change. */
+    void UpdateColors();
+
 protected:
     void highlightBlock(const QString &text) override;
 

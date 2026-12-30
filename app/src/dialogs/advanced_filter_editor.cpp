@@ -148,6 +148,9 @@ void AdvancedFilterEditor::changeEvent(QEvent *event)
     if (event->type() == QEvent::PaletteChange && mHelpLabel != nullptr)
     {
         logapp::UseMutedColor(mHelpLabel);
+        mHighlighter->UpdateColors();
+        // The status and the underline of an error have colors of the old theme.
+        ReparseAndUpdate();
     }
 }
 
@@ -163,7 +166,7 @@ void AdvancedFilterEditor::SetupLayout()
     mQueryEdit->setObjectName(QStringLiteral("advancedFilterQueryEdit"));
     SetLogFont(mQueryEdit->font());
     // Live syntax highlighting; parented to the document, Qt owns it.
-    new AdvancedFilterHighlighter(mQueryEdit->document());
+    mHighlighter = new AdvancedFilterHighlighter(mQueryEdit->document());
     layout->addWidget(mQueryEdit);
 
     // Concise operator cheat-sheet. The literal is inlined (not

@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <optional>
 
+class AdvancedFilterHighlighter;
 class QEvent;
 class QLabel;
 class QPlainTextEdit;
@@ -65,7 +66,7 @@ public:
     [[nodiscard]] QString QueryText() const;
 
 protected:
-    /** @brief Keeps the help text readable when the theme changes. */
+    /** @brief Keeps the help text and the colors of the query readable when the theme changes. */
     void changeEvent(QEvent *event) override;
 
 private:
@@ -84,6 +85,7 @@ private:
     [[nodiscard]] QString DescribeUnknownColumns() const;
 
     QPlainTextEdit *mQueryEdit = nullptr;
+    AdvancedFilterHighlighter *mHighlighter = nullptr;
     QLabel *mStatusLabel = nullptr;
     QLabel *mHelpLabel = nullptr;
     QPushButton *mOkButton = nullptr;

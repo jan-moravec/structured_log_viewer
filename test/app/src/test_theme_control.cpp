@@ -25,6 +25,7 @@
 #include <QLayout>
 #include <QPainter>
 #include <QPalette>
+#include <QPlainTextEdit>
 #include <QScopedPointer>
 #include <QSettings>
 #include <QSignalSpy>
@@ -34,6 +35,9 @@
 #include <QStyle>
 #include <QStyleFactory>
 #include <QStyleOption>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextLayout>
 #include <QTextStream>
 #include <QtTest/QtTest>
 #include <Qt>
@@ -1083,6 +1087,66 @@ private slots:
         }
     }
 
+    void TestAUserThemeWithoutNewValuesHasReadableLinks()
+    {
+        // Mid gray surfaces are the hardest to read a color on.
+        WriteUserTheme(ThemeControl::UserThemesDir(), QStringLiteral("links.json"), QStringLiteral(R"({
+            "name": "Links",
+            "kind": "dark",
+            "table": { "background": "#3A3A3A", "alternateRowBackground": "#444444" },
+            "chrome": { "window": "#505050" }
+        })"));
+        mTheme->ReloadAll();
+        TestSettings().SetTheme(QStringLiteral("Links"));
+        const QPalette palette = QApplication::palette();
+        for (const QPalette::ColorRole role : {QPalette::Base, QPalette::AlternateBase, QPalette::Window})
+        {
+            QVERIFY(ThemeControl::ContrastRatio(palette.color(QPalette::Link), palette.color(role)) >= TEXT_CONTRAST);
+        }
+    }
+
+    void TestTheQueryOfTheAdvancedFilterFollowsTheTheme()
+    {
+        TestSettings().SetTheme(QStringLiteral("Light"));
+        AdvancedFilterEditor editor{loglib::TimeZoneContext()};
+        editor.SetQueryText(QStringLiteral("level IN [Warn]"));
+        const auto *const query = editor.findChild<QPlainTextEdit *>(QStringLiteral("advancedFilterQueryEdit"));
+        QVERIFY(query != nullptr);
+        const auto keywordColor = [query] {
+            const auto formats = query->document()->firstBlock().layout()->formats();
+            for (const QTextLayout::FormatRange &range : formats)
+            {
+                if (query->toPlainText().mid(range.start, range.length) == QStringLiteral("IN"))
+                {
+                    return range.format.foreground().color();
+                }
+            }
+            return QColor();
+        };
+        for (const char *theme : {"Light", "Nord"})
+        {
+            TestSettings().SetTheme(QString::fromLatin1(theme));
+            QCoreApplication::processEvents();
+            QCOMPARE(keywordColor(), QApplication::palette().color(QPalette::Link));
+        }
+    }
+
+    void TestTheChartColorsOfErrorAndFatalDiffer()
+    {
+        TestSettings().SetTheme(QStringLiteral("Dark"));
+        // Errors and fatal errors are both red, so the brightness has to tell them apart.
+        constexpr double BRIGHTNESS_RATIO = 1.4;
+        for (const bool highContrast : {false, true})
+        {
+            TestSettings().SetHighContrastLevels(highContrast);
+            QVERIFY(
+                ThemeControl::ContrastRatio(
+                    mTheme->ChartColorFor(loglib::LogLevel::Error), mTheme->ChartColorFor(loglib::LogLevel::Fatal)
+                ) >= BRIGHTNESS_RATIO
+            );
+        }
+    }
+
     void TestUserThemeWithoutChartColorsStillWorks()
     {
         WriteUserTheme(ThemeControl::UserThemesDir(), QStringLiteral("plain.json"), QStringLiteral(R"({
@@ -1144,6 +1208,52 @@ private:
         const QColor muted = palette.color(QPalette::PlaceholderText);
         check(QStringLiteral("muted text on the table"), muted, table, TEXT_CONTRAST);
         check(QStringLiteral("muted text on the window"), muted, palette.color(QPalette::Window), TEXT_CONTRAST);
+        for (const QPalette::ColorRole role : {QPalette::Base, QPalette::AlternateBase, QPalette::Window})
+        {
+            const QColor surface = palette.color(role);
+            const QString where = QString::number(static_cast<int>(role));
+            check(QStringLiteral("link on role ") + where, palette.color(QPalette::Link), surface, TEXT_CONTRAST);
+            check(
+                QStringLiteral("visited link on role ") + where,
+                palette.color(QPalette::LinkVisited),
+                surface,
+                TEXT_CONTRAST
+            );
+        }
+        check(
+            QStringLiteral("button text"),
+            palette.color(QPalette::ButtonText),
+            palette.color(QPalette::Button),
+            TEXT_CONTRAST
+        );
+        check(
+            QStringLiteral("window text"),
+            palette.color(QPalette::WindowText),
+            palette.color(QPalette::Window),
+            TEXT_CONTRAST
+        );
+        check(
+            QStringLiteral("tooltip text"),
+            palette.color(QPalette::ToolTipText),
+            palette.color(QPalette::ToolTipBase),
+            TEXT_CONTRAST
+        );
+        for (const loglib::LogLevel level : ALL_LEVELS)
+        {
+            if (mTheme->IconFor(level).isNull())
+            {
+                continue;
+            }
+            // Without a pill, the icon is on the row.
+            const QBrush pill = mTheme->PillBackgroundFor(level);
+            const QBrush row = mTheme->BackgroundFor(level);
+            check(
+                NameOf(level) + QStringLiteral(" icon"),
+                mTheme->PillForegroundFor(level).color(),
+                pill.style() != Qt::NoBrush ? pill.color() : (row.style() != Qt::NoBrush ? row.color() : table),
+                ThemeControl::SHAPE_CONTRAST
+            );
+        }
         check(
             QStringLiteral("selected text"),
             palette.color(QPalette::HighlightedText),

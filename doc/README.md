@@ -960,6 +960,9 @@ The built-in themes reach these contrast ratios, measured as in WCAG. They are a
 | Trace, which is meant to step back                          | Background of the row       | 3.0      |
 | Text of anchored and highlighted rows                       | Color of the row            | 4.5      |
 | Selected text                                               | Selection background        | 4.5      |
+| Text of buttons, windows and tooltips                       | Their background            | 4.5      |
+| Links, which the program colors itself                      | Window and table background | 4.5      |
+| Level icons (`pillForeground`)                              | Their pill                  | 3.0      |
 | Bars and marks of Warn, Error and Fatal in the charts       | Table background            | 3.0      |
 | Bars and marks of Warn in the charts, for color blindness   | Those of Error              | 1.25     |
 
