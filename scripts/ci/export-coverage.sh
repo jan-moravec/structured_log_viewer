@@ -19,6 +19,8 @@ OBJECTS=(
     -object "$BIN_DIR/apptest_recents_locks"
     -object "$BIN_DIR/apptest_main_window"
     -object "$BIN_DIR/apptest_queue"
+    # A template is only reported for the types that a listed program uses it with.
+    -object "$BIN_DIR/apptest_user_file_library"
     -object "$BIN_DIR/slp"
 )
 llvm-cov-23 export -format=lcov \
