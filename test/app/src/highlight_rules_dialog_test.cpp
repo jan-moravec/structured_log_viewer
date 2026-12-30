@@ -91,7 +91,7 @@ private slots:
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
         mWindow.emplace();
-        mDialog = new HighlightRulesDialog(TestPrompts(), nullptr, &*mWindow);
+        mDialog = new HighlightRulesDialog(TestPrompts(), Services().theme, &*mWindow);
         mDialog->Bind(&mTab->session);
     }
 

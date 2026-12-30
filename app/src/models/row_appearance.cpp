@@ -33,9 +33,9 @@ RowAppearance::RowAppearance(
     const RowAnchors &anchors,
     const LevelColumn &levelColumn,
     const HighlightRuleSet *highlights,
-    const ThemeControl *theme
+    const ThemeControl &theme
 )
-    : mTable(table), mAnchors(anchors), mLevelColumn(levelColumn), mHighlights(highlights), mTheme(theme)
+    : mTable(table), mAnchors(anchors), mLevelColumn(levelColumn), mHighlights(highlights), mTheme(&theme)
 {
 }
 
@@ -61,10 +61,6 @@ QVariant RowAppearance::Value(int row, int column, int role) const
 
 QVariant RowAppearance::Brush(int row, int role) const
 {
-    if (mTheme == nullptr)
-    {
-        return {};
-    }
     if (const QBrush brush = AnchorBrush(row, role); brush.style() != Qt::NoBrush)
     {
         return brush;
@@ -85,7 +81,7 @@ QVariant RowAppearance::Brush(int row, int role) const
 
 QVariant RowAppearance::AnchorColor(int row) const
 {
-    const QBrush brush = mTheme != nullptr ? AnchorBrush(row, Qt::BackgroundRole) : QBrush();
+    const QBrush brush = AnchorBrush(row, Qt::BackgroundRole);
     return brush.style() != Qt::NoBrush ? QVariant(brush) : QVariant();
 }
 
@@ -112,11 +108,11 @@ QVariant RowAppearance::Font(int row) const
     const loglib::HighlightStyle *const style = HighlightOf(mHighlights, row);
     const bool isHighlighted = style != nullptr && (style->bold || style->italic);
     // Most themes have no fonts of their own, so do not look up the level for nothing.
-    if (!isHighlighted && (mTheme == nullptr || !mTheme->Style().HasAnyFontStyle()))
+    if (!isHighlighted && !mTheme->Style().HasAnyFontStyle())
     {
         return {};
     }
-    const std::optional<loglib::LogLevel> level = mTheme != nullptr ? LevelOf(row) : std::nullopt;
+    const std::optional<loglib::LogLevel> level = LevelOf(row);
     if (!isHighlighted)
     {
         return level.has_value() && mTheme->Style().HasFontStyle(*level) ? QVariant(mTheme->Style().FontFor(*level))

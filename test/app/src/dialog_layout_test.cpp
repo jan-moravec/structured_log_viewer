@@ -303,7 +303,7 @@ private:
                 "highlight rules",
                 [this, model] {
                     return std::make_unique<HighlightRulesEditor>(
-                        std::vector<loglib::HighlightRule>{}, model->Layout().Columns(), TestPrompts(), &*mTheme
+                        std::vector<loglib::HighlightRule>{}, model->Layout().Columns(), TestPrompts(), *mTheme
                     );
                 },
             },
@@ -315,11 +315,15 @@ private:
                     return std::make_unique<RecordDetailWindow>(BuildRecordDetailContent(*model, 0), TestRemembered());
                 },
             },
-            {"network stream", [] { return std::make_unique<NetworkStreamDialog>(TestPrompts(), TestRemembered()); }},
+            {"network stream",
+             [] {
+                 return std::make_unique<NetworkStreamDialog>(TestPrompts(), TestRemembered(), Services().templates);
+             }},
             {
                 "network stream with every field",
                 [] {
-                    auto dialog = std::make_unique<NetworkStreamDialog>(TestPrompts(), TestRemembered());
+                    auto dialog =
+                        std::make_unique<NetworkStreamDialog>(TestPrompts(), TestRemembered(), Services().templates);
                     // The last choices are the ones with more fields.
                     auto *const format = dialog->findChild<QComboBox *>(QStringLiteral("networkFormat"));
                     format->setCurrentIndex(format->count() - 1);
@@ -331,7 +335,7 @@ private:
                 },
             },
             {"regex templates",
-             [this] { return std::make_unique<RegexTemplatesEditor>(&Services().templates, TestPrompts()); }},
+             [this] { return std::make_unique<RegexTemplatesEditor>(Services().templates, TestPrompts()); }},
             {
                 "session bundle",
                 [] {
@@ -351,7 +355,7 @@ private:
         {
             const int index = mTab->session.FindColumnIndexByKeys(column.keys);
             dialogs.emplace_back(QByteArray::fromStdString("filter on " + column.header), [model, index] {
-                auto dialog = std::make_unique<FilterEditor>(*model, QStringLiteral("filter"));
+                auto dialog = std::make_unique<FilterEditor>(*model, QStringLiteral("filter"), Services().theme);
                 dialog->SetInitialColumn(index);
                 return dialog;
             });
@@ -361,7 +365,7 @@ private:
         {
             dialogs.emplace_back(QByteArray("preferences, ") + pages[page].toUtf8(), [this, page] {
                 auto dialog =
-                    std::make_unique<PreferencesEditor>(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
+                    std::make_unique<PreferencesEditor>(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
                 dialog->UpdateFields();
                 dialog->findChild<QListWidget *>(QStringLiteral("preferencesPages"))->setCurrentRow(page);
                 return dialog;
@@ -372,7 +376,7 @@ private:
 
     [[nodiscard]] QStringList PreferencesPages()
     {
-        const PreferencesEditor dialog(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
+        const PreferencesEditor dialog(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         const auto *const pages = dialog.findChild<QListWidget *>(QStringLiteral("preferencesPages"));
         QStringList names;
         for (int row = 0; pages != nullptr && row < pages->count(); ++row)
@@ -598,7 +602,7 @@ private slots:
         large.setPointSizeF(before.pointSizeF() * 1.5);
         QApplication::setFont(large);
         const auto restore = qScopeGuard([&before] { QApplication::setFont(before); });
-        RegexTemplatesEditor editor(&Services().templates, TestPrompts());
+        RegexTemplatesEditor editor(Services().templates, TestPrompts());
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
 

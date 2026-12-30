@@ -149,7 +149,7 @@ private slots:
         mWindow.emplace();
         mFiltersMenu.emplace();
         mClearAll = mFiltersMenu->addAction(QStringLiteral("Clear"));
-        mFilters = new FilterController(&*mFiltersMenu, mClearAll, nullptr, &*mWindow);
+        mFilters = new FilterController(&*mFiltersMenu, mClearAll, Services().theme, &*mWindow);
         mFilters->Bind(&mTab->session);
     }
 

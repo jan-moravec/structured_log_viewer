@@ -47,9 +47,9 @@ template <class Dialog> void CloseDialog(QPointer<Dialog> &dialog)
 } // namespace
 
 ColumnMenus::ColumnMenus(
-    QMenu *sortMenu, QAction *clearSort, FilterController *filters, ThemeControl *theme, QWidget *window
+    QMenu *sortMenu, QAction *clearSort, FilterController *filters, const ThemeControl &theme, QWidget *window
 )
-    : QObject(window), mClearSort(clearSort), mFilters(filters), mTheme(theme), mWindow(window)
+    : QObject(window), mClearSort(clearSort), mFilters(filters), mTheme(&theme), mWindow(window)
 {
     logapp::SetDisabledReason(clearSort, tr("The rows are not sorted."));
     connect(clearSort, &QAction::triggered, this, [this] {
@@ -229,10 +229,7 @@ void ColumnMenus::ShowManager()
             manager, &ColumnsManagerDialog::columnVisibilityChangeRequested, view, &LogSessionView::SetColumnVisible
         );
         connect(manager, &ColumnsManagerDialog::columnEditRequested, this, &ColumnMenus::EditColumn);
-        if (mTheme != nullptr)
-        {
-            connect(mTheme, &ThemeControl::themeChanged, manager, &ColumnsManagerDialog::RefreshPalette);
-        }
+        connect(mTheme, &ThemeControl::themeChanged, manager, &ColumnsManagerDialog::RefreshPalette);
     }
     mManager->Refresh();
     mManager->show();

@@ -72,7 +72,7 @@ private:
 /** One tab without a window. */
 struct Tab
 {
-    LogSession session{TestSettings()};
+    LogSession session{Services().Session()};
     LogSessionView view{&session};
 };
 

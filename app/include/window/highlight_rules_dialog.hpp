@@ -23,7 +23,7 @@ class HighlightRulesDialog : public QObject
     Q_OBJECT
 
 public:
-    HighlightRulesDialog(UserPrompts &prompts, ThemeControl *theme, QWidget *window);
+    HighlightRulesDialog(UserPrompts &prompts, const ThemeControl &theme, QWidget *window);
 
     /** @brief Edits the rules of a session until the next call. */
     void Bind(LogSession *session);
@@ -41,7 +41,7 @@ private:
     void ShowRules();
 
     UserPrompts &mPrompts;
-    ThemeControl *mTheme;
+    const ThemeControl *mTheme;
     QWidget *mWindow;
     QPointer<HighlightRulesEditor> mEditor;
     QPointer<LogSession> mSession;

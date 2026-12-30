@@ -27,14 +27,14 @@ class AnchorsDock : public QDockWidget
 
 public:
     /** @brief Creates a dock without a session. Bind gives it one. */
-    explicit AnchorsDock(ThemeControl *theme, QWidget *parent = nullptr);
+    explicit AnchorsDock(const ThemeControl &theme, QWidget *parent = nullptr);
 
     /** @brief Refreshes the anchor list when the dock is visible. */
     void Refresh();
 
     /**
      * @brief Binds the dock to a session context.
-     * @param context Borrowed session, model, anchor manager, and theme aliases.
+     * @param context Borrowed session, model and anchor manager aliases.
      *
      * A changed binding saves the outgoing current anchor, closes
      * editors, disconnects subscriptions, clears the tree, installs
@@ -47,8 +47,6 @@ public:
 
     /**
      * @brief Releases borrowed session sources and clears the tree.
-     *
-     * The window-scoped theme alias is retained.
      */
     void Unbind();
 
@@ -123,7 +121,7 @@ private:
 
     QPointer<AnchorManager> mAnchors;
     QPointer<LogModel> mModel;
-    QPointer<ThemeControl> mTheme;
+    QPointer<const ThemeControl> mTheme;
 
     QTreeWidget *mTree = nullptr;
     QPushButton *mClearAllButton = nullptr;

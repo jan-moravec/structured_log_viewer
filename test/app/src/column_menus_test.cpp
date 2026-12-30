@@ -155,9 +155,9 @@ private slots:
         mFiltersMenu.emplace();
         mWindow.emplace();
         mClearSort = new QAction(QStringLiteral("Clear"), &*mWindow);
-        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), nullptr, &*mWindow);
+        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), Services().theme, &*mWindow);
         filters->Bind(&mTab->session);
-        mMenus = new ColumnMenus(&*mSortMenu, mClearSort, filters, nullptr, &*mWindow);
+        mMenus = new ColumnMenus(&*mSortMenu, mClearSort, filters, Services().theme, &*mWindow);
         mMenus->Bind(&mTab->session, &mTab->view);
     }
 

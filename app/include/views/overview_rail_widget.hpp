@@ -58,14 +58,14 @@ class OverviewRailWidget : public QWidget
     Q_OBJECT
 
 public:
-    /// @p model is borrowed and must outlive this widget.
-    /// @p theme is optional; when null, level colours fall back
-    /// to `QPalette::Highlight` and anchor bands to
-    /// `QPalette::Highlight`. @p tableView is used solely to
-    /// resolve viewport-indicator geometry (via its vertical
-    /// scrollbar); the widget does not take ownership.
+    /**
+     * @brief Creates the rail of a table.
+     *
+     * The model, the theme and the table view are borrowed and must outlive the widget. The view only tells where the
+     * viewport indicator goes.
+     */
     OverviewRailWidget(
-        OverviewRailModel *model, ThemeControl *theme, QAbstractItemView *tableView, QWidget *parent = nullptr
+        OverviewRailModel *model, const ThemeControl &theme, QAbstractItemView *tableView, QWidget *parent = nullptr
     );
 
     [[nodiscard]] QSize sizeHint() const override;
@@ -145,7 +145,7 @@ private:
     void EmitProxyRowForY(int y, bool replaceSelection);
 
     QPointer<OverviewRailModel> mModel;
-    QPointer<ThemeControl> mTheme;
+    QPointer<const ThemeControl> mTheme;
     QPointer<QAbstractItemView> mTableView;
 
     /// Last emitted proxy row during an active drag; `INT_MIN`

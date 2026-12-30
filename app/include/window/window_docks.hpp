@@ -49,7 +49,7 @@ public:
         FilterController *filters,
         AppSettings &settings,
         RememberedState &remembered,
-        ThemeControl *theme,
+        const ThemeControl &theme,
         QMainWindow *window
     );
 
@@ -153,7 +153,7 @@ private:
 
     QMainWindow *mWindow;
     RememberedState &mRemembered;
-    ThemeControl *mTheme;
+    const ThemeControl *mTheme;
 
     /** @brief The sides of the window that have the width of the user, or got one for the first time. */
     Qt::DockWidgetAreas mSidesWithWidth;

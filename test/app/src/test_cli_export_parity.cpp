@@ -1,5 +1,6 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
+#include "test_services.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/core/file_line_source.hpp>
@@ -254,6 +255,11 @@ class CliExportParityTest : public QObject
     Q_OBJECT
 
 private slots:
+    static void init()
+    {
+        apptest_support::ResetServices();
+    }
+
     void initTestCase()
     {
         QVERIFY(std::filesystem::exists(FixturePath()));
@@ -262,7 +268,7 @@ private slots:
 
     void TestJsonlMatchesGuiExport()
     {
-        LogModel model;
+        LogModel model(apptest_support::Services().theme);
         QString error;
         QVERIFY2(StreamFixtureInto(model, &error), qPrintable(error));
 
@@ -286,7 +292,7 @@ private slots:
 
     void TestCsvProjectedColumnsMatchGuiExport()
     {
-        LogModel model;
+        LogModel model(apptest_support::Services().theme);
         QString error;
         QVERIFY2(StreamFixtureInto(model, &error), qPrintable(error));
         const int level = FindColumn(model.Layout().Columns(), "level");
@@ -323,7 +329,7 @@ private slots:
 
     void TestMarkdownFilteredMatchGuiExport()
     {
-        LogModel model;
+        LogModel model(apptest_support::Services().theme);
         QString error;
         QVERIFY2(StreamFixtureInto(model, &error), qPrintable(error));
         const int level = FindColumn(model.Layout().Columns(), "level");

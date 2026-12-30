@@ -123,18 +123,15 @@ constexpr int RAIL_WIDTH_PADDING = 2;
 /// the timer.
 constexpr int BUCKET_SYNC_DEBOUNCE_MS = 100;
 
-QColor ColorForAnchorSlot(const ThemeControl *theme, std::uint8_t colorIndex, const QPalette &palette)
+QColor ColorForAnchorSlot(const ThemeControl &theme, std::uint8_t colorIndex, const QPalette &palette)
 {
     // Anchor colours come from `theme.anchorPalette`. Passing
     // `Qt::BackgroundRole` returns the slot fill; the wrong role
     // yields an invalid brush and collapses to `Highlight`.
-    if (theme != nullptr)
+    const QBrush brush = theme.Style().AnchorBrushFor(colorIndex, static_cast<int>(Qt::BackgroundRole));
+    if (brush.style() != Qt::NoBrush)
     {
-        const QBrush brush = theme->Style().AnchorBrushFor(colorIndex, static_cast<int>(Qt::BackgroundRole));
-        if (brush.style() != Qt::NoBrush)
-        {
-            return brush.color();
-        }
+        return brush.color();
     }
     return palette.color(QPalette::Highlight);
 }
@@ -176,9 +173,9 @@ QColor ColorForAnchorSlot(const ThemeControl *theme, std::uint8_t colorIndex, co
 } // namespace
 
 OverviewRailWidget::OverviewRailWidget(
-    OverviewRailModel *model, ThemeControl *theme, QAbstractItemView *tableView, QWidget *parent
+    OverviewRailModel *model, const ThemeControl &theme, QAbstractItemView *tableView, QWidget *parent
 )
-    : QWidget(parent), mModel(model), mTheme(theme), mTableView(tableView)
+    : QWidget(parent), mModel(model), mTheme(&theme), mTableView(tableView)
 {
     // Opaque `QPalette::Base` — same role the viewport and
     // histogram paint on. The chart colors are made for this
@@ -316,9 +313,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
     }
 
     const QColor highlightColor = pal.color(QPalette::Highlight);
-    const auto colorOf = [this, &pal](loglib::LogLevel level) {
-        return mTheme != nullptr ? mTheme->Style().ChartColorFor(level) : pal.color(QPalette::PlaceholderText);
-    };
+    const auto colorOf = [this](loglib::LogLevel level) { return mTheme->Style().ChartColorFor(level); };
 
     // Single content slot shared by bins + overlays. Paint order
     // anchors > matches > bins so a bucket with all three still
@@ -603,7 +598,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
             {
                 if (mask.test(s))
                 {
-                    const QColor c = ColorForAnchorSlot(mTheme, static_cast<std::uint8_t>(s), pal);
+                    const QColor c = ColorForAnchorSlot(*mTheme, static_cast<std::uint8_t>(s), pal);
                     painter.fillRect(QRect(contentLeft, y, contentWidth, height), c);
                     break;
                 }

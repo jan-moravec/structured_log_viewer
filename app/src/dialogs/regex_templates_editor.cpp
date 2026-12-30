@@ -83,10 +83,9 @@ constexpr int FLAGS_ROW_SPACING_PX = 16;
 }
 } // namespace
 
-RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, UserPrompts &prompts, QWidget *parent)
-    : QWidget(parent), mPrompts(prompts), mRegistry(registry)
+RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, UserPrompts &prompts, QWidget *parent)
+    : QWidget(parent), mPrompts(prompts), mRegistry(&templates)
 {
-    Q_ASSERT(registry != nullptr);
     setWindowFlags(Qt::Window);
     setWindowTitle(tr("Regex Templates"));
     logapp::CloseOnEscape(this);

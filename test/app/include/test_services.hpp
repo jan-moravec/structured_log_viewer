@@ -15,6 +15,7 @@
 #include "test_color_scheme.hpp"
 #include "test_recent_sessions.hpp"
 #include "theme/theme_control.hpp"
+#include "window/window_services.hpp"
 
 #include <QSettings>
 #include <QTemporaryDir>
@@ -47,6 +48,16 @@ public:
     ThemeControl theme;
     SessionHistoryManager history;
     RegexTemplateRegistry templates;
+
+    /** @brief What a session needs. A test that reads a history of its own passes it here. */
+    [[nodiscard]] SessionServices Session(SessionHistoryManager *otherHistory = nullptr);
+
+    /** @brief What a window needs. Each object that is not given is the one of this set. */
+    [[nodiscard]] WindowServices Window(
+        ThemeControl *otherTheme = nullptr,
+        SessionHistoryManager *otherHistory = nullptr,
+        RegexTemplateRegistry *otherTemplates = nullptr
+    );
 };
 
 /** @brief The shared objects of the running test. Call UseTestProfile first. */

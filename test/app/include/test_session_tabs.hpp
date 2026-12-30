@@ -41,18 +41,10 @@ private:
 
 public:
     SessionHistoryManager &history = Services().history;
-    WindowServices services{
-        .settings = TestSettings(),
-        .prompts = TestPrompts(),
-        .remembered = TestRemembered(),
-        .theme = &Services().theme,
-        .history = &history,
-        .templates = &Services().templates,
-        .timeZone = TestTimeZone()
-    };
+    WindowServices services = Services().Window();
     QWidget window;
     SessionTabs *tabs = new SessionTabs(services, &window);
-    HighlightRulesDialog *highlightRules = new HighlightRulesDialog(TestPrompts(), nullptr, &window);
+    HighlightRulesDialog *highlightRules = new HighlightRulesDialog(TestPrompts(), Services().theme, &window);
     SessionArchive *archive = new SessionArchive(tabs, highlightRules, services, &window);
 
     /** @brief The path of a file in the folder for logs. */

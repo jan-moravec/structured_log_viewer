@@ -114,11 +114,11 @@ private slots:
         mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());
         mFiltersMenu.emplace();
         mWindow.emplace();
-        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), &*mTheme, &*mWindow);
+        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), *mTheme, &*mWindow);
         filters->Bind(&mTab->session);
-        mDock = new AnchorsDock(&*mTheme, &*mWindow);
+        mDock = new AnchorsDock(*mTheme, &*mWindow);
         mWindow->addDockWidget(Qt::RightDockWidgetArea, mDock);
-        mActions = new RowActions(filters, mDock, &*mTheme, &*mWindow);
+        mActions = new RowActions(filters, mDock, *mTheme, &*mWindow);
         mActions->Bind(&mTab->session, &mTab->view);
     }
 

@@ -128,7 +128,7 @@ private slots:
 
     static void TestViewBindsToInjectedSessionForLifetime()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QVERIFY(view->Session() == session.get());
     }
@@ -137,7 +137,7 @@ private slots:
     // the session before its view.
     static void TestSessionPointerClearsWhenSessionDestroyedFirst()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         session.reset();
         QVERIFY(view->Session() == nullptr);
@@ -146,7 +146,7 @@ private slots:
     static void TestViewOwnsTableRailAndRailModelAsChildren()
     {
         // The view owns the complete table and overview-rail subtree.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
 
         QVERIFY(view->TableView() != nullptr);
@@ -162,7 +162,7 @@ private slots:
     static void TestTableViewFillsSessionViewLayout()
     {
         // The table occupies the session view's primary layout slot.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         auto *layout = qobject_cast<QVBoxLayout *>(view->layout());
         QVERIFY(layout != nullptr);
@@ -174,7 +174,7 @@ private slots:
 
     static void TestSelectSourceRowOnEmptyModelEmitsRowNotVisible()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QSignalSpy spy(view.get(), &LogSessionView::rowNotVisible);
         // Row 0 is out-of-range on an empty model, so the view
@@ -186,7 +186,7 @@ private slots:
 
     static void TestSelectSourceRowNegativeIndexEmitsRowNotVisible()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QSignalSpy spy(view.get(), &LogSessionView::rowNotVisible);
         view->SelectSourceRow(-1);
@@ -196,7 +196,7 @@ private slots:
     static void TestScrollToProxyRowOutOfRangeDoesNotDisengageFollowTail()
     {
         // Out-of-range rows return before follow-tail is disengaged.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QSignalSpy spy(view.get(), &LogSessionView::followTailDisengageRequested);
         view->ScrollToProxyRow(0, /*replaceSelection=*/true);
@@ -211,7 +211,7 @@ private slots:
         // load yet); the apply pass must not crash and must not
         // change any header state. This pins the "guard-and-
         // no-op" contract on an unwired session.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         view->ApplyColumnVisibility();
         QCOMPARE(view->TableView()->horizontalHeader()->count(), 0);
@@ -221,7 +221,7 @@ private slots:
 
     static void TestExecuteGotoLineOnEmptyModelEmitsStatusMessage()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QSignalSpy spy(view.get(), &LogSessionView::statusMessageRequested);
         view->ExecuteGotoLine(QStringLiteral("1"));
@@ -231,7 +231,7 @@ private slots:
 
     static void TestExecuteGotoTimestampOnEmptyModelEmitsStatusMessage()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QSignalSpy spy(view.get(), &LogSessionView::statusMessageRequested);
         view->ExecuteGotoTimestamp(QStringLiteral("2024-04-28 12:34:56"), std::chrono::system_clock::now());
@@ -265,7 +265,7 @@ private slots:
     {
         // An empty session returns before latching the timestamp;
         // clearing an unset sticky value remains safe.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         view->ExecuteGotoTimestamp(QStringLiteral("bad-input"), std::chrono::system_clock::now());
         QCOMPARE(view->LastGotoTimestampInput(), QString());
@@ -290,7 +290,7 @@ private slots:
 
     static void TestJumpToNewestRowOnEmptyModelIsNoOp()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         // Empty model: `rowCount() == 0`, method returns before
         // any scroll. Should not emit any signals or crash.
@@ -301,7 +301,7 @@ private slots:
 
     static void TestJumpToAnchorOnEmptyAnchorsEmitsStatusMessage()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QSignalSpy spy(view.get(), &LogSessionView::statusMessageRequested);
         view->JumpToAnchor(/*forward=*/true);
@@ -313,7 +313,7 @@ private slots:
 
     static void TestProgressStripStartsHidden()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         // Lazy construction means the strip doesn't even exist
         // until `ShowOperationProgress` is called. `IsVisible()`
@@ -323,7 +323,7 @@ private slots:
 
     static void TestShowOperationProgressMakesStripVisible()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         view->ShowOperationProgress(QStringLiteral("Decompressing test.gz"), 42);
         QVERIFY(view->IsOperationProgressVisible());
@@ -331,7 +331,7 @@ private slots:
 
     static void TestHideOperationProgressReturnsToHidden()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         view->ShowOperationProgress(QStringLiteral("Export"), 10);
         QVERIFY(view->IsOperationProgressVisible());
@@ -341,7 +341,7 @@ private slots:
 
     static void TestProgressCancelButtonEmitsSignal()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         view->ShowOperationProgress(QStringLiteral("Test"), 50);
         QSignalSpy spy(view.get(), &LogSessionView::progressCancelRequested);
@@ -356,7 +356,7 @@ private slots:
 
     static void TestUpdateOperationProgressOnHiddenStripIsNoOp()
     {
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         // Never shown -> hidden. `UpdateOperationProgress` must
         // not crash and must not construct the strip.
@@ -373,7 +373,7 @@ private slots:
     {
         // `Initialise` binds the table to the session filter proxy
         // before construction returns.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QVERIFY(view->TableView()->model() != nullptr);
         QCOMPARE(view->TableView()->model(), session->FilterProxy());
@@ -383,7 +383,7 @@ private slots:
     {
         // `setModel(...)` creates the selection model required by
         // navigation methods.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QVERIFY(view->TableView()->selectionModel() != nullptr);
     }
@@ -392,7 +392,7 @@ private slots:
     {
         // Row selection, extended mode, and solid row coloring are
         // log-view UX invariants.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QCOMPARE(view->TableView()->selectionBehavior(), QAbstractItemView::SelectRows);
         QCOMPARE(view->TableView()->selectionMode(), QAbstractItemView::ExtendedSelection);
@@ -420,7 +420,7 @@ private slots:
     static void TestTableViewSortingEnabledAndHeaderMovableOnConstruction()
     {
         // Sorting and movable header sections are view defaults.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         QVERIFY(view->TableView()->isSortingEnabled());
         auto *header = view->TableView()->horizontalHeader();
@@ -570,7 +570,7 @@ private slots:
     static void TestOverviewRailFollowsItsPreference()
     {
         const auto restore = qScopeGuard([] { TestSettings().SetShowOverviewRail(true); });
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         const LogSessionView shown(&session);
         QCOMPARE(shown.OverviewRail()->parent(), shown.TableView());
 
@@ -587,7 +587,7 @@ private slots:
         // (not the shell). Destroying the view must then reap the
         // rail even though the rail is no longer visually inside
         // the table.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         view->SetOverviewRailVisible(true);
         view->SetOverviewRailVisible(false);
@@ -604,7 +604,7 @@ private slots:
     {
         // Across an attach-detach-attach cycle, the rail is owned
         // by the table while attached and by the view while detached.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
         auto *rail = view->OverviewRail();
         auto *table = view->TableView();
@@ -632,7 +632,7 @@ private slots:
         // `QPointer` sentinels prove the subtree died with the
         // view rather than surviving as orphan widgets that a
         // later shell teardown would then double-free.
-        auto session = std::make_unique<LogSession>(TestSettings());
+        auto session = std::make_unique<LogSession>(Services().Session());
         auto centralHost = std::make_unique<QWidget>();
         auto *view = new LogSessionView(session.get(), centralHost.get());
         QPointer<LogTableView> table = view->TableView();

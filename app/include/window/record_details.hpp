@@ -34,7 +34,7 @@ public:
     RecordDetails(
         RecordDetailDock *dock,
         FilterController *filters,
-        ThemeControl *theme,
+        const ThemeControl &theme,
         RememberedState &remembered,
         QWidget *window
     );
@@ -53,7 +53,7 @@ public:
 
 private:
     RecordDetailDock *mDock;
-    ThemeControl *mTheme;
+    const ThemeControl *mTheme;
     RememberedState &mRemembered;
     QWidget *mWindow;
 

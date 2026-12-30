@@ -6,8 +6,8 @@
 
 #include <algorithm>
 
-LevelColumn::LevelColumn(const loglib::LogTable &table, const ThemeControl *theme)
-    : mTable(table), mTheme(theme)
+LevelColumn::LevelColumn(const loglib::LogTable &table, const ThemeControl &theme)
+    : mTable(table), mTheme(&theme)
 {
 }
 
@@ -29,7 +29,7 @@ void LevelColumn::Forget() noexcept
 
 bool LevelColumn::ShowsIcons() const noexcept
 {
-    return mWantsIcons && mTheme != nullptr && mTheme->Style().HasLevelColumnOverride();
+    return mWantsIcons && mTheme->Style().HasLevelColumnOverride();
 }
 
 bool LevelColumn::ShowsIconsIn(int column) const noexcept

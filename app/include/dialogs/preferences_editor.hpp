@@ -44,13 +44,13 @@ public:
     /**
      * @param settings Not owned, and must outlive the dialog.
      * @param remembered Keeps the page that was shown last. Not owned, and must outlive the dialog.
-     * @param theme Tells which themes there are. Not owned. Without it, only Auto can be chosen.
+     * @param theme Tells which themes there are. Not owned, and must outlive the dialog.
      */
     PreferencesEditor(
         AppSettings &settings,
         UserPrompts &prompts,
         RememberedState &remembered,
-        ThemeControl *theme = nullptr,
+        ThemeControl &theme,
         QWidget *parent = nullptr
     );
 
@@ -123,7 +123,7 @@ private:
     UserPrompts &mPrompts;
     RememberedState &mRemembered;
 
-    /** @brief Not owned. Null in tests without a theme. */
+    /** @brief Not owned. */
     ThemeControl *mTheme;
 
     QComboBox *mThemeComboBox;

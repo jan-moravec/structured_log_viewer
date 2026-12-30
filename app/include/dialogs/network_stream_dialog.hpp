@@ -43,15 +43,11 @@ public:
     using Format = Config::Format;
     using RegexChoice = Config::RegexChoice;
 
-    /// @p registry feeds the regex template picker (built-ins ∪
-    /// user templates), snapshotted at construction — later
-    /// registry changes don't update an open dialog. Pass nullptr
-    /// (tests and minimal-fixture entry points) to fall back to
-    /// the library's built-in catalog only.
+    /** @param templates Fills the list of templates when the dialog is created. Not owned. */
     explicit NetworkStreamDialog(
         UserPrompts &prompts,
         RememberedState &remembered,
-        RegexTemplateRegistry *registry = nullptr,
+        const RegexTemplateRegistry &templates,
         QWidget *parent = nullptr
     );
 
@@ -156,5 +152,5 @@ private:
     /// user templates), constructed once in `main()` and outliving
     /// this dialog. Null in tests; the dialog then falls back to
     /// the library's built-in catalog only.
-    RegexTemplateRegistry *mRegistry = nullptr;
+    const RegexTemplateRegistry *mRegistry;
 };

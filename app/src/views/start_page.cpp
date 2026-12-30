@@ -226,7 +226,7 @@ private:
 
 StartPage::StartPage(const Content &content, QWidget *parent)
     : QWidget(parent),
-      mHistory(content.history),
+      mHistory(&content.history),
       mTitle(new QLabel(tr("Open a log file"), this)),
       mHint(new QLabel(tr("Drop a file here, or choose one."), this)),
       mButtons(new QWidget(this)),
@@ -268,16 +268,13 @@ StartPage::StartPage(const Content &content, QWidget *parent)
     }
     layout->addStretch(1);
 
-    if (mHistory != nullptr)
-    {
-        connect(mHistory, &SessionHistoryManager::changed, this, [this] {
-            // The page looks for them when it is shown.
-            if (isVisible())
-            {
-                ListRecentSessions();
-            }
-        });
-    }
+    connect(mHistory, &SessionHistoryManager::changed, this, [this] {
+        // The page looks for them when it is shown.
+        if (isVisible())
+        {
+            ListRecentSessions();
+        }
+    });
     UpdateFonts();
     ListRecentSessions();
 }
@@ -380,11 +377,7 @@ void StartPage::UpdateFonts()
 
 void StartPage::ListRecentSessions()
 {
-    QList<RecentSessionEntry> entries;
-    if (mHistory != nullptr)
-    {
-        entries = logapp::OnePerLiveSource(mHistory->List());
-    }
+    const QList<RecentSessionEntry> entries = logapp::OnePerLiveSource(mHistory->List());
     mSessionCount = std::min(entries.size(), mSessions.size());
     for (qsizetype index = 0; index < mSessionCount; ++index)
     {

@@ -28,7 +28,7 @@ private slots:
 
     static void TestDefaultPresentationSnapshotIsIdle()
     {
-        const LogSession session(TestSettings());
+        const LogSession session(Services().Session());
         const SessionPresentationSnapshot snapshot = session.PresentationSnapshot();
         QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
         QCOMPARE(snapshot.operations, 0U);
@@ -41,7 +41,7 @@ private slots:
 
     static void TestFreshSessionClosesSilently()
     {
-        const LogSession session(TestSettings());
+        const LogSession session(Services().Session());
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
     }
 };

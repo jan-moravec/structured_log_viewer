@@ -15,6 +15,7 @@
 #include "session/log_session_presentation.hpp"
 #include "session/open_failure.hpp"
 #include "session/session_filter.hpp"
+#include "session/session_services.hpp"
 #include "support/diagnostics_loggers.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -52,6 +53,7 @@ class SessionExporter;
 class SessionHistoryManager;
 class SessionLoader;
 class ThemeControl;
+class RegexTemplateRegistry;
 
 /**
  * @brief The state of one opened log, without the widgets that show it.
@@ -76,20 +78,10 @@ public:
     /**
      * @brief Creates an empty session with its models.
      *
-     * @param settings The preferences, which the session follows. Not owned, and must outlive the session.
-     * @param theme Gives the model its colors. Not owned, and may be null.
-     * @param historyManager Saves the session. Not owned, must outlive the session, and may be null.
-     * @param loggers The program's diagnostics loggers. The session binds its identity to both.
+     * @param services The shared objects, none of which is owned. All must outlive the session.
      * @param id Identity of the session. An invalid value takes the next one.
      */
-    explicit LogSession(
-        AppSettings &settings,
-        ThemeControl *theme = nullptr,
-        SessionHistoryManager *historyManager = nullptr,
-        QObject *parent = nullptr,
-        const DiagnosticsLoggers &loggers = {},
-        SessionInstanceId id = {}
-    );
+    explicit LogSession(const SessionServices &services, QObject *parent = nullptr, SessionInstanceId id = {});
     /** @brief Stops running workers, waits for them and then deletes the models. */
     ~LogSession() override;
 
@@ -110,6 +102,18 @@ public:
     [[nodiscard]] AppSettings &Settings() const noexcept
     {
         return mSettings;
+    }
+
+    /** @brief The theme that this session and its view take their colors and fonts from. */
+    [[nodiscard]] const ThemeControl &Theme() const noexcept
+    {
+        return mTheme;
+    }
+
+    /** @brief The templates that lines of text can be parsed with. */
+    [[nodiscard]] const RegexTemplateRegistry &Templates() const noexcept
+    {
+        return mTemplates;
     }
 
     /** @brief The kind of source, which a saved workspace needs to know what it can open again. */
@@ -977,8 +981,13 @@ private:
 
     AppSettings &mSettings;
 
-    /** @brief Not owned. Null in a window without a history, and the session is then never saved on its own. */
-    SessionHistoryManager *mHistoryManager = nullptr;
+    /** @brief Saves the session. Not owned. */
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
+    const ThemeControl &mTheme;
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
+    const RegexTemplateRegistry &mTemplates;
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
+    SessionHistoryManager &mHistoryManager;
 
     // The models refer to each other, so the destructor deletes them in the reverse order.
     AnchorManager *mAnchors = nullptr;

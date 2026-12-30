@@ -97,8 +97,8 @@ QIcon Icon(RecentSessionEntry::Kind kind, const QWidget *menu)
 
 } // namespace
 
-RecentSessionsMenu::RecentSessionsMenu(QMenu *menu, SessionHistoryManager *history)
-    : QObject(menu), mMenu(menu), mHistory(history)
+RecentSessionsMenu::RecentSessionsMenu(QMenu *menu, SessionHistoryManager &history)
+    : QObject(menu), mMenu(menu), mHistory(&history)
 {
     mMenu->setToolTipsVisible(true);
     connect(mMenu, &QMenu::aboutToShow, this, &RecentSessionsMenu::Fill);
@@ -107,11 +107,6 @@ RecentSessionsMenu::RecentSessionsMenu(QMenu *menu, SessionHistoryManager *histo
 void RecentSessionsMenu::Fill()
 {
     mMenu->clear();
-    if (mHistory == nullptr)
-    {
-        AddNote(tr("(history unavailable)"));
-        return;
-    }
     const QList<RecentSessionEntry> entries = logapp::OnePerLiveSource(mHistory->List());
     if (entries.isEmpty())
     {

@@ -361,9 +361,9 @@ QString SessionArchive::RestoreTab(
 ) const
 {
     QString path = logapp::persistence::WorkspacePersistence::SessionSnapshotPath(snapshotFolder, tab.sessionUuid);
-    if (!QFileInfo::exists(path) && mServices.history != nullptr)
+    if (!QFileInfo::exists(path))
     {
-        path = mServices.history->PathForUuid(tab.sessionUuid);
+        path = mServices.session.history.PathForUuid(tab.sessionUuid);
     }
     if (!QFileInfo::exists(path))
     {
@@ -381,7 +381,8 @@ QString SessionArchive::RestoreTab(
             std::move(saved),
             path,
             tab.sessionUuid,
-            mServices.settings.ListenAgainAtStart() ? SessionLoader::Listening::Start : SessionLoader::Listening::Wait
+            mServices.session.settings.ListenAgainAtStart() ? SessionLoader::Listening::Start
+                                                            : SessionLoader::Listening::Wait
         );
     }
     catch (const std::exception &error)

@@ -9,7 +9,6 @@ class LogFilterModel;
 class RowOrderProxyModel;
 class AnchorManager;
 class HighlightRuleSet;
-class ThemeControl;
 class QItemSelectionModel;
 
 /**
@@ -30,12 +29,9 @@ struct SessionBindContext
      *
      * @param session Session that owns the models and state.
      * @param view View paired with the session.
-     * @param theme Non-owning theme service; may be null.
      * @return A bound context, or an unbound context for a partial pair.
      */
-    [[nodiscard]] static SessionBindContext FromSessionAndView(
-        LogSession *session, LogSessionView *view, ThemeControl *theme = nullptr
-    );
+    [[nodiscard]] static SessionBindContext FromSessionAndView(LogSession *session, LogSessionView *view);
 
     /**
      * @brief Creates an explicitly unbound context.
@@ -67,14 +63,10 @@ struct SessionBindContext
     /** @brief Optional view selection model. */
     QPointer<QItemSelectionModel> selection;
 
-    /** @brief Non-owning theme service; may be null. */
-    ThemeControl *theme = nullptr;
-
     /**
      * @brief Tests whether all required session-owned objects are alive.
      *
-     * The selection model and theme service are optional and do not affect
-     * the result.
+     * The selection model is optional and does not affect the result.
      *
      * @return `true` when the session, view, models, anchors, and highlights
      * are all available.

@@ -109,15 +109,15 @@ QModelIndex MapToLogModelSource(const QModelIndex &index, const LogModel **outLo
 }
 
 /** Returns how much larger than usual the table is. */
-qreal ZoomOf(const ThemeControl *theme)
+qreal ZoomOf(const ThemeControl &theme)
 {
-    return theme != nullptr ? theme->TableZoom() : 1.0;
+    return theme.TableZoom();
 }
 
 } // namespace
 
-LevelCellDelegate::LevelCellDelegate(ThemeControl *theme, QObject *parent)
-    : LogCellDelegate(parent), mTheme(theme)
+LevelCellDelegate::LevelCellDelegate(const ThemeControl &theme, QObject *parent)
+    : LogCellDelegate(parent), mTheme(&theme)
 {
 }
 
@@ -150,7 +150,7 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     // delegate, so install/detach order is just an optimisation.
     const LogModel *logModel = nullptr;
     const QModelIndex sourceIndex = MapToLogModelSource(index, &logModel);
-    if (logModel == nullptr || mTheme == nullptr || !sourceIndex.isValid() || !logModel->LevelColumnInfo().ShowsIcons())
+    if (logModel == nullptr || !sourceIndex.isValid() || !logModel->LevelColumnInfo().ShowsIcons())
     {
         LogCellDelegate::paint(painter, option, index);
         return;
@@ -223,7 +223,7 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     const QIcon icon = mTheme->Style().IconFor(*level);
     if (!icon.isNull())
     {
-        const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * ZoomOf(mTheme));
+        const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * ZoomOf(*mTheme));
         const qreal availableWidth = pillRect.width() - (TWO * margins.inset);
         const qreal availableHeight = pillRect.height() - (TWO * margins.inset);
         const qreal iconEdge =
@@ -264,7 +264,7 @@ QSize LevelCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QMod
 
     const QWidget *widget = option.widget;
     const QStyle *style = (widget != nullptr) ? widget->style() : QApplication::style();
-    const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * ZoomOf(mTheme));
+    const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * ZoomOf(*mTheme));
     const int headerMark = style->pixelMetric(QStyle::PM_HeaderMarkSize, &option, widget);
 
     // Width = pill (icon + 2 insets + 2 paddings) + room for the

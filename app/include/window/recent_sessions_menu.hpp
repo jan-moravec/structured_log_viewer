@@ -18,7 +18,7 @@ class RecentSessionsMenu : public QObject
 
 public:
     /** @brief The history is null if the program keeps none. The menu then says so. */
-    RecentSessionsMenu(QMenu *menu, SessionHistoryManager *history);
+    RecentSessionsMenu(QMenu *menu, SessionHistoryManager &history);
 
 signals:
     void sessionChosen(const QString &uuid);

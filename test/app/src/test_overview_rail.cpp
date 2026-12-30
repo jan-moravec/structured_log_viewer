@@ -233,7 +233,7 @@ private slots:
     /// buckets when there's nothing to bucket.
     static void TestEmptyModelHasNoBuckets()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -256,7 +256,7 @@ private slots:
      */
     static void TestBucketsPopulateFromStream()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -301,7 +301,7 @@ private slots:
     static void TestRailFollowsRowOrderFilterAndSort()
     {
         QFETCH(const bool, extraProxy);
-        LogModel model;
+        LogModel model(Services().theme);
         RowOrderProxyModel rowOrder;
         rowOrder.setSourceModel(&model);
         QIdentityProxyModel identity;
@@ -369,7 +369,7 @@ private slots:
     /// stale cached rows).
     static void TestMatchRowsFoldIntoBuckets()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -415,7 +415,7 @@ private slots:
     /// bit-for-bit unchanged (only `matchCount` moved).
     static void TestSetMatchProxyRowsLeavesLevelCountsUntouched()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -452,7 +452,7 @@ private slots:
     /// pay `O(rowCount)` per row.
     static void TestRebuildIsCoalesced()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -482,7 +482,7 @@ private slots:
     /// on `mBuckets.empty()` is what makes the hidden state free.
     static void TestSetBucketCountZeroDropsBuckets()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -501,7 +501,7 @@ private slots:
     /// sub-bucket precision so scrubbing feels smooth).
     static void TestProxyRowForYPixelSubBucketPrecision()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -531,7 +531,7 @@ private slots:
         AnchorManager anchors;
         // Model must be wired to the anchor manager so
         // `AnchorSlotForRow` resolves the slot the rail reads.
-        LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, &anchors);
+        LogModel model(Services().theme, /*parent=*/nullptr, &anchors);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, &anchors);
@@ -571,7 +571,7 @@ private slots:
     /// inverts the mapping consistently.
     static void TestProxyRowForYPixelClampsAndInverts()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -680,7 +680,7 @@ private slots:
     /// colour that matches the widget background" bugs.
     static void TestRailPaintsVisibleLevelBars()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
@@ -693,7 +693,7 @@ private slots:
         WaitForBucketsChanged(railModel);
         QVERIFY2(railModel.BucketCount() > 0, "test fixture must yield a non-zero bucket count");
 
-        auto *widget = new OverviewRailWidget(&railModel, /*theme=*/nullptr, /*tableView=*/nullptr);
+        auto *widget = new OverviewRailWidget(&railModel, Services().theme, /*tableView=*/nullptr);
         widget->resize(60, 200);
         widget->show();
         QColor bg;
@@ -721,14 +721,14 @@ private slots:
         LogTableView view;
         view.resize(1200, 700);
         view.show();
-        LogModel model;
+        LogModel model(Services().theme);
         view.setModel(&model);
 
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel railModel(chain.filter, &model, &anchors, &owner);
-        auto *widget = new OverviewRailWidget(&railModel, &theme, &view);
+        auto *widget = new OverviewRailWidget(&railModel, theme, &view);
         view.AttachOverviewRail(widget);
 
         QCoreApplication::processEvents();
@@ -801,7 +801,7 @@ private slots:
         ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         TestSettings().SetTheme(QStringLiteral("Dark"));
 
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
@@ -819,7 +819,7 @@ private slots:
         WaitForBucketsChanged(railModel);
         QVERIFY(railModel.BucketCount() > 0);
 
-        auto *widget = new OverviewRailWidget(&railModel, &theme, /*tableView=*/nullptr);
+        auto *widget = new OverviewRailWidget(&railModel, theme, /*tableView=*/nullptr);
         widget->resize(60, 200);
         widget->show();
 
@@ -859,7 +859,7 @@ private slots:
         ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         TestSettings().SetTheme(QStringLiteral("Dark"));
 
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
@@ -888,7 +888,7 @@ private slots:
         WaitForBucketsChanged(railModel);
         QVERIFY(railModel.BucketCount() > 0);
 
-        auto *widget = new OverviewRailWidget(&railModel, &theme, /*tableView=*/nullptr);
+        auto *widget = new OverviewRailWidget(&railModel, theme, /*tableView=*/nullptr);
         widget->resize(60, 200);
         widget->show();
 
@@ -925,7 +925,7 @@ private slots:
     {
         ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         TestSettings().SetTheme(QStringLiteral("Light"));
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
@@ -949,7 +949,7 @@ private slots:
         StreamJsonPathInto(model, path);
         WaitForBucketsChanged(railModel);
 
-        OverviewRailWidget widget(&railModel, &theme, /*tableView=*/nullptr);
+        OverviewRailWidget widget(&railModel, theme, /*tableView=*/nullptr);
         widget.resize(43, HEIGHT);
         widget.show();
         const QImage image = widget.grab().toImage().convertToFormat(QImage::Format_ARGB32);
@@ -986,7 +986,7 @@ private slots:
         ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         TestSettings().SetTheme(QStringLiteral("Dark"));
 
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
@@ -1018,7 +1018,7 @@ private slots:
         WaitForBucketsChanged(railModel);
         QVERIFY(railModel.BucketCount() > 0);
 
-        auto *widget = new OverviewRailWidget(&railModel, &theme, /*tableView=*/nullptr);
+        auto *widget = new OverviewRailWidget(&railModel, theme, /*tableView=*/nullptr);
         widget->resize(60, 200);
         widget->show();
 
@@ -1092,7 +1092,7 @@ private slots:
         QVERIFY(theme.Style().HasLevelsHighContrast());
         TestSettings().SetHighContrastLevels(false);
 
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
@@ -1104,7 +1104,7 @@ private slots:
         StreamJsonPathInto(model, fixture.Path());
         WaitForBucketsChanged(railModel);
 
-        auto *widget = new OverviewRailWidget(&railModel, &theme, /*tableView=*/nullptr);
+        auto *widget = new OverviewRailWidget(&railModel, theme, /*tableView=*/nullptr);
         widget->resize(60, 200);
         widget->show();
 
@@ -1157,7 +1157,7 @@ private slots:
         ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         TestSettings().SetTheme(themeName);
 
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
@@ -1174,7 +1174,7 @@ private slots:
         railModel.SetMatchProxyRows(everyRow);
         QVERIFY(railModel.HasMatchTicks());
 
-        OverviewRailWidget widget(&railModel, &theme, /*tableView=*/nullptr);
+        OverviewRailWidget widget(&railModel, theme, /*tableView=*/nullptr);
         widget.resize(60, 200);
         widget.show();
         QImage image(widget.size(), QImage::Format_ARGB32);
@@ -1217,7 +1217,7 @@ private slots:
         TestSettings().SetTheme(QStringLiteral("Dark"));
         QCOMPARE(QString::fromStdString(theme.Active().name), QStringLiteral("Dark"));
 
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
@@ -1229,7 +1229,7 @@ private slots:
         StreamJsonPathInto(model, fixture.Path());
         WaitForBucketsChanged(railModel);
 
-        auto *widget = new OverviewRailWidget(&railModel, &theme, /*tableView=*/nullptr);
+        auto *widget = new OverviewRailWidget(&railModel, theme, /*tableView=*/nullptr);
         widget->resize(60, 200);
         widget->show();
 
@@ -1308,14 +1308,14 @@ private slots:
         LogTableView view;
         view.resize(800, 400);
         view.show();
-        LogModel model;
+        LogModel model(Services().theme);
         view.setModel(&model);
 
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel railModel(chain.filter, &model, &anchors, &owner);
-        auto *widget = new OverviewRailWidget(&railModel, /*theme=*/nullptr, &view);
+        auto *widget = new OverviewRailWidget(&railModel, Services().theme, &view);
         view.AttachOverviewRail(widget);
 
         // Give Qt a chance to lay out header + viewport under the
@@ -1370,14 +1370,14 @@ private slots:
         LogTableView view;
         view.resize(800, 400);
         view.show();
-        LogModel model;
+        LogModel model(Services().theme);
         view.setModel(&model);
 
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel railModel(chain.filter, &model, &anchors, &owner);
-        auto *widget = new OverviewRailWidget(&railModel, /*theme=*/nullptr, &view);
+        auto *widget = new OverviewRailWidget(&railModel, Services().theme, &view);
         view.AttachOverviewRail(widget);
 
         QCoreApplication::processEvents();
@@ -1459,12 +1459,12 @@ private slots:
     /// saved default).
     static void TestWidgetSizeHintIsDpiFluent()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, &anchors, &owner);
-        const OverviewRailWidget widget(&rail, /*theme=*/nullptr, /*tableView=*/nullptr);
+        const OverviewRailWidget widget(&rail, Services().theme, /*tableView=*/nullptr);
         // Ensure the widget has a valid style / font (offscreen QPA
         // still routes both). The DPI-fluent width should be > 0
         // and >= the minimum floor.
@@ -1484,12 +1484,12 @@ private slots:
     /// Wide > Medium.
     static void TestWidthModesScaleSizeHint()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, &anchors, &owner);
-        OverviewRailWidget widget(&rail, /*theme=*/nullptr, /*tableView=*/nullptr);
+        OverviewRailWidget widget(&rail, Services().theme, /*tableView=*/nullptr);
         widget.ensurePolished();
 
         widget.SetWidthMode(OverviewRailWidthMode::Narrow);
@@ -1513,12 +1513,12 @@ private slots:
         view.resize(800, 400);
         view.show();
 
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel railModel(chain.filter, &model, &anchors, &owner);
-        auto *widget = new OverviewRailWidget(&railModel, /*theme=*/nullptr, &view);
+        auto *widget = new OverviewRailWidget(&railModel, Services().theme, &view);
         widget->SetWidthMode(OverviewRailWidthMode::Narrow);
         view.AttachOverviewRail(widget);
         QCoreApplication::processEvents();
@@ -1629,7 +1629,7 @@ private slots:
         // Attach a small model so `updateGeometries` runs through
         // the same code paths a live table hits (columns, rows,
         // scrollbar range checks).
-        LogModel model;
+        LogModel model(Services().theme);
         view.setModel(&model);
 
         for (int i = 0; i < 5; ++i)
@@ -2021,7 +2021,7 @@ private slots:
     /// `LogSessionView::SetOverviewRailVisible`.
     static void TestHideAndShowRestoresMatchTicks()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2064,7 +2064,7 @@ private slots:
     /// `TestRebuildIsCoalesced` doesn't exercise).
     static void TestLayoutChangedTriggersRebuild()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2102,7 +2102,7 @@ private slots:
     /// normalisation in `SetMatchProxyRows`.
     static void TestSetMatchProxyRowsDedupsDuplicates()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2131,7 +2131,7 @@ private slots:
     /// paying `O(nColumns)` scans on every dictionary grow.
     static void TestEnumGrewDoesNotTriggerRebuild()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2194,7 +2194,7 @@ private slots:
     /// otherwise fill an O(matches) row vector on the GUI thread.
     static void TestSetMatchBucketCountsBasic()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2236,7 +2236,7 @@ private slots:
     /// tie a match-set push to a full rebuild.
     static void TestSetMatchBucketCountsLeavesLevelCountsUntouched()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2274,7 +2274,7 @@ private slots:
     /// defensive size check on `SetMatchBucketCounts`.
     static void TestSetMatchBucketCountsSizeMismatchDropsSilently()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2321,7 +2321,7 @@ private slots:
     /// ticks without double-folding a stale row list on top.
     static void TestSetMatchBucketCountsClearsRawRowsSoRebuildDoesNotDoubleFold()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2364,7 +2364,7 @@ private slots:
     /// caller re-pushing.
     static void TestSetMatchBucketCountsSurviveHideAndShow()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2401,7 +2401,7 @@ private slots:
     /// responsible for rescanning against the new bucket count.
     static void TestSetMatchBucketCountsDroppedOnBucketCountChange()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2444,7 +2444,7 @@ private slots:
     /// we call `SetMatchProxyRows` on the next line.
     static void TestSetMatchProxyRowsRefreshesRowCountAfterProxyChurn()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2517,7 +2517,7 @@ private slots:
     /// actually calls under the fix).
     static void TestSetMatchBucketCountsRefreshesRowCountAfterProxyChurn()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel rail(chain.filter, &model, /*anchors=*/nullptr);
@@ -2565,7 +2565,7 @@ private slots:
     /// intermediate list.
     static void TestForEachMatchingRowStreamsWithoutMaterializing()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
 
@@ -2628,7 +2628,7 @@ private slots:
     /// simultaneously.
     static void TestForEachMatchingRowFeedsCappedListPlusUnbiasedBuckets()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
 
@@ -2697,7 +2697,7 @@ private slots:
     /// sparse needles (not every bucket lit) still scan to the end.
     static void TestFindMatchScanEarlyExitsWhenRailPresenceSettled()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
 
@@ -2796,7 +2796,7 @@ private slots:
     /// to a single `SetBucketCount(finalH)` when the drag settles.
     static void TestResizeStormCoalescesToSingleBucketCountUpdate()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel railModel(chain.filter, &model, /*anchors=*/nullptr, &owner);
@@ -2805,7 +2805,7 @@ private slots:
         const RailFixture fixture(ROWS);
         StreamJsonPathInto(model, fixture.Path());
 
-        auto *widget = new OverviewRailWidget(&railModel, /*theme=*/nullptr, /*tableView=*/nullptr);
+        auto *widget = new OverviewRailWidget(&railModel, Services().theme, /*tableView=*/nullptr);
         // Initial size + show fires the synchronous first-sync
         // path in `showEvent`. Subsequent resize events are what
         // this test asserts on -- they must go through the
@@ -2867,7 +2867,7 @@ private slots:
     /// `BUCKET_SYNC_DEBOUNCE_MS` on every show.
     static void TestShowFlushesPendingBucketSyncSynchronously()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel railModel(chain.filter, &model, /*anchors=*/nullptr, &owner);
@@ -2876,7 +2876,7 @@ private slots:
         const RailFixture fixture(ROWS);
         StreamJsonPathInto(model, fixture.Path());
 
-        auto *widget = new OverviewRailWidget(&railModel, /*theme=*/nullptr, /*tableView=*/nullptr);
+        auto *widget = new OverviewRailWidget(&railModel, Services().theme, /*tableView=*/nullptr);
         // Pre-show resize: `SetBucketCount` has NOT run yet
         // because `resizeEvent` before show is queued but the
         // widget's own machinery only exercises it inside the
@@ -2913,7 +2913,7 @@ private slots:
     /// invalidation.
     static void TestShowCancelsPendingResizeDebounce()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
         OverviewRailModel railModel(chain.filter, &model, /*anchors=*/nullptr, &owner);
@@ -2922,7 +2922,7 @@ private slots:
         const RailFixture fixture(ROWS);
         StreamJsonPathInto(model, fixture.Path());
 
-        auto *widget = new OverviewRailWidget(&railModel, /*theme=*/nullptr, /*tableView=*/nullptr);
+        auto *widget = new OverviewRailWidget(&railModel, Services().theme, /*tableView=*/nullptr);
         widget->resize(60, 100);
         widget->show();
         QCoreApplication::processEvents();
@@ -2963,7 +2963,7 @@ private slots:
         LogTableView view;
         view.resize(600, 400);
 
-        LogModel model;
+        LogModel model(Services().theme);
         AnchorManager anchors;
         QObject owner;
         const auto chain = BuildProxyChain(&model, &owner);
@@ -2988,7 +2988,7 @@ private slots:
         QVERIFY(vbarRect.width() > 0 && vbarRect.height() > 0);
 
         OverviewRailModel railModel(chain.filter, &model, &anchors, &owner);
-        auto *widget = new OverviewRailWidget(&railModel, /*theme=*/nullptr, &view);
+        auto *widget = new OverviewRailWidget(&railModel, Services().theme, &view);
         widget->resize(30, 300);
         widget->show();
         QCoreApplication::processEvents();

@@ -25,8 +25,8 @@ class LogFontPicker : public QWidget
     Q_OBJECT
 
 public:
-    /** @param theme Names the default font and gives the font of the sample line. Not owned. Null in some tests. */
-    explicit LogFontPicker(const ThemeControl *theme, QWidget *parent = nullptr);
+    /** @param theme Names the default font and gives the font of the sample line. Not owned. */
+    explicit LogFontPicker(const ThemeControl &theme, QWidget *parent = nullptr);
 
     /** @brief Shows a choice. This does not count as a change by the user. */
     void SetChoice(const LogFontChoice &choice);

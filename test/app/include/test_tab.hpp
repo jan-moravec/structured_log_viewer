@@ -32,10 +32,8 @@ public:
 
     /** @param theme Colors and icons for the rows, in place of the theme of the test. It must outlive the tab. */
     explicit TestTab(ThemeControl *theme = nullptr)
-        : session(TestSettings(), theme != nullptr ? theme : &Services().theme, &Services().history),
-          view(&session, theme != nullptr ? theme : &Services().theme)
+        : session(ServicesWith(theme)), view(&session)
     {
-        session.Loader()->SetTemplates(&Services().templates);
     }
 
     LogSession session;
@@ -86,6 +84,18 @@ public:
     }
 
 private:
+    [[nodiscard]] static SessionServices ServicesWith(ThemeControl *theme)
+    {
+        const SessionServices services = Services().Session();
+        return {
+            .settings = services.settings,
+            .theme = theme != nullptr ? *theme : services.theme,
+            .history = services.history,
+            .templates = services.templates,
+            .timeZone = services.timeZone,
+        };
+    }
+
     QTemporaryDir mDir;
 };
 

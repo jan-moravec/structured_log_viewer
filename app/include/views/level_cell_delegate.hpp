@@ -12,14 +12,14 @@ class ThemeControl;
 ///
 /// Self-gating: every `paint()` consults
 /// `LogModel::IsLevelIconModeActive()` and falls through to the
-/// base class when icon mode is off or the model/theme are
-/// missing. `ThemeControl*` may be null (no-theme test fixtures).
+/// base class when icon mode is off or the model is
+/// missing.
 class LevelCellDelegate : public LogCellDelegate
 {
     Q_OBJECT
 
 public:
-    explicit LevelCellDelegate(ThemeControl *theme, QObject *parent = nullptr);
+    explicit LevelCellDelegate(const ThemeControl &theme, QObject *parent = nullptr);
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 
@@ -36,5 +36,5 @@ private:
     [[nodiscard]] const class LogModel *ResolveLogModel(const QAbstractItemModel *model) const noexcept;
 
     /// Non-owning. May be null.
-    ThemeControl *mTheme = nullptr;
+    const ThemeControl *mTheme;
 };

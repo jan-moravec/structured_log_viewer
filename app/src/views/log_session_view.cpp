@@ -81,34 +81,26 @@ QString TextOf(const std::optional<std::string> &text)
 }
 
 /** Returns the style sheet of the header, with the colors that the theme names. */
-QString HeaderStyle(const loglib::Theme *theme)
+QString HeaderStyle(const loglib::Theme &theme)
 {
     QString style = QStringLiteral("padding: 8px; font-weight: bold;");
-    if (theme != nullptr)
+    if (const QString color = TextOf(theme.table.headerBackground); !color.isEmpty())
     {
-        if (const QString color = TextOf(theme->table.headerBackground); !color.isEmpty())
-        {
-            style += QStringLiteral(" background-color: %1;").arg(color);
-        }
-        if (const QString color = TextOf(theme->table.headerForeground); !color.isEmpty())
-        {
-            style += QStringLiteral(" color: %1;").arg(color);
-        }
+        style += QStringLiteral(" background-color: %1;").arg(color);
+    }
+    if (const QString color = TextOf(theme.table.headerForeground); !color.isEmpty())
+    {
+        style += QStringLiteral(" color: %1;").arg(color);
     }
     return QStringLiteral("QHeaderView::section { %1 }").arg(style);
 }
 } // namespace
 
-LogSessionView::LogSessionView(LogSession *session, ThemeControl *theme, QWidget *parent)
+LogSessionView::LogSessionView(LogSession *session, QWidget *parent)
     : QWidget(parent), mSession(session)
 {
     Q_ASSERT_X(mSession != nullptr, "LogSessionView", "session must not be null");
-    Initialise(theme);
-}
-
-LogSessionView::LogSessionView(LogSession *session, QWidget *parent)
-    : LogSessionView(session, nullptr, parent)
-{
+    Initialise();
 }
 
 LogSessionView::~LogSessionView() = default;
@@ -118,8 +110,10 @@ LogSession *LogSessionView::Session() const noexcept
     return mSession.data();
 }
 
-void LogSessionView::Initialise(ThemeControl *theme)
+void LogSessionView::Initialise()
 {
+    const ThemeControl *const theme = &mSession->Theme();
+
     // The rail borrows the table, so construct the table first.
     // Parent both to this view and keep the hidden rail alive.
     // The rail stays outside the layout because `AttachOverviewRail`
@@ -139,7 +133,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
     }
 
     mOverviewRailModel = new OverviewRailModel(filterProxy, sourceModel, anchors, this);
-    mOverviewRailWidget = new OverviewRailWidget(mOverviewRailModel, theme, mTableView, this);
+    mOverviewRailWidget = new OverviewRailWidget(mOverviewRailModel, *theme, mTableView, this);
     mOverviewRailWidget->hide();
     connect(mOverviewRailWidget, &OverviewRailWidget::proxyRowClicked, this, &LogSessionView::ScrollToProxyRow);
 
@@ -217,7 +211,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
     mTableView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTableView->setContextMenuPolicy(Qt::CustomContextMenu);
     logapp::OpenMenuWithKeys(mTableView);
-    ApplyHeaderStyle(theme);
+    ApplyHeaderStyle();
 
     if (auto *header = mTableView->horizontalHeader())
     {
@@ -231,26 +225,25 @@ void LogSessionView::Initialise(ThemeControl *theme)
         header->setSortIndicatorClearable(true);
     }
 
-    if (theme != nullptr)
-    {
-        const auto setCellFont = [this, theme] {
-            const bool follows = mSession != nullptr && mSession->IsLiveTailSession() && mSession->FollowsNewest();
-            mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
-            ReadChosenWidthsAgain();
-        };
-        setCellFont();
-        connect(theme, &ThemeControl::tableFontChanged, this, setCellFont);
-        mLevelCellDelegate = new LevelCellDelegate(theme, this);
-    }
+    const auto setCellFont = [this, theme] {
+        const bool follows = mSession != nullptr && mSession->IsLiveTailSession() && mSession->FollowsNewest();
+        mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
+        ReadChosenWidthsAgain();
+    };
+    setCellFont();
+    connect(theme, &ThemeControl::tableFontChanged, this, setCellFont);
+    mLevelCellDelegate = new LevelCellDelegate(*theme, this);
     if (mSession != nullptr)
     {
-        ConnectAppearance(theme);
+        ConnectAppearance();
         ConnectColumns();
     }
 }
 
-void LogSessionView::ConnectAppearance(const ThemeControl *theme)
+void LogSessionView::ConnectAppearance()
 {
+    const ThemeControl *const theme = &mSession->Theme();
+
     // The session and its model follow the same signals. They were connected first, so they are up to date here.
     const LogModel *const model = mSession->Model();
     connect(model, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateLevelColumn);
@@ -266,19 +259,16 @@ void LogSessionView::ConnectAppearance(const ThemeControl *theme)
         // The row colors follow the level column. The rows themselves did not change, so nothing else repaints them.
         mTableView->viewport()->update();
     });
-    if (theme != nullptr)
-    {
-        connect(theme, &ThemeControl::themeChanged, this, [this, theme] {
-            UpdateLevelColumn();
-            ApplyHeaderStyle(theme);
-            // The cells with a color of their own take it from the model.
-            mSession->Model()->RefreshAllRowStyles();
-            // This also removes what a dialog in front of the table may have left behind.
-            mTableView->viewport()->update();
-            mTableView->horizontalHeader()->update();
-            mTableView->verticalHeader()->update();
-        });
-    }
+    connect(theme, &ThemeControl::themeChanged, this, [this] {
+        UpdateLevelColumn();
+        ApplyHeaderStyle();
+        // The cells with a color of their own take it from the model.
+        mSession->Model()->RefreshAllRowStyles();
+        // This also removes what a dialog in front of the table may have left behind.
+        mTableView->viewport()->update();
+        mTableView->horizontalHeader()->update();
+        mTableView->verticalHeader()->update();
+    });
 
     const AppSettings &settings = mSession->Settings();
     const auto setCompactRows = [this](bool compact) {
@@ -662,11 +652,10 @@ void LogSessionView::changeEvent(QEvent *event)
     }
 }
 
-void LogSessionView::ApplyHeaderStyle(const ThemeControl *theme)
+void LogSessionView::ApplyHeaderStyle()
 {
     // Setting a style sheet also makes Qt read the colors of the palette again, so set it even if the text is the same.
-    const loglib::Theme *const active = theme != nullptr ? &theme->Active() : nullptr;
-    mTableView->horizontalHeader()->setStyleSheet(HeaderStyle(active));
+    mTableView->horizontalHeader()->setStyleSheet(HeaderStyle(mSession->Theme().Active()));
 }
 
 void LogSessionView::UpdateLevelColumn()

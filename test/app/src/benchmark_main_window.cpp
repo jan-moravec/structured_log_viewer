@@ -18,6 +18,7 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "row_rules.hpp"
+#include "test_services.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/enum_dictionary.hpp>
@@ -102,7 +103,7 @@ struct RunResult
 // slate (no left-over rows / cached mappings).
 RunResult RunOnce(const std::filesystem::path &logPath, bool reversed)
 {
-    auto model = std::make_unique<LogModel>();
+    auto model = std::make_unique<LogModel>(apptest_support::Services().theme);
     model->SetTimeZone(BenchmarkTimeZone());
     auto rowProxy = std::make_unique<RowOrderProxyModel>();
     rowProxy->setSourceModel(model.get());
@@ -596,7 +597,7 @@ private:
     ProxyChain BuildLoadedChain()
     {
         ProxyChain chain;
-        chain.model = std::make_unique<LogModel>();
+        chain.model = std::make_unique<LogModel>(apptest_support::Services().theme);
         chain.model->SetTimeZone(BenchmarkTimeZone());
         chain.rowProxy = std::make_unique<RowOrderProxyModel>();
         chain.rowProxy->setSourceModel(chain.model.get());

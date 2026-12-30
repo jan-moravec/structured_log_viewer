@@ -20,16 +20,16 @@ class ThemeControl;
 namespace logapp
 {
 
-/** @brief Draws a square in an anchor color of the active theme. Returns an empty icon without a theme. */
-[[nodiscard]] QIcon AnchorColorIcon(const ThemeControl *theme, std::uint8_t color, int size);
+/** @brief Draws a square in an anchor color of the active theme. */
+[[nodiscard]] QIcon AnchorColorIcon(const ThemeControl &theme, std::uint8_t color, int size);
 
 /**
  * @brief Returns the number of an anchor color and what it looks like, for example Color 1 (Red).
  *
  * The same number has other colors in other themes, so the name comes from the color of the active theme. The number
- * is the key that sets the color. Without a theme there is only the number.
+ * is the key that sets the color.
  */
-[[nodiscard]] QString AnchorColorName(const ThemeControl *theme, std::uint8_t color);
+[[nodiscard]] QString AnchorColorName(const ThemeControl &theme, std::uint8_t color);
 
 /**
  * @brief Adds an entry for each anchor color to a menu.
@@ -37,6 +37,6 @@ namespace logapp
  * @param current The color that gets the check mark.
  * @return The entries in the order of the colors. They do nothing until the caller connects them.
  */
-QList<QAction *> AppendAnchorColors(QMenu *menu, const ThemeControl *theme, std::optional<std::uint8_t> current);
+QList<QAction *> AppendAnchorColors(QMenu *menu, const ThemeControl &theme, std::optional<std::uint8_t> current);
 
 } // namespace logapp

@@ -76,7 +76,7 @@ private slots:
             file.write("{\"n\":" + QByteArray::number(i) + "}\n");
         }
         file.close();
-        mSession = std::make_unique<LogSession>(TestSettings());
+        mSession = std::make_unique<LogSession>(Services().Session());
         const QSignalSpy finished(mSession->Loader(), &SessionLoader::loadingFinished);
         mSession->Loader()->OpenFiles({file.fileName()});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, TIMEOUT_MS);

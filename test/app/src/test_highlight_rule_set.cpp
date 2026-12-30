@@ -13,6 +13,7 @@
 #include "models/highlight_rule_set.hpp"
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
+#include "test_services.hpp"
 #include <loglib/query/filter_compile.hpp>
 
 #include <loglib/config/filter_expression.hpp>
@@ -39,6 +40,8 @@
 #include <vector>
 
 using Rule = loglib::HighlightRule;
+
+using apptest_support::Services;
 
 namespace
 {
@@ -113,12 +116,17 @@ class HighlightRuleSetTest : public QObject
     Q_OBJECT
 
 private slots:
+    static void init()
+    {
+        apptest_support::ResetServices();
+    }
+
     /// Baseline: empty set reports `Empty()`, `!HasActiveRules()`,
     /// and `nullopt` for every row.
     void EmptyRuleSetHasNoMatches()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
         const LevelFixture fixture(5, {"info", "warn"});
         StreamJsonPathInto(model, fixture.Path());
 
@@ -135,7 +143,7 @@ private slots:
     void ResolveByKeys()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
         const LevelFixture fixture(6, {"info", "warn"});
         StreamJsonPathInto(model, fixture.Path());
 
@@ -169,7 +177,7 @@ private slots:
     void LastMatchWins()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
         const LevelFixture fixture(4, {"info", "warn"});
         StreamJsonPathInto(model, fixture.Path());
 
@@ -192,7 +200,7 @@ private slots:
     void TailUpdateAfterAppend()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
 
         // Seed batch.
         const LevelFixture seed(2, {"info", "warn"});
@@ -229,7 +237,7 @@ private slots:
     void EvictionShiftsRowMatchCache()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
 
         // Alternating info/warn: even rows miss, odd rows hit.
         const LevelFixture fixture(6, {"info", "warn"});
@@ -263,7 +271,7 @@ private slots:
     void RebindColumnsAfterSchemaGrowth()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
 
         // Pre-install a rule against an unknown key before any
         // streaming; the rule starts inert. Mirrors `MainWindow`
@@ -307,7 +315,7 @@ private slots:
     void ClearMatchesResetsCache()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
 
         const LevelFixture fixture(4, {"info", "warn"});
         StreamJsonPathInto(model, fixture.Path());
@@ -333,7 +341,7 @@ private slots:
     void BooleanRuleMatchesTrueRows()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
 
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -376,7 +384,7 @@ private slots:
     void EmptyNeedleLeavesRuleInactive()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
         const LevelFixture fixture(4, {"info", "warn"});
         StreamJsonPathInto(model, fixture.Path());
 
@@ -415,7 +423,7 @@ private slots:
     void ExactlyEmptyStringMatchesEmptyColumnValue()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
 
         // Hand-roll a fixture with a mix of populated and empty
         // `note` values so the highlight boundary is unambiguous.
@@ -454,7 +462,7 @@ private slots:
     void NumericRangeRule()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
 
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -504,7 +512,7 @@ private slots:
     void MoveColumnPreservesKeyBinding()
     {
         HighlightRuleSet rules;
-        LogModel model{/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/nullptr, &rules};
+        LogModel model{Services().theme, /*parent=*/nullptr, /*anchors=*/nullptr, &rules};
 
         const LevelFixture fixture(4, {"info", "warn"});
         StreamJsonPathInto(model, fixture.Path());

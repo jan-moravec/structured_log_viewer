@@ -109,6 +109,39 @@ TestServices::TestServices()
 {
 }
 
+SessionServices TestServices::Session(SessionHistoryManager *otherHistory)
+{
+    return {
+        .settings = settings,
+        .theme = theme,
+        .history = otherHistory != nullptr ? *otherHistory : history,
+        .templates = templates,
+        .timeZone = TestTimeZone(),
+    };
+}
+
+WindowServices TestServices::Window(
+    ThemeControl *otherTheme, SessionHistoryManager *otherHistory, RegexTemplateRegistry *otherTemplates
+)
+{
+    ThemeControl &shownTheme = otherTheme != nullptr ? *otherTheme : theme;
+    RegexTemplateRegistry &shownTemplates = otherTemplates != nullptr ? *otherTemplates : templates;
+    return {
+        .session =
+            {
+                .settings = settings,
+                .theme = shownTheme,
+                .history = otherHistory != nullptr ? *otherHistory : history,
+                .templates = shownTemplates,
+                .timeZone = TestTimeZone(),
+            },
+        .prompts = TestPrompts(),
+        .remembered = remembered,
+        .theme = shownTheme,
+        .templates = shownTemplates,
+    };
+}
+
 TestServices &Services()
 {
     std::unique_ptr<TestServices> &services = CurrentServices();
@@ -225,18 +258,7 @@ FolderBlocker::~FolderBlocker()
 TestWindow::TestWindow(
     ThemeControl *theme, SessionHistoryManager *history, RegexTemplateRegistry *templates, ChromeRestore chromeRestore
 )
-    : MainWindow(
-          {
-              .settings = TestSettings(),
-              .prompts = TestPrompts(),
-              .remembered = TestRemembered(),
-              .theme = theme != nullptr ? theme : &Services().theme,
-              .history = history != nullptr ? history : &Services().history,
-              .templates = templates != nullptr ? templates : &Services().templates,
-              .timeZone = TestTimeZone(),
-          },
-          chromeRestore
-      )
+    : MainWindow(Services().Window(theme, history, templates), chromeRestore)
 {
 }
 
@@ -625,7 +647,7 @@ QStringList MakeParityFixture()
 StreamingRun RunStreaming(const QString &fixturePath, ThemeControl *theme)
 {
     StreamingRun run;
-    run.model = std::make_unique<LogModel>(nullptr, theme);
+    run.model = std::make_unique<LogModel>(theme != nullptr ? *theme : Services().theme);
     run.model->SetTimeZone(TestTimeZone());
     QSignalSpy finishedSpy(run.model.get(), &LogModel::streamingFinished);
 
@@ -659,7 +681,7 @@ StreamingRun RunStreaming(const QString &fixturePath, ThemeControl *theme)
 StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme)
 {
     StreamingRun run;
-    run.model = std::make_unique<LogModel>(nullptr, theme);
+    run.model = std::make_unique<LogModel>(theme != nullptr ? *theme : Services().theme);
     run.model->SetTimeZone(TestTimeZone());
     QSignalSpy finishedSpy(run.model.get(), &LogModel::streamingFinished);
 
@@ -696,7 +718,7 @@ StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme)
 
 std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const loglib::FormatSpec &format)
 {
-    auto model = std::make_unique<LogModel>(nullptr, nullptr);
+    auto model = std::make_unique<LogModel>(Services().theme);
     model->SetTimeZone(TestTimeZone());
     QSignalSpy finishedSpy(model.get(), &LogModel::streamingFinished);
 

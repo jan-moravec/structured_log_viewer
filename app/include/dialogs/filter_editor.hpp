@@ -38,13 +38,8 @@ class FilterEditor : public QDialog
     Q_OBJECT
 
 public:
-    /// @p theme drives the palette-aware warning colour and the
-    /// `themeChanged` signal that drops stale warning styles after
-    /// a theme flip. `nullptr` is supported for legacy test sites
-    /// that construct a `FilterEditor` without a theme; the
-    /// palette-derived fallback in `IsDarkBase` still picks a
-    /// legible warning colour, and no signal connect is wired.
-    FilterEditor(const LogModel &model, QString filterID, ThemeControl *theme = nullptr, QWidget *parent = nullptr);
+    /** @param theme The dialog drops its warning colors when the theme changes. Not owned. */
+    FilterEditor(const LogModel &model, QString filterID, const ThemeControl &theme, QWidget *parent = nullptr);
 
     /** @brief Shows a filter, so that it can be changed. Ignored if the log has no such column. */
     void Load(const loglib::FilterCondition &condition);

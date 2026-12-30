@@ -40,11 +40,8 @@ class RegexTemplatesEditor : public QWidget
     Q_OBJECT
 
 public:
-    /// @p registry is the merged catalog the editor reads / writes
-    /// through and must outlive this widget (lives in `main()` in
-    /// production). Passing nullptr is a programming error — the
-    /// editor has nothing to manage without a registry.
-    RegexTemplatesEditor(RegexTemplateRegistry *registry, UserPrompts &prompts, QWidget *parent = nullptr);
+    /** @param templates The templates that the editor reads and writes. Not owned, and must outlive the widget. */
+    RegexTemplatesEditor(RegexTemplateRegistry &templates, UserPrompts &prompts, QWidget *parent = nullptr);
 
     /** @brief Sets the font of the expressions and the sample lines. */
     void SetLogFont(const QFont &font);
@@ -116,7 +113,7 @@ private:
     [[nodiscard]] bool ConfirmDiscardEdits();
 
     UserPrompts &mPrompts;
-    RegexTemplateRegistry *mRegistry = nullptr;
+    RegexTemplateRegistry *mRegistry;
 
     QListWidget *mListWidget = nullptr;
 

@@ -167,11 +167,8 @@ SessionTabs::~SessionTabs()
 
 LogSession *SessionTabs::AddTab(bool select, SessionInstanceId id)
 {
-    auto *const session =
-        new LogSession(mServices.settings, mServices.theme, mServices.history, this, mServices.loggers, id);
-    session->Model()->SetTimeZone(mServices.timeZone);
-    session->Loader()->SetTemplates(mServices.templates);
-    auto *const view = new LogSessionView(session, mServices.theme);
+    auto *const session = new LogSession(mServices.session, this, id);
+    auto *const view = new LogSessionView(session);
     connect(session, &LogSession::presentationChanged, this, [this, session] { RefreshTab(session); });
 
     const int index = addTab(view, {});

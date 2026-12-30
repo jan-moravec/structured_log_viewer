@@ -127,9 +127,9 @@ QHBoxLayout *PathRow(
 } // namespace
 
 NetworkStreamDialog::NetworkStreamDialog(
-    UserPrompts &prompts, RememberedState &remembered, RegexTemplateRegistry *registry, QWidget *parent
+    UserPrompts &prompts, RememberedState &remembered, const RegexTemplateRegistry &templates, QWidget *parent
 )
-    : QDialog(parent), mPrompts(prompts), mRemembered(remembered), mRegistry(registry)
+    : QDialog(parent), mPrompts(prompts), mRemembered(remembered), mRegistry(&templates)
 {
     setWindowTitle(tr("Open Network Stream"));
     setModal(true);
@@ -190,30 +190,19 @@ NetworkStreamDialog::NetworkStreamDialog(
     mRegexGroup = new QGroupBox(tr("Regex template"), this);
     auto *regexLayout = new QFormLayout(mRegexGroup);
     mRegexTemplate = new QComboBox(mRegexGroup);
-    if (mRegistry != nullptr)
+    const QList<RegexTemplateRegistry::Listing> entries = mRegistry->Available();
+    for (const auto &row : entries)
     {
-        const QList<RegexTemplateRegistry::Listing> entries = mRegistry->Available();
-        for (const auto &row : entries)
+        QString label = row.name;
+        if (row.fromUser)
         {
-            QString label = row.name;
-            if (row.fromUser)
-            {
-                label = tr("%1 (user)").arg(row.name);
-            }
-            if (!row.autoDetect)
-            {
-                label = tr("%1 (manual only)").arg(label);
-            }
-            mRegexTemplate->addItem(label, QVariant(row.name));
+            label = tr("%1 (user)").arg(row.name);
         }
-    }
-    else
-    {
-        for (const loglib::RegexTemplate &t : loglib::RegexTemplateCatalog::Builtin().Builtins())
+        if (!row.autoDetect)
         {
-            const QString name = QString::fromStdString(t.name);
-            mRegexTemplate->addItem(name, QVariant(name));
+            label = tr("%1 (manual only)").arg(label);
         }
+        mRegexTemplate->addItem(label, QVariant(row.name));
     }
     mRegexTemplate->addItem(tr("Custom\u2026"), QVariant(RegexTemplateCustomData()));
     mRegexTemplate->setToolTip(
@@ -545,28 +534,10 @@ void NetworkStreamDialog::OnRegexTemplateChanged()
         );
         return;
     }
-    // Resolve by name. Prefer the merged registry (built-ins ∪
-    // user templates); fall back to the library catalog when
-    // constructed without one (tests).
-    if (mRegistry != nullptr)
+    const auto tmpl = mRegistry->Load(templateName);
+    if (tmpl.has_value())
     {
-        const auto tmpl = mRegistry->Load(templateName);
-        if (tmpl.has_value())
-        {
-            ShowTemplate(*tmpl);
-        }
-    }
-    else
-    {
-        const std::string stdName = templateName.toStdString();
-        for (const loglib::RegexTemplate &t : loglib::RegexTemplateCatalog::Builtin().Builtins())
-        {
-            if (t.name == stdName)
-            {
-                ShowTemplate(t);
-                break;
-            }
-        }
+        ShowTemplate(*tmpl);
     }
     mRegexPattern->setReadOnly(true);
     mRegexContinuation->setEnabled(false);
@@ -709,8 +680,7 @@ void NetworkStreamDialog::ShowLastInputs()
 
 QString NetworkStreamDialog::TemplateNameOf(const RegexChoice &regex) const
 {
-    const loglib::RegexTemplateCatalog &catalog =
-        mRegistry != nullptr ? mRegistry->Catalog() : loglib::RegexTemplateCatalog::Builtin();
+    const loglib::RegexTemplateCatalog &catalog = mRegistry->Catalog();
     const loglib::RegexTemplate *const match = catalog.FindByPattern(regex.pattern.toStdString());
     const bool isSame = match != nullptr && match->continuation == regex.continuationMode &&
                         match->regex.headerAnchor == regex.headerAnchor.toStdString();

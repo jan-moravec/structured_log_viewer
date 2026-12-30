@@ -28,6 +28,7 @@
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
@@ -748,7 +749,7 @@ private slots:
         const QModelIndex cell = run.model->index(0, levelCol);
         QVERIFY(cell.isValid());
 
-        const LevelCellDelegate delegate(mTheme);
+        const LevelCellDelegate delegate(*mTheme);
 
         // Pixmap > cell rect, filled with a sentinel colour. Any
         // sentinel pixel changing after `paint` means the clip
@@ -1654,7 +1655,7 @@ private slots:
             mWindow->activeSession()->Filters().at("level-stream-filter").condition.test
         );
         QVERIFY(saved.exactValues);
-        FilterEditor editor(*model, QStringLiteral("exact-editor"));
+        FilterEditor editor(*model, QStringLiteral("exact-editor"), Services().theme);
         editor.Load(
             {.columnKeys = model->Layout().Columns()[static_cast<std::size_t>(stream.Column())].keys, .test = saved}
         );
@@ -1780,7 +1781,7 @@ private slots:
         QVERIFY(model != nullptr);
         LevelStream stream(*model);
         stream.Append({"info", "INFO", "warn"});
-        FilterEditor editor(*model, QStringLiteral("open-editor"));
+        FilterEditor editor(*model, QStringLiteral("open-editor"), Services().theme);
         editor.Load(FilterOn(*model, stream.Column(), Values({QStringLiteral("Info")})));
         QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("Info")});
 
@@ -1806,7 +1807,7 @@ private slots:
         model->Table().SetEnumValueCap(4);
         stream.Append({"info", "INFO", "warn"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Level);
-        FilterEditor editor(*model, QStringLiteral("open-editor"));
+        FilterEditor editor(*model, QStringLiteral("open-editor"), Services().theme);
         editor.Load(FilterOn(*model, stream.Column(), Values({QStringLiteral("Info")})));
         const auto *pages = editor.findChild<QStackedWidget *>();
         QVERIFY(pages != nullptr);
@@ -3528,7 +3529,7 @@ private slots:
     /** The window is wide enough for its content, which has no horizontal scroll bar. */
     void TestPreferencesFitsItsContent()
     {
-        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), mTheme, mWindow);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), *mTheme, mWindow);
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
         auto *const pages = editor.findChild<QListWidget *>(QStringLiteral("preferencesPages"));
@@ -3613,7 +3614,7 @@ private slots:
         QCOMPARE(toggled(), togglesBefore);
         QCOMPARE(numbers(), numbersBefore);
         // The next dialog opens on the page that was used last.
-        PreferencesEditor other(TestSettings(), TestPrompts(), TestRemembered(), mTheme);
+        PreferencesEditor other(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         QCOMPARE(other.findChild<QListWidget *>(QStringLiteral("preferencesPages"))->currentRow(), pages->count() - 1);
         pages->setCurrentRow(0);
     }
@@ -4469,7 +4470,7 @@ private slots:
     // self-heal is the only defence.
     void TestOrderingSelfHealsOnDictionaryGrowth()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         LogFilterModel filterModel;
         filterModel.setSourceModel(&model);
         filterModel.SetLogModel(&model);
@@ -4985,7 +4986,7 @@ private slots:
         QCOMPARE(model->Layout().Columns().size(), static_cast<size_t>(1));
         QCOMPARE(model->Layout().Columns()[0].type, loglib::ColumnType::Enumeration);
 
-        const FilterEditor editor(*model, QStringLiteral("test-empty-enum"));
+        const FilterEditor editor(*model, QStringLiteral("test-empty-enum"), Services().theme);
         // `UpdateSelectedColumn(0)` settles the OK / placeholder state.
 
         const auto *okButton = editor.findChild<QPushButton *>(QStringLiteral("okButton"));

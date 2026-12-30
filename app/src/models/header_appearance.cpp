@@ -59,9 +59,9 @@ QString DescribeColumn(const loglib::Column &column, bool isAwaitingDetection)
 } // namespace
 
 HeaderAppearance::HeaderAppearance(
-    const loglib::LogTable &table, const LevelColumn &levelColumn, const ThemeControl *theme
+    const loglib::LogTable &table, const LevelColumn &levelColumn, const ThemeControl &theme
 )
-    : mTable(table), mLevelColumn(levelColumn), mTheme(theme)
+    : mTable(table), mLevelColumn(levelColumn), mTheme(&theme)
 {
 }
 

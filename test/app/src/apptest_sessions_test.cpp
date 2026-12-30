@@ -835,7 +835,7 @@ private slots:
         QVERIFY(mTheme != nullptr);
 
         TestSettings().SetTheme(QStringLiteral("Light"));
-        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), mTheme);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         auto *themes = editor.findChild<QComboBox *>(QStringLiteral("themeCombo"));
         QVERIFY(themes != nullptr);
         const int dark = themes->findData(QStringLiteral("Dark"));

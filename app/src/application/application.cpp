@@ -247,14 +247,19 @@ MainWindow *Application::CreateWindow(MainWindow::ChromeRestore chromeRestore)
 {
     auto *const window = new MainWindow(
         {
-            .settings = mSettings,
+            .session =
+                {
+                    .settings = mSettings,
+                    .theme = mTheme,
+                    .history = mHistory,
+                    .templates = mTemplates,
+                    .timeZone = mTimeZone,
+                    .loggers = mLoggers,
+                },
             .prompts = *mPrompts,
             .remembered = mRemembered,
-            .theme = &mTheme,
-            .history = &mHistory,
-            .templates = &mTemplates,
-            .timeZone = mTimeZone,
-            .loggers = mLoggers,
+            .theme = mTheme,
+            .templates = mTemplates,
         },
         chromeRestore
     );

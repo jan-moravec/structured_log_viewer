@@ -28,6 +28,7 @@
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "theme/anchor_colors.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
@@ -384,7 +385,7 @@ private slots:
     // throws, and the worker boundary does not finish it a second time.
     static void TestThrowingParseFinishesSinkOnce()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
@@ -548,7 +549,7 @@ private slots:
         const QStringList fixtureLines = MakeParityFixture();
         const TempJsonFile fixture(fixtureLines);
 
-        LogModel model;
+        LogModel model(Services().theme);
         LogFilterModel proxy;
         proxy.setSourceModel(&model);
 
@@ -649,7 +650,7 @@ private slots:
     {
         const TempJsonFile fixture(QStringList{QStringLiteral(R"({"a": 1})")});
 
-        LogModel model;
+        LogModel model(Services().theme);
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
@@ -726,7 +727,7 @@ private slots:
     //     oldest ones (FIFO drops oldest).
     static void TestRetentionCapFifoEviction()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         // Install a no-producer `StreamLineSource` so synthetic
         // `LogLine`s constructed below have a valid `LineSource *` to
         // bind to.
@@ -774,7 +775,7 @@ private slots:
     // model never breaches the cap.
     static void TestRetentionCapGiantBatchCollapse()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         model.SetRetentionCap(1000);
 
@@ -807,7 +808,7 @@ private slots:
     // resets the model) is reserved for the "open a new session" paths.
     static void TestStopAndKeepRowsPreservesRows()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
         const QSignalSpy lineCountSpy(&model, &LogModel::lineCountChanged);
@@ -881,7 +882,7 @@ private slots:
     // here; the synchronous contract removes the race entirely.
     static void TestResumeDeliversBufferedBatchSynchronouslyForOrdering()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
         QVERIFY(sink != nullptr);
@@ -1260,7 +1261,7 @@ private slots:
     {
         ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         AnchorManager anchors;
-        LogModel model(nullptr, &theme, &anchors);
+        LogModel model(theme, nullptr, &anchors);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -1418,7 +1419,7 @@ private slots:
         {
             const int colourIndex = static_cast<int>(i);
             const QAction *entry = FindMenuActionByText(
-                anchorMenu, logapp::AnchorColorName(&*mTheme, static_cast<std::uint8_t>(colourIndex))
+                anchorMenu, logapp::AnchorColorName(*mTheme, static_cast<std::uint8_t>(colourIndex))
             );
             QVERIFY2(entry != nullptr, "every palette slot must have a sub-menu entry");
             QVERIFY(entry->isCheckable());
@@ -1453,7 +1454,7 @@ private slots:
         {
             const int colourIndex = static_cast<int>(i);
             const QAction *entry = FindMenuActionByText(
-                anchor0Menu, logapp::AnchorColorName(&*mTheme, static_cast<std::uint8_t>(colourIndex))
+                anchor0Menu, logapp::AnchorColorName(*mTheme, static_cast<std::uint8_t>(colourIndex))
             );
             QVERIFY(entry != nullptr);
             QVERIFY2(!entry->isChecked(), "unanchored row must have no checked colour");
@@ -2000,7 +2001,7 @@ private slots:
     {
         ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         AnchorManager anchors;
-        LogModel model(nullptr, &theme, &anchors);
+        LogModel model(theme, nullptr, &anchors);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -2045,7 +2046,7 @@ private slots:
     {
         ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         AnchorManager anchors;
-        LogModel model(nullptr, &theme, &anchors);
+        LogModel model(theme, nullptr, &anchors);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -3178,7 +3179,7 @@ private slots:
     {
         constexpr std::size_t CAPACITY = 4;
         constexpr int TOTAL_BATCHES = static_cast<int>(CAPACITY) + 5;
-        LogModel model(nullptr, CAPACITY);
+        LogModel model(Services().theme, nullptr, CAPACITY);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -3233,7 +3234,7 @@ private slots:
     static void TestStopWhileWorkerBlockedOnBoundedQueue()
     {
         constexpr std::size_t CAPACITY = 1;
-        LogModel model(nullptr, CAPACITY);
+        LogModel model(Services().theme, nullptr, CAPACITY);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -3285,7 +3286,7 @@ private slots:
     {
         constexpr std::size_t CAPACITY = 8;
         constexpr int TOTAL_BATCHES = 200;
-        LogModel model(nullptr, CAPACITY);
+        LogModel model(Services().theme, nullptr, CAPACITY);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -4093,7 +4094,7 @@ private slots:
                 registry.DeleteUserTemplate(name);
             }
         });
-        RegexTemplatesEditor editor(&registry, TestPrompts());
+        RegexTemplatesEditor editor(registry, TestPrompts());
         const auto button = [&editor](const QString &text) -> QPushButton * {
             for (auto *candidate : editor.findChildren<QPushButton *>())
             {
@@ -4135,7 +4136,7 @@ private slots:
     static void TestRegexTemplateErrorStaysUntilTheNextTemplate()
     {
         RegexTemplateRegistry registry(TestFolders().regexTemplates);
-        RegexTemplatesEditor editor(&registry, TestPrompts());
+        RegexTemplatesEditor editor(registry, TestPrompts());
         const auto *status = editor.findChild<QLabel *>(QStringLiteral("regexTemplateStatusLabel"));
         const auto *timer = editor.findChild<QTimer *>();
         auto *list = editor.findChild<QListWidget *>();
@@ -5180,7 +5181,7 @@ private slots:
     // the dock swaps to the "evicted" placeholder.
     void TestRecordDetailDockTracksFifoEviction()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         model.SetRetentionCap(100);
 
@@ -5247,7 +5248,7 @@ private slots:
     // every tick.
     void TestRecordDetailDockNoPinSkipsEvictionWork()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         model.SetRetentionCap(50);
 

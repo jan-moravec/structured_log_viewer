@@ -26,6 +26,7 @@
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_services.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
@@ -168,7 +169,7 @@ private slots:
         // to install on the model.
         const TempJsonFile fixture(QStringList{QStringLiteral(R"({"a": 1})")});
 
-        LogModel model;
+        LogModel model(Services().theme);
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
@@ -199,7 +200,7 @@ private slots:
     {
         const TempJsonFile fixture(QStringList{QStringLiteral(R"({"a": 1})")});
 
-        LogModel model;
+        LogModel model(Services().theme);
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
@@ -269,7 +270,7 @@ private slots:
     // Two readers hold the rows, and the user pauses meanwhile. The rows change only when nobody needs them any more.
     static void TestHoldKeepsTheRowsUntilTheLastRelease()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *const sink = model.Sink();
         const loglib::KeyId key = sink->Keys().GetOrInsert("value");
@@ -310,7 +311,7 @@ private slots:
     // The parse can end while an export reads the rows. The model hears of it only afterwards, and gets all rows.
     static void TestEndOfTheStreamWaitsForTheRelease()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         const QSignalSpy finished(&model, &LogModel::streamingFinished);
         loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *const sink = model.Sink();
@@ -333,7 +334,7 @@ private slots:
     // Nobody can press Resume after the end, so the rows of the pause must not be lost.
     static void TestEndOfAPausedStreamShowsItsRows()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *const sink = model.Sink();
         const loglib::KeyId key = sink->Keys().GetOrInsert("value");
@@ -349,7 +350,7 @@ private slots:
     // A parser announces a new key once. The column has to come even if the row limit drops the row that had the key.
     static void TestDroppedRowsStillBringTheirColumns()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *const sink = model.Sink();
         const loglib::KeyId key = sink->Keys().GetOrInsert("value");
@@ -372,7 +373,7 @@ private slots:
 
     static void TestAPauseThatDropsEveryRowStillBringsTheColumns()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &source = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *const sink = model.Sink();
         const loglib::KeyId key = sink->Keys().GetOrInsert("value");
@@ -396,7 +397,7 @@ private slots:
     // `LogModel::AppendBatch`.
     static void TestSinkPauseResumeCoalescesBufferedBatches()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         const QSignalSpy lineCountSpy(&model, &LogModel::lineCountChanged);
         QVERIFY(lineCountSpy.isValid());
 
@@ -448,7 +449,7 @@ private slots:
     // here because the text of the row is one that the parser is said to have left as it is.
     static void TestMergedBatchesListTheTimeKeysOfLaterBatches()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         model.SetTimeZone(TestTimeZone());
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -505,7 +506,7 @@ private slots:
             }
         );
 
-        LogModel model;
+        LogModel model(Services().theme);
         const QSignalSpy lineCountSpy(&model, &LogModel::lineCountChanged);
         QVERIFY(lineCountSpy.isValid());
 
@@ -569,7 +570,7 @@ private slots:
     // (preserving the visible rows). Verified via PausedLineCount().
     static void TestPauseCapShrinkTrimsPausedBuffer()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
 
@@ -624,7 +625,7 @@ private slots:
     // and that the visible+buffered total stayed within the cap.
     static void TestPausedDropCountIsObservable()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
         QVERIFY(sink != nullptr);
@@ -692,7 +693,7 @@ private slots:
     // this one exercises the under-cap normal-stop path.
     static void TestStopAfterPauseFlushesPausedBufferToModel()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
         QVERIFY(sink != nullptr);
@@ -766,7 +767,7 @@ private slots:
             }
         );
 
-        LogModel model;
+        LogModel model(Services().theme);
         auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
         loglib::FileLineSource *sourcePtr = fileSource.get();
         static_cast<void>(model.BeginStreamingForSyncTest(std::move(fileSource)));
@@ -2687,7 +2688,7 @@ private slots:
         }
         const TempJsonFile fixture(lines);
 
-        auto model = std::make_unique<LogModel>(nullptr, nullptr);
+        auto model = std::make_unique<LogModel>(Services().theme);
         model->SetTimeZone(TestTimeZone());
         QSignalSpy columnsMovedSpy(model.get(), &QAbstractItemModel::columnsMoved);
         const QSignalSpy columnsInsertedSpy(model.get(), &QAbstractItemModel::columnsInserted);
@@ -2801,7 +2802,7 @@ private slots:
         const TempJsonFile emptyFixture(QStringList{});
         auto fileSource = std::make_unique<loglib::FileLineSource>(emptyFixture.Path().toStdString());
         loglib::FileLineSource *sourcePtr = fileSource.get();
-        auto model = std::make_unique<LogModel>(nullptr, nullptr);
+        auto model = std::make_unique<LogModel>(Services().theme);
         model->SetTimeZone(TestTimeZone());
         (void)model->BeginStreamingForSyncTest(std::move(fileSource));
 

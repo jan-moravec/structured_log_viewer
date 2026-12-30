@@ -16,8 +16,8 @@ class ThemeControl;
 class LevelColumn
 {
 public:
-    /** @brief Both objects must outlive this one. The theme is null for a model without colors and icons. */
-    LevelColumn(const loglib::LogTable &table, const ThemeControl *theme);
+    /** @brief Both objects must outlive this one. */
+    LevelColumn(const loglib::LogTable &table, const ThemeControl &theme);
 
     /** @brief Returns the position of the column, or -1 if there is none. */
     [[nodiscard]] int Index() const noexcept;

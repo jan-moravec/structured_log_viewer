@@ -258,8 +258,8 @@ struct VisualLayout
 
 } // namespace
 
-HistogramWidget::HistogramWidget(HistogramModel *model, ThemeControl *theme, QWidget *parent)
-    : QWidget(parent), mModel(model), mTheme(theme)
+HistogramWidget::HistogramWidget(HistogramModel *model, const ThemeControl &theme, QWidget *parent)
+    : QWidget(parent), mModel(model), mTheme(&theme)
 {
     setObjectName(QStringLiteral("histogramWidget"));
     setAccessibleName(tr("Histogram"));
@@ -289,16 +289,13 @@ HistogramWidget::HistogramWidget(HistogramModel *model, ThemeControl *theme, QWi
         // the strip's presence can change what `PlotRect` returns.
         connect(mModel, &HistogramModel::anchorBucketsChanged, this, [this]() { update(); });
     }
-    if (mTheme != nullptr)
-    {
-        // Theme flip: bar palette and details-strip palette both
-        // change. Drop the hover cache so the next mouse move
-        // re-derives the readout under the new palette.
-        connect(mTheme, &ThemeControl::themeChanged, this, [this]() {
-            mLastHoverBucket = -1;
-            update();
-        });
-    }
+    // Theme flip: bar palette and details-strip palette both
+    // change. Drop the hover cache so the next mouse move
+    // re-derives the readout under the new palette.
+    connect(mTheme, &ThemeControl::themeChanged, this, [this]() {
+        mLastHoverBucket = -1;
+        update();
+    });
 }
 
 QRect HistogramWidget::PlotRect() const
@@ -452,7 +449,7 @@ QString HistogramWidget::EmptyText() const
 
 void HistogramWidget::PaintAnchorTickStrip(QPainter &painter)
 {
-    if (mModel == nullptr || !mModel->HasAnchorTicks() || mTheme == nullptr)
+    if (mModel == nullptr || !mModel->HasAnchorTicks())
     {
         return;
     }
@@ -592,9 +589,7 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
     }
 
     // Each column stacks its levels. The edges are whole pixels, so that all gaps are equally wide.
-    const auto colorOf = [this](loglib::LogLevel level) {
-        return mTheme != nullptr ? mTheme->Style().ChartColorFor(level) : palette().color(QPalette::PlaceholderText);
-    };
+    const auto colorOf = [this](loglib::LogLevel level) { return mTheme->Style().ChartColorFor(level); };
     const int gap = layout.columnWidth >= MIN_GAPPED_BAR_WIDTH_PX ? 1 : 0;
     const auto edgeOf = [&](std::size_t col) {
         return std::round(plotRect.left() + (static_cast<double>(col) * layout.columnWidth));

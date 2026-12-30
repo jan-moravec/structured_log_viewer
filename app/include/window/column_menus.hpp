@@ -35,7 +35,9 @@ class ColumnMenus : public QObject
 
 public:
     /** @brief Creates the menus for a window. The new object fills sortMenu, and enables and handles clearSort. */
-    ColumnMenus(QMenu *sortMenu, QAction *clearSort, FilterController *filters, ThemeControl *theme, QWidget *window);
+    ColumnMenus(
+        QMenu *sortMenu, QAction *clearSort, FilterController *filters, const ThemeControl &theme, QWidget *window
+    );
 
     /** @brief Acts on a tab until the next call. This closes dialogs that show the columns of another tab. */
     void Bind(LogSession *session, LogSessionView *view);
@@ -81,7 +83,7 @@ private:
 
     QAction *mClearSort;
     FilterController *mFilters;
-    ThemeControl *mTheme;
+    const ThemeControl *mTheme;
     QWidget *mWindow;
 
     QPointer<LogSession> mSession;

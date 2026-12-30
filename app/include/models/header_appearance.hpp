@@ -27,8 +27,8 @@ class ThemeControl;
 class HeaderAppearance
 {
 public:
-    /** @brief All objects must outlive this one. The theme can be null. */
-    HeaderAppearance(const loglib::LogTable &table, const LevelColumn &levelColumn, const ThemeControl *theme);
+    /** @brief All objects must outlive this one. */
+    HeaderAppearance(const loglib::LogTable &table, const LevelColumn &levelColumn, const ThemeControl &theme);
 
     /**
      * @brief Sets the titles of the filters of each column. They are listed in the tooltip.

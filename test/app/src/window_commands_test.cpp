@@ -946,7 +946,7 @@ private slots:
         entry(QStringLiteral("Copy Note"))->trigger();
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("look here"));
         QApplication::activePopupWidget()->close();
-        entry(logapp::AnchorColorName(&*mTheme, 4))->trigger();
+        entry(logapp::AnchorColorName(*mTheme, 4))->trigger();
         QApplication::activePopupWidget()->close();
         QCOMPARE(int{anchors->ColorFor(key).value()}, 4);
         QCOMPARE(anchors->NoteFor(key).value(), std::string("look here"));

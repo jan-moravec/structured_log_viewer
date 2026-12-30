@@ -56,7 +56,7 @@ endforeach()
 # `ctest -LE benchmark` to skip it.
 qt_add_executable(apptest_bench src/benchmark_main_window.cpp)
 
-target_link_libraries(apptest_bench PRIVATE Qt6::Test logapp test_common)
+target_link_libraries(apptest_bench PRIVATE Qt6::Test logapp test_common apptest_support)
 
 target_include_directories(apptest_bench PRIVATE include ${CMAKE_SOURCE_DIR}/lib/include)
 
@@ -186,7 +186,7 @@ add_test(
 # split.
 qt_add_executable(apptest_highlight_rules src/test_highlight_rule_set.cpp)
 
-target_link_libraries(apptest_highlight_rules PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_link_libraries(apptest_highlight_rules PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 
 target_include_directories(apptest_highlight_rules PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 
@@ -438,7 +438,7 @@ add_test(
 # same ExportRequest the GUI would, and compares bytes with a real `slp` run.
 if(SLV_BUILD_CLI)
     qt_add_executable(apptest_cli_export_parity src/test_cli_export_parity.cpp)
-    target_link_libraries(apptest_cli_export_parity PRIVATE Qt6::Test Qt6::Widgets logapp)
+    target_link_libraries(apptest_cli_export_parity PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
     target_include_directories(apptest_cli_export_parity PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
     add_dependencies(apptest_cli_export_parity slp)
     target_compile_definitions(

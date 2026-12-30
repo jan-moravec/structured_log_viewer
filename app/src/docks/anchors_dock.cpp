@@ -211,7 +211,7 @@ void PopulateAnchorCellForEntry(
     const loglib::AnchorEntry &entry,
     const LogModel *model,
     const LogSession *session,
-    ThemeControl *theme,
+    const ThemeControl &theme,
     int swatchPx
 )
 {
@@ -242,8 +242,8 @@ void PopulateAnchorCellForEntry(
 
 } // namespace
 
-AnchorsDock::AnchorsDock(ThemeControl *theme, QWidget *parent)
-    : QDockWidget(tr("Anchors"), parent), mTheme(theme)
+AnchorsDock::AnchorsDock(const ThemeControl &theme, QWidget *parent)
+    : QDockWidget(tr("Anchors"), parent), mTheme(&theme)
 {
     setObjectName(QStringLiteral("anchorsDock"));
 
@@ -367,10 +367,7 @@ void AnchorsDock::InstallSessionSubscriptions()
     }
 
     // Theme switch repaints all swatches.
-    if (mTheme != nullptr)
-    {
-        mSessionConnections += connect(mTheme, &ThemeControl::themeChanged, this, [this]() { Refresh(); });
-    }
+    mSessionConnections += connect(mTheme, &ThemeControl::themeChanged, this, [this]() { Refresh(); });
 }
 
 void AnchorsDock::CloseInPlaceEditors()
@@ -400,7 +397,7 @@ void AnchorsDock::Bind(const SessionBindContext &context)
     LogSession *outgoing = mBoundSession.data();
     LogSession *incoming = context.session.data();
     if (outgoing == incoming && outgoing != nullptr && mAnchors == context.anchors.data() &&
-        mModel == context.model.data() && (context.theme == nullptr || mTheme == context.theme))
+        mModel == context.model.data())
     {
         return;
     }
@@ -433,13 +430,8 @@ void AnchorsDock::Bind(const SessionBindContext &context)
         }
     }
 
-    // A null incoming theme retains the window-scoped theme alias.
     mAnchors = context.anchors.data();
     mModel = context.model.data();
-    if (context.theme != nullptr)
-    {
-        mTheme = context.theme;
-    }
 
     mBoundSession = incoming;
 
@@ -562,7 +554,7 @@ void AnchorsDock::RefreshAlways()
     for (const auto &entry : entries)
     {
         auto *item = new QTreeWidgetItem(mTree);
-        PopulateAnchorCellForEntry(item, entry, mModel.data(), mBoundSession.data(), mTheme.data(), swatchPx);
+        PopulateAnchorCellForEntry(item, entry, mModel.data(), mBoundSession.data(), *mTheme, swatchPx);
         // Full rebuild owns the note cell: no in-flight editor can
         // exist here since we just cleared the tree.
         item->setText(COLUMN_NOTE, QString::fromStdString(entry.note));
@@ -742,7 +734,7 @@ void AnchorsDock::OnContextMenuRequested(const QPoint &pos)
     });
     menu->addAction(tr("Edit Note\u2026"), this, [this, key] { EditNoteOf(key); });
     const QList<QAction *> colors =
-        logapp::AppendAnchorColors(menu->addMenu(tr("Set Color")), mTheme, mAnchors->ColorFor(key));
+        logapp::AppendAnchorColors(menu->addMenu(tr("Set Color")), *mTheme, mAnchors->ColorFor(key));
     for (qsizetype color = 0; color < colors.size(); ++color)
     {
         connect(colors[color], &QAction::triggered, this, [this, keys, color] {
@@ -896,7 +888,7 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
 
     if (existing != nullptr)
     {
-        PopulateAnchorCellForEntry(existing, entry, mModel.data(), mBoundSession.data(), mTheme.data(), swatchPx);
+        PopulateAnchorCellForEntry(existing, entry, mModel.data(), mBoundSession.data(), *mTheme, swatchPx);
         if (mClearAllButton != nullptr)
         {
             mClearAllButton->setEnabled(!mAnchors->Empty());
@@ -929,7 +921,7 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
         }
     }
     auto *newItem = new QTreeWidgetItem();
-    PopulateAnchorCellForEntry(newItem, entry, mModel.data(), mBoundSession.data(), mTheme.data(), swatchPx);
+    PopulateAnchorCellForEntry(newItem, entry, mModel.data(), mBoundSession.data(), *mTheme, swatchPx);
     // Insert path owns the note cell too: no editor can exist on
     // an item that doesn't yet exist.
     newItem->setText(COLUMN_NOTE, QString::fromStdString(entry.note));
