@@ -22,7 +22,6 @@
 #include <optional>
 
 class AppSettings;
-class QColor;
 
 /// Owns the active theme, exposes per-`LogLevel` brushes and
 /// fonts to the table model, and auto-switches between Light and
@@ -207,52 +206,6 @@ public:
     /// (see `SanitiseThemeName`) or write failure. Does not change
     /// the active selection.
     void SaveUserTheme(const QString &name, loglib::Theme theme);
-
-    /// True iff @p color has an ITU-R BT.601 luma below mid-grey.
-    /// Single source of truth for "is this surface dark?".
-    [[nodiscard]] static bool IsDarkColor(const QColor &color) noexcept;
-
-    /**
-     * @brief Returns how well two colors stand out from each other, from 1 for equal ones to 21 for black on white.
-     *
-     * It is the contrast ratio of the WCAG guideline, which asks for 4.5 for text and for 3 for bars and lines.
-     * Transparency is ignored.
-     */
-    [[nodiscard]] static double ContrastRatio(const QColor &first, const QColor &second) noexcept;
-
-    /** @brief Returns black or white, whichever is easier to read. It has a contrast of at least 4.5 on any color. */
-    [[nodiscard]] static QColor ReadableTextOn(const QColor &background) noexcept;
-
-    /**
-     * @brief Returns the color, made lighter or darker until it has the wanted contrast to a surface.
-     *
-     * A color that has the contrast already stays as it is. If no lightness is enough, the result is black or white,
-     * whichever can be read. It is so as well for black and white themselves, which have no color to keep.
-     */
-    [[nodiscard]] static QColor WithContrast(const QColor &color, const QColor &surface, double contrast);
-
-    /** @brief The lowest contrast at which WCAG considers bars, frames and lines visible. */
-    static constexpr double SHAPE_CONTRAST = 3.0;
-
-    /// The color for error text on @p surface, as `#RRGGBB` for a style
-    /// sheet or rich text. It is readable on light and dark themes, so
-    /// use it instead of a fixed red.
-    [[nodiscard]] static QString ErrorTextColorHex(const QColor &surface);
-
-    /** @brief Colors of text that a search found. */
-    struct MatchColors
-    {
-        QColor background;
-        QColor text;
-    };
-
-    /**
-     * @brief Returns the colors that mark found text on a surface.
-     *
-     * The mark is bright on light and on dark themes, and its text is dark. It stands out from selected rows and from
-     * rows with the color of a level, which are pale or dark.
-     */
-    [[nodiscard]] static MatchColors MatchColorsFor(const QColor &surface);
 
     /// Validate @p name as a safe filename basename. Rejects path
     /// separators, `..`, control characters, leading/trailing

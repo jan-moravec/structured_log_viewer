@@ -21,6 +21,7 @@
 #include "session/session_loader.hpp"
 #include "support/time_zones.hpp"
 #include "test_window.hpp"
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
@@ -1184,10 +1185,8 @@ private slots:
         widget.render(&image);
 
         const QColor base = widget.palette().color(QPalette::Base);
-        const QRgb match = ThemeControl::WithContrast(
-                               ThemeControl::MatchColorsFor(base).background, base, ThemeControl::SHAPE_CONTRAST
-        )
-                               .rgb();
+        const QRgb match =
+            logapp::WithContrast(logapp::MatchColorsFor(base).background, base, logapp::SHAPE_CONTRAST).rgb();
         const QRgb error = theme.ChartColorFor(loglib::LogLevel::Error).rgb();
         const int y = (widget.BucketTop(10) + widget.BucketTop(11)) / 2;
         int firstMatch = image.width();

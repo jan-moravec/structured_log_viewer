@@ -1,6 +1,7 @@
 #include "views/overview_rail_widget.hpp"
 
 #include "models/overview_rail_model.hpp"
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_table_view.hpp"
 
@@ -566,9 +567,8 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
     if (searching && contentWidth > 0)
     {
         const QColor base = pal.color(QPalette::Base);
-        const QColor matchColor = ThemeControl::WithContrast(
-            ThemeControl::MatchColorsFor(base).background, base, ThemeControl::SHAPE_CONTRAST
-        );
+        const QColor matchColor =
+            logapp::WithContrast(logapp::MatchColorsFor(base).background, base, logapp::SHAPE_CONTRAST);
         const int laneLeft = contentLeft + contentWidth - laneWidth;
         for (std::size_t i = 0; i < nBuckets; ++i)
         {

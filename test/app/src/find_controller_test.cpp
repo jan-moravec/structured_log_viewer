@@ -4,7 +4,7 @@
 #include "models/log_filter_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "test_tab.hpp"
-#include "theme/theme_control.hpp"
+#include "theme/color_math.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/log_session_view.hpp"
@@ -109,7 +109,7 @@ private:
 
     [[nodiscard]] QColor ErrorColor() const
     {
-        return ThemeControl::ErrorTextColorHex(mBar->Widget()->palette().color(QPalette::Window));
+        return logapp::ErrorTextColorHex(mBar->Widget()->palette().color(QPalette::Window));
     }
 
     [[nodiscard]] int SelectedRow() const
@@ -521,9 +521,7 @@ private slots:
         // The tab has no window here, but it can still be painted.
         const auto marks = [](const TestTab &tab) {
             const QColor surface = tab.Table()->palette().color(QPalette::Base);
-            return CountPixels(
-                tab.Table()->viewport()->grab().toImage(), ThemeControl::MatchColorsFor(surface).background
-            );
+            return CountPixels(tab.Table()->viewport()->grab().toImage(), logapp::MatchColorsFor(surface).background);
         };
         mFirst->view.resize(600, 300);
         mSecond->view.resize(600, 300);

@@ -3,7 +3,7 @@
 #include "settings/regex_template_registry.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
-#include "theme/theme_control.hpp"
+#include "theme/color_math.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
@@ -503,7 +503,7 @@ void NetworkStreamDialog::CheckAddress()
     const bool hasProblem = !isValid && !Address().isEmpty();
     mAddressProblem->setText(hasProblem ? tr("This is not an IPv4 or IPv6 address.") : QString());
     mAddressProblem->setStyleSheet(
-        QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window)))
+        QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
     );
     mBindForm->setRowVisible(mAddressProblem, hasProblem);
 

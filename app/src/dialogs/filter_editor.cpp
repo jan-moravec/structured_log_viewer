@@ -1,5 +1,6 @@
 #include "dialogs/filter_editor.hpp"
 
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 
 #include <loglib/core/enum_dictionary.hpp>
@@ -54,7 +55,7 @@ constexpr int PAGE_BOOLEAN = 4;
 /// The colour for validation feedback on @p widget.
 [[nodiscard]] QString WarningColorHex(const QWidget *widget)
 {
-    return ThemeControl::ErrorTextColorHex(widget->palette().color(QPalette::Base));
+    return logapp::ErrorTextColorHex(widget->palette().color(QPalette::Base));
 }
 
 /// QSS for the warning foreground colour, for check boxes /
@@ -653,7 +654,7 @@ void FilterEditor::CheckPattern()
     }
     mStringLineEdit->setStyleSheet(problem.isEmpty() ? QString() : WarningBorderStyle(mStringLineEdit));
     mProblemLabel->setStyleSheet(
-        QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window)))
+        QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
     );
     mProblemLabel->setText(problem);
     if (mProblemLabel->isHidden() != problem.isEmpty())

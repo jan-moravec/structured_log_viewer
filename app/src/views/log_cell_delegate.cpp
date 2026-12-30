@@ -1,7 +1,7 @@
 #include "views/log_cell_delegate.hpp"
 
 #include "models/log_model.hpp"
-#include "theme/theme_control.hpp"
+#include "theme/color_math.hpp"
 #include "views/log_table_view.hpp"
 
 #include <QApplication>
@@ -84,7 +84,7 @@ void LogCellDelegate::PaintFindMarks(
         return;
     }
 
-    const auto [background, text] = ThemeControl::MatchColorsFor(cell.palette.color(QPalette::Base));
+    const auto [background, text] = logapp::MatchColorsFor(cell.palette.color(QPalette::Base));
     painter->save();
     QRegion marked;
     for (const QRect &mark : marks)

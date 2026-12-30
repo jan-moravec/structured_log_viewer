@@ -5,6 +5,7 @@
 #include "models/highlight_rule_set.hpp"
 #include "models/row_anchors.hpp"
 #include "test_tab.hpp"
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_table_view.hpp"
 
@@ -224,10 +225,9 @@ private slots:
             table->selectRow(ODD_ROW);
             for (const QPalette::ColorRole surface : {QPalette::Base, QPalette::Highlight})
             {
-                const double contrast =
-                    ThemeControl::ContrastRatio(topLineOf(ODD_ROW), table->palette().color(surface));
+                const double contrast = logapp::ContrastRatio(topLineOf(ODD_ROW), table->palette().color(surface));
                 QVERIFY2(
-                    contrast >= ThemeControl::SHAPE_CONTRAST,
+                    contrast >= logapp::SHAPE_CONTRAST,
                     qPrintable(QStringLiteral("%1: %2 on %3").arg(theme.name).arg(contrast).arg(surface))
                 );
             }

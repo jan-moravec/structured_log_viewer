@@ -1,7 +1,7 @@
 #include "views/log_table_view.hpp"
 
 #include "models/anchor_manager.hpp"
-#include "theme/theme_control.hpp"
+#include "theme/color_math.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/log_cell_delegate.hpp"
 
@@ -595,8 +595,8 @@ void LogTableView::PaintCurrentRowFrame()
     // Contrasts multiply, so the frame stands out from the selection as well as from the rows around it.
     const QColor surface = palette().color(QPalette::Base);
     const QColor selection = palette().color(QPalette::Active, QPalette::Highlight);
-    const double contrast = ThemeControl::SHAPE_CONTRAST * ThemeControl::ContrastRatio(selection, surface);
-    painter.setPen(ThemeControl::WithContrast(selection, surface, contrast));
+    const double contrast = logapp::SHAPE_CONTRAST * logapp::ContrastRatio(selection, surface);
+    painter.setPen(logapp::WithContrast(selection, surface, contrast));
     painter.drawRect(row.adjusted(0, 0, -1, -1));
 }
 

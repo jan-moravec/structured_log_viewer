@@ -5,6 +5,7 @@
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "test_window.hpp"
+#include "theme/color_math.hpp"
 #include "theme/dark_outline_style.hpp"
 #include "theme/system_color_scheme.hpp"
 #include "theme/theme_control.hpp"
@@ -501,8 +502,7 @@ private slots:
             qApp->style()->drawPrimitive(QStyle::PE_IndicatorCheckBox, &option, &painter);
             painter.end();
 
-            const double ratio =
-                ThemeControl::ContrastRatio(image.pixelColor(0, SIZE / 2), palette.color(QPalette::Window));
+            const double ratio = logapp::ContrastRatio(image.pixelColor(0, SIZE / 2), palette.color(QPalette::Window));
             QVERIFY2(ratio >= 3.0, qPrintable(QStringLiteral("%1: %2").arg(QLatin1String(name)).arg(ratio)));
         }
     }
@@ -959,43 +959,6 @@ private slots:
         QVERIFY(!mTheme->IconFor(loglib::LogLevel::Warn).isNull());
     }
 
-    static void TestErrorTextIsReadableOnLightAndDarkSurfaces()
-    {
-        for (const char *surface : {"#FFFFFF", "#F0F0F0", "#1E1E1E", "#2D2D30", "#000000"})
-        {
-            const QColor back{QLatin1String(surface)};
-            const QColor text(ThemeControl::ErrorTextColorHex(back));
-            QVERIFY2(ThemeControl::ContrastRatio(text, back) >= TEXT_CONTRAST, surface);
-        }
-    }
-
-    static void TestContrastRatioFollowsTheGuideline()
-    {
-        QCOMPARE(ThemeControl::ContrastRatio(Qt::black, Qt::white), 21.0);
-        QCOMPARE(ThemeControl::ContrastRatio(Qt::white, Qt::black), 21.0);
-        QCOMPARE(ThemeControl::ContrastRatio(Qt::red, Qt::red), 1.0);
-        // The lightest gray that is readable on white, a well-known value of the guideline.
-        QVERIFY(ThemeControl::ContrastRatio(QColor(0x76, 0x76, 0x76), Qt::white) >= TEXT_CONTRAST);
-        QVERIFY(ThemeControl::ContrastRatio(QColor(0x77, 0x77, 0x77), Qt::white) < TEXT_CONTRAST);
-    }
-
-    static void TestAnchorTextIsReadableOnAnyColor()
-    {
-        constexpr int STEP = 15;
-        for (int red = 0; red <= 255; red += STEP)
-        {
-            for (int green = 0; green <= 255; green += STEP)
-            {
-                for (int blue = 0; blue <= 255; blue += STEP)
-                {
-                    const QColor back(red, green, blue);
-                    const double contrast = ThemeControl::ContrastRatio(ThemeControl::ReadableTextOn(back), back);
-                    QVERIFY2(contrast >= TEXT_CONTRAST, qPrintable(back.name()));
-                }
-            }
-        }
-    }
-
     void TestBuiltInThemesAreReadable()
     {
         QStringList problems;
@@ -1061,7 +1024,7 @@ private slots:
             {
                 TestSettings().SetHighContrastLevels(highContrast);
                 const auto contrast = [&](loglib::LogLevel level) {
-                    return ThemeControl::ContrastRatio(mTheme->ChartColorFor(level), table);
+                    return logapp::ContrastRatio(mTheme->ChartColorFor(level), table);
                 };
                 const double info = contrast(loglib::LogLevel::Info);
                 for (const loglib::LogLevel level :
@@ -1072,7 +1035,7 @@ private slots:
                                              .arg(contrast(level))
                                              .arg(info);
                     QVERIFY2(contrast(level) > info, qPrintable(what));
-                    QVERIFY2(contrast(level) >= ThemeControl::SHAPE_CONTRAST, qPrintable(what));
+                    QVERIFY2(contrast(level) >= logapp::SHAPE_CONTRAST, qPrintable(what));
                 }
                 QVERIFY2(info > contrast(loglib::LogLevel::Debug), qPrintable(listing.name));
                 QVERIFY2(
@@ -1081,7 +1044,7 @@ private slots:
                 );
                 // Red and yellow look alike to many people with color blindness, so the brightness has to differ too.
                 constexpr double BRIGHTNESS_RATIO = 1.25;
-                const double ratio = ThemeControl::ContrastRatio(
+                const double ratio = logapp::ContrastRatio(
                     mTheme->ChartColorFor(loglib::LogLevel::Warn), mTheme->ChartColorFor(loglib::LogLevel::Error)
                 );
                 QVERIFY2(ratio >= BRIGHTNESS_RATIO, qPrintable(QStringLiteral("%1: %2").arg(listing.name).arg(ratio)));
@@ -1103,7 +1066,7 @@ private slots:
         const QPalette palette = QApplication::palette();
         for (const QPalette::ColorRole role : {QPalette::Base, QPalette::AlternateBase, QPalette::Window})
         {
-            QVERIFY(ThemeControl::ContrastRatio(palette.color(QPalette::Link), palette.color(role)) >= TEXT_CONTRAST);
+            QVERIFY(logapp::ContrastRatio(palette.color(QPalette::Link), palette.color(role)) >= TEXT_CONTRAST);
         }
     }
 
@@ -1142,7 +1105,7 @@ private slots:
         {
             TestSettings().SetHighContrastLevels(highContrast);
             QVERIFY(
-                ThemeControl::ContrastRatio(
+                logapp::ContrastRatio(
                     mTheme->ChartColorFor(loglib::LogLevel::Error), mTheme->ChartColorFor(loglib::LogLevel::Fatal)
                 ) >= BRIGHTNESS_RATIO
             );
@@ -1165,32 +1128,15 @@ private slots:
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Plain"));
         const QColor table = QApplication::palette().color(QPalette::Base);
         const auto contrast = [&](loglib::LogLevel level) {
-            return ThemeControl::ContrastRatio(mTheme->ChartColorFor(level), table);
+            return logapp::ContrastRatio(mTheme->ChartColorFor(level), table);
         };
 
         QCOMPARE(mTheme->ChartColorFor(loglib::LogLevel::Fatal), QColor(QStringLiteral("#123456")));
         // The text of the warning is too pale for a chart, and the error has no text color.
-        QVERIFY(contrast(loglib::LogLevel::Warn) >= ThemeControl::SHAPE_CONTRAST);
-        QVERIFY(contrast(loglib::LogLevel::Error) >= ThemeControl::SHAPE_CONTRAST);
+        QVERIFY(contrast(loglib::LogLevel::Warn) >= logapp::SHAPE_CONTRAST);
+        QVERIFY(contrast(loglib::LogLevel::Error) >= logapp::SHAPE_CONTRAST);
         QVERIFY(contrast(loglib::LogLevel::Info) < contrast(loglib::LogLevel::Error));
         QVERIFY(contrast(loglib::LogLevel::Info) > 1.0);
-    }
-
-    static void TestAColorGetsTheWantedContrast()
-    {
-        const QColor strong(QStringLiteral("#B91C1C"));
-        QCOMPARE(ThemeControl::WithContrast(strong, Qt::white, 4.5), strong);
-        for (const QColor &surface : {QColor(Qt::white), QColor(Qt::black), QColor(0x77, 0x77, 0x77)})
-        {
-            for (const QColor &color : {QColor(Qt::yellow), QColor(Qt::blue), QColor(0x80, 0x80, 0x80), surface})
-            {
-                const QColor changed = ThemeControl::WithContrast(color, surface, ThemeControl::SHAPE_CONTRAST);
-                QVERIFY2(
-                    ThemeControl::ContrastRatio(changed, surface) >= ThemeControl::SHAPE_CONTRAST,
-                    qPrintable(color.name() + QStringLiteral(" on ") + surface.name())
-                );
-            }
-        }
     }
 
 private:
@@ -1199,7 +1145,7 @@ private:
     {
         QStringList weak;
         const auto check = [&weak, &theme](const QString &what, const QColor &color, const QColor &back, double least) {
-            const double contrast = ThemeControl::ContrastRatio(color, back);
+            const double contrast = logapp::ContrastRatio(color, back);
             if (contrast < least)
             {
                 weak << QStringLiteral("%1: %2 has %3 instead of %4").arg(theme, what).arg(contrast).arg(least);
@@ -1255,7 +1201,7 @@ private:
                 NameOf(level) + QStringLiteral(" icon"),
                 mTheme->PillForegroundFor(level).color(),
                 surface,
-                ThemeControl::SHAPE_CONTRAST
+                logapp::SHAPE_CONTRAST
             );
         }
         check(

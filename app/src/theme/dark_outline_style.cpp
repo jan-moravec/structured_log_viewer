@@ -1,7 +1,7 @@
 #include "theme/dark_outline_style.hpp"
 
+#include "theme/color_math.hpp"
 #include "theme/icon_loader.hpp"
-#include "theme/theme_control.hpp"
 
 #include <QColor>
 #include <QPainter>
@@ -37,7 +37,7 @@ void DrawCloseButton(const QStyleOption &option, QPainter &painter)
 {
     const bool pointedAt =
         option.state.testFlag(QStyle::State_MouseOver) && option.state.testFlag(QStyle::State_Enabled);
-    const QColor color = pointedAt ? QColor(ThemeControl::ErrorTextColorHex(option.palette.color(QPalette::Window)))
+    const QColor color = pointedAt ? QColor(logapp::ErrorTextColorHex(option.palette.color(QPalette::Window)))
                                    : MutedTextColor(option.palette);
     const int size = std::min(option.rect.width(), option.rect.height());
     const QPixmap cross = icon_loader::MakeThemedPixmap(

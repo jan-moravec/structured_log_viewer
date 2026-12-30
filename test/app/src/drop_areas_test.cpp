@@ -4,6 +4,7 @@
 #include "session/session_loader.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "window/drop_areas.hpp"
@@ -255,7 +256,7 @@ private slots:
                     QApplication::sendEvent(mAreas, &over);
                     QCOMPARE(area->backgroundRole(), QPalette::Highlight);
                 }
-                const double contrast = ThemeControl::ContrastRatio(
+                const double contrast = logapp::ContrastRatio(
                     title->palette().color(title->foregroundRole()), area->palette().color(area->backgroundRole())
                 );
                 QVERIFY2(

@@ -4,6 +4,7 @@
 #include "models/log_model.hpp"
 #include "support/column_type_mismatch.hpp"
 #include "support/column_type_name.hpp"
+#include "theme/color_math.hpp"
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
 
@@ -179,7 +180,7 @@ QString HeaderAppearance::ToolTip(
         )
                     .arg(static_cast<qulonglong>(health->presentSlots - health->matchingSlots))
                     .arg(static_cast<qulonglong>(health->presentSlots))
-                    .arg(ThemeControl::ErrorTextColorHex(QToolTip::palette().color(QPalette::ToolTipBase)));
+                    .arg(logapp::ErrorTextColorHex(QToolTip::palette().color(QPalette::ToolTipBase)));
     }
     if (isReading)
     {

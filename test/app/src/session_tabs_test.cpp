@@ -29,6 +29,7 @@
 #include "support/qstring_path.hpp"
 #include "test_recent_sessions.hpp"
 #include "test_window.hpp"
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
 #include "views/log_session_view.hpp"
@@ -4852,7 +4853,7 @@ private slots:
             return label->text().startsWith(QStringLiteral("Rule 1:"));
         });
         QVERIFY(status != labels.end());
-        const QString color = ThemeControl::ErrorTextColorHex(editor->palette().color(QPalette::Window));
+        const QString color = logapp::ErrorTextColorHex(editor->palette().color(QPalette::Window));
         QVERIFY2((*status)->styleSheet().contains(color), qPrintable((*status)->styleSheet()));
 
         draft.localRules.front() = valid;

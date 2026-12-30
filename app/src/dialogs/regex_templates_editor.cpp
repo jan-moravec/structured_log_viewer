@@ -4,7 +4,7 @@
 #include "support/close_on_escape.hpp"
 #include "support/content_window.hpp"
 #include "support/user_prompts.hpp"
-#include "theme/theme_control.hpp"
+#include "theme/color_math.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_templates.hpp>
@@ -1162,7 +1162,7 @@ void RegexTemplatesEditor::ShowStatus(const QString &message, bool isError)
     // info in the regular palette. Only sets foreground so the
     // stylesheet stays theme-respecting.
     mStatusLabel->setStyleSheet(
-        isError ? QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window)))
+        isError ? QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
                 : QString{}
     );
     // An error stays, so that it can be read while the template is being fixed. The next status replaces it.
