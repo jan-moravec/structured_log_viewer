@@ -121,16 +121,9 @@ void LogSessionView::Initialise()
     mTableView = new LogTableView(this);
     mTableView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
-    // Bare test sessions may not have their model objects wired yet.
-    LogFilterModel *filterProxy = nullptr;
-    LogModel *sourceModel = nullptr;
-    AnchorManager *anchors = nullptr;
-    if (mSession != nullptr)
-    {
-        filterProxy = mSession->FilterProxy();
-        sourceModel = mSession->Model();
-        anchors = mSession->Anchors();
-    }
+    LogFilterModel *const filterProxy = mSession->FilterProxy();
+    LogModel *const sourceModel = mSession->Model();
+    AnchorManager *const anchors = mSession->Anchors();
 
     mOverviewRailModel = new OverviewRailModel(filterProxy, sourceModel, anchors, this);
     mOverviewRailWidget = new OverviewRailWidget(mOverviewRailModel, *theme, mTableView, this);
@@ -142,49 +135,39 @@ void LogSessionView::Initialise()
     mLayout->setSpacing(0);
     mLayout->addWidget(mTableView, 1);
 
-    // Wire model-dependent defaults here so a constructed view has
-    // a valid selection model before navigation can run.
-    if (filterProxy != nullptr)
-    {
-        mTableView->setModel(filterProxy);
-    }
-    if (anchors != nullptr)
-    {
-        mTableView->SetAnchorManager(anchors);
-    }
-    if (mSession != nullptr)
-    {
-        mTableView->SetStartPageCondition([session = mSession] {
-            return session != nullptr && session->IsBlank() && !session->CanStartListening();
-        });
-        // The header would sort the table again if it reported the change, although the rows are sorted already.
-        connect(mSession, &LogSession::sortRestored, this, [this] {
-            QHeaderView *const header = mTableView->horizontalHeader();
-            const QSignalBlocker blocker(header);
-            const LogFilterModel *const filter = mSession->FilterProxy();
-            header->setSortIndicator(filter->SortColumn(), filter->SortOrder());
-        });
-        connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
-        connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
-        connect(mSession, &LogSession::openFailuresChanged, this, &LogSessionView::UpdateOpenFailures);
-        connect(mSession, &LogSession::mergedLogsChanged, this, &LogSessionView::UpdateMergedLogsNotice);
-        // Opening a log without valid rows changes no rows, but it changes the presentation.
-        connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateStartPage);
-        connect(filterProxy, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateStartPage);
-        connect(filterProxy, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateStartPage);
-        connect(filterProxy, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateStartPage);
+    // A view has a selection model as soon as it is constructed, so navigation can run at once.
+    mTableView->setModel(filterProxy);
+    mTableView->SetAnchorManager(anchors);
+    mTableView->SetStartPageCondition([session = mSession] {
+        return session != nullptr && session->IsBlank() && !session->CanStartListening();
+    });
+    // The header would sort the table again if it reported the change, although the rows are sorted already.
+    connect(mSession, &LogSession::sortRestored, this, [this] {
+        QHeaderView *const header = mTableView->horizontalHeader();
+        const QSignalBlocker blocker(header);
+        const LogFilterModel *const filter = mSession->FilterProxy();
+        header->setSortIndicator(filter->SortColumn(), filter->SortOrder());
+    });
+    connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
+    connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
+    connect(mSession, &LogSession::openFailuresChanged, this, &LogSessionView::UpdateOpenFailures);
+    connect(mSession, &LogSession::mergedLogsChanged, this, &LogSessionView::UpdateMergedLogsNotice);
+    // Opening a log without valid rows changes no rows, but it changes the presentation.
+    connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateStartPage);
+    connect(filterProxy, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateStartPage);
+    connect(filterProxy, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateStartPage);
+    connect(filterProxy, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateStartPage);
 
-        // The proxy was connected to the model first, so both counts are up to date here.
-        for (const QAbstractItemModel *const rows : {
-                 static_cast<const QAbstractItemModel *>(filterProxy),
-                 static_cast<const QAbstractItemModel *>(sourceModel),
-             })
-        {
-            connect(rows, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateNoRowsNotice);
-            connect(rows, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateNoRowsNotice);
-            connect(rows, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateNoRowsNotice);
-            connect(rows, &QAbstractItemModel::layoutChanged, this, &LogSessionView::UpdateNoRowsNotice);
-        }
+    // The proxy was connected to the model first, so both counts are up to date here.
+    for (const QAbstractItemModel *const rows : {
+             static_cast<const QAbstractItemModel *>(filterProxy),
+             static_cast<const QAbstractItemModel *>(sourceModel),
+         })
+    {
+        connect(rows, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateNoRowsNotice);
+        connect(rows, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateNoRowsNotice);
+        connect(rows, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateNoRowsNotice);
+        connect(rows, &QAbstractItemModel::layoutChanged, this, &LogSessionView::UpdateNoRowsNotice);
     }
     mTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     // The arrow keys go from cell to cell. Tab has to lead out of the table.
@@ -226,18 +209,15 @@ void LogSessionView::Initialise()
     }
 
     const auto setCellFont = [this, theme] {
-        const bool follows = mSession != nullptr && mSession->IsLiveTailSession() && mSession->FollowsNewest();
+        const bool follows = mSession->IsLiveTailSession() && mSession->FollowsNewest();
         mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
         ReadChosenWidthsAgain();
     };
     setCellFont();
     connect(theme, &ThemeControl::tableFontChanged, this, setCellFont);
     mLevelCellDelegate = new LevelCellDelegate(*theme, this);
-    if (mSession != nullptr)
-    {
-        ConnectAppearance();
-        ConnectColumns();
-    }
+    ConnectAppearance();
+    ConnectColumns();
 }
 
 void LogSessionView::ConnectAppearance()
@@ -334,10 +314,6 @@ void LogSessionView::SelectSourceRow(int sourceRow)
     auto *model = mSession->Model();
     auto *rowOrder = mSession->RowOrderProxy();
     auto *filterProxy = mSession->FilterProxy();
-    if (model == nullptr || rowOrder == nullptr || filterProxy == nullptr)
-    {
-        return;
-    }
     if (sourceRow < 0 || sourceRow >= model->rowCount())
     {
         // Caller's row is stale (evicted or session swap). Surface
@@ -375,10 +351,6 @@ void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
         return;
     }
     auto *filterProxy = mSession->FilterProxy();
-    if (filterProxy == nullptr)
-    {
-        return;
-    }
     if (proxyRow < 0 || proxyRow >= filterProxy->rowCount())
     {
         // Silently no-op on a transient out-of-range so a drag
@@ -720,7 +692,7 @@ void LogSessionView::PromptGotoLine()
         return;
     }
     auto *model = mSession->Model();
-    if (model == nullptr || model->rowCount() == 0)
+    if (model->rowCount() == 0)
     {
         emit statusMessageRequested(tr("No log loaded."));
         return;
@@ -752,11 +724,6 @@ void LogSessionView::ExecuteGotoLine(const QString &input)
     auto *model = mSession->Model();
     auto *rowOrder = mSession->RowOrderProxy();
     auto *filterProxy = mSession->FilterProxy();
-    if (model == nullptr || rowOrder == nullptr || filterProxy == nullptr)
-    {
-        emit statusMessageRequested(tr("No log loaded."));
-        return;
-    }
     const int currentRowCount = model->rowCount();
     if (currentRowCount == 0)
     {
@@ -801,10 +768,6 @@ void LogSessionView::GotoParseErrorLines(const QString &source, quint64 firstLin
     auto *model = mSession->Model();
     const auto *rowOrder = mSession->RowOrderProxy();
     const auto *filterProxy = mSession->FilterProxy();
-    if (model == nullptr || rowOrder == nullptr || filterProxy == nullptr)
-    {
-        return;
-    }
 
     // Line numbers restart in every file, so the row must come from the error's own source.
     const loglib::LogData &logData = model->Table().Data();
@@ -863,7 +826,7 @@ void LogSessionView::PromptGotoTimestamp()
         return;
     }
     auto *model = mSession->Model();
-    if (model == nullptr || model->rowCount() == 0)
+    if (model->rowCount() == 0)
     {
         emit statusMessageRequested(tr("No log loaded."));
         return;
@@ -894,7 +857,7 @@ void LogSessionView::ExecuteGotoTimestamp(const QString &input, std::chrono::sys
         return;
     }
     auto *model = mSession->Model();
-    if (model == nullptr || model->rowCount() == 0)
+    if (model->rowCount() == 0)
     {
         emit statusMessageRequested(tr("No log loaded."));
         return;
@@ -946,10 +909,6 @@ void LogSessionView::JumpToNewestRow()
     auto *model = mSession->Model();
     auto *rowOrder = mSession->RowOrderProxy();
     auto *filterProxy = mSession->FilterProxy();
-    if (model == nullptr || rowOrder == nullptr || filterProxy == nullptr)
-    {
-        return;
-    }
     const int sourceRowCount = model->rowCount();
     if (sourceRowCount <= 0)
     {
@@ -1028,10 +987,6 @@ void LogSessionView::JumpToAnchor(bool forward)
     auto *model = mSession->Model();
     auto *rowOrder = mSession->RowOrderProxy();
     auto *filterProxy = mSession->FilterProxy();
-    if (anchors == nullptr || model == nullptr || rowOrder == nullptr || filterProxy == nullptr)
-    {
-        return;
-    }
     if (anchors->Empty())
     {
         emit statusMessageRequested(tr("No anchors set."));

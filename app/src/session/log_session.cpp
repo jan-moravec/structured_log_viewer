@@ -1422,7 +1422,7 @@ void LogSession::ApplyRotationHistoryPreference(bool enabled)
 
 void LogSession::SetPaused(bool paused)
 {
-    if (mModel == nullptr || !mModel->IsStreamingActive())
+    if (!mModel->IsStreamingActive())
     {
         return;
     }
@@ -1471,7 +1471,7 @@ bool LogSession::AreRowsHeld() const
 
 void LogSession::StopStreaming()
 {
-    if (mModel == nullptr || !mModel->IsStreamingActive())
+    if (!mModel->IsStreamingActive())
     {
         return;
     }
@@ -1664,10 +1664,6 @@ QString LogSession::RestorableSessionUuid() const noexcept
 
 int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetMicros) const
 {
-    if (mModel == nullptr || mSortFilterProxyModel == nullptr || mRowOrderProxyModel == nullptr)
-    {
-        return -1;
-    }
     const int sourceRowCount = mModel->rowCount();
     if (timeCol < 0 || sourceRowCount == 0)
     {
@@ -1842,7 +1838,7 @@ QString LogSession::NetworkDropExplanation()
 
 int LogSession::FindColumnIndexByKeys(const std::vector<std::string> &keys) const
 {
-    if (mModel == nullptr || keys.empty())
+    if (keys.empty())
     {
         return -1;
     }
