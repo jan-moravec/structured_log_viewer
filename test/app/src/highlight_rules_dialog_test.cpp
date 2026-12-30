@@ -9,6 +9,7 @@
 #include <loglib/config/highlight_rule.hpp>
 
 #include <QApplication>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTest>
@@ -135,6 +136,40 @@ private slots:
         mDialog->Open();
         QVERIFY(!Editor()->IsDirty());
         QVERIFY(Editor()->CaptureDraft().localRules.empty());
+    }
+
+    void TestANewRuleHasAColorAndIsNamedAfterItsText()
+    {
+        mDialog->Open();
+        auto *const add = Editor()->findChild<QPushButton *>(QStringLiteral("highlightRuleNew"));
+        auto *const name = Editor()->findChild<QLineEdit *>(QStringLiteral("highlightRuleName"));
+        auto *const text = Editor()->findChild<QLineEdit *>(QStringLiteral("highlightRuleText"));
+        QVERIFY(add != nullptr && name != nullptr && text != nullptr);
+
+        add->click();
+        QCOMPARE(name->text(), QStringLiteral("New rule"));
+        QTest::keyClicks(text, QStringLiteral("time"));
+        QCOMPARE(name->text(), QStringLiteral("Contains \"time\""));
+        add->click();
+        const std::vector<loglib::HighlightRule> rules = Editor()->CaptureDraft().localRules;
+        QCOMPARE(rules.size(), std::size_t{2});
+        QVERIFY(rules[0].style.backgroundIndex != 0);
+        QVERIFY(rules[1].style.backgroundIndex != 0);
+        QVERIFY(rules[0].style.backgroundIndex != rules[1].style.backgroundIndex);
+        QTest::keyClicks(text, QStringLiteral("late"));
+        Save();
+        QVERIFY(Editor()->close());
+
+        // The rule does not say who named it, so the name still follows the text after it was stored.
+        mDialog->Open();
+        QCOMPARE(name->text(), QStringLiteral("Contains \"late\""));
+        QTest::keyClicks(text, QStringLiteral("r"));
+        QCOMPARE(name->text(), QStringLiteral("Contains \"later\""));
+
+        name->selectAll();
+        QTest::keyClicks(name, QStringLiteral("Slow"));
+        QTest::keyClicks(text, QStringLiteral("s"));
+        QCOMPARE(name->text(), QStringLiteral("Slow"));
     }
 
     void TestAWindowWithoutATabHasNoRules()

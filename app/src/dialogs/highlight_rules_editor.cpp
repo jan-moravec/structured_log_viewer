@@ -79,6 +79,34 @@ constexpr std::array<const char *, 5> TYPE_LABELS = {"Text (string)", "Time", "E
 /// Combo labels; index matches `TextMatch`.
 constexpr std::array<const char *, 4> STRING_MATCH_LABELS = {"Exactly", "Contains", "Regular expression", "Wildcard"};
 
+/** The name of a rule that the user gave none: what it looks for, if that is a text. */
+[[nodiscard]] std::string AutomaticName(const loglib::HighlightRule &rule)
+{
+    const auto *const text = std::get_if<loglib::TextCondition>(&rule.condition.test);
+    const auto match = text != nullptr ? static_cast<std::size_t>(text->match) : STRING_MATCH_LABELS.size();
+    if (match >= STRING_MATCH_LABELS.size() || text->pattern.empty())
+    {
+        return "New rule";
+    }
+    return std::string(STRING_MATCH_LABELS[match]) + " \"" + text->pattern + '"';
+}
+
+/** The first color that no rule uses, or the first color if the rules use all of them. */
+[[nodiscard]] std::uint8_t UnusedColor(const std::vector<loglib::HighlightRule> &rules)
+{
+    for (std::uint8_t slot = 1; slot <= loglib::HIGHLIGHT_PALETTE_SIZE; ++slot)
+    {
+        const bool used = std::ranges::any_of(rules, [slot](const loglib::HighlightRule &rule) {
+            return rule.style.foregroundIndex == slot || rule.style.backgroundIndex == slot;
+        });
+        if (!used)
+        {
+            return slot;
+        }
+    }
+    return 1;
+}
+
 [[nodiscard]] RuleKind KindOf(const loglib::FilterCondition &condition)
 {
     if (std::holds_alternative<loglib::TimeCondition>(condition.test))
@@ -161,6 +189,7 @@ HighlightRulesEditor::HighlightRulesEditor(
     connect(mListWidget, &QListWidget::currentRowChanged, this, [this](int) { OnSelectionChanged(); });
 
     mNewButton = new QPushButton(tr("&New"), this);
+    mNewButton->setObjectName(QStringLiteral("highlightRuleNew"));
     mDuplicateButton = new QPushButton(tr("D&uplicate"), this);
     mDeleteButton = new QPushButton(tr("&Delete"), this);
     mMoveUpButton = new QPushButton(tr("Move U&p"), this);
@@ -187,6 +216,7 @@ HighlightRulesEditor::HighlightRulesEditor(
 
     // -- Form side ---------------------------------------------------------
     mNameEdit = new QLineEdit(this);
+    mNameEdit->setObjectName(QStringLiteral("highlightRuleName"));
     mEnabledCheck = new QCheckBox(tr("&Enabled"), this);
     mEnabledCheck->setChecked(true);
     mColumnCombo = new QComboBox(this);
@@ -209,6 +239,7 @@ HighlightRulesEditor::HighlightRulesEditor(
         mStringMatchCombo->addItem(QString::fromLatin1(label));
     }
     mStringNeedleEdit = new QLineEdit(this);
+    mStringNeedleEdit->setObjectName(QStringLiteral("highlightRuleText"));
     mStringNeedleEdit->setAccessibleName(tr("Text to match"));
     mStringNeedleEdit->setPlaceholderText(tr("Text to find"));
     connect(mStringMatchCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
@@ -312,6 +343,17 @@ HighlightRulesEditor::HighlightRulesEditor(
     mMatchStack->insertWidget(2, enumReadOnlyPane);
     mMatchStack->insertWidget(3, numberPane);
     mMatchStack->insertWidget(4, boolPane);
+    // The stack is as high as its highest page, unless the pages that do not show say that they need nothing.
+    const auto fitToPage = [this](int shown) {
+        for (int index = 0; index < mMatchStack->count(); ++index)
+        {
+            const QSizePolicy::Policy policy = index == shown ? QSizePolicy::Preferred : QSizePolicy::Ignored;
+            mMatchStack->widget(index)->setSizePolicy(policy, policy);
+        }
+        mMatchStack->updateGeometry();
+    };
+    connect(mMatchStack, &QStackedWidget::currentChanged, this, fitToPage);
+    fitToPage(mMatchStack->currentIndex());
 
     // Style pickers
     mForegroundButton = BuildSwatchButton(/*isForeground=*/true);
@@ -919,7 +961,7 @@ void HighlightRulesEditor::OnFieldEdited()
     {
         return;
     }
-    GatherForm();
+    GatherFormAndName();
     // Refresh just this row's label / icon so the form's line-
     // edits keep their cursor. `RebuildList` is for structural
     // mutations (new / duplicate / delete / move).
@@ -948,7 +990,7 @@ void HighlightRulesEditor::OnTypeChanged()
     }
     mMatchStack->setCurrentIndex(mTypeCombo->currentIndex());
     UpdateFormEnabled();
-    GatherForm();
+    GatherFormAndName();
     RefreshListItem(mCurrentRow);
     MarkDirty();
 }
@@ -972,6 +1014,25 @@ void HighlightRulesEditor::RefreshListItem(int row)
     const QString label = FormatListLabel(rule);
     item->setText(label);
     item->setToolTip(label);
+}
+
+void HighlightRulesEditor::GatherFormAndName()
+{
+    if (mCurrentRow < 0 || std::cmp_greater_equal(mCurrentRow, mLocalRules.size()))
+    {
+        return;
+    }
+    auto &rule = mLocalRules[static_cast<std::size_t>(mCurrentRow)];
+    // A rule does not say who chose its name. A name that still fits the old text is taken for an automatic one.
+    const std::string oldName = rule.name;
+    const bool wasAutomatic = oldName == AutomaticName(rule);
+    GatherForm();
+    // The user may just be typing a name.
+    if (wasAutomatic && rule.name == oldName)
+    {
+        rule.name = AutomaticName(rule);
+        mNameEdit->setText(QString::fromStdString(rule.name));
+    }
 }
 
 void HighlightRulesEditor::GatherForm()
@@ -1050,12 +1111,14 @@ void HighlightRulesEditor::GatherForm()
 void HighlightRulesEditor::OnNewClicked()
 {
     loglib::HighlightRule rule;
-    rule.name = "New rule";
     rule.enabled = true;
+    rule.style.foregroundIndex = UnusedColor(mLocalRules);
+    rule.style.backgroundIndex = rule.style.foregroundIndex;
     // Empty needle keeps the rule inactive until the user types
     // (see `CompileRule` and `ValidateRule`); the line edit's
     // placeholder guides them.
-    rule.condition.test = loglib::TextCondition{};
+    rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains};
+    rule.name = AutomaticName(rule);
     if (!mColumns.empty() && !mColumns[0].keys.empty())
     {
         // Single primary key -- see `RepopulateColumnCombo`.

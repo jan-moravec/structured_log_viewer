@@ -48,18 +48,6 @@ int &LastPage()
     static int page = 0;
     return page;
 }
-
-QString DescribeThemeKind(loglib::ThemeKind kind)
-{
-    switch (kind)
-    {
-    case loglib::ThemeKind::Light:
-        return PreferencesEditor::tr("light");
-    case loglib::ThemeKind::Dark:
-        return PreferencesEditor::tr("dark");
-    }
-    return QStringLiteral("?");
-}
 } // namespace
 
 PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts, ThemeControl *theme, QWidget *parent)
@@ -537,7 +525,12 @@ void PreferencesEditor::RefreshThemePreview()
         return;
     }
     const loglib::Theme &active = mTheme->Active();
-    QStringList lines{tr("Active: %1 (%2)").arg(QString::fromStdString(active.name), DescribeThemeKind(active.kind))};
+    QStringList lines;
+    // The list names a chosen theme already. Only Auto does not say which theme it takes.
+    if (mThemeComboBox->currentData().toString() == QString::fromLatin1(ThemeControl::AUTO_TOKEN))
+    {
+        lines.append(tr("Active: %1").arg(QString::fromStdString(active.name)));
+    }
     const bool hasFamily = active.app.fontFamily.has_value() && !active.app.fontFamily->empty();
     const QString family = hasFamily ? QString::fromStdString(*active.app.fontFamily) : QString();
     if (hasFamily && active.app.fontSize.has_value())
@@ -553,6 +546,7 @@ void PreferencesEditor::RefreshThemePreview()
         lines.append(tr("Font size: %1 pt").arg(*active.app.fontSize));
     }
     mThemePreviewLabel->setText(lines.join(QLatin1Char('\n')));
+    mThemePreviewLabel->setVisible(!lines.isEmpty());
 }
 
 void PreferencesEditor::showEvent(QShowEvent *event)

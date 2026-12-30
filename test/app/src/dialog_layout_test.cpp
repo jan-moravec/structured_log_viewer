@@ -564,6 +564,32 @@ private slots:
         QVERIFY(edit->isVisibleTo(&widget));
     }
 
+    void TestTheTemplateListShowsItsNamesWithALargeFont()
+    {
+        const QFont before = QApplication::font();
+        QFont large = before;
+        large.setPointSizeF(before.pointSizeF() * 1.5);
+        QApplication::setFont(large);
+        const auto restore = qScopeGuard([&before] { QApplication::setFont(before); });
+        RegexTemplatesEditor editor(&mRegistry, TestPrompts());
+        editor.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&editor));
+
+        const auto *const list = editor.findChild<QListWidget *>();
+        QVERIFY(list != nullptr && list->count() > 0);
+        QVERIFY(list->width() <= editor.width() * 2 / 5 + 1);
+        for (int row = 0; row < list->count(); ++row)
+        {
+            const QListWidgetItem *const item = list->item(row);
+            QVERIFY2(
+                list->visualItemRect(item).width() >=
+                        static_cast<const QAbstractItemView *>(list)->sizeHintForColumn(0) ||
+                    !item->toolTip().isEmpty(),
+                qPrintable(item->text())
+            );
+        }
+    }
+
     void TestEveryControlOfADialogHasANameAndAnAccessKey()
     {
         QStringList problems;

@@ -81,11 +81,7 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     layout->setContentsMargins(OUTER_MARGIN, OUTER_MARGIN, OUTER_MARGIN, OUTER_MARGIN);
     layout->setSpacing(SECTION_SPACING);
 
-    mIntroLabel = new QLabel(
-        tr("Reorder columns with Move up / Move down, toggle visibility in the "
-           "Visible column, or use Edit\u2026 for the full per-column editor."),
-        this
-    );
+    mIntroLabel = new QLabel(tr("Uncheck a column to hide it."), this);
     mIntroLabel->setObjectName(QStringLiteral("introLabel"));
     mIntroLabel->setWordWrap(true);
     // Muted helper text via `PlaceholderText`. `RefreshPalette`

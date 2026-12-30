@@ -381,7 +381,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
         )
     );
 
-    mTlsRequireClientCert = new QCheckBox(tr("Re&quire valid client certificate"), mTlsGroup);
+    mTlsRequireClientCert = new QCheckBox(tr("Require &valid client certificate"), mTlsGroup);
     mTlsRequireClientCert->setObjectName(QStringLiteral("networkTlsRequireClientCert"));
     mTlsRequireClientCert->setAccessibleName(tr("Require valid client certificate"));
     tlsLayout->addRow(mTlsRequireClientCert);

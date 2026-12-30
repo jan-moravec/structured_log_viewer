@@ -16,6 +16,7 @@
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "test_window.hpp"
+#include "theme/anchor_colors.hpp"
 #include "theme/dark_outline_style.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
@@ -905,7 +906,7 @@ private slots:
         entry(QStringLiteral("Copy Note"))->trigger();
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("look here"));
         QApplication::activePopupWidget()->close();
-        entry(QStringLiteral("Color 5"))->trigger();
+        entry(logapp::AnchorColorName(&*mTheme, 4))->trigger();
         QApplication::activePopupWidget()->close();
         QCOMPARE(int{anchors->ColorFor(key).value()}, 4);
         QCOMPARE(anchors->NoteFor(key).value(), std::string("look here"));

@@ -26,6 +26,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -392,6 +393,31 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     }
 }
 
+void RegexTemplatesEditor::FitListWidth()
+{
+    auto *const splitter = qobject_cast<QSplitter *>(mListWidget->parentWidget());
+    if (splitter == nullptr)
+    {
+        return;
+    }
+    // Room for the longest name, but the form keeps most of the dialog.
+    constexpr double MAX_LIST_SHARE = 0.4;
+    const int scrollBar = mListWidget->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, mListWidget);
+    const int wanted = static_cast<const QAbstractItemView *>(mListWidget)->sizeHintForColumn(0) +
+                       (2 * mListWidget->frameWidth()) + scrollBar;
+    const int list = std::min(wanted, static_cast<int>(width() * MAX_LIST_SHARE));
+    splitter->setSizes({list, std::max(0, width() - list)});
+}
+
+void RegexTemplatesEditor::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::FontChange && isVisible())
+    {
+        FitListWidth();
+    }
+}
+
 void RegexTemplatesEditor::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
@@ -399,6 +425,7 @@ void RegexTemplatesEditor::showEvent(QShowEvent *event)
     {
         mSizedToContent = true;
         logapp::FitToContent(*this, {fontMetrics().averageCharWidth() * COMFORTABLE_WIDTH_CHARS, 0});
+        FitListWidth();
     }
 }
 
