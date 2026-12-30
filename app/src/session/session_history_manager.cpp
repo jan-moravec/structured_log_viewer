@@ -14,7 +14,6 @@
 #include <QMutexLocker>
 #include <QSet>
 #include <QSettings>
-#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
 #include <QThread>
@@ -103,17 +102,6 @@ bool TryLockWithinTimeout(QLockFile &lock, std::chrono::milliseconds timeout)
 }
 
 } // namespace
-
-QDir SessionHistoryManager::DefaultSessionsDir()
-{
-    QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (base.isEmpty())
-    {
-        // Some systems have no such folder.
-        base = QDir::tempPath();
-    }
-    return QDir(base).filePath(QStringLiteral("sessions"));
-}
 
 SessionHistoryManager::SessionHistoryManager(
     const AppSettings &settings,

@@ -13,6 +13,8 @@ set(PROJECT_SOURCES
     include/application/application.hpp
     src/application/cli_parser.cpp
     include/application/cli_parser.hpp
+    src/application/data_folders.cpp
+    include/application/data_folders.hpp
     src/application/diagnostics_log.cpp
     include/application/diagnostics_log.hpp
     src/application/file_open_events.cpp

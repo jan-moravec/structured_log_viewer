@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "application/data_folders.hpp"
 #include "application/window_registry.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/workspace_persistence.hpp"
@@ -18,7 +19,8 @@
 #include "theme/theme_control.hpp"
 #include "window/main_window.hpp"
 
-#include <QDir>
+#include <loglib/time/time_zone_context.hpp>
+
 #include <QObject>
 #include <QSettings>
 #include <QStringList>
@@ -44,8 +46,9 @@ public:
         std::unique_ptr<UserPrompts> prompts;
         /** @brief Where the preferences, the remembered state and the list of recent sessions are saved. */
         std::unique_ptr<QSettings> settings;
-        /** @brief The folder for the saved sessions and the saved windows. */
-        QDir sessionsDir;
+        DataFolders folders;
+        /** @brief The zone in which the windows show times. */
+        loglib::TimeZoneContext timeZone = {};
         DiagnosticsLoggers loggers = {};
         /** @brief False for an instance that runs beside the first one. It does not touch the saved windows. */
         bool isPrimary = true;
@@ -132,6 +135,7 @@ private:
     RegexTemplateRegistry mTemplates;
     SessionHistoryManager mHistory;
     logapp::persistence::WorkspacePersistence mWorkspace;
+    loglib::TimeZoneContext mTimeZone;
     DiagnosticsLoggers mLoggers;
     bool mIsPrimary;
     bool mHasQuit = false;

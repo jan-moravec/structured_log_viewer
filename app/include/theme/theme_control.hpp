@@ -50,9 +50,11 @@ public:
     /// onto `qApp`. Construct after `QApplication` so the
     /// startup-style/font snapshot reads the real defaults.
     /// @p settings is not owned and must outlive this object.
+    /// The themes of the user are the files in @p themesFolder.
     /// @p systemColorScheme decides between Light and Dark in Auto mode.
-    explicit ThemeControl(
+    ThemeControl(
         const AppSettings &settings,
+        QDir themesFolder,
         std::unique_ptr<SystemColorScheme> systemColorScheme = SystemColorScheme::OfDesktop(),
         QObject *parent = nullptr
     );
@@ -192,13 +194,12 @@ public:
     /// shadow built-ins.
     [[nodiscard]] std::optional<loglib::Theme> Load(const QString &name) const;
 
-    /// `<AppDataLocation>/themes`, created on demand. Falls back
-    /// to `<temp>/StructuredLogViewer/themes` if AppData is empty.
-    static QDir UserThemesDir();
+    /** @brief The folder with the themes of the user. It is created if it does not exist. */
+    [[nodiscard]] QDir UserThemesDir() const;
 
     /// Open the user themes folder in the OS file manager.
     /// Returns false on failure.
-    static bool RevealUserThemesDir();
+    [[nodiscard]] bool RevealUserThemesDir() const;
 
     /// Atomically write @p theme to `<UserThemesDir>/<name>.json`
     /// (the on-disk `name` field is set to @p name) and refresh
@@ -317,6 +318,7 @@ private:
     bool mActiveFromUser = false;
 
     const AppSettings &mSettings;
+    QDir mThemesFolder;
 
     /// The chosen theme (empty = Auto).
     QString mActiveSelection;

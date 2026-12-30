@@ -89,6 +89,16 @@ RememberedState &TestRemembered()
     return remembered;
 }
 
+DataFolders TestFolders()
+{
+    const QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    return {
+        .sessions = QDir(data.filePath(QStringLiteral("sessions"))),
+        .themes = QDir(data.filePath(QStringLiteral("themes"))),
+        .regexTemplates = QDir(data.filePath(QStringLiteral("regex_templates"))),
+    };
+}
+
 void RecordingPrompts::Clear()
 {
     mMessages.clear();
@@ -170,6 +180,7 @@ TestWindow::TestWindow(
               .theme = theme,
               .history = history,
               .templates = templates,
+              .timeZone = TestTimeZone(),
           },
           chromeRestore
       )
@@ -253,7 +264,7 @@ void AppTestBase::init()
     // A fresh `ThemeControl` per test mirrors the production `main()` flow: the dependency is constructed after
     // `QApplication` and outlives the window. The themed `MainWindow` overload threads the pointer down into
     // `LogModel`, so theme-aware assertions see real brushes.
-    mTheme.reset(new ThemeControl(TestSettings()));
+    mTheme.reset(new ThemeControl(TestSettings(), TestFolders().themes));
     mWindow = new TestWindow(mTheme.data());
 }
 

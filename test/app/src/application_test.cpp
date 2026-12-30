@@ -3,6 +3,7 @@
 #include "application/application.hpp"
 #include "application/cli_parser.hpp"
 #include "application/file_open_events.hpp"
+#include "apptest_support.hpp"
 #include "models/log_model.hpp"
 #include "session/live_stream.hpp"
 #include "session/log_session.hpp"
@@ -96,7 +97,8 @@ private:
         mProgram = std::make_unique<Application>(Application::Environment{
             .prompts = std::move(prompts),
             .settings = std::make_unique<QSettings>(),
-            .sessionsDir = QDir(mSessions->path()),
+            .folders = Folders(),
+            .timeZone = TestTimeZone(),
             .isPrimary = isPrimary,
         });
         mProgram->Start(commandLine);
@@ -135,6 +137,14 @@ private:
         config.protocol = NetworkStreamConfig::Protocol::Udp;
         config.bindAddress = QStringLiteral("127.0.0.1");
         return config;
+    }
+
+    /** The sessions of a test are in a folder of their own. */
+    [[nodiscard]] DataFolders Folders() const
+    {
+        DataFolders folders = TestFolders();
+        folders.sessions = QDir(mSessions->path());
+        return folders;
     }
 
     /** What the program saved about its windows. */

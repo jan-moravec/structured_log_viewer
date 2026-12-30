@@ -20,7 +20,6 @@
 #include <QLatin1String>
 #include <QPalette>
 #include <QSaveFile>
-#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
 #include <QStyle>
@@ -466,10 +465,14 @@ bool NamesFontSize(const loglib::Theme &theme)
 } // namespace
 
 ThemeControl::ThemeControl(
-    const AppSettings &settings, std::unique_ptr<SystemColorScheme> systemColorScheme, QObject *parent
+    const AppSettings &settings,
+    QDir themesFolder,
+    std::unique_ptr<SystemColorScheme> systemColorScheme,
+    QObject *parent
 )
     : QObject(parent),
       mSettings(settings),
+      mThemesFolder(std::move(themesFolder)),
       mHighContrast(settings.HighContrastLevels()),
       mSystemColorScheme(std::move(systemColorScheme))
 {
@@ -783,23 +786,16 @@ std::optional<loglib::Theme> ThemeControl::Load(const QString &name) const
     return it->second.theme;
 }
 
-QDir ThemeControl::UserThemesDir()
+QDir ThemeControl::UserThemesDir() const
 {
-    QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (base.isEmpty())
+    if (!mThemesFolder.exists())
     {
-        base = QDir::tempPath() + QStringLiteral("/StructuredLogViewer");
+        mThemesFolder.mkpath(QStringLiteral("."));
     }
-    const QString themesPath = QDir(base).filePath(QStringLiteral("themes"));
-    const QDir dir(themesPath);
-    if (!dir.exists())
-    {
-        dir.mkpath(QStringLiteral("."));
-    }
-    return dir;
+    return mThemesFolder;
 }
 
-bool ThemeControl::RevealUserThemesDir()
+bool ThemeControl::RevealUserThemesDir() const
 {
     const QDir dir = UserThemesDir();
     if (!dir.exists())

@@ -21,16 +21,16 @@
 /**
  * @brief The templates of the program together with those that the user saved.
  *
- * The program creates one after the QApplication, because the folder of the user depends on its name. A template of the
- * user hides one of the program with the same name in the list. Detection still tries the templates of the program
- * first.
+ * A template of the user hides one of the program with the same name in the list. Detection still tries the templates
+ * of the program first.
  */
 class RegexTemplateRegistry : public QObject
 {
     Q_OBJECT
 
 public:
-    explicit RegexTemplateRegistry(QObject *parent = nullptr);
+    /** @brief Reads the templates of the user from folder. */
+    explicit RegexTemplateRegistry(QDir folder, QObject *parent = nullptr);
 
     /** @brief What a list of templates shows about one of them. */
     struct Listing
@@ -58,10 +58,10 @@ public:
     }
 
     /** @brief The folder with the files of the user. It is created if it does not exist. */
-    static QDir UserTemplatesDir();
+    [[nodiscard]] QDir UserTemplatesDir() const;
 
     /** @brief Shows the folder of the user in the file manager. Returns false if that failed. */
-    static bool RevealUserTemplatesDir();
+    [[nodiscard]] bool RevealUserTemplatesDir() const;
 
     /**
      * @brief Saves a template of the user and makes it available.
@@ -115,6 +115,7 @@ private:
         loglib::RegexTemplate tmpl;
         bool fromUser = false;
     };
+    QDir mFolder;
     /** @brief All templates by name. */
     std::map<QString, IndexEntry> mIndex;
     loglib::RegexTemplateCatalog mCatalog = loglib::RegexTemplateCatalog::Builtin();

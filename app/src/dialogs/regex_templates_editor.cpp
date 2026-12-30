@@ -921,11 +921,11 @@ void RegexTemplatesEditor::OnValidateClicked()
 
 void RegexTemplatesEditor::OnOpenFolderClicked()
 {
-    if (!RegexTemplateRegistry::RevealUserTemplatesDir())
+    if (!mRegistry->RevealUserTemplatesDir())
     {
         ShowStatus(
             tr("Could not open the user templates folder. The folder is at: %1")
-                .arg(RegexTemplateRegistry::UserTemplatesDir().absolutePath()),
+                .arg(mRegistry->UserTemplatesDir().absolutePath()),
             /*isError=*/true
         );
     }

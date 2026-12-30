@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "application/data_folders.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
@@ -46,6 +47,9 @@ void UseTestProfile();
 
 /** @brief The remembered state on the store of the test program. */
 [[nodiscard]] RememberedState &TestRemembered();
+
+/** @brief The folders of this executable, which are those that Qt gives to tests. */
+[[nodiscard]] DataFolders TestFolders();
 
 /**
  * @brief Records what a window shows to the user, and answers at once.

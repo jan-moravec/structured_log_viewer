@@ -152,7 +152,7 @@ private slots:
             mInitStyleName = StyleName(qApp->style());
         }
         QSettings().clear();
-        RemoveAllUserThemes(ThemeControl::UserThemesDir());
+        RemoveAllUserThemes(TestFolders().themes);
 
         // Construct a fresh ThemeControl per test. The ctor runs
         // discovery + apply, mirroring what `main()` does after
@@ -183,7 +183,7 @@ private slots:
     void cleanupTestCase()
     {
         QSettings().clear();
-        RemoveAllUserThemes(ThemeControl::UserThemesDir());
+        RemoveAllUserThemes(TestFolders().themes);
 
         // Reset the palette to the current style's standard
         // palette so a follow-on test binary starts clean.
@@ -228,7 +228,7 @@ private slots:
     /// everywhere, including Auto mode.
     void TestUserThemeShadowsBuiltin()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         constexpr auto OVERRIDE_FG = "#123456";
         WriteUserTheme(
             userDir,
@@ -269,7 +269,7 @@ private slots:
     /// affecting auto resolution.
     void TestUserThemeAppearsInListing()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("Solarized.json"), QStringLiteral(R"({
                 "name": "Solarized",
                 "kind": "light",
@@ -452,7 +452,7 @@ private slots:
     /// must leave the previous style in place.
     void TestMissingStyleFactoryFallback()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("BadStyle.json"), QStringLiteral(R"({
                 "name": "BadStyle",
                 "kind": "light",
@@ -518,7 +518,7 @@ private slots:
         // Bump the point size so the revert is observable even
         // when CI font substitution lands on the startup family.
         const int pinnedPointSize = startupFont.pointSize() + 2;
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(
             userDir,
             QStringLiteral("FontPin.json"),
@@ -621,7 +621,7 @@ private slots:
     /// and clears the per-level caches.
     void TestUserThemeWithoutOverrideTurnsIconModeOff()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("plain.json"), QStringLiteral(R"({
                 "name": "Plain",
                 "kind": "light",
@@ -648,7 +648,7 @@ private slots:
         QVERIFY(mTheme->HasLevelColumnOverride());
         QVERIFY(!mTheme->IconFor(loglib::LogLevel::Info).isNull());
 
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("plain.json"), QStringLiteral(R"({
                 "name": "Plain",
                 "kind": "light",
@@ -669,7 +669,7 @@ private slots:
     /// as a present-but-empty optional.
     void TestThemeHeaderOverrideRoundTripIncludingEmptyString()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("blank_header.json"), QStringLiteral(R"({
                 "name": "BlankHeader",
                 "kind": "light",
@@ -700,7 +700,7 @@ private slots:
     /// but `IconFor` returns null and the cell paints blank.
     void TestThemeControlRejectsParentPathTraversal()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("traversal.json"), QStringLiteral(R"({
                 "name": "Traversal",
                 "kind": "light",
@@ -731,7 +731,7 @@ private slots:
     /// swaps.
     void TestThemeControlRejectsBackslashTraversal()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("traversal_backslash.json"), QStringLiteral(R"({
                 "name": "TraversalBackslash",
                 "kind": "light",
@@ -758,7 +758,7 @@ private slots:
     /// via an explicit equality check after `cleanPath`).
     void TestThemeControlRejectsBareParentSegment()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("traversal_bare.json"), QStringLiteral(R"({
                 "name": "TraversalBare",
                 "kind": "light",
@@ -825,7 +825,7 @@ private slots:
     /// repeated values are no-ops.
     void TestThemeControlHighContrastTogglesBrushes()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("highContrast.json"), QStringLiteral(R"({
                 "name": "HighContrastFixture",
                 "kind": "dark",
@@ -867,7 +867,7 @@ private slots:
     /// per-level: only overridden entries change when on.
     void TestThemeControlHighContrastSparseFallback()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("sparseContrast.json"), QStringLiteral(R"({
                 "name": "SparseContrast",
                 "kind": "dark",
@@ -898,7 +898,7 @@ private slots:
     /// later theme switch picks it up.
     void TestThemeControlHighContrastEmptyMap()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("noContrast.json"), QStringLiteral(R"({
                 "name": "NoContrast",
                 "kind": "dark",
@@ -936,7 +936,7 @@ private slots:
     /// namespace is shared).
     void TestThemeControlAcceptsQtResourcePath()
     {
-        const QDir userDir = ThemeControl::UserThemesDir();
+        const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("resource_path.json"), QStringLiteral(R"({
                 "name": "ResourcePath",
                 "kind": "light",
@@ -1092,7 +1092,7 @@ private slots:
     void TestAUserThemeWithoutNewValuesHasReadableLinks()
     {
         // Mid gray surfaces are the hardest to read a color on.
-        WriteUserTheme(ThemeControl::UserThemesDir(), QStringLiteral("links.json"), QStringLiteral(R"({
+        WriteUserTheme(TestFolders().themes, QStringLiteral("links.json"), QStringLiteral(R"({
             "name": "Links",
             "kind": "dark",
             "table": { "background": "#3A3A3A", "alternateRowBackground": "#444444" },
@@ -1151,7 +1151,7 @@ private slots:
 
     void TestUserThemeWithoutChartColorsStillWorks()
     {
-        WriteUserTheme(ThemeControl::UserThemesDir(), QStringLiteral("plain.json"), QStringLiteral(R"({
+        WriteUserTheme(TestFolders().themes, QStringLiteral("plain.json"), QStringLiteral(R"({
             "name": "Plain",
             "kind": "light",
             "levels": {
@@ -1300,7 +1300,9 @@ private:
 
     void CreateTheme()
     {
-        mTheme.reset(new ThemeControl(TestSettings(), std::make_unique<FakeColorScheme>(mDesktop)));
+        mTheme.reset(
+            new ThemeControl(TestSettings(), TestFolders().themes, std::make_unique<FakeColorScheme>(mDesktop))
+        );
     }
 
     DesktopState mDesktop;

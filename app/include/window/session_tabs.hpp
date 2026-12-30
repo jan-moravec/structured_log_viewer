@@ -109,7 +109,6 @@ private:
 
     WindowServices mServices;
     /** @brief The zone in which all tabs show times. */
-    loglib::TimeZoneContext mTimeZone;
     QPointer<LogSessionView> mActiveView;
 
     QPointer<QWidget> mHeader;

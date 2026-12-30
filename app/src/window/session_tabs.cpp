@@ -4,7 +4,6 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "support/menu_text.hpp"
-#include "support/time_zones.hpp"
 #include "views/log_session_view.hpp"
 
 #include <QCoreApplication>
@@ -137,7 +136,7 @@ QString TabToolTip(const LogSession &session, const SessionPresentationSnapshot 
 } // namespace
 
 SessionTabs::SessionTabs(WindowServices services, QWidget *parent)
-    : QTabWidget(parent), mServices(std::move(services)), mTimeZone(logapp::LoadSystemTimeZone())
+    : QTabWidget(parent), mServices(std::move(services))
 {
     setTabsClosable(true);
     setMovable(true);
@@ -170,7 +169,7 @@ LogSession *SessionTabs::AddTab(bool select, SessionInstanceId id)
 {
     auto *const session =
         new LogSession(mServices.settings, mServices.theme, mServices.history, this, mServices.loggers, id);
-    session->Model()->SetTimeZone(mTimeZone);
+    session->Model()->SetTimeZone(mServices.timeZone);
     session->Loader()->SetTemplates(mServices.templates);
     auto *const view = new LogSessionView(session, mServices.theme);
     connect(session, &LogSession::presentationChanged, this, [this, session] { RefreshTab(session); });

@@ -39,9 +39,11 @@ Application::Application(Environment environment)
       mSettings(*mStore),
       mRemembered(*mStore),
       mPrompts(std::move(environment.prompts)),
-      mTheme(mSettings),
-      mHistory(mSettings, environment.sessionsDir, std::make_unique<QSettingsRecentsIndexStorage>(*mStore)),
-      mWorkspace(environment.sessionsDir),
+      mTheme(mSettings, environment.folders.themes),
+      mTemplates(environment.folders.regexTemplates),
+      mHistory(mSettings, environment.folders.sessions, std::make_unique<QSettingsRecentsIndexStorage>(*mStore)),
+      mWorkspace(environment.folders.sessions),
+      mTimeZone(std::move(environment.timeZone)),
       mLoggers(std::move(environment.loggers)),
       mIsPrimary(environment.isPrimary)
 {
@@ -249,6 +251,7 @@ MainWindow *Application::CreateWindow(MainWindow::ChromeRestore chromeRestore)
             .theme = &mTheme,
             .history = &mHistory,
             .templates = &mTemplates,
+            .timeZone = mTimeZone,
             .loggers = mLoggers,
         },
         chromeRestore

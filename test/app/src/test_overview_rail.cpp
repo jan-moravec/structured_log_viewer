@@ -717,7 +717,7 @@ private slots:
     /// three-column split that only show at production widths.
     static void TestRailPaintsVisibleBarsAtProductionWidth()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Dark"));
 
         LogTableView view;
@@ -800,7 +800,7 @@ private slots:
     /** A bar has one segment for each level, in the chart color of the theme. */
     static void TestRailPaintsASegmentForEachLevel()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Dark"));
 
         LogModel model;
@@ -858,7 +858,7 @@ private slots:
     /// row-bg tone appears in the rendered rail.
     static void TestRareFatalPaintsAtBucketFloor()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Dark"));
 
         LogModel model;
@@ -925,7 +925,7 @@ private slots:
     /** One error among many rows is drawn at least 2 pixels high and as a quarter of its bar. */
     static void TestOneErrorAmongManyRowsCanBeSeen()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Light"));
         LogModel model;
         AnchorManager anchors;
@@ -985,7 +985,7 @@ private slots:
     /// independent of bucket count.
     static void TestSegmentSharesUseLogWeighting()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Dark"));
 
         LogModel model;
@@ -1089,7 +1089,7 @@ private slots:
     /** The strong level colors of a theme can have other text colors, and the rail follows them. */
     static void TestRailRespectsHighContrastPreference()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Nord"));
         QVERIFY(theme.HasLevelsHighContrast());
         TestSettings().SetHighContrastLevels(false);
@@ -1156,7 +1156,7 @@ private slots:
     static void TestMatchesUseOnlyTheRightLane()
     {
         QFETCH(QString, themeName);
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(themeName);
 
         LogModel model;
@@ -1217,7 +1217,7 @@ private slots:
     /// Base clearly.
     static void TestRailPaintsVisibleBarsUnderDarkTheme()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Dark"));
         QCOMPARE(QString::fromStdString(theme.Active().name), QStringLiteral("Dark"));
 

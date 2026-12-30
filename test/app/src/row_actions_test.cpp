@@ -109,7 +109,7 @@ private slots:
     {
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
-        mTheme.emplace(TestSettings());
+        mTheme.emplace(TestSettings(), TestFolders().themes);
         mFiltersMenu.emplace();
         mWindow.emplace();
         auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), &*mTheme, &*mWindow);

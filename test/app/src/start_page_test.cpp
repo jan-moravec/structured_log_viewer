@@ -425,7 +425,7 @@ private slots:
 
     void TestThePageFollowsATheme()
     {
-        const ThemeControl theme(TestSettings());
+        const ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Light"));
         QCoreApplication::processEvents();
         const QColor light = Page()->grab().toImage().pixelColor(2, 2);

@@ -107,7 +107,7 @@ private slots:
     {
         TestSettings().SetTheme(QStringLiteral("Light"));
         TestSettings().SetShowLevelIcons(true);
-        mTheme.emplace(TestSettings());
+        mTheme.emplace(TestSettings(), TestFolders().themes);
         mTab.emplace(&*mTheme);
         QVERIFY(mTab->Open(LOG));
     }
@@ -467,7 +467,7 @@ private slots:
     void TestTheLevelIconOfACompactRowIsLargeEnoughToRead()
     {
         // An icon that fills its square, so that what is painted shows how large the delegate drew it.
-        const QDir themes = ThemeControl::UserThemesDir();
+        const QDir themes = TestFolders().themes;
         QFile icon(themes.filePath(QStringLiteral("square.svg")));
         QVERIFY(icon.open(QIODevice::WriteOnly));
         // Not a raw string, because moc takes the two slashes of the address for a comment.

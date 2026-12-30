@@ -1256,7 +1256,7 @@ private slots:
     // repaints that row.
     void TestLogModelAnchorOverlay()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         AnchorManager anchors;
         LogModel model(nullptr, &theme, &anchors);
 
@@ -1996,7 +1996,7 @@ private slots:
     // `dataChanged` so the view repaints every visible row.
     void TestLogModelAnchorBulkRefresh()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         AnchorManager anchors;
         LogModel model(nullptr, &theme, &anchors);
 
@@ -2041,7 +2041,7 @@ private slots:
     // survivors stay put.
     void TestAnchorsAreDroppedOnFifoEviction()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         AnchorManager anchors;
         LogModel model(nullptr, &theme, &anchors);
 
@@ -4083,7 +4083,7 @@ private slots:
     // source and lets the user duplicate or delete it.
     void TestSavingNewRegexTemplateLeavesDraftState()
     {
-        RegexTemplateRegistry registry;
+        RegexTemplateRegistry registry(TestFolders().regexTemplates);
         const QString name = QStringLiteral("apptest saved draft");
         const QScopeGuard cleanup([&registry, &name] {
             if (registry.IsUserTemplate(name))
@@ -4132,7 +4132,7 @@ private slots:
 
     static void TestRegexTemplateErrorStaysUntilTheNextTemplate()
     {
-        RegexTemplateRegistry registry;
+        RegexTemplateRegistry registry(TestFolders().regexTemplates);
         RegexTemplatesEditor editor(&registry, TestPrompts());
         const auto *status = editor.findChild<QLabel *>(QStringLiteral("regexTemplateStatusLabel"));
         const auto *timer = editor.findChild<QTimer *>();

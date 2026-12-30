@@ -1,9 +1,7 @@
 #include "settings/regex_template_registry.hpp"
-#include "support/qstring_path.hpp"
 
 #include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
-#include <loglib/support/user_paths.hpp>
 
 #include <QByteArray>
 #include <QChar>
@@ -15,7 +13,6 @@
 #include <QIODevice>
 #include <QLatin1Char>
 #include <QSaveFile>
-#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -77,8 +74,8 @@ bool IsReservedWin32DeviceName(const QString &name)
 
 } // namespace
 
-RegexTemplateRegistry::RegexTemplateRegistry(QObject *parent)
-    : QObject(parent)
+RegexTemplateRegistry::RegexTemplateRegistry(QDir folder, QObject *parent)
+    : QObject(parent), mFolder(std::move(folder))
 {
     Discover();
 }
@@ -111,33 +108,16 @@ std::optional<loglib::RegexTemplate> RegexTemplateRegistry::Load(const QString &
     return it->second.tmpl;
 }
 
-QDir RegexTemplateRegistry::UserTemplatesDir()
+QDir RegexTemplateRegistry::UserTemplatesDir() const
 {
-    // Only Qt knows about the test mode, which keeps tests away from the files of the user. Otherwise loglib gives the
-    // same folder, which slp uses as well.
-    QString base;
-    if (QStandardPaths::isTestModeEnabled())
+    if (!mFolder.exists())
     {
-        base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        mFolder.mkpath(QStringLiteral("."));
     }
-    else
-    {
-        base = logapp::FsPathToQString(loglib::UserDataDirectory());
-    }
-    if (base.isEmpty())
-    {
-        base = QDir::tempPath() + QStringLiteral("/StructuredLogViewer");
-    }
-    const QString templatesPath = QDir(base).filePath(QStringLiteral("regex_templates"));
-    const QDir dir(templatesPath);
-    if (!dir.exists())
-    {
-        dir.mkpath(QStringLiteral("."));
-    }
-    return dir;
+    return mFolder;
 }
 
-bool RegexTemplateRegistry::RevealUserTemplatesDir()
+bool RegexTemplateRegistry::RevealUserTemplatesDir() const
 {
     const QDir dir = UserTemplatesDir();
     if (!dir.exists())

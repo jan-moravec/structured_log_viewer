@@ -192,7 +192,7 @@ private slots:
         QSettings().clear();
         TestPrompts().Clear();
         mDir.emplace();
-        mTheme.emplace(TestSettings());
+        mTheme.emplace(TestSettings(), TestFolders().themes);
         mWindow.emplace(&*mTheme);
     }
 
@@ -309,7 +309,7 @@ private slots:
 
         // A window of the next start begins with the same size.
         mWindow.reset();
-        const ThemeControl nextTheme(TestSettings());
+        const ThemeControl nextTheme(TestSettings(), TestFolders().themes);
         QCOMPARE(nextTheme.TableZoom(), 3.0);
         mWindow.emplace(&*mTheme);
         QVERIFY(!mWindow->Action("actionZoomIn")->isEnabled());

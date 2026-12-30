@@ -711,14 +711,14 @@ private slots:
     void TestSkippedRegexTemplateFileCountsAsReplaced()
     {
         const QString name = QStringLiteral("apptest-broken-template");
-        const QString path = RegexTemplateRegistry::UserTemplatesDir().filePath(name + QStringLiteral(".json"));
+        const QString path = TestFolders().regexTemplates.filePath(name + QStringLiteral(".json"));
         QFile file(path);
         QVERIFY2(file.open(QIODevice::WriteOnly | QIODevice::Truncate), qPrintable(file.errorString()));
         const auto removeFile = qScopeGuard([&path] { QFile::remove(path); });
         file.write("{\"name\": \"apptest-broken-template\", \"pattern\": \"(?<a\"}");
         file.close();
 
-        const RegexTemplateRegistry registry;
+        const RegexTemplateRegistry registry(TestFolders().regexTemplates);
         QVERIFY2(!registry.Load(name).has_value(), "a template with a broken pattern must not be listed");
         QVERIFY(!registry.IsUserTemplate(name));
         QVERIFY(registry.WouldReplaceUserTemplate(name));

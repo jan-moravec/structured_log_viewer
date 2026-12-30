@@ -155,7 +155,7 @@ QFont Resized(QFont font, int pointSize)
 
 void WriteTheme(const QString &name, const QString &app)
 {
-    QFile file(ThemeControl::UserThemesDir().filePath(name + QStringLiteral(".json")));
+    QFile file(TestFolders().themes.filePath(name + QStringLiteral(".json")));
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
     const QString json =
         QStringLiteral(R"({"name": "%1", "kind": "light", "levels": {}, "table": {}, "chrome": {}, "app": %2})");
@@ -210,7 +210,7 @@ private slots:
 
     void init()
     {
-        const QDir themes = ThemeControl::UserThemesDir();
+        const QDir themes = TestFolders().themes;
         for (const QString &file : themes.entryList({QStringLiteral("*.json")}, QDir::Files))
         {
             QVERIFY(QFile::remove(themes.filePath(file)));
@@ -219,7 +219,7 @@ private slots:
         TestSettings().SetTheme(QStringLiteral("Light"));
         TestSettings().SetLogFont({});
         TestSettings().SetCompactRows(true);
-        mTheme.emplace(TestSettings());
+        mTheme.emplace(TestSettings(), TestFolders().themes);
         mTab.emplace(&*mTheme);
         QVERIFY(mTab->Open(LOG));
         mTab->view.resize(1000, 400);
@@ -525,7 +525,7 @@ private slots:
 
     void TestFixedWidthTextFollowsTheLogFont()
     {
-        RegexTemplateRegistry templates;
+        RegexTemplateRegistry templates(TestFolders().regexTemplates);
         const TestWindow window(&*mTheme, nullptr, &templates);
         QTemporaryDir dir;
         QFile file(dir.filePath(QStringLiteral("a.jsonl")));

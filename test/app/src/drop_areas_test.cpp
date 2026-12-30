@@ -233,7 +233,7 @@ private slots:
 
     void TestTheTextIsReadableInEveryTheme()
     {
-        const ThemeControl theme(TestSettings());
+        const ThemeControl theme(TestSettings(), TestFolders().themes);
         const TestTab tab;
         for (const ThemeControl::ThemeListing &listing : theme.AvailableThemes())
         {

@@ -81,10 +81,10 @@ PreferencesEditor::PreferencesEditor(
         // Surface failure (unwritable AppData, no file manager
         // registered for file:// URLs, etc.) instead of silently
         // no-op'ing.
-        if (!ThemeControl::RevealUserThemesDir())
+        if (mTheme != nullptr && !mTheme->RevealUserThemesDir())
         {
             ShowThemeStatus(tr("Could not open the user themes folder. The folder is at: %1")
-                                .arg(ThemeControl::UserThemesDir().absolutePath()));
+                                .arg(mTheme->UserThemesDir().absolutePath()));
         }
     });
 
@@ -119,7 +119,7 @@ PreferencesEditor::PreferencesEditor(
             // re-render the combo and reveal the file for editing.
             mTheme->SaveUserTheme(candidate, active);
             RepopulateThemeCombo();
-            ThemeControl::RevealUserThemesDir();
+            static_cast<void>(mTheme->RevealUserThemesDir());
             ShowThemeStatus(tr("Saved as \"%1\". Edit the file in your themes folder, then "
                                "click \"Reload Themes\" to apply.")
                                 .arg(candidate));

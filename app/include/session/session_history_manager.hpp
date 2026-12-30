@@ -180,11 +180,6 @@ public:
     }
 
     /**
-     * @brief The sessions folder of this user. The lock file is also there, so every program has to use the same one.
-     */
-    [[nodiscard]] static QDir DefaultSessionsDir();
-
-    /**
      * @brief The automatic name of a session, for the Recent Sessions menu and the tabs.
      *
      * It is the file name, with the number of further files if there are any. A followed file is named without its

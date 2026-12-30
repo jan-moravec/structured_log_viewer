@@ -424,7 +424,7 @@ private:
         }
     }
 
-    RegexTemplateRegistry mRegistry;
+    RegexTemplateRegistry mRegistry{TestFolders().regexTemplates};
     QMainWindow mHost;
     std::optional<ThemeControl> mTheme;
     std::optional<TestTab> mTab;
@@ -433,7 +433,7 @@ private slots:
     void initTestCase()
     {
         UseTestProfile();
-        mTheme.emplace(TestSettings());
+        mTheme.emplace(TestSettings(), TestFolders().themes);
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
     }

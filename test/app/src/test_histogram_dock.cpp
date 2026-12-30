@@ -595,7 +595,7 @@ private slots:
                        << '\n';
             }
         }
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Dark"));
         LogModel model;
         HistogramModel hm(&model, /*anchors=*/nullptr);
@@ -642,7 +642,7 @@ private slots:
                        << '\n';
             }
         }
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Dark"));
         LogModel model;
         HistogramModel hm(&model, /*anchors=*/nullptr);
@@ -1107,7 +1107,7 @@ private slots:
         AnchorManager anchors;
         LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
         HistogramModel hm(&model, /*anchors=*/&anchors);
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes);
         HistogramWidget widget(&hm, &theme);
 
         // 120 buckets against a ~40 px plot width forces stride >= 3.

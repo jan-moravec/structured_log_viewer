@@ -46,7 +46,11 @@ public:
         TestSettings(), QDir(mSessions.path()), std::make_unique<InMemoryRecentsIndexStorage>()
     };
     WindowServices services{
-        .settings = TestSettings(), .prompts = TestPrompts(), .remembered = TestRemembered(), .history = &history
+        .settings = TestSettings(),
+        .prompts = TestPrompts(),
+        .remembered = TestRemembered(),
+        .history = &history,
+        .timeZone = TestTimeZone()
     };
     QWidget window;
     SessionTabs *tabs = new SessionTabs(services, &window);
