@@ -11,6 +11,7 @@
 #pragma once
 
 #include "session/live_stream.hpp"
+#include "session/open_failure.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/row_batch.hpp>
@@ -93,7 +94,8 @@ public:
     /**
      * @brief Adds files to those that are open. They wait if others are still loading.
      *
-     * A single session bundle opened into an empty session brings its own columns and view.
+     * A single session bundle opened into an empty session brings its own columns and view. A live stream has only one
+     * source, so do not call it while one runs.
      */
     void OpenFiles(const QStringList &files, RotatedHistory history = RotatedHistory::Add);
 
@@ -126,6 +128,7 @@ public:
     /**
      * @brief Applies a configuration to the rows that are open.
      *
+     * With rows, the columns are merged as MergeColumns says, so no column of the log goes away.
      * Only an empty session takes over the source that the configuration names, without opening it.
      *
      * @param path Where the configuration is saved, for messages.
@@ -215,7 +218,7 @@ public:
     /** @brief Whether files could not be opened and the user was not told yet, because others are still loading. */
     [[nodiscard]] bool HasOpenErrors() const noexcept
     {
-        return !mOpenErrors.empty();
+        return !mOpenFailures.empty();
     }
 
 signals:
@@ -253,9 +256,6 @@ private:
     [[nodiscard]] static OpenResult OpenFile(
         const std::filesystem::path &path, const loglib::DecompressedFile::Options &options
     );
-
-    /** @brief Opens files in a session that is not a live stream. A bundle that is the first file brings its view. */
-    void AddFiles(const QStringList &files, RotatedHistory history);
 
     /** @brief Adds files to those that are open or waiting, and starts to open them if nothing else is loading. */
     void Enqueue(const QStringList &files, RotatedHistory history);
@@ -335,7 +335,7 @@ private:
     bool mResetting = false;
 
     QStringList mWaitingFiles;
-    std::vector<std::string> mOpenErrors;
+    std::vector<OpenFailure> mOpenFailures;
     // How many errors of the model are reported. The next file starts after them.
     std::size_t mReportedErrors = 0;
     QString mBundleWithView;

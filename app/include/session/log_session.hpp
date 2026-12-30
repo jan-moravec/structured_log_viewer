@@ -13,6 +13,7 @@
 #include "models/find_query.hpp"
 #include "session/filter_validation.hpp"
 #include "session/log_session_presentation.hpp"
+#include "session/open_failure.hpp"
 #include "session/session_filter.hpp"
 #include "support/diagnostics_loggers.hpp"
 
@@ -26,6 +27,7 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QtGlobal>
 
 #include <cstddef>
@@ -258,6 +260,42 @@ public:
      * SessionLoader calls it after it removed the rows.
      */
     void ForgetRows();
+
+    /**
+     * @brief The logs that were opened together into this tab, each with its files. Empty if nothing is to be offered.
+     *
+     * While it is not empty, the tab offers to open each log in a tab of its own.
+     */
+    [[nodiscard]] const std::vector<QStringList> &MergedLogs() const noexcept
+    {
+        return mMergedLogs;
+    }
+
+    /** @brief Offers separate tabs for these logs. */
+    void SetMergedLogs(std::vector<QStringList> logs);
+
+    /** @brief Ends the offer, for example because the user did something that opening the logs again would lose. */
+    void DismissMergedLogs();
+
+    /** @brief Takes the logs that were not opened out of the offer. It ends if fewer than two are left. */
+    void KeepOpenedMergedLogs();
+
+    /**
+     * @brief Whether the tab has a filter, sort, anchor, highlight rule, name or column that clearing it would lose.
+     */
+    [[nodiscard]] bool HasViewToLose() const;
+
+    /** @brief The logs of the last attempt that could not be opened. */
+    [[nodiscard]] const std::vector<OpenFailure> &OpenFailures() const noexcept
+    {
+        return mOpenFailures;
+    }
+
+    /** @brief Adds failures and emits openFailuresChanged once, because a screen reader speaks each change. */
+    void AddOpenFailures(std::vector<OpenFailure> failures);
+
+    /** @brief Forgets the failures, because something else is opened, the tab is cleared or the user read them. */
+    void ClearOpenFailures();
 
     /** @brief The filters of the Filters menu by their id. FilterOrder has their order. */
     [[nodiscard]] const std::unordered_map<std::string, SessionFilter> &Filters() const noexcept
@@ -593,7 +631,7 @@ public:
     /** @brief Reports that a file could not be followed. */
     void ReportFailedTail(const QString &path, const std::exception &error);
 
-    /** @brief Reports that the program could not listen on an address, and keeps the reason as ListenError. */
+    /** @brief Keeps why the program could not listen on the address of this session as ListenError. */
     void ReportFailedListener(const QString &address, const QString &reason);
 
     /** @brief Shows a message in the status bar, by emitting statusMessage. */
@@ -877,6 +915,15 @@ signals:
      */
     void errorsReported(const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source);
 
+    /** @brief MergedLogs changed. */
+    void mergedLogsChanged();
+
+    /** @brief OpenFailures changed. */
+    void openFailuresChanged();
+
+    /** @brief Clear emptied the session, so what a view kept about its columns no longer applies. */
+    void cleared();
+
     /** @brief A message has to be shown in the status bar. */
     void statusMessage(const QString &message);
 
@@ -944,6 +991,10 @@ private:
     SessionLoader *mLoader = nullptr;
 
     bool mFiltersDirty = false;
+    std::vector<QStringList> mMergedLogs;
+
+    /** @brief Ends the offer of separate tabs on the changes that no function of this class makes. */
+    void ConnectMergedLogs();
 
     // The sort of the last configuration is applied after its files are loaded.
     bool mSortWaits = false;
@@ -994,6 +1045,8 @@ private:
     bool mDisableRotationHistoryOverride = false;
 
     QString mListenError;
+
+    std::vector<OpenFailure> mOpenFailures;
 
     QString mAutoSaveUuid;
     bool mAutoSaveUuidPublished = false;

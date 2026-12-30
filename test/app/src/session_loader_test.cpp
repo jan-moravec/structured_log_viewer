@@ -56,6 +56,17 @@ constexpr int MANY_ROWS = 200000;
     return lines;
 }
 
+/** The sentences about the logs that the session could not open. */
+[[nodiscard]] QStringList FailuresOf(const LogSession &session)
+{
+    QStringList texts;
+    for (const OpenFailure &failure : session.OpenFailures())
+    {
+        texts.append(failure.Text());
+    }
+    return texts;
+}
+
 /** What the loader reported about one session. */
 struct Reports
 {
@@ -192,9 +203,12 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
         QCOMPARE(Numbers(session), QList<int>({0, 1}));
         QCOMPARE(SourceFiles(session).size(), 2);
-        // Both failures come in one message at the end.
-        QCOMPARE(reports.titles, QStringList{QStringLiteral("Error Opening File")});
-        QCOMPARE(reports.errorCount, std::size_t{2});
+        // Both failures arrive at the end, and neither counts as a bad line.
+        const QStringList failures = FailuresOf(session);
+        QCOMPARE(failures.size(), 2);
+        QCOMPARE(failures.first(), QStringLiteral("Could not open \"missing.jsonl\": the file does not exist."));
+        QVERIFY(failures.last().startsWith(QStringLiteral("Could not open \"unknown.log\": the format was not")));
+        QVERIFY(reports.titles.isEmpty());
     }
 
     void TestAFailedOnlyFileLeavesTheSessionBlank()
@@ -202,11 +216,16 @@ private slots:
         LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenFiles({mDir->filePath(QStringLiteral("missing.jsonl"))});
-        QTRY_COMPARE_WITH_TIMEOUT(reports.titles.size(), 1, TIMEOUT_MS);
+        QTRY_COMPARE_WITH_TIMEOUT(session.OpenFailures().size(), std::size_t{1}, TIMEOUT_MS);
         QVERIFY(IsDone(session));
         QVERIFY(session.IsBlank());
         QVERIFY(!session.Loader()->HasOpenErrors());
         QCOMPARE(reports.finished.count(), 0);
+        QVERIFY(reports.titles.isEmpty());
+
+        // The next attempt forgets the failure.
+        session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), Lines(0, 1))});
+        QVERIFY(session.OpenFailures().empty());
     }
 
     void TestParseErrorsNameTheirFile()
@@ -417,7 +436,8 @@ private slots:
         session.Loader()->OpenLiveTail(log);
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 1, TIMEOUT_MS);
         QVERIFY(session.IsLiveTailSession());
-        QCOMPARE(reports.titles, QStringList{QStringLiteral("Error Opening File")});
+        QCOMPARE(session.OpenFailures().size(), std::size_t{1});
+        QCOMPARE(session.OpenFailures().front().name, QStringLiteral("app.log.1"));
     }
 
     void TestAnotherSourceForgetsTheFileToFollow()
@@ -467,18 +487,6 @@ private slots:
         QCOMPARE(session.Model()->rowCount(), LIMIT);
     }
 
-    void TestFilesReplaceAStream()
-    {
-        LogSession session(TestSettings());
-        session.Loader()->OpenLiveTail(Write(QStringLiteral("tail.jsonl"), Lines(5, 1)));
-        QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 1, TIMEOUT_MS);
-        const QString file = Write(QStringLiteral("a.jsonl"), Lines(0, 2));
-        session.Loader()->OpenFiles({file});
-        QVERIFY(!session.IsLiveTailSession());
-        QTRY_COMPARE_WITH_TIMEOUT(Numbers(session), QList<int>({0, 1}), TIMEOUT_MS);
-        QCOMPARE(SourceFiles(session), QStringList{logapp::CanonicalDisplayPath(file)});
-    }
-
     static void TestANetworkStreamGetsTheChosenFormat()
     {
         using Format = NetworkStreamConfig::Format;
@@ -515,7 +523,10 @@ private slots:
         LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenLiveTail(mDir->filePath(QStringLiteral("missing.log")));
-        QCOMPARE(reports.titles.size(), 1);
+        QCOMPARE(
+            FailuresOf(session),
+            QStringList{QStringLiteral("Could not follow \"missing.log\": the file does not exist.")}
+        );
         QVERIFY(IsDone(session));
         QVERIFY(!session.CurrentSource().has_value());
     }
@@ -572,7 +583,9 @@ private slots:
         const Reports reports(session);
         session.Loader()->OpenSession(saved, QStringLiteral("saved.json"));
         QVERIFY(IsDone(session));
-        QCOMPARE(reports.titles, QStringList{QStringLiteral("Error Opening Log Stream")});
+        QCOMPARE(
+            FailuresOf(session), QStringList{QStringLiteral("Could not follow \"app.log\": the file does not exist.")}
+        );
         QCOMPARE(session.Model()->rowCount(), 0);
 
         // The next restart tries again.
@@ -644,6 +657,50 @@ private slots:
         QCOMPARE(session.Model()->rowCount(), 2);
         QCOMPARE(session.Model()->headerData(0, Qt::Horizontal).toString(), QStringLiteral("number"));
         QCOMPARE(SourceFiles(session), files);
+    }
+
+    void TestAConfigurationKeepsTheColumnsOfTheLog()
+    {
+        LogSession session(TestSettings());
+        const Reports reports(session);
+        const QByteArray lines = "{\"n\":1,\"level\":\"info\",\"host\":\"a\"}\n"
+                                 "{\"n\":2,\"level\":\"error\",\"host\":\"b\"}\n";
+        session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), lines)});
+        QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
+        const auto columnType = [&session](const char *key) {
+            const int column = session.FindColumnIndexByKeys({key});
+            return column < 0 ? loglib::ColumnType::Any
+                              : session.Model()->Layout().Columns()[static_cast<std::size_t>(column)].type;
+        };
+        const loglib::ColumnType levelType = columnType("level");
+        const auto keys = [&session] {
+            QStringList all;
+            for (const loglib::Column &column : session.Model()->Layout().Columns())
+            {
+                all.append(QString::fromStdString(column.keys.front()));
+            }
+            return all;
+        };
+
+        loglib::LogConfiguration configuration;
+        configuration.columns.push_back({.header = "bytes", .keys = {"bytes"}});
+        configuration.columns.push_back({.header = "server", .keys = {"host"}});
+        session.Loader()->ApplyConfiguration(configuration, QStringLiteral("view.json"));
+
+        // First what both have, then the rest of the log, then what only the configuration has.
+        QCOMPARE(keys().front(), QStringLiteral("host"));
+        QCOMPARE(keys().back(), QStringLiteral("bytes"));
+        QCOMPARE(keys().size(), 4);
+        QCOMPARE(columnType("level"), levelType);
+        QCOMPARE(session.Model()->rowCount(), 2);
+
+        // One that does not fit at all leaves the columns of the log in front.
+        loglib::LogConfiguration other;
+        other.columns.push_back({.header = "unknown", .keys = {"unknown"}});
+        session.Loader()->ApplyConfiguration(other, QStringLiteral("other.json"));
+        QCOMPARE(keys().size(), 5);
+        QCOMPARE(keys().at(3), QStringLiteral("unknown"));
+        QCOMPARE(keys().back(), QStringLiteral("bytes"));
     }
 
     /** A bundle brings its own view, but not when the user opens it together with a configuration. */

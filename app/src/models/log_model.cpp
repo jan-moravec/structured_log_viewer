@@ -781,6 +781,7 @@ void LogModel::NotifyColumnEdited(int columnIndex)
     // The column may have become the level column or stopped being it.
     mLevelColumn.Forget();
     emit headerDataChanged(Qt::Horizontal, columnIndex, columnIndex);
+    emit columnEdited(columnIndex);
     const int rows = rowCount();
     if (rows > 0)
     {

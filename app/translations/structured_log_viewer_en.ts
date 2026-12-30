@@ -110,12 +110,32 @@
     </message>
 </context>
 <context>
+    <name>MergedLogsNotice</name>
+    <message numerus="yes">
+        <source>%n logs are shown together in this table.</source>
+        <translation>
+            <numerusform>%n log is shown in this table.</numerusform>
+            <numerusform>%n logs are shown together in this table.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>NoRowsNotice</name>
     <message numerus="yes">
         <source>%Ln rows are hidden.</source>
         <translation>
             <numerusform>%Ln row is hidden.</numerusform>
             <numerusform>%Ln rows are hidden.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>OpenFailureStrip</name>
+    <message numerus="yes">
+        <source>and %n more</source>
+        <translation>
+            <numerusform>and %n more</numerusform>
+            <numerusform>and %n more</numerusform>
         </translation>
     </message>
 </context>
@@ -140,6 +160,30 @@
         <translation>
             <numerusform>%Ln error.</numerusform>
             <numerusform>%Ln errors.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SessionArchive</name>
+    <message numerus="yes">
+        <source>%n filters</source>
+        <translation>
+            <numerusform>%n filter</numerusform>
+            <numerusform>%n filters</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n highlight rules</source>
+        <translation>
+            <numerusform>%n highlight rule</numerusform>
+            <numerusform>%n highlight rules</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n anchors</source>
+        <translation>
+            <numerusform>%n anchor</numerusform>
+            <numerusform>%n anchors</numerusform>
         </translation>
     </message>
 </context>

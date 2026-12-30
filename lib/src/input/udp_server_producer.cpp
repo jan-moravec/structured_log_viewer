@@ -82,23 +82,21 @@ UdpServerProducerImpl::UdpServerProducerImpl(UdpServerProducer::Options options)
     const asio::ip::address bindAddr = asio::ip::make_address(mOptions.bindAddress, ec);
     if (ec)
     {
-        throw IoError("UdpServerProducer: invalid bind address '" + mOptions.bindAddress + "'", ec);
+        throw IoError("invalid bind address '" + mOptions.bindAddress + "'", ec);
     }
 
     const asio::ip::udp::endpoint endpoint(bindAddr, mOptions.port);
     mSocket.open(endpoint.protocol(), ec);
     if (ec)
     {
-        throw IoError("UdpServerProducer: socket open failed", ec);
+        throw IoError("socket open failed", ec);
     }
     // SO_REUSEADDR is left unset. On Linux it lets a second UDP socket bind a port that is in use and split the
     // datagrams, and on Windows it does the same. Without it a busy port fails to bind on every platform.
     mSocket.bind(endpoint, ec);
     if (ec)
     {
-        throw IoError(
-            "UdpServerProducer: bind failed for " + mOptions.bindAddress + ":" + std::to_string(mOptions.port), ec
-        );
+        throw IoError("bind failed for " + mOptions.bindAddress + ":" + std::to_string(mOptions.port), ec);
     }
 
     mBoundPort = mSocket.local_endpoint().port();

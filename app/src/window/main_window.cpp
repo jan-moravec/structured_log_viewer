@@ -1,5 +1,6 @@
 #include "window/main_window.hpp"
 #include "./ui_main_window.h"
+#include "window/drop_areas.hpp"
 
 #include "dialogs/preferences_editor.hpp"
 #include "dialogs/regex_templates_editor.hpp"
@@ -183,7 +184,7 @@ void MainWindow::ConnectParts()
     connect(mTabs, &SessionTabs::activeTabChanged, this, &MainWindow::OnActiveTabChanged);
     connect(mTabs, &SessionTabs::tabCloseRequested, this, &MainWindow::CloseTab);
 
-    const auto *const tabMenus = new TabMenus(mTabs, {mUi->actionNewTab, mUi->actionOpenInNewTab});
+    const auto *const tabMenus = new TabMenus(mTabs, {mUi->actionNewTab});
     connect(tabMenus, &TabMenus::clearRequested, this, &MainWindow::ClearTab);
     connect(tabMenus, &TabMenus::closeRequested, this, &MainWindow::CloseTabs);
     connect(tabMenus, &TabMenus::statusMessage, this, [this](const QString &message) {
@@ -224,7 +225,11 @@ void MainWindow::ConnectFileMenu()
     connect(mUi->actionNewSession, &QAction::triggered, this, [this] { ClearTab(activeSession()); });
 
     connect(mUi->actionOpen, &QAction::triggered, mOpener, &SessionOpener::ChooseFiles);
-    connect(mUi->actionOpenInNewTab, &QAction::triggered, mOpener, &SessionOpener::ChooseFilesForNewTab);
+    connect(mUi->actionAddToThisTab, &QAction::triggered, mOpener, &SessionOpener::ChooseFilesToAdd);
+    mDropAreas = new DropAreas(this);
+    connect(mDropAreas, &DropAreas::dropped, this, [this](const QStringList &files, SessionOpener::Mode mode) {
+        mOpener->Open(files, mode);
+    });
     connect(mUi->actionOpenLogStream, &QAction::triggered, mOpener, &SessionOpener::ChooseFileToFollow);
     connect(mUi->actionOpenNetworkStream, &QAction::triggered, mOpener, &SessionOpener::ChooseNetworkStream);
     connect(mUi->actionChangeAddress, &QAction::triggered, mOpener, &SessionOpener::ChangeAddress);
@@ -383,6 +388,13 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     });
     connect(session, &LogSession::firstLiveRowsArrived, this, &MainWindow::UpdateTitle);
     connect(session, &LogSession::configurationApplied, this, &MainWindow::UpdateTitle);
+    // Its columns are something to save.
+    connect(session, &LogSession::configurationApplied, this, [this, session] {
+        if (session == activeSession())
+        {
+            UpdateActions();
+        }
+    });
     connect(session->Loader(), &SessionLoader::loadingFinished, this, &MainWindow::UpdateTitle);
 
     connect(session, &LogSession::statusMessage, this, [this, session](const QString &message) {
@@ -410,6 +422,12 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     connect(view, &LogSessionView::advancedFilterRequested, mUi->actionAdvancedFilter, &QAction::trigger);
     connect(view, &LogSessionView::startListeningRequested, this, [session] { session->Loader()->StartListening(); });
     connect(view, &LogSessionView::changeAddressRequested, mOpener, &SessionOpener::ChangeAddress);
+    connect(view, &LogSessionView::changeFailedAddressRequested, mOpener, &SessionOpener::ChangeFailedAddress);
+    connect(view, &LogSessionView::openAnotherFileRequested, mUi->actionOpen, &QAction::trigger);
+    connect(view, &LogSessionView::separateTabsRequested, mOpener, [this, session] {
+        mOpener->OpenInSeparateTabs(session);
+    });
+    connect(view, &LogSessionView::regexTemplatesRequested, mUi->actionRegexTemplates, &QAction::trigger);
     connect(view, &LogSessionView::rowNotVisible, this, [this, session] {
         ShowStatus(session, tr("Row is not currently visible."));
     });
@@ -519,7 +537,7 @@ void MainWindow::ShowPendingMessages()
     }
     if (pending.raiseParseErrors)
     {
-        mDocks->RevealParseErrors();
+        mDocks->OfferParseErrors();
     }
     if (!pending.failureMessage.isEmpty())
     {
@@ -566,10 +584,34 @@ void MainWindow::UpdateActions()
         reason = activeSession()->IsLiveTailSession() ? tr("Stop the stream first.")
                                                       : tr("Wait until the log has been read.");
     }
-    for (QAction *const action : {mUi->actionLoadConfiguration, mUi->actionSaveConfiguration, mUi->actionSaveSession})
+    for (QAction *const action : {mUi->actionLoadConfiguration, mUi->actionSaveConfiguration})
     {
         logapp::SetDisabledReason(action, reason);
     }
+    // A tab without a log can still have a loaded configuration with changed filters.
+    QString saveReason = reason;
+    if (saveReason.isEmpty() && !activeSession()->CurrentSource().has_value() &&
+        activeSession()->Model()->columnCount() == 0 && !activeSession()->HasUnsavedChanges())
+    {
+        saveReason = tr("There is nothing to save.");
+    }
+    logapp::SetDisabledReason(mUi->actionSaveSession, saveReason);
+    const QString noLog = activeSession()->HasNoLog() ? tr("This tab has no log.") : QString();
+    for (QAction *const action :
+         {mUi->actionCopy, mUi->actionCopyCell, mUi->actionSelectAll, mUi->actionFindNext, mUi->actionFindPrevious})
+    {
+        logapp::SetDisabledReason(action, noLog);
+    }
+    QString addReason;
+    if (!SessionOpener::TakesMoreFiles(*activeSession()))
+    {
+        addReason = tr("A stream cannot take more files.");
+    }
+    else if (activeSession()->HasNoLog() && !activeSession()->Loader()->IsOpeningFile())
+    {
+        addReason = tr("This tab has no log to add to. Use Open instead.");
+    }
+    logapp::SetDisabledReason(mUi->actionAddToThisTab, addReason);
     logapp::SetDisabledReason(
         mUi->actionChangeAddress,
         activeSession()->IsNetworkStream() ? QString() : tr("This tab does not listen on an address.")
@@ -712,6 +754,7 @@ void MainWindow::dragEnterEvent(QDragEnterEvent *event)
     if (SessionOpener::AcceptsDrop(*event->mimeData()))
     {
         event->acceptProposedAction();
+        OfferDropAreas(*event);
     }
 }
 
@@ -720,6 +763,18 @@ void MainWindow::dragMoveEvent(QDragMoveEvent *event)
     if (SessionOpener::AcceptsDrop(*event->mimeData()))
     {
         event->acceptProposedAction();
+        OfferDropAreas(*event);
+    }
+}
+
+void MainWindow::OfferDropAreas(const QDragMoveEvent &event)
+{
+    // The areas are below the menu bar. Over the bar itself they would never get the leave event that hides them.
+    const int top = menuBar()->isNativeMenuBar() ? 0 : menuBar()->geometry().bottom() + 1;
+    const QRect place = rect().adjusted(0, top, 0, 0);
+    if (mDropAreas->isHidden() && place.contains(event.position().toPoint()))
+    {
+        mDropAreas->Offer(SessionOpener::DroppedFiles(*event.mimeData()), *activeSession(), place);
     }
 }
 
@@ -727,7 +782,8 @@ void MainWindow::dropEvent(QDropEvent *event)
 {
     if (event->mimeData()->hasUrls())
     {
-        mOpener->OpenDropped(*event->mimeData(), event->modifiers());
+        mDropAreas->hide();
+        mOpener->OpenDropped(*event->mimeData());
         event->acceptProposedAction();
     }
 }

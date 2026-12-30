@@ -175,7 +175,7 @@ private slots:
             {QStringLiteral(R"({"value": 1})"), QStringLiteral(R"({"value": 2})"), QStringLiteral(R"({"value": 3})")}
         );
         const QSignalSpy finished(model, &LogModel::streamingFinished);
-        mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({fixture.Path()});
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QCOMPARE(model->rowCount(), 3);
 
@@ -797,7 +797,7 @@ private slots:
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::Replace);
+        (void)mWindow->Opener()->Open({primaryPath});
         for (int i = 0; i < 2; ++i)
         {
             QVERIFY2(finishedSpy.wait(60000), "two per-file streamingFinished emits expected");
@@ -958,7 +958,7 @@ private slots:
         const TempJsonFile fixture(fixtureLines);
 
         QSignalSpy finishedSpy(seeder->activeSession()->Model(), &LogModel::streamingFinished);
-        seeder->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
+        seeder->Opener()->Open({fixture.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         QCOMPARE(manager.List().size(), 1);
@@ -1003,7 +1003,7 @@ private slots:
         const TempJsonFile fixture(fixtureLines);
 
         QSignalSpy seederFinishedSpy(seeder->activeSession()->Model(), &LogModel::streamingFinished);
-        seeder->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
+        seeder->Opener()->Open({fixture.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(seederFinishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -1089,7 +1089,7 @@ private slots:
         const TempJsonFile fixture(fixtureLines);
 
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -1156,7 +1156,7 @@ private slots:
         const QSignalSpy changedSpy(&manager, &SessionHistoryManager::changed);
         QVERIFY(changedSpy.isValid());
 
-        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -1167,7 +1167,7 @@ private slots:
         // Second open updates the existing entry, not appends.
         const TempJsonFile fixtureB(QStringList{QStringLiteral(R"({"msg": "b-0"})")});
         finishedSpy.clear();
-        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -1946,7 +1946,7 @@ private slots:
         loglib::SaveConfiguration(builder, cfgPath.toStdString(), loglib::SaveScope::Full);
 
         const SessionOpener::Outcome result =
-            wired->Opener()->Open({cfgPath, fixtureA.Path(), fixtureB.Path()}, SessionOpener::Mode::Append);
+            wired->Opener()->Open({cfgPath, fixtureA.Path(), fixtureB.Path()}, SessionOpener::Mode::AddToTab);
         QCOMPARE(result, SessionOpener::Outcome::AppliedConfigurationToLogs);
 
         // Two log files chain: `BeginStreaming` then
@@ -1999,7 +1999,7 @@ private slots:
         const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        const SessionOpener::Outcome result = wired->Opener()->Open({cfgPath}, SessionOpener::Mode::Append);
+        const SessionOpener::Outcome result = wired->Opener()->Open({cfgPath}, SessionOpener::Mode::AddToTab);
         QCoreApplication::processEvents();
 
         QCOMPARE(result, SessionOpener::Outcome::AppliedConfiguration);
@@ -2024,7 +2024,7 @@ private slots:
         const TempJsonFile prior({QStringLiteral(R"({"msg": "kept"})")});
         QSignalSpy primingSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(primingSpy.isValid());
-        wired->Opener()->Open({prior.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({prior.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(primingSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -2061,7 +2061,7 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         const SessionOpener::Outcome result =
-            wired->Opener()->Open({cfgPathA, cfgPathB, log.Path()}, SessionOpener::Mode::Append);
+            wired->Opener()->Open({cfgPathA, cfgPathB, log.Path()}, SessionOpener::Mode::AddToTab);
         QCoreApplication::processEvents();
 
         QCOMPARE(result, SessionOpener::Outcome::RejectedSeveralConfigurations);
@@ -2089,7 +2089,7 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         const SessionOpener::Outcome result =
-            wired->Opener()->Open({logA.Path(), logB.Path()}, SessionOpener::Mode::Append);
+            wired->Opener()->Open({logA.Path(), logB.Path()}, SessionOpener::Mode::AddToTab);
         QCOMPARE(result, SessionOpener::Outcome::OpenedLogs);
 
         // Each chained file fires `streamingFinished`; wait both.
@@ -2128,7 +2128,7 @@ private slots:
         QVERIFY(finishedSpy.isValid());
 
         const SessionOpener::Outcome result =
-            wired->Opener()->Open({emptyPath, log.Path()}, SessionOpener::Mode::Append);
+            wired->Opener()->Open({emptyPath, log.Path()}, SessionOpener::Mode::AddToTab);
         QCOMPARE(result, SessionOpener::Outcome::OpenedLogs);
         // Two emits: file 1 chains to file 2 via
         // `OnStreamingFinished -> StreamNextPendingFile`.
@@ -2163,7 +2163,7 @@ private slots:
 
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        QCOMPARE(wired->Opener()->Open({moved}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedLogs);
+        QCOMPARE(wired->Opener()->Open({moved}), SessionOpener::Outcome::OpenedLogs);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -2236,7 +2236,7 @@ private slots:
 
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        QCOMPARE(wired->Opener()->Open({bundle}, SessionOpener::Mode::Replace), SessionOpener::Outcome::OpenedLogs);
+        QCOMPARE(wired->Opener()->Open({bundle}), SessionOpener::Outcome::OpenedLogs);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -2277,7 +2277,7 @@ private slots:
         {
             auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
             const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-            wired->Opener()->Open({bundle}, SessionOpener::Mode::Replace);
+            wired->Opener()->Open({bundle});
             QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 60000);
 
             wired->activeSession()->Model()->Table().SetColumnHeader(0, "Autosaved");
@@ -2310,7 +2310,7 @@ private slots:
 
         const TempJsonFile initial({QStringLiteral(R"({"msg":"plain"})")});
         const QSignalSpy initialSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({initial.Path()}, SessionOpener::Mode::Replace);
+        wired->Opener()->Open({initial.Path()});
         QTRY_VERIFY_WITH_TIMEOUT(initialSpy.count() >= 1, 60000);
 
         wired->activeSession()->Model()->Table().SetColumnHeader(0, "Active");
@@ -2322,7 +2322,7 @@ private slots:
             }
         );
         const QSignalSpy appendSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({bundle}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({bundle}, SessionOpener::Mode::AddToTab);
         QTRY_VERIFY_WITH_TIMEOUT(appendSpy.count() >= 1, 60000);
 
         QCOMPARE(wired->activeSession()->Model()->rowCount(), 2);
@@ -2437,7 +2437,7 @@ private slots:
 
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -2476,7 +2476,7 @@ private slots:
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "track"})")});
 
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -2517,7 +2517,7 @@ private slots:
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "detach"})")});
 
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
@@ -3009,7 +3009,7 @@ private slots:
         // then clear the set so we exercise the unpublished close.
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "unpub"})")});
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
-        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Append);
+        wired->Opener()->Open({fixture.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
         const QString uuid = wired->activeSession()->AutoSaveUuid();

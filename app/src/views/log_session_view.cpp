@@ -13,7 +13,9 @@
 #include "theme/theme_control.hpp"
 #include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
+#include "views/merged_logs_notice.hpp"
 #include "views/no_rows_notice.hpp"
+#include "views/open_failure_strip.hpp"
 #include "views/overview_rail_widget.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -43,6 +45,7 @@
 #include <QPushButton>
 #include <QRect>
 #include <QScopeGuard>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QString>
@@ -61,6 +64,9 @@
 
 namespace
 {
+
+/** A column that is fitted to its text gets at most this share of the visible table. */
+constexpr double WIDEST_FITTED_SHARE = 0.6;
 /// `QProgressBar::setRange` upper bound for percent-mode ticks.
 /// Matches the shell's `PROGRESS_PERCENT_MAX` (100).
 constexpr int PROGRESS_PERCENT_MAX = 100;
@@ -167,6 +173,8 @@ void LogSessionView::Initialise(ThemeControl *theme)
         });
         connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
         connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
+        connect(mSession, &LogSession::openFailuresChanged, this, &LogSessionView::UpdateOpenFailures);
+        connect(mSession, &LogSession::mergedLogsChanged, this, &LogSessionView::UpdateMergedLogsNotice);
         // Opening a log without valid rows changes no rows, but it changes the presentation.
         connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateStartPage);
         connect(filterProxy, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateStartPage);
@@ -230,6 +238,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
         const auto setCellFont = [this, theme] {
             const bool follows = mSession != nullptr && mSession->IsLiveTailSession() && mSession->FollowsNewest();
             mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
+            ReadChosenWidthsAgain();
         };
         setCellFont();
         connect(theme, &ThemeControl::tableFontChanged, this, setCellFont);
@@ -297,11 +306,18 @@ void LogSessionView::ConnectAppearance(const ThemeControl *theme)
 
 void LogSessionView::SetOverviewRailVisible(bool visible)
 {
+    mWantsOverviewRail = visible;
+    UpdateOverviewRail();
+}
+
+void LogSessionView::UpdateOverviewRail()
+{
     if (mTableView == nullptr || mOverviewRailWidget == nullptr)
     {
         return;
     }
-    if (visible)
+    // The rail and its margin would stand beside the start page with nothing to show.
+    if (mWantsOverviewRail && (mStartPage == nullptr || mStartPage->isHidden()))
     {
         mTableView->AttachOverviewRail(mOverviewRailWidget);
         return;
@@ -459,6 +475,17 @@ void LogSessionView::ConnectColumns()
 
     QHeaderView *const header = mTableView->horizontalHeader();
     connect(header, &QHeaderView::sectionMoved, this, &LogSessionView::OnHeaderSectionMoved);
+    connect(header, &QHeaderView::sortIndicatorChanged, this, [this](int column) {
+        if (column >= 0)
+        {
+            mSession->DismissMergedLogs();
+        }
+    });
+    if (const auto *const logHeader = qobject_cast<LogHeaderView *>(header); logHeader != nullptr)
+    {
+        connect(logHeader, &LogHeaderView::widthChosen, this, &LogSessionView::RememberWidth);
+    }
+    connect(mSession, &LogSession::cleared, this, [this] { mChosenWidths.clear(); });
 
     connect(mSession, &LogSession::configurationApplied, this, &LogSessionView::FitColumns);
     connect(mSession, &LogSession::firstLiveRowsArrived, this, &LogSessionView::FitColumns);
@@ -516,6 +543,7 @@ void LogSessionView::SetColumnVisible(int column, bool visible)
         return;
     }
     model->Table().SetColumnVisible(static_cast<std::size_t>(column), visible);
+    mSession->DismissMergedLogs();
     QHeaderView *const header = mTableView->horizontalHeader();
     header->setSectionHidden(column, !visible);
     // Nothing in the table would show that the rows are still sorted.
@@ -545,14 +573,77 @@ void LogSessionView::ApplyColumnVisibility()
 
 void LogSessionView::FitColumns()
 {
-    const QHeaderView *const header = mTableView->horizontalHeader();
-    for (int column = 0; column < header->count() - 1; ++column)
+    if (!mWasShown)
     {
-        // Measuring a column reads rows, so skip those that are not shown.
-        if (!header->isSectionHidden(column))
+        mFitPending = true;
+        return;
+    }
+    mFitPending = false;
+    QHeaderView *const header = mTableView->horizontalHeader();
+    const int widest = static_cast<int>(mTableView->viewport()->width() * WIDEST_FITTED_SHARE);
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
+    for (int column = 0; column < header->count(); ++column)
+    {
+        const auto position = static_cast<std::size_t>(column);
+        if (const auto chosen =
+                position < columns.size() ? mChosenWidths.find(columns[position].keys) : mChosenWidths.end();
+            chosen != mChosenWidths.end())
+        {
+            // A hidden column keeps the width for when it is shown.
+            header->resizeSection(column, chosen->second);
+        }
+        // The last column fills the rest. Measuring a column reads rows, so skip those that are not shown.
+        else if (column < header->count() - 1 && !header->isSectionHidden(column))
         {
             mTableView->resizeColumnToContents(column);
+            if (header->sectionSize(column) > widest)
+            {
+                header->resizeSection(column, widest);
+            }
         }
+    }
+}
+
+void LogSessionView::RememberWidth(int column)
+{
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
+    if (column >= 0 && static_cast<std::size_t>(column) < columns.size())
+    {
+        mChosenWidths[columns[static_cast<std::size_t>(column)].keys] =
+            mTableView->horizontalHeader()->sectionSize(column);
+    }
+}
+
+void LogSessionView::ReadChosenWidthsAgain()
+{
+    if (mChosenWidths.empty() || mSession == nullptr)
+    {
+        return;
+    }
+    const QHeaderView *const header = mTableView->horizontalHeader();
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
+    for (int column = 0; column < header->count(); ++column)
+    {
+        const auto position = static_cast<std::size_t>(column);
+        // The header does not tell the width of a hidden column.
+        if (position >= columns.size() || header->isSectionHidden(column))
+        {
+            continue;
+        }
+        if (const auto chosen = mChosenWidths.find(columns[position].keys); chosen != mChosenWidths.end())
+        {
+            chosen->second = header->sectionSize(column);
+        }
+    }
+}
+
+void LogSessionView::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    mWasShown = true;
+    if (mFitPending)
+    {
+        FitColumns();
     }
 }
 
@@ -1164,6 +1255,7 @@ void LogSessionView::UpdateStartPage()
         PlaceStartPage();
         mStartPage->raise();
         mStartPage->show();
+        UpdateOverviewRail();
         setFocusProxy(mStartPage->focusProxy());
         if (focused == mTableView)
         {
@@ -1178,6 +1270,7 @@ void LogSessionView::UpdateStartPage()
         mTableView->setFocus(Qt::OtherFocusReason);
     }
     mStartPage->hide();
+    UpdateOverviewRail();
     if (hadFocus && !mTableView->isEnabled())
     {
         mFocusDuringOperation = window()->focusWidget();
@@ -1227,9 +1320,61 @@ void LogSessionView::UpdateNoRowsNotice()
     mNoRowsNotice->show();
 }
 
+void LogSessionView::UpdateOpenFailures()
+{
+    if (mSession == nullptr)
+    {
+        return;
+    }
+    if (mFailureStrip == nullptr)
+    {
+        if (mSession->OpenFailures().empty())
+        {
+            return;
+        }
+        mFailureStrip = new OpenFailureStrip(this);
+        connect(
+            mFailureStrip, &OpenFailureStrip::openAnotherFileRequested, this, &LogSessionView::openAnotherFileRequested
+        );
+        connect(
+            mFailureStrip, &OpenFailureStrip::regexTemplatesRequested, this, &LogSessionView::regexTemplatesRequested
+        );
+        connect(
+            mFailureStrip,
+            &OpenFailureStrip::changeAddressRequested,
+            this,
+            &LogSessionView::changeFailedAddressRequested
+        );
+        connect(mFailureStrip, &OpenFailureStrip::closeRequested, mSession, &LogSession::ClearOpenFailures);
+        mLayout->insertWidget(0, mFailureStrip);
+    }
+    mFailureStrip->Show(mSession->OpenFailures());
+    UpdateListenStrip();
+}
+
+void LogSessionView::UpdateMergedLogsNotice()
+{
+    const auto count = static_cast<int>(mSession->MergedLogs().size());
+    if (mMergedLogsNotice == nullptr)
+    {
+        if (count == 0)
+        {
+            return;
+        }
+        mMergedLogsNotice = new MergedLogsNotice(this);
+        connect(mMergedLogsNotice, &MergedLogsNotice::splitRequested, this, &LogSessionView::separateTabsRequested);
+        connect(mMergedLogsNotice, &MergedLogsNotice::closeRequested, mSession, &LogSession::DismissMergedLogs);
+        // Directly over the table, so that a line about a failure is above it.
+        mLayout->insertWidget(mLayout->indexOf(mTableView), mMergedLogsNotice);
+    }
+    mMergedLogsNotice->SetLogCount(count);
+    mMergedLogsNotice->setVisible(count > 0);
+}
+
 void LogSessionView::UpdateListenStrip()
 {
-    if (mSession == nullptr || !mSession->CanStartListening())
+    // The strip about a failed attempt takes its place until the user closes it or opens something.
+    if (mSession == nullptr || !mSession->CanStartListening() || !mSession->OpenFailures().empty())
     {
         if (mListenStrip != nullptr)
         {

@@ -232,7 +232,7 @@ void OpenFixtureInMainWindow(MainWindow &window, const HistogramFixture &fixture
     }
     QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
     QVERIFY(finishedSpy.isValid());
-    window.Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
+    window.Opener()->Open({fixture.Path()});
     if (finishedSpy.count() == 0)
     {
         QVERIFY2(finishedSpy.wait(60000), "streamingFinished must arrive");

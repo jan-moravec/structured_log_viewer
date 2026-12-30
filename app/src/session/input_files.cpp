@@ -12,6 +12,7 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
+#include <QHash>
 
 #include <algorithm>
 #include <cstddef>
@@ -76,6 +77,52 @@ bool LooksLikeConfiguration(const QString &path)
     {
         return false;
     }
+}
+
+std::vector<QStringList> GroupByLog(const QStringList &logs)
+{
+    std::vector<std::filesystem::path> paths;
+    for (const QString &log : logs)
+    {
+        if (!IsSessionBundlePath(log))
+        {
+            paths.push_back(logapp::QStringToFsPath(log));
+        }
+    }
+
+    // The log that each file belongs to, by the name of its newest part.
+    QHash<QString, QString> families;
+    if (!paths.empty())
+    {
+        for (const loglib::PlannedFile &entry : loglib::PlanFiles(paths, {.rotationHistory = true, .skipPathKeys = {}}))
+        {
+            if (!entry.familyPrimary.empty())
+            {
+                families.insert(
+                    logapp::CanonicalDisplayPath(logapp::FsPathToQString(entry.path)),
+                    logapp::CanonicalDisplayPath(logapp::FsPathToQString(entry.familyPrimary))
+                );
+            }
+        }
+    }
+
+    std::vector<QStringList> groups;
+    QHash<QString, std::size_t> positions;
+    for (const QString &log : logs)
+    {
+        const QString file = logapp::CanonicalDisplayPath(log);
+        const QString family = families.value(file, file);
+        if (const auto position = positions.constFind(family); position != positions.cend())
+        {
+            groups[*position].append(log);
+        }
+        else
+        {
+            positions.insert(family, groups.size());
+            groups.push_back({log});
+        }
+    }
+    return groups;
 }
 
 RotatedFiles AddRotatedFiles(const QStringList &logs, const std::vector<std::string> &skipKeys)

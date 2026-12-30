@@ -916,7 +916,7 @@ private slots:
             QStringLiteral(R"({"timestamp":"2024-07-01 23:30:00","msg":"summer"})"),
         };
         const TempJsonFile fixture(lines);
-        mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({fixture.Path()});
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
@@ -957,7 +957,7 @@ private slots:
         };
         const TempJsonFile fixture(lines);
         TestSettings().SetTheme(QStringLiteral("Light"));
-        mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({fixture.Path()});
         // Pump until `streamingFinished` arrives (queued connection).
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
@@ -1002,7 +1002,7 @@ private slots:
         const TempJsonFile fixture({QStringLiteral(R"({"level": "info"})"), QStringLiteral(R"({"level": "error"})")});
         TestSettings().SetTheme(QStringLiteral("Light"));
         mWindow->show();
-        mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({fixture.Path()});
         auto *const table = mWindow->findChild<QTableView *>();
         QVERIFY(table != nullptr);
         QTRY_COMPARE_WITH_TIMEOUT(table->model()->rowCount(), 2, 60000);

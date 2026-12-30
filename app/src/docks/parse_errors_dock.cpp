@@ -97,7 +97,12 @@ ParseErrorsDock::ParseErrorsDock(QWidget *parent)
     // Read-only diagnostic data; selectable so Ctrl+C can copy entries.
     mList->setSelectionMode(QAbstractItemView::ExtendedSelection);
     mList->setUniformItemSizes(false);
-    mList->setTextElideMode(Qt::ElideMiddle);
+    // A message is read as a whole, so it takes as many lines as it needs at the width of the panel.
+    mList->setWordWrap(true);
+    mList->setTextElideMode(Qt::ElideNone);
+    mList->setResizeMode(QListView::Adjust);
+    mList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    mList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     mList->setAlternatingRowColors(true);
     layout->addWidget(mList, /*stretch=*/1);
     body->setFocusProxy(mList);
@@ -198,11 +203,11 @@ void ParseErrorsDock::AppendParseErrorsForSession(
 
     const bool firstBatchOfSession = !mLog.hasSeenFirstBatch;
 
-    // Snapshot scroll position so we only re-pin to the tail if the
-    // user was already there. Otherwise the new batch lands silently
-    // and the user keeps reading whatever rows they scrolled up to.
+    // The errors of a file are read from the first one. A live tail follows the newest one, but only while the user is
+    // already at the end of the list.
     const QScrollBar *vBar = mList->verticalScrollBar();
-    const bool wasAtTail = vBar == nullptr || (vBar->maximum() - vBar->value()) <= AUTO_FOLLOW_TAIL_SLACK_PX;
+    const bool follow = bound != nullptr && bound->IsLiveTailSession() &&
+                        (vBar->maximum() - vBar->value()) <= AUTO_FOLLOW_TAIL_SLACK_PX;
 
     // Strip the existing overflow footer so the new entries land
     // before it; we'll rebuild it at the tail below.
@@ -249,7 +254,7 @@ void ParseErrorsDock::AppendParseErrorsForSession(
     // without ever pushing `TrimToCap` past its no-op guard.
     RebuildOverflowFooter();
 
-    if (wasAtTail)
+    if (follow)
     {
         mList->scrollToBottom();
     }
@@ -580,5 +585,8 @@ void ParseErrorsDock::RefreshSummary()
         mSummary->setText(tr("%Ln errors.", nullptr, mErrorCount));
     }
     mClearButton->setEnabled(mErrorCount > 0 || mLog.droppedCount > 0);
+    // The title is also the text of the tab when the panel shares its place.
+    const int total = mErrorCount + mLog.droppedCount;
+    setWindowTitle(total == 0 ? tr("Parse Errors") : tr("Parse Errors (%L1)").arg(total));
     emit countChanged(mErrorCount, mLog.droppedCount);
 }

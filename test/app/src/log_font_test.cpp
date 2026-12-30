@@ -462,7 +462,7 @@ private slots:
         QFile file(dir.filePath(QStringLiteral("a.jsonl")));
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write(LOG) > 0);
         file.close();
-        window.Opener()->Open({file.fileName()}, SessionOpener::Mode::Replace);
+        window.Opener()->Open({file.fileName()});
         const auto *const tabs = window.findChild<SessionTabs *>();
         QTRY_COMPARE_WITH_TIMEOUT(tabs->ActiveSession()->Model()->rowCount(), 3, TestTab::TIMEOUT_MS);
 

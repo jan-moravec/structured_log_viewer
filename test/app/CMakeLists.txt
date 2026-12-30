@@ -386,6 +386,11 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_dialog_layout>
 )
 
+qt_add_executable(apptest_drop_areas src/drop_areas_test.cpp ${ICON_RESOURCES})
+target_link_libraries(apptest_drop_areas PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_drop_areas PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(NAME apptest_drop_areas COMMAND apptest_drop_areas WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_drop_areas>)
+
 qt_add_executable(apptest_start_page src/start_page_test.cpp ${ICON_RESOURCES})
 target_link_libraries(apptest_start_page PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_start_page PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)

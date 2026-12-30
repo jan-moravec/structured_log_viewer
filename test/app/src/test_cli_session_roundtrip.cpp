@@ -355,7 +355,7 @@ private slots:
 
         QSignalSpy finishedSpy(mWindow->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
-        mWindow->Opener()->Open({bundle}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({bundle});
         QVERIFY(finishedSpy.wait(60000) || finishedSpy.count() > 0);
         QCoreApplication::processEvents();
 

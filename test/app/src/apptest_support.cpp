@@ -11,6 +11,7 @@
 #include "support/translations.hpp"
 #include "support/uuid_utils.hpp"
 #include "views/record_detail_widget.hpp"
+#include "window/drop_areas.hpp"
 #include "window/session_tabs.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -28,6 +29,7 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileInfo>
+#include <QLayout>
 #include <QMimeData>
 #include <QRegularExpression>
 #include <QSettings>
@@ -174,7 +176,7 @@ void TestWindow::Trigger(const char *name) const
     Action(name)->trigger();
 }
 
-void TestWindow::Drop(const QStringList &files, Qt::KeyboardModifiers modifiers)
+void TestWindow::Drop(const QStringList &files, SessionOpener::Mode mode)
 {
     QMimeData data;
     QList<QUrl> urls;
@@ -184,10 +186,20 @@ void TestWindow::Drop(const QStringList &files, Qt::KeyboardModifiers modifiers)
     }
     data.setUrls(urls);
     // Qt only delivers a drop to a widget that has accepted the drag.
-    QDragEnterEvent enter(rect().center(), Qt::CopyAction, &data, Qt::LeftButton, modifiers);
+    QDragEnterEvent enter(rect().center(), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
     QCoreApplication::sendEvent(this, &enter);
-    QDropEvent drop(rect().center(), Qt::CopyAction, &data, Qt::LeftButton, modifiers);
-    QCoreApplication::sendEvent(this, &drop);
+    // The areas to drop on cover the window now, and Qt sends them what follows.
+    auto *const areas = findChild<DropAreas *>();
+    QVERIFY(areas != nullptr && !areas->isHidden());
+    areas->layout()->activate();
+    const char *const wanted = mode == SessionOpener::Mode::AddToTab ? "dropAreaAdd" : "dropAreaOpen";
+    const auto *const area = areas->findChild<QWidget *>(QString::fromLatin1(wanted));
+    QVERIFY2(area != nullptr && !area->isHidden(), wanted);
+    const QPoint point = area->geometry().center();
+    QDragEnterEvent over(point, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(areas, &over);
+    QDropEvent drop(point, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(areas, &drop);
 }
 
 void TestWindow::CloseTab(int index) const

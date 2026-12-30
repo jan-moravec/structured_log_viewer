@@ -451,7 +451,7 @@ private slots:
             lines.append(QStringLiteral(R"({"msg": "line-%1"})").arg(i));
         }
         const TempJsonFile fixture(lines);
-        mWindow->Opener()->Open({fixture.Path()}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({fixture.Path()});
         QVERIFY(test_common::WaitUntil([&] {
             QCoreApplication::processEvents();
             return model->rowCount() == 10 && !model->IsStreamingActive();
@@ -811,7 +811,7 @@ private slots:
         const TempJsonFile second(
             {QStringLiteral(R"({"msg": "b-1"})"), QStringLiteral("not json"), QStringLiteral(R"({"msg": "b-3"})")}
         );
-        mWindow->Opener()->Open({first.Path(), second.Path()}, SessionOpener::Mode::Replace);
+        mWindow->Opener()->Open({first.Path(), second.Path()});
         QVERIFY(test_common::WaitUntil([&] {
             QCoreApplication::processEvents();
             return model->rowCount() == 5 && !model->IsStreamingActive() && dock->Count() > 0;

@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,7 +15,9 @@
 class LogSession;
 class LevelCellDelegate;
 class LogTableView;
+class MergedLogsNotice;
 class NoRowsNotice;
+class OpenFailureStrip;
 class OverviewRailModel;
 class OverviewRailWidget;
 class ThemeControl;
@@ -327,10 +330,33 @@ signals:
     /** @brief The user wants to change where the network stream of this tab listens. */
     void changeAddressRequested();
 
+    /** @brief The user wants to open another file, from the strip about a log that could not be opened. */
+    void openAnotherFileRequested();
+
+    /** @brief The user wants another address for a network stream that could not start, from the same strip. */
+    void changeFailedAddressRequested();
+
+    /** @brief The user wants a tab for each of the logs that the table holds. */
+    void separateTabsRequested();
+
+    /** @brief The user wants to add a regex template, from the same strip. */
+    void regexTemplatesRequested();
+
 protected:
     void changeEvent(QEvent *event) override;
 
+    /** @brief Fits the columns, if that had to wait for the first time the view is shown. */
+    void showEvent(QShowEvent *event) override;
+
 private:
+    /** @brief Shows the line about several logs while the session offers separate tabs. */
+    void UpdateMergedLogsNotice();
+
+    MergedLogsNotice *mMergedLogsNotice = nullptr;
+
+    /** @brief Shows the overview rail if the preference asks for it and there is a log to draw. */
+    void UpdateOverviewRail();
+
     /**
      * @brief Creates and wires the table, rail, and layout.
      * @param theme Theme service to borrow, or `nullptr`.
@@ -352,6 +378,12 @@ private:
     /** @brief Moves a column of the model after the user dragged its header. */
     void OnHeaderSectionMoved(int column, int oldPosition, int newPosition);
 
+    /** @brief Keeps the width that the user gave a column. */
+    void RememberWidth(int column);
+
+    /** @brief Reads the kept widths from the header again, because the font of the cells changed them. */
+    void ReadChosenWidthsAgain();
+
     /** @brief Puts the sections of the header back in the order of the model. */
     void ResetHeaderOrder();
 
@@ -361,6 +393,9 @@ private:
     OverviewRailWidget *mOverviewRailWidget = nullptr;
     QVBoxLayout *mLayout = nullptr;
 
+    // What the preference says. The rail is also hidden while the start page is shown.
+    bool mWantsOverviewRail = false;
+
     // Draws the level icons. Null without a theme.
     LevelCellDelegate *mLevelCellDelegate = nullptr;
 
@@ -369,6 +404,13 @@ private:
 
     // Set while a column moves, because putting the header in order reports moves too.
     bool mMovingColumn = false;
+
+    // The widths that the user chose, by the keys of the column, because positions change.
+    std::map<std::vector<std::string>, int> mChosenWidths;
+
+    // A view that was never shown has no size to fit the columns to.
+    bool mWasShown = false;
+    bool mFitPending = false;
 
     // Last submitted Go to Timestamp input.
     QString mLastGotoTimestampInput;
@@ -397,6 +439,9 @@ private:
     /** @brief Creates that strip on first use. */
     void EnsureListenStrip();
 
+    /** @brief Shows the logs that the session could not open. */
+    void UpdateOpenFailures();
+
     /** @brief Shows or hides the start page. The focus moves between the page and the table, so it is never covered. */
     void UpdateStartPage();
 
@@ -406,6 +451,9 @@ private:
 
     /** @brief What has the focus in the place of the table or the start page while an operation disables the table. */
     QPointer<QWidget> mFocusDuringOperation;
+
+    /** @brief Null until a log could not be opened. */
+    OpenFailureStrip *mFailureStrip = nullptr;
 
     QWidget *mListenStrip = nullptr;
     QLabel *mListenLabel = nullptr;

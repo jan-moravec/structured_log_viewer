@@ -118,11 +118,22 @@ All modes detect JSON Lines, logfmt, CSV, and registered regex templates. Networ
 You can open a finished log file in two ways:
 
 1. **File → Open…** (`Ctrl+O`) — opens a file picker that auto-detects whether the selected file is a log or a [configuration](#configurations) file, *and* whether a log file is JSON Lines, logfmt, CSV, or one of the built-in [regex templates](#supported-input-formats).
-1. **Drag & drop** one or more files onto the main window.
+1. **Drag & drop** one or more files onto the window.
+
+An empty tab takes the files itself. If the tab has a log already, that log stays as it is:
+
+| How you open                     | Where the files go                |
+| -------------------------------- | --------------------------------- |
+| **File → Open…**, the start page | A new tab                         |
+| A drop on **Open in New Tab**    | A new tab                         |
+| **File → Add to This Tab…**      | Into the table of the current tab |
+| A drop on **Add to This Log**    | Into the table of the current tab |
+
+While you drag files over the window, it shows the areas to drop on. A drop anywhere else does what **Open…** does. A network stream, a followed file and rows from standard input cannot take more files, so **Add to This Tab…** is disabled there. Configurations and sessions have no **Add to This Log** area, see [Configurations](#configurations).
 
 The file dialog defaults to a filter that lists `*.json`, `*.jsonl`, `*.ndjson`, `*.logfmt`, `*.csv`, `*.log`, and `*.txt`, plus their `.gz` / `.bz2` / `.xz` / `.zst` variants (see [Compressed inputs](#compressed-inputs)); switch it to **All Files (\*.\*)** to pick anything else, such as unsuffixed files. It also lists `.slvbundle` [session bundles](#exporting-a-session-bundle). Regular log formats are detected by content, so their extensions only affect the picker. Bundle recognition requires both the `.slvbundle` extension and zstd content.
 
-Opening multiple files at once **merges** their records into a single table; the files are queued and parsed sequentially while sharing one column layout. Mixing formats across the queue is supported — each file is sniffed individually, and any file whose bytes start with a supported codec's magic number is transparently decompressed in a worker thread with a cancellable progress dialog before it enters the format-detection step (see [Compressed inputs](#compressed-inputs)). If parsing errors occur, the first 20 are shown in a dialog when the queue drains; the rest are summarized as "… and N more error(s)". Decompression failures surface under a separate `Error Decompressing File` batch so they stay visually distinct from open failures. The status bar shows `Parsing <file> — N lines, M errors` while the queue is in flight, using the *original* filename even when the file was decompressed. A file without any log lines gets a short message there too.
+Opening multiple files at once **merges** their records into a single table. If they are more than one log, a line above the table says so and offers **Open in Separate Tabs**, which reads the first log again in this tab and each other one in a tab of its own. Rotated parts of one log count as one. The line goes away with the first filter, sort, anchor, highlight rule, column change, tab name or loaded configuration, and when you close it. The files are queued and parsed sequentially while sharing one column layout. Mixing formats across the queue is supported — each file is sniffed individually, and any file whose bytes start with a supported codec's magic number is transparently decompressed in a worker thread with a cancellable progress dialog before it enters the format-detection step (see [Compressed inputs](#compressed-inputs)). Lines that could not be parsed are listed in the **Parse Errors** panel, which counts them in its title. A file that cannot be opened at all is not a parse error: a strip above the table names the file, the reason and what you can do. It goes away when you close it or open something else in the tab. The status bar shows `Parsing <file> — N lines, M errors` while the queue is in flight, using the *original* filename even when the file was decompressed. A file without any log lines gets a short message there too.
 
 For a file that is **still being written**, use [Stream Mode](#stream-mode-live-tail) instead — static mode parses the bytes that exist when you opened the file and stops there.
 
@@ -155,7 +166,7 @@ Stream Mode opens a single log file and continuously tails it: it pre-fills the 
 
 ### Opening a stream
 
-Use **File → Open Log Stream…** (`Ctrl+Shift+O`) to pick a single file. Drag-and-drop continues to use the static path (the assumption is that drag-and-drop is for "open this archive", not "tail this"). Errors during open (file not found, permission denied) are reported via the existing parse-error dialog and the previous session is preserved.
+Use **File → Open Log Stream…** (`Ctrl+Shift+O`) to pick a single file. Drag-and-drop continues to use the static path (the assumption is that drag-and-drop is for "open this archive", not "tail this"). If the file cannot be followed, for example because it does not exist or you may not read it, a strip above the table says why, and the log of the tab stays.
 
 The pre-fill back-reads at most **retention** complete lines from the end of the file (see [Retention cap](#retention-cap)), so opening a multi-GB log in Stream Mode is fast even on a cold cache.
 
@@ -813,9 +824,9 @@ Conditions that are not a single filter, such as an `OR` of two columns, are lis
 A *configuration* captures the current column layout — headers, keys, print format, timestamp parse formats, column type, per-column log-level alias overrides (`levelMapping`), **column order**, **per-column visibility**. A column type is saved only when you chose it in the column editor; a type that the detector found is found again when you open the logs. Configurations are saved as JSON files with a `version` and can be loaded into future sessions to enforce a consistent layout across teammates. A file with an unknown key or another version is rejected, and the message names the file and the key. A *session* adds the **active filter set**, the sort, the current [anchors](#anchors), the highlight rules and the source.
 
 - **File → Save Configuration…** — writes the current column layout to a `.json` file.
-- **File → Load Configuration or Session…** — loads a configuration (or [session](#sessions-and-recent-sessions)) file into the current tab and clears the log that is open there. After loading a configuration, open the log again to apply the layout.
+- **File → Load Configuration or Session…** — applies a configuration to the current tab, or opens a [session](#sessions-and-recent-sessions). A log that is open there keeps its rows and takes the columns, filters and highlight rules of the configuration. If that replaces filters, highlight rules or anchors, the program asks first. A configuration that you load into an empty tab applies to the log you open there next. A tab that is still reading its log takes no configuration.
 
-`Open…`, drag and drop, and the command line recognise configurations too. They apply the layout to the log that is open in the current tab and keep its rows.
+`Open…`, drag and drop, and the command line recognize configurations too and treat them the same way. A configuration opened together with logs applies to those logs, in a new tab if the current one has a log. A log that you open gets its own columns, unless the tab has a configuration that you loaded. To use the columns of one log for another, save a configuration and load it.
 
 > Saved filters are validated against the loaded column set on every Load. Filters that no longer match a column (e.g. the key was renamed, or the column type changed in an incompatible way) are dropped and reported in a summary dialog so you can re-create them; the rest are restored as live entries in the **Filters** menu.
 
@@ -833,7 +844,7 @@ A *session* stores the configuration, the sort and the source. Opening it opens 
 The lines that came over the network are not part of a session. To keep them, use **File → Export Session Bundle…**. For an encrypted stream, the session stores the paths of the certificate and key files, never their content.
 
 - **File → Save Session…** (`Ctrl+S`) writes the current view state and any reusable source to a `.json` file.
-- **File → Load Configuration or Session…** auto-detects the file type and replaces the current tab, after asking about unsaved changes. A configuration and a session of standard input leave the table empty.
+- **File → Load Configuration or Session…** auto-detects the file type. A session that names logs or a network stream opens them in a tab of its own if the current one is in use. A configuration and a session of standard input are applied to the current tab.
 - **File → Open…**, drag and drop, and the command line also reopen the files of a saved session. They keep the log of the current tab and use a new tab for the session. If the tab shows the same files already, the saved view is applied to it.
 - A session file of a network stream does not open a port on its own. The tab shows the address and waits until you press **Start Listening**.
 - A session file that names files on another computer (`\\server\share\…`) asks before it opens them.
@@ -848,7 +859,7 @@ A version of the program that does not know live sessions cannot read their file
 ### New Window vs Clear Tab
 
 - **File → New Window** (`Ctrl+Shift+N`) opens a second top-level window with an empty session. The two windows share the same Recent Sessions list and global preferences but each holds its own logs, filters, anchors, and panels. Useful for side-by-side comparison of two sources.
-- **File → Clear Tab** resets the current tab to an empty view. It uses the same Save / Discard / Cancel decision as **Close Tab**; **Cancel** leaves the current tab selected. Other tabs in the window are unchanged. Holding `Shift` while dragging or opening a file is the in-place replace equivalent for static sessions.
+- **File → Clear Tab** resets the current tab to an empty view. It uses the same Save / Discard / Cancel decision as **Close Tab**; **Cancel** leaves the current tab selected. Other tabs in the window are unchanged.
 
 ## Tabs
 
@@ -861,11 +872,11 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 - **File → New Tab** (`Ctrl+T` or `Ctrl+N`) opens an empty tab.
 - **File → Rename Tab** (`F2`, or right-click the tab) assigns a custom title. Clear the name to restore automatic naming. Custom titles persist with the workspace.
 - **File → Close Tab** (`Ctrl+W`) closes the current tab. Closing the last tab uses the same close decision as any other tab and then leaves a blank window. Use **File → Exit** or the close button of the window to close it.
-- **File → Open in New Tab…** loads selected files into a new foreground tab.
+- **File → Open…** puts a log into a new tab if the current tab has one, see [Static Mode](#static-mode-open-files). **File → Add to This Tab…** merges files into the current one.
 - A **Recent Sessions** entry opens in a foreground tab, reusing the active tab when it is empty. Files forwarded from the OS or another app instance follow the same empty-tab behavior in the most-recently-focused window.
 - Right-click a tab for **Rename Tab**, **Clear Tab**, **Copy Path**, **Open Containing Folder**, **Close**, **Close Others** and **Close Tabs to the Right**. The path and the folder are available for files only. When several tabs close, you are asked about each one that needs it, and **Cancel** keeps that tab and the ones after it.
-- Right-click the empty part of the tab strip for **New Tab** and **Open in New Tab…**.
-- Drag tabs to reorder them. Files dropped anywhere on the window target the active tab: the default appends, while holding `Shift` replaces.
+- Right-click the empty part of the tab strip for **New Tab**.
+- Drag tabs to reorder them. Files dropped on the window open in a new tab, or join the current log if you drop them on **Add to This Log**.
 
 ### Switching tabs
 
@@ -1051,9 +1062,9 @@ On Windows and Linux, the menus and their entries can also be opened with `Alt` 
 
 ## Troubleshooting
 
-### "Failed to parse …" or "No valid log data found"
+### "Could not open …"
 
-The selected file is not valid JSON Lines, logfmt, CSV, or any auto-detect-enabled regex template, or every line failed to parse. Check the first reported line numbers. JSON Lines must start with `{`; logfmt needs a bare `key=` token; CSV needs a two-or-more-cell header followed by a row of the same width; a built-in or user regex template must match at least two sampled non-blank lines. Unsaved custom patterns are available only through Network Stream.
+A strip above the table names the file that could not be opened and why. **The format was not recognized** means that the file is not JSON Lines, logfmt, CSV or a regex template with auto-detection, or that no line of it could be parsed. JSON Lines must start with `{`; logfmt needs a bare `key=` token; CSV needs a two-or-more-cell header followed by a row of the same width; a built-in or user regex template must match at least two sampled non-blank lines. **Regex Templates…** on the strip adds a template for another format, and **Open Another File…** picks a different file. Unsaved custom patterns are available only through Network Stream.
 
 ### Timestamps show as raw strings
 

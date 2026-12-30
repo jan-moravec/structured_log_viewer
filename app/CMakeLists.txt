@@ -135,9 +135,15 @@ set(PROJECT_SOURCES
     include/views/log_session_view.hpp
     src/views/log_table_view.cpp
     include/views/log_table_view.hpp
+    src/views/merged_logs_notice.cpp
     src/views/no_rows_notice.cpp
+    src/views/open_failure_strip.cpp
+    src/window/drop_areas.cpp
     src/views/overview_rail_widget.cpp
+    include/views/merged_logs_notice.hpp
     include/views/no_rows_notice.hpp
+    include/views/open_failure_strip.hpp
+    include/window/drop_areas.hpp
     include/views/overview_rail_widget.hpp
     src/views/record_detail_widget.cpp
     include/views/record_detail_widget.hpp
@@ -146,7 +152,9 @@ set(PROJECT_SOURCES
     src/session/filter_title.cpp
     include/session/filter_title.hpp
     src/session/cell_filter.cpp
+    src/session/column_merge.cpp
     include/session/cell_filter.hpp
+    include/session/column_merge.hpp
     src/session/filter_validation.cpp
     include/session/filter_validation.hpp
     src/session/input_files.cpp
@@ -164,7 +172,9 @@ set(PROJECT_SOURCES
     src/session/log_session.cpp
     include/session/log_session.hpp
     src/session/log_session_presentation.cpp
+    src/session/open_failure.cpp
     include/session/log_session_presentation.hpp
+    include/session/open_failure.hpp
     src/session/session_exporter.cpp
     include/session/session_exporter.hpp
     src/session/session_history_manager.cpp

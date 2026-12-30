@@ -79,8 +79,16 @@ public:
     /** @brief Shows the fields of a row in the Record Details panel. The row is a position in the table. */
     void ShowRecordDetails(const QModelIndex &row);
 
-    /** @brief Shows the parse errors and brings them to the front. */
+    /** @brief Shows the parse errors and brings them to the front, because the user asked for them. */
     void RevealParseErrors();
+
+    /**
+     * @brief Shows that there are parse errors, without covering the histogram.
+     *
+     * If the histogram is shown and shares its place with the errors, only their tab appears. Otherwise the panel comes
+     * to the front.
+     */
+    void OfferParseErrors();
 
     /** @brief All docks, in the order of the View menu. */
     [[nodiscard]] QList<QDockWidget *> Panels() const;

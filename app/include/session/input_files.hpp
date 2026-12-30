@@ -43,6 +43,13 @@ struct SortedInputFiles
  */
 [[nodiscard]] bool LooksLikeConfiguration(const QString &path);
 
+/**
+ * @brief Groups the logs that are rotated parts of one another. The groups and the files in them keep their order.
+ *
+ * A session bundle is a log of its own.
+ */
+[[nodiscard]] std::vector<QStringList> GroupByLog(const QStringList &logs);
+
 /** @brief The files that belong to one another because logs were rotated. */
 struct RotatedFiles
 {

@@ -2,6 +2,7 @@
 
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
+#include "session/column_merge.hpp"
 #include "session/input_files.hpp"
 #include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
@@ -131,7 +132,7 @@ void SessionLoader::RemoveRows()
     mSession.Exporter()->Cancel();
     CancelOpening();
     mWaitingFiles.clear();
-    mOpenErrors.clear();
+    mOpenFailures.clear();
     mReportedErrors = 0;
     mBundleWithView.clear();
     mFileToFollow.clear();
@@ -145,19 +146,7 @@ void SessionLoader::RemoveRows()
 
 void SessionLoader::OpenFiles(const QStringList &files, RotatedHistory history)
 {
-    if (mSession.IsLiveTailSession())
-    {
-        // A stream has only one source.
-        ReplaceWithFiles(files, history);
-    }
-    else
-    {
-        AddFiles(files, history);
-    }
-}
-
-void SessionLoader::AddFiles(const QStringList &files, RotatedHistory history)
-{
+    mSession.ClearOpenFailures();
     if (files.size() == 1 && IsSessionBundlePath(files.front()) && mModel.rowCount() == 0 &&
         !mSession.CurrentSource().has_value())
     {
@@ -222,7 +211,7 @@ void SessionLoader::ReplaceWithFiles(const QStringList &files, RotatedHistory hi
     // The source of the session can turn the rotated files off, so ask before it is gone.
     const bool addRotated = history == RotatedHistory::Add && mSession.EffectiveAutoDetectRotationHistory();
     ResetForNewSource();
-    AddFiles(files, addRotated ? RotatedHistory::Add : RotatedHistory::Leave);
+    OpenFiles(files, addRotated ? RotatedHistory::Add : RotatedHistory::Leave);
 }
 
 void SessionLoader::ReplaceWithFiles(
@@ -230,7 +219,7 @@ void SessionLoader::ReplaceWithFiles(
 )
 {
     StartWithConfiguration(std::move(configuration), path, /*rowsFollow=*/!files.isEmpty());
-    // Not AddFiles, because a session bundle must not replace the configuration that was opened with it.
+    // Not OpenFiles, because a session bundle must not replace the configuration that was opened with it.
     Enqueue(files, RotatedHistory::Add);
 }
 
@@ -285,10 +274,15 @@ void SessionLoader::ApplyConfiguration(loglib::LogConfiguration configuration, c
     mSession.DetachAutoSaveUuid();
     mFilesBeforeRotation.clear();
     emit stateChanged();
-    // The rows stay, so the source they came from stays with them.
+    // The rows stay, so the source they came from stays with them, and so do their columns.
     if (mModel.rowCount() == 0)
     {
         mSession.SetCurrentSource(std::exchange(configuration.source, std::nullopt));
+    }
+    else
+    {
+        configuration.columns =
+            MergeColumns(std::move(configuration.columns), mModel.Layout().Columns(), mModel.Table().Data().Keys());
     }
     mSession.ApplyConfiguration(std::move(configuration), path, LogSession::SortTime::Now);
 }
@@ -454,7 +448,9 @@ bool SessionLoader::Listen(const NetworkStreamConfig &config)
     }
     catch (const std::exception &e)
     {
-        mSession.ReportFailedListener(QString::fromStdString(source.locators.front().path), e.what());
+        mSession.ReportFailedListener(
+            QString::fromStdString(source.locators.front().path), OpenFailure::ListenReason(e, config.port)
+        );
         return false;
     }
     mSession.SetCurrentSource(stream.source);
@@ -584,9 +580,10 @@ SessionLoader::OpenResult SessionLoader::OpenFile(
     }
     catch (const loglib::FormatError &e)
     {
-        // The message about a damaged bundle does not name the file.
-        result.error = loglib::HasSessionBundleExtension(path) ? name + " is not a valid session bundle: " + e.what()
-                                                               : std::string(e.what());
+        // The message about a damaged bundle does not say that it is one.
+        result.error = loglib::HasSessionBundleExtension(path)
+                           ? std::string("it is not a valid session bundle: ") + e.what()
+                           : std::string(e.what());
     }
     catch (const std::exception &e)
     {
@@ -641,21 +638,24 @@ void SessionLoader::OnFileOpened()
         return;
     }
 
-    // Refuse unknown content here, before a parser reports every line.
-    if (result.error.empty() && !CanOpenFileFormat(result.file->effectivePath, Templates()))
-    {
-        result.error = tr("The format of '%1' was not recognized. It is not JSON Lines, logfmt or CSV, and no regex "
-                          "template matches at least two of its first lines. To open it, add a template under "
-                          "Settings \u2192 Regex templates\u2026")
-                           .arg(path)
-                           .toStdString();
-    }
+    std::optional<OpenFailure> failure;
     if (!result.error.empty())
     {
+        failure = OpenFailure::OfFile(OpenFailure::Kind::File, path, QString::fromStdString(result.error));
+    }
+    // Refuse unknown content here, before a parser reports every line.
+    else if (!CanOpenFileFormat(result.file->effectivePath, Templates()))
+    {
+        failure = OpenFailure::OfUnknownFormat(path);
+    }
+    if (failure.has_value())
+    {
         mSession.AppLogger().warn(
-            std::runtime_error(result.error), {loglib::field::INPUT, path.toStdString()}, "opening the file failed"
+            std::runtime_error(failure->Text().toStdString()),
+            {loglib::field::INPUT, path.toStdString()},
+            "opening the file failed"
         );
-        mOpenErrors.push_back(std::move(result.error));
+        mOpenFailures.push_back(std::move(*failure));
         ContinueAfterFailedFile();
         return;
     }
@@ -705,6 +705,7 @@ void SessionLoader::ContinueAfterFailedFile()
     else
     {
         ReportOpenErrors();
+        mSession.KeepOpenedMergedLogs();
     }
 }
 
@@ -809,10 +810,7 @@ void SessionLoader::ReportParsedFile()
 
 void SessionLoader::ReportOpenErrors()
 {
-    if (!mOpenErrors.empty())
-    {
-        mSession.ReportErrors(tr("Error Opening File"), MessagesAsParseErrors(std::exchange(mOpenErrors, {})));
-    }
+    mSession.AddOpenFailures(std::exchange(mOpenFailures, {}));
 }
 
 void SessionLoader::FollowWaitingFileLater()
@@ -935,6 +933,7 @@ void SessionLoader::Finish(StreamingResult result)
         // There are no rows to describe.
         mSession.SetCurrentSource(std::nullopt);
     }
+    mSession.KeepOpenedMergedLogs();
     mSession.ApplyWaitingSort();
     if (result == StreamingResult::Success && loglib::CanReopen(mSession.CurrentSource()))
     {

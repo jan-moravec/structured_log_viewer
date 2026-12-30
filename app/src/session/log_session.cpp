@@ -40,6 +40,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 
@@ -224,6 +225,76 @@ LogSession::LogSession(
     connect(mExporter, &SessionExporter::runningChanged, this, &LogSession::presentationChanged);
     connect(mLoader, &SessionLoader::stateChanged, this, &LogSession::presentationChanged);
     ConnectSettings();
+    ConnectMergedLogs();
+}
+
+void LogSession::ConnectMergedLogs()
+{
+    connect(mAnchors, &AnchorManager::anchorChanged, this, [this] {
+        if (!mAnchors->Entries().empty())
+        {
+            DismissMergedLogs();
+        }
+    });
+    connect(mModel, &LogModel::columnEdited, this, &LogSession::DismissMergedLogs);
+    connect(mModel, &QAbstractItemModel::columnsMoved, this, [this] {
+        // While a log loads, the columns move on their own, and the user cannot move them.
+        if (!IsSessionActive())
+        {
+            DismissMergedLogs();
+        }
+    });
+}
+
+void LogSession::SetMergedLogs(std::vector<QStringList> logs)
+{
+    mMergedLogs = std::move(logs);
+    emit mergedLogsChanged();
+}
+
+void LogSession::DismissMergedLogs()
+{
+    if (!mMergedLogs.empty())
+    {
+        SetMergedLogs({});
+    }
+}
+
+void LogSession::KeepOpenedMergedLogs()
+{
+    if (mMergedLogs.empty())
+    {
+        return;
+    }
+    std::unordered_set<std::string> opened;
+    if (mCurrentSource.has_value())
+    {
+        for (const loglib::SourceLocator &locator : mCurrentSource->locators)
+        {
+            opened.insert(locator.key);
+        }
+    }
+    std::vector<QStringList> logs = mMergedLogs;
+    const auto removed = std::erase_if(logs, [&opened](const QStringList &files) {
+        return std::ranges::none_of(files, [&opened](const QString &file) {
+            return opened.contains(logapp::PathKeyOf(file));
+        });
+    });
+    if (logs.size() < 2)
+    {
+        logs.clear();
+    }
+    if (removed > 0)
+    {
+        SetMergedLogs(std::move(logs));
+    }
+}
+
+bool LogSession::HasViewToLose() const
+{
+    return !Filters().empty() || HasAdvancedConditions() || !mView.highlightRules.empty() ||
+           HasDirtyHighlightEditorDraft() || !mAnchors->Entries().empty() || mSortFilterProxyModel->SortColumn() >= 0 ||
+           !mCustomTabLabel.isEmpty() || mModel->columnCount() > 0;
 }
 
 void LogSession::ConnectSettings()
@@ -748,6 +819,7 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
         ShowStatus(tr("%n highlight rules inactive against the loaded columns.", nullptr, static_cast<int>(inactive)));
     }
     ClearHighlightEditorDraft();
+    DismissMergedLogs();
     emit configurationApplied();
     if (!dropped.empty())
     {
@@ -783,6 +855,7 @@ void LogSession::Clear()
     mModel->ReplaceLayout(loglib::ColumnLayout{});
     RestoreHighlightRules();
     SetCustomTabLabel({});
+    emit cleared();
 }
 
 void LogSession::ForgetSource()
@@ -797,10 +870,12 @@ void LogSession::ForgetSource()
 
 void LogSession::ForgetRows()
 {
+    DismissMergedLogs();
     mAnchorRemovals->Forget();
     mAnchors->ClearAll();
     ResetParseErrorLog();
     SetListenError({});
+    ClearOpenFailures();
     ResetMode();
     ResetStreamingCountersAndFileName();
     // The compiled filters refer to values of the rows that are gone.
@@ -986,6 +1061,10 @@ void LogSession::InstallExpression(std::vector<loglib::FilterExpression> advance
     std::ranges::move(advanced, std::back_inserter(root.children));
     mView.expression.node = std::move(root);
     CompileExpression();
+    if (!Filters().empty() || HasAdvancedConditions())
+    {
+        DismissMergedLogs();
+    }
     emit filtersChanged();
 }
 
@@ -999,6 +1078,10 @@ void LogSession::CompileExpression()
 void LogSession::SetHighlightRules(std::vector<loglib::HighlightRule> rules)
 {
     mView.highlightRules = std::move(rules);
+    if (!mView.highlightRules.empty())
+    {
+        DismissMergedLogs();
+    }
     RestoreHighlightRules();
     MarkFiltersDirty();
 }
@@ -1241,6 +1324,10 @@ void LogSession::SetCustomTabLabel(QString label)
         return;
     }
     mCustomTabLabel = std::move(label);
+    if (!mCustomTabLabel.isEmpty())
+    {
+        DismissMergedLogs();
+    }
     emit presentationChanged();
 }
 
@@ -1409,20 +1496,38 @@ void LogSession::ReportErrors(
     }
 }
 
+void LogSession::AddOpenFailures(std::vector<OpenFailure> failures)
+{
+    if (failures.empty())
+    {
+        return;
+    }
+    std::ranges::move(failures, std::back_inserter(mOpenFailures));
+    emit openFailuresChanged();
+    // The loader marks the session as failed until it has handed the failures over.
+    emit presentationChanged();
+}
+
+void LogSession::ClearOpenFailures()
+{
+    if (mOpenFailures.empty())
+    {
+        return;
+    }
+    mOpenFailures.clear();
+    emit openFailuresChanged();
+}
+
 void LogSession::ReportFailedTail(const QString &path, const std::exception &error)
 {
     mAppLogger.warn(error, {loglib::field::INPUT, path.toStdString()}, "opening the tail failed");
-    ReportErrors(
-        tr("Error Opening Log Stream"),
-        MessagesAsParseErrors({"Failed to open '" + path.toStdString() + "' for streaming: " + error.what()})
-    );
+    AddOpenFailures({OpenFailure::OfFile(OpenFailure::Kind::FollowedFile, path, QString::fromUtf8(error.what()))});
 }
 
 void LogSession::ReportFailedListener(const QString &address, const QString &reason)
 {
-    const QString message = tr("Failed to listen on %1: %2").arg(address, reason);
-    mAppLogger.warn(std::runtime_error(message.toStdString()), "opening the stream failed");
-    ReportErrors(tr("Error Opening Network Stream"), MessagesAsParseErrors({message.toStdString()}));
+    const std::string message = "Failed to listen on " + address.toStdString() + ": " + reason.toStdString();
+    mAppLogger.warn(std::runtime_error(message), "opening the stream failed");
     SetListenError(reason);
 }
 

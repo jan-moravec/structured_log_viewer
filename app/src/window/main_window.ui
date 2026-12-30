@@ -31,7 +31,7 @@
     <addaction name="actionNewWindow"/>
     <addaction name="separator"/>
     <addaction name="actionOpen"/>
-    <addaction name="actionOpenInNewTab"/>
+    <addaction name="actionAddToThisTab"/>
     <addaction name="actionOpenLogStream"/>
     <addaction name="actionOpenNetworkStream"/>
     <addaction name="menuRecentSessions"/>
@@ -158,10 +158,18 @@
     <string>&amp;Open…</string>
    </property>
    <property name="toolTip">
-    <string>Open log files. They are appended to the current static session by default; hold Shift to replace it instead.</string>
+    <string>Open log files. They go into a new tab if this one has a log.</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+O</string>
+   </property>
+  </action>
+  <action name="actionAddToThisTab">
+   <property name="text">
+    <string>Add to T&amp;his Tab…</string>
+   </property>
+   <property name="toolTip">
+    <string>Open log files and add their rows to the table of this tab.</string>
    </property>
   </action>
   <action name="actionExit">
@@ -540,14 +548,6 @@
    </property>
    <property name="toolTip">
     <string>Open a new empty tab in this window.</string>
-   </property>
-  </action>
-  <action name="actionOpenInNewTab">
-   <property name="text">
-    <string>Open in New Ta&amp;b…</string>
-   </property>
-   <property name="toolTip">
-    <string>Open one or more log files in a new tab, without touching the current tab.</string>
    </property>
   </action>
   <action name="actionRenameTab">
