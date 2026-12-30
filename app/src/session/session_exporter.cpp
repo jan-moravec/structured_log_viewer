@@ -170,7 +170,7 @@ void SessionExporter::OnWorkerFinished()
     {
         const QString text =
             result.isBundle ? tr("Failed to export session bundle '%1': %2") : tr("Failed to export '%1': %2");
-        result.error = text.arg(result.destination, QString::fromLocal8Bit(outcome.error));
+        result.error = text.arg(result.destination, QString::fromUtf8(outcome.error));
         mSession.AppLogger().warn(std::runtime_error(result.error.toStdString()), "exporting failed");
     }
     result.droppedRows = mPause.has_value() ? mPause->DroppedRows() : 0;

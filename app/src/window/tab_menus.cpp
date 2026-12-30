@@ -163,6 +163,11 @@ void TabMenus::ShowMenuAt(const QPoint &position)
 
 bool TabMenus::eventFilter(QObject *watched, QEvent *event)
 {
+    // The tabs still send events while they are destroyed, when they can no longer be asked for their strip.
+    if (!logapp::IsMenuRequest(event) && event->type() != QEvent::ContextMenu)
+    {
+        return QObject::eventFilter(watched, event);
+    }
     const QTabBar *const strip = mTabs->tabBar();
     if (watched == strip && logapp::IsMenuRequest(event))
     {
