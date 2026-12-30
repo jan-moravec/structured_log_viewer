@@ -150,7 +150,7 @@ jobs:
         # comment and the step summary (inline review comments hit GitHub's rate limit). A later step fails the job.
         if: matrix.mode == 'coverage'
         id: cpp-linter
-        uses: cpp-linter/cpp-linter-action@c32c6e4d985df825782c47932a09537e8b3dce34 # v2.24.3
+        uses: cpp-linter/cpp-linter-action@49766817bf1f35e26ebfd7b720b9b3abbc45ece6 # v3.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
