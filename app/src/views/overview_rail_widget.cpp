@@ -37,8 +37,6 @@
 #include <QWidget>
 #include <Qt>
 
-#include <QElapsedTimer>
-
 #include <algorithm>
 #include <array>
 #include <bitset>
@@ -343,64 +341,9 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
     // width in Pass 1. `nBuckets` ≈ 600, so recomputing per paint
     // is trivial and cheaper than plumbing a "maxChanged" signal.
     std::uint32_t maxCount = 0;
-    std::size_t nonEmptyBuckets = 0;
     for (const auto &bucket : buckets)
     {
-        const std::uint32_t total = bucket.levels.Total();
-        maxCount = std::max(maxCount, total);
-        if (total > 0)
-        {
-            ++nonEmptyBuckets;
-        }
-    }
-
-    // Gated diagnostic: `LOGAPP_RAIL_TRACE=1` in the environment
-    // (paired with `QT_FORCE_STDERR_LOGGING=1` on Windows) logs
-    // the rail's paint state to `qInfo` at 1 Hz. Scaffolding for
-    // future "invisible bars" regressions.
-    static const bool RAIL_TRACE_ENABLED = qEnvironmentVariableIntValue("LOGAPP_RAIL_TRACE") != 0;
-    constexpr int RAIL_TRACE_THROTTLE_MS = 1000;
-    if (RAIL_TRACE_ENABLED)
-    {
-        static QElapsedTimer traceGate;
-        if (!traceGate.isValid() || traceGate.hasExpired(RAIL_TRACE_THROTTLE_MS))
-        {
-            traceGate.restart();
-            loglib::LogLevel firstDominant = loglib::LogLevel::Unknown;
-            std::uint32_t firstBucketTotal = 0;
-            QColor firstBarColor = pal.color(QPalette::Base);
-            for (std::size_t i = 0; i < nBuckets; ++i)
-            {
-                if (buckets[i].levels.Total() > 0)
-                {
-                    firstBucketTotal = buckets[i].levels.Total();
-                    firstDominant = mModel->DominantLevel(i);
-                    firstBarColor = colorOf(firstDominant);
-                    break;
-                }
-            }
-            const int proxyRows = mModel->ProxyRowCount();
-            const int levelColIdx = mModel->LevelColumnIndex();
-            qInfo().noquote() << QStringLiteral(
-                                     "[rail-trace] widget=%1x%2 rail=%3x%4 content=%5 buckets=%6 non-empty=%7 "
-                                     "maxCount=%8 base=%9 firstBucket total=%10 dom=%11 color=%12 proxyRows=%13 "
-                                     "levelColIdx=%14"
-            )
-                                     .arg(widgetRect.width())
-                                     .arg(widgetRect.height())
-                                     .arg(rail.width())
-                                     .arg(rail.height())
-                                     .arg(contentWidth)
-                                     .arg(nBuckets)
-                                     .arg(nonEmptyBuckets)
-                                     .arg(maxCount)
-                                     .arg(pal.color(QPalette::Base).name())
-                                     .arg(firstBucketTotal)
-                                     .arg(static_cast<int>(firstDominant))
-                                     .arg(firstBarColor.name())
-                                     .arg(proxyRows)
-                                     .arg(levelColIdx);
-        }
+        maxCount = std::max(maxCount, bucket.levels.Total());
     }
 
     // The matches of a search have a lane of their own at the right edge, so the levels stay visible beside them.
