@@ -1,5 +1,6 @@
 #include "views/open_failure_strip.hpp"
 
+#include <QAccessible>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -7,10 +8,6 @@
 #include <QStringList>
 #include <QStyle>
 #include <QToolButton>
-#include <QtGlobal>
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-#include <QAccessible>
-#endif
 
 #include <algorithm>
 #include <cstddef>
@@ -107,13 +104,9 @@ void OpenFailureStrip::Show(const std::vector<OpenFailure> &failures)
     const bool isNew = text != mText->text();
     mText->setText(text);
     show();
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     if (isNew)
     {
         QAccessibleAnnouncementEvent event(this, text);
         QAccessible::updateAccessibility(&event);
     }
-#else
-    Q_UNUSED(isNew);
-#endif
 }

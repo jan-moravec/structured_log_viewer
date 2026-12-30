@@ -811,11 +811,9 @@ void OverviewRailWidget::showEvent(QShowEvent *event)
 void OverviewRailWidget::changeEvent(QEvent *event)
 {
     QWidget::changeEvent(event);
-    // Style / palette / font changes shift DPI-fluent width and
-    // the wash colour. Force a fresh sizeHint so the host view
-    // re-reserves the right margin. `ScreenChangeInternal` acts
-    // as a Qt 6.1+ proxy for DPR change; `DevicePixelRatioChange`
-    // (Qt 6.6+) will pick up automatically when the floor rises.
+    // Style, palette and font changes shift the DPI-fluent width and the wash color. Force a fresh sizeHint, so that
+    // the host view reserves the right margin again. ScreenChangeInternal stands for a change of the device pixel
+    // ratio.
     switch (event->type())
     {
     case QEvent::StyleChange:

@@ -158,7 +158,7 @@ The sources and headers are sorted into folders. A folder may include headers fr
 | `window`      | `MainWindow` and the parts that it is made of                                       |
 | `application` | `main`, the command line, and starting, opening windows and quitting                |
 
-Include a header with its folder, such as `#include "models/log_model.hpp"`.
+Include a header with its folder, such as `#include "models/log_model.hpp"`. `scripts/check-app-layers.py` checks both rules in pre-commit.
 
 The Qt-side classes that wrap `loglib` are:
 
@@ -562,7 +562,7 @@ The `Network Stream` dialog only consumes the picker; the `Save as template...` 
 ## Prerequisites
 
 - **CMake** 3.31 or newer (the pinned Glaze release requires it). Ubuntu 24.04 ships 3.28; `pipx install "cmake>=3.31,<4"` installs a newer one for your user
-- **Qt** 6.2 or newer with Qt Linguist, which the Qt installer and aqtinstall include (CI builds with Qt 6.12 LTS)
+- **Qt** 6.8 or newer with Qt Linguist, which the Qt installer and aqtinstall include (CI builds with Qt 6.12 LTS). The Qt packages of some older Linux distributions are not new enough
 - A C++23-capable toolchain:
   - Linux: GCC 13+ or Clang 17+
   - Windows: MSVC 2022 (Visual Studio 2022)

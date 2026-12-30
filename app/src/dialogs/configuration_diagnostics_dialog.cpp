@@ -226,8 +226,7 @@ void ConfigurationDiagnosticsDialog::Refresh()
 
     // Resolve warning brushes once from the active palette so user
     // themes get sane highlights without a separate code path.
-    // `colorScheme()` (Qt 6.5+) is the "is this dark?" probe; the
-    // luminance heuristic covers Qt builds that return Unknown.
+    // The color scheme tells whether this is dark. The lightness decides on desktops that report none.
     Qt::ColorScheme scheme = Qt::ColorScheme::Unknown;
     if (const QStyleHints *hints = QGuiApplication::styleHints(); hints != nullptr)
     {

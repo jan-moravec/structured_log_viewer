@@ -1,5 +1,5 @@
 #include "views/log_session_view.hpp"
-#include "dialogs/goto_dialogs.hpp"
+#include "views/goto_dialogs.hpp"
 
 #include "models/anchor_manager.hpp"
 #include "models/log_filter_model.hpp"
@@ -227,8 +227,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
         header->setHighlightSections(false);
         header->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         header->setSectionsMovable(true);
-        // Cycle Asc -> Desc -> none. The "no sort" state restores
-        // arrival order. Requires Qt 6.1+.
+        // Cycle ascending, descending, none. Without a sort the rows are in arrival order.
         header->setSortIndicatorClearable(true);
     }
 

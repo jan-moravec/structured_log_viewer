@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.31)
 # walks transitive dependencies and warns on missing targets
 # otherwise; pulling the find_package up here keeps the warning
 # silent without bloating the tests' own dependency surface.
-find_package(Qt6 6.2 REQUIRED COMPONENTS Test Widgets Network Svg)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Test Widgets Network Svg)
 
 set(CMAKE_AUTOMOC ON)
 

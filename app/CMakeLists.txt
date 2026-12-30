@@ -4,8 +4,9 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-# Qt 6.2 is the first version with `qt_add_translations`.
-find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network Svg LinguistTools)
+# Qt 6.8 is the first version that lets a program set the color scheme of the desktop and announce a change to
+# screen readers.
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Network Svg LinguistTools)
 
 set(PROJECT_SOURCES
     src/application/application.cpp
@@ -91,8 +92,6 @@ set(PROJECT_SOURCES
     include/dialogs/export_dialog.hpp
     src/dialogs/filter_editor.cpp
     include/dialogs/filter_editor.hpp
-    src/dialogs/goto_dialogs.cpp
-    include/dialogs/goto_dialogs.hpp
     src/dialogs/highlight_rules_editor.cpp
     include/dialogs/highlight_rules_editor.hpp
     src/dialogs/network_stream_dialog.cpp
@@ -127,6 +126,8 @@ set(PROJECT_SOURCES
     include/views/find_bar.hpp
     src/views/find_record_widget.cpp
     include/views/find_record_widget.hpp
+    src/views/goto_dialogs.cpp
+    include/views/goto_dialogs.hpp
     src/views/histogram_widget.cpp
     include/views/histogram_widget.hpp
     src/views/jump_to_tail_pill.cpp

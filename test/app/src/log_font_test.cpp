@@ -269,9 +269,6 @@ private slots:
 
     void TestLigaturesAreOff()
     {
-#if QT_VERSION < QT_VERSION_CHECK(6, 7, 0)
-        QSKIP("This version of Qt cannot turn them off");
-#else
         Table()->setStyle(&mRecorder);
         Table()->viewport()->grab();
         for (const int row : {INFO_ROW, FATAL_ROW})
@@ -285,7 +282,6 @@ private slots:
                 QCOMPARE(font.featureValue(*tag), 0U);
             }
         }
-#endif
     }
 
     void TestOnlyTheCellsUseTheLogFont()

@@ -8,7 +8,6 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "dialogs/filter_editor.hpp"
-#include "dialogs/goto_dialogs.hpp"
 #include "dialogs/highlight_rules_editor.hpp"
 #include "dialogs/network_stream_dialog.hpp"
 #include "dialogs/preferences_editor.hpp"
@@ -22,6 +21,7 @@
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
+#include "views/goto_dialogs.hpp"
 #include "views/log_session_view.hpp"
 #include "views/record_detail_widget.hpp"
 

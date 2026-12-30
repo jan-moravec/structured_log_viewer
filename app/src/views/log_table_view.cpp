@@ -1007,10 +1007,8 @@ void LogTableView::changeEvent(QEvent *event)
     {
         return;
     }
-    // Refresh the reserved margin on events that can change the
-    // rail's DPI-fluent width. `ScreenChangeInternal` is a private
-    // Qt enum used as a DPR-change proxy; once Qt 6.6+ becomes the
-    // minimum, replace with the public `DevicePixelRatioChange`.
+    // Refresh the reserved margin on events that can change the DPI-fluent width of the rail. ScreenChangeInternal
+    // stands for a change of the device pixel ratio.
     switch (event->type())
     {
     case QEvent::StyleChange:

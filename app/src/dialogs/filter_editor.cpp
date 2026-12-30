@@ -542,11 +542,7 @@ void FilterEditor::SetupLayout()
              static_cast<QDateTimeEdit *>(mEndTimeEdit),
          })
     {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
         edit->setTimeZone(QTimeZone::utc());
-#else
-        edit->setTimeSpec(Qt::UTC);
-#endif
     }
 
     // A grid keeps the fields of both limits in line.

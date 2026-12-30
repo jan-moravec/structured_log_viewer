@@ -98,6 +98,12 @@ repos:
         entry: python scripts/check-loglib-internal-includes.py
         pass_filenames: false
         files: '^(app|test/app|lib)/.*\.(h|hpp|cpp)$'
+      - id: app-layers
+        name: Enforce the folder rules of the app
+        language: python
+        entry: python scripts/check-app-layers.py --self-test
+        pass_filenames: false
+        files: '^(app/.*\.(h|hpp|cpp)|scripts/check-app-layers\.py)$'
       - id: loglib-docs
         name: Check comments in loglib and parts of the app
         language: python
