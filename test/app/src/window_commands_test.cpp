@@ -47,6 +47,7 @@
 #include <QHash>
 #include <QHeaderView>
 #include <QImage>
+#include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLabel>
@@ -70,6 +71,7 @@
 #include <QTableWidgetItem>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
@@ -773,6 +775,32 @@ private slots:
         {
             QVERIFY2(!action->isCheckable() || !action->isIconVisibleInMenu(), qPrintable(action->text()));
         }
+    }
+
+    void TestGoToLineAsksForTheLineAndGoesThere()
+    {
+        QVERIFY(Open("{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n"));
+        // The dialog runs a loop of its own, so the answer has to wait inside it.
+        const auto answer = [](const QString &line, QString *offered) {
+            QTimer::singleShot(0, qApp, [line, offered] {
+                auto *const dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog != nullptr);
+                *offered = dialog->textValue();
+                dialog->setTextValue(line);
+                dialog->accept();
+            });
+        };
+        QString offered;
+        answer(QStringLiteral("3"), &offered);
+        mWindow->Trigger("actionGotoLine");
+        QCOMPARE(Table()->currentIndex().row(), 2);
+        QVERIFY(offered.isEmpty());
+
+        // The next time the dialog offers the line of the last time.
+        answer(QStringLiteral("1"), &offered);
+        mWindow->Trigger("actionGotoLine");
+        QCOMPARE(Table()->currentIndex().row(), 0);
+        QCOMPARE(offered, QStringLiteral("3"));
     }
 
     void TestTheMenuOfATabHasItsCommands()
