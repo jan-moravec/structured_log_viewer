@@ -5,6 +5,7 @@
 #include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
+#include "settings/app_settings.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "window/disabled_reason.hpp"
@@ -18,8 +19,8 @@
 
 #include <chrono>
 
-StreamControls::StreamControls(const Actions &actions, ThemedIcons &icons, QMainWindow *window)
-    : QObject(window), mActions(actions), mToolbar(window->addToolBar(tr("Stream")))
+StreamControls::StreamControls(const Actions &actions, AppSettings &settings, ThemedIcons &icons, QMainWindow *window)
+    : QObject(window), mActions(actions), mSettings(settings), mToolbar(window->addToolBar(tr("Stream Toolbar")))
 {
     mToolbar->setObjectName(QStringLiteral("streamToolbar"));
     mToolbar->setMovable(true);
@@ -31,6 +32,18 @@ StreamControls::StreamControls(const Actions &actions, ThemedIcons &icons, QMain
     mToolbar->addAction(actions.stop);
     MainToolbar::LetTabReachButtons(mToolbar);
     mToolbar->hide();
+
+    mToolbarToggle = new QAction(tr("Stream Tool&bar"), this);
+    mToolbarToggle->setObjectName(QStringLiteral("actionToggleStreamToolbar"));
+    mToolbarToggle->setToolTip(tr("Show the buttons of a stream above the table while it runs."));
+    mToolbarToggle->setCheckable(true);
+    mToolbarToggle->setChecked(settings.ShowStreamToolbar());
+    // The signal for a toggle would also come from a change that another window made.
+    connect(mToolbarToggle, &QAction::triggered, this, [this](bool show) { mSettings.SetShowStreamToolbar(show); });
+    connect(&settings, &AppSettings::showStreamToolbarChanged, this, [this](bool show) {
+        mToolbarToggle->setChecked(show);
+        Refresh();
+    });
 
     // The button shows what a click does, so a paused stream has the icon for playing.
     icons.Add(actions.pause, mToolbar, QStringLiteral(":/icons/pause.svg"), QStringLiteral(":/icons/play.svg"));
@@ -116,10 +129,11 @@ void StreamControls::Refresh()
     }
     // The mode of the session is set before the model starts to stream.
     const bool isLiveTail = mSession->IsLiveTailSession();
-    mToolbar->setVisible(isLiveTail);
+    mToolbar->setVisible(isLiveTail && mSettings.ShowStreamToolbar());
     // A click while nothing streams would set the state for the next stream.
     const QString noStream = isLiveTail ? QString() : tr("This tab has no running stream.");
     logapp::SetDisabledReason(mActions.follow, noStream);
+    logapp::SetDisabledReason(mToolbarToggle, noStream);
     // The export needs the rows as they are, and has paused the stream itself.
     const bool isExporting = isLiveTail && mSession->Exporter()->IsRunning();
     const QString reason = isExporting ? tr("Wait until the export has finished.") : noStream;

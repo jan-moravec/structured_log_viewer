@@ -404,6 +404,17 @@
     <string>Show the log in its usual size again.</string>
    </property>
   </action>
+  <action name="actionCompactRows">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Compact Ro&amp;ws</string>
+   </property>
+   <property name="toolTip">
+    <string>Fit more rows on the screen, with less space above and below the text.</string>
+   </property>
+  </action>
   <action name="actionFullScreen">
    <property name="checkable">
     <bool>true</bool>
@@ -500,7 +511,7 @@
     <string>&amp;Pause</string>
    </property>
    <property name="toolTip">
-    <string>Pause / resume stream ingestion (Ctrl+Shift+P)</string>
+    <string>Pause or resume the stream (Ctrl+Shift+P)</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+P</string>

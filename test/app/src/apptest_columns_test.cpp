@@ -3676,17 +3676,7 @@ private slots:
         auto *editor = mWindow->findChild<PreferencesEditor *>();
         QVERIFY2(editor != nullptr, "MainWindow must own a PreferencesEditor");
         editor->UpdateFields();
-        // Find the checkbox by its label rather than `objectName`
-        // so the test doesn't need production-only metadata.
-        QCheckBox *checkbox = nullptr;
-        for (auto *cb : editor->findChildren<QCheckBox *>())
-        {
-            if (cb->text() == QStringLiteral("Show level icons"))
-            {
-                checkbox = cb;
-                break;
-            }
-        }
+        QCheckBox *const checkbox = editor->findChild<QCheckBox *>(QStringLiteral("showLevelIcons"));
         QVERIFY2(checkbox != nullptr, "Preferences must expose a `Show level icons` checkbox");
         // Explicit null-check for clang-analyzer (it doesn't model
         // QVERIFY2's early return).
@@ -3728,15 +3718,7 @@ private slots:
         QVERIFY2(editor != nullptr, "MainWindow must own a PreferencesEditor");
         editor->UpdateFields();
 
-        QCheckBox *checkbox = nullptr;
-        for (auto *cb : editor->findChildren<QCheckBox *>())
-        {
-            if (cb->text() == QStringLiteral("High contrast levels"))
-            {
-                checkbox = cb;
-                break;
-            }
-        }
+        QCheckBox *const checkbox = editor->findChild<QCheckBox *>(QStringLiteral("highContrastLevels"));
         QVERIFY2(checkbox != nullptr, "Preferences must expose a `High contrast levels` checkbox");
         // Explicit null-check for clang-analyzer (see sibling test).
         if (checkbox == nullptr)

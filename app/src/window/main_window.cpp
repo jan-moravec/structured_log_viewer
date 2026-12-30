@@ -155,7 +155,10 @@ void MainWindow::CreateParts()
     mProgress = new ProgressPresenter(this);
     mIcons = new ThemedIcons(this);
     mStreamControls = new StreamControls(
-        {.pause = mUi->actionPauseStream, .follow = mUi->actionFollowTail, .stop = mUi->actionStopStream}, *mIcons, this
+        {.pause = mUi->actionPauseStream, .follow = mUi->actionFollowTail, .stop = mUi->actionStopStream},
+        mServices.settings,
+        *mIcons,
+        this
     );
     mFilterController = new FilterController(mUi->menuFilters, mUi->actionClearAllFilters, mServices.theme, this);
     mColumnMenus = new ColumnMenus(mUi->menuSort, mUi->actionClearSort, mFilterController, mServices.theme, this);
@@ -295,6 +298,7 @@ void MainWindow::ConnectOtherMenus()
             .zoomIn = mUi->actionZoomIn,
             .zoomOut = mUi->actionZoomOut,
             .resetZoom = mUi->actionResetZoom,
+            .compactRows = mUi->actionCompactRows,
             .fullScreen = mUi->actionFullScreen,
         },
         mServices.settings,
@@ -623,9 +627,10 @@ void MainWindow::FillViewMenu()
     QMenu *const menu = mUi->menuView;
     mDocks->AppendToggles(menu);
     menu->addSeparator();
-    menu->addAction(mToggleToolbar);
+    menu->addActions({mToggleToolbar, mStreamControls->ToolbarToggle()});
     menu->addSeparator();
     menu->addAction(mUi->actionManageColumns);
+    menu->addAction(mUi->actionCompactRows);
     menu->addSeparator();
     menu->addActions({mUi->actionZoomIn, mUi->actionZoomOut, mUi->actionResetZoom});
     menu->addSeparator();
@@ -634,6 +639,14 @@ void MainWindow::FillViewMenu()
     menu->addActions({mUi->actionNextTab, mUi->actionPreviousTab});
     menu->addSeparator();
     mPaneNavigator->AppendActions(menu);
+    // A menu draws an icon in place of the check mark, so entries that can be on or off show none there.
+    for (QAction *const action : menu->actions())
+    {
+        if (action->isCheckable())
+        {
+            action->setIconVisibleInMenu(false);
+        }
+    }
 }
 
 void MainWindow::SetMenuRoles()
@@ -708,6 +721,8 @@ void MainWindow::ApplyWindowChrome(const QByteArray &geometry, const QByteArray 
     {
         mDocks->ArrangeByDefault();
     }
+    // The saved state can show the stream toolbar, which depends on the tab and on a choice of the user.
+    mStreamControls->Refresh();
     if (wasVisible)
     {
         show();
@@ -827,12 +842,12 @@ void MainWindow::changeEvent(QEvent *event)
 
 QMenu *MainWindow::createPopupMenu()
 {
-    // Qt lists the panels and toolbars. The overview rail is part of the table.
-    QMenu *const menu = QMainWindow::createPopupMenu();
-    if (menu != nullptr)
-    {
-        menu->addAction(mDocks->ToggleOverviewRail());
-    }
+    // The same entries as in View and in the same order. Qt would list the panels in the order they were made.
+    auto *const menu = new QMenu(this);
+    menu->setToolTipsVisible(true);
+    mDocks->AppendToggles(menu);
+    menu->addSeparator();
+    menu->addActions({mToggleToolbar, mStreamControls->ToolbarToggle()});
     return menu;
 }
 

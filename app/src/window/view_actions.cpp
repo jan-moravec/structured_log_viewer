@@ -48,6 +48,11 @@ ViewActions::ViewActions(const Actions &actions, AppSettings &settings, QWidget 
     connect(&mSettings, &AppSettings::tableZoomChanged, this, &ViewActions::ShowZoom);
     ShowZoom(mSettings.TableZoom());
 
+    mActions.compactRows->setChecked(mSettings.CompactRows());
+    connect(mActions.compactRows, &QAction::toggled, &mSettings, &AppSettings::SetCompactRows);
+    // Another window can change it too.
+    connect(&mSettings, &AppSettings::compactRowsChanged, mActions.compactRows, &QAction::setChecked);
+
     // The window stays maximized behind the full screen mode, so it returns to what it was.
     connect(mActions.fullScreen, &QAction::triggered, this, [this](bool on) {
         mWindow->setWindowState(mWindow->windowState().setFlag(Qt::WindowFullScreen, on));

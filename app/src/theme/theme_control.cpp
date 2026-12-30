@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -127,6 +128,21 @@ double RelativeLuminance(const QColor &color) noexcept
     constexpr double BLUE_WEIGHT = 0.0722;
     return (RED_WEIGHT * linear(color.redF())) + (GREEN_WEIGHT * linear(color.greenF())) +
            (BLUE_WEIGHT * linear(color.blueF()));
+}
+
+/**
+ * The color of links, which no theme names. It is a blue that is made lighter or darker until it can be read on each of
+ * the surfaces. The surfaces of one theme are all light or all dark, so that a later one never undoes an earlier one.
+ */
+QColor LinkColor(bool dark, std::initializer_list<QColor> surfaces)
+{
+    constexpr double TEXT_CONTRAST = 4.5;
+    QColor link(dark ? QStringLiteral("#4C9BE8") : QStringLiteral("#0B5CAD"));
+    for (const QColor &surface : surfaces)
+    {
+        link = ThemeControl::WithContrast(link, surface, TEXT_CONTRAST);
+    }
+    return link;
 }
 
 /** The color of a level in charts. The theme can leave out any color, also the one of the text. */
@@ -1287,6 +1303,11 @@ void ThemeControl::ApplyPalette(const loglib::Theme &theme)
     palette.setColor(QPalette::ToolTipText, toolTipText);
     palette.setColor(QPalette::PlaceholderText, placeholder);
 
+    // Without this they keep the dark blue of the style, which cannot be read on a dark theme.
+    const QColor link = LinkColor(dark, {window, base, altBase});
+    palette.setColor(QPalette::Link, link);
+    palette.setColor(QPalette::LinkVisited, link);
+
     // Pin the highlight across Active+Inactive so an unfocused
     // window keeps the same selection colour as a focused one.
     // (Other roles were already broadcast to all groups by the
@@ -1311,7 +1332,7 @@ void ThemeControl::ApplyPalette(const loglib::Theme &theme)
         QColor background;
         float mix{0.0F};
     };
-    const std::array<DisabledOverride, 7> textOverrides = {
+    const std::array<DisabledOverride, 9> textOverrides = {
         {{.role = QPalette::Text, .foreground = text, .background = base, .mix = DISABLED_TEXT_MIX},
          {.role = QPalette::WindowText, .foreground = windowText, .background = window, .mix = DISABLED_TEXT_MIX},
          {.role = QPalette::ButtonText, .foreground = buttonText, .background = button, .mix = DISABLED_TEXT_MIX},
@@ -1322,6 +1343,8 @@ void ThemeControl::ApplyPalette(const loglib::Theme &theme)
           .background = toolTipBase,
           .mix = DISABLED_TEXT_MIX},
          {.role = QPalette::PlaceholderText, .foreground = placeholder, .background = base, .mix = DISABLED_TEXT_MIX},
+         {.role = QPalette::Link, .foreground = link, .background = base, .mix = DISABLED_TEXT_MIX},
+         {.role = QPalette::LinkVisited, .foreground = link, .background = base, .mix = DISABLED_TEXT_MIX},
          {.role = QPalette::Highlight, .foreground = highlight, .background = window, .mix = DISABLED_HIGHLIGHT_MIX},
          {.role = QPalette::HighlightedText,
           .foreground = highlightedText,

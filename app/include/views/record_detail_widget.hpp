@@ -10,8 +10,9 @@
 #include <cstdint>
 #include <optional>
 
+class FieldNameColumn;
 class LogModel;
-class QGroupBox;
+class QCheckBox;
 class QLabel;
 class QMenu;
 class QPlainTextEdit;
@@ -76,7 +77,7 @@ struct RecordDetailContent
 [[nodiscard]] QString EvictedRecordPlaceholder();
 
 /// Renders one `RecordDetailContent` as a summary label, a key/value
-/// table, and a collapsible raw-JSON section. The widget itself knows
+/// table, and the raw JSON that a check box shows. The widget itself knows
 /// nothing about `LogModel`: the dock refreshes it on selection
 /// change, snapshot windows feed it a frozen content, and tests can
 /// drive it with a hand-built one.
@@ -98,6 +99,14 @@ public:
     /// Show / hide the "Open in new window" button. Defaults to
     /// visible; snapshot windows hide it.
     void SetOpenInNewWindowVisible(bool visible);
+
+    /**
+     * @brief Gives the check box and the buttons access keys.
+     *
+     * Only a window of its own should do this. In a panel of the main window, the keys would get in the way of those of
+     * the menus.
+     */
+    void UseAccessKeys();
 
     /** @brief Sets the font of the field values and of the raw record. Everything else keeps the font of the menus. */
     void SetLogFont(const QFont &font);
@@ -133,6 +142,9 @@ private slots:
 private:
     void PopulateUi();
 
+    /** @brief Writes the texts of the check box and the buttons, with their access keys if they have some. */
+    void UpdateTexts();
+
     /// Recompute the muted italic foreground for the anchor-note
     /// subline from the current app palette. Called from the ctor
     /// and from `RefreshPalette` so the colour tracks theme flips.
@@ -150,19 +162,21 @@ private:
     QLabel *mAnchorNoteLabel = nullptr;
     QLabel *mPlaceholderLabel = nullptr;
     QTableWidget *mFieldsTable = nullptr;
-    QGroupBox *mRawGroup = nullptr;
+    FieldNameColumn *mNameColumn = nullptr;
+    QCheckBox *mRawCheckBox = nullptr;
     QPlainTextEdit *mRawEdit = nullptr;
     QPushButton *mCopyJsonButton = nullptr;
     QPushButton *mCopyKvButton = nullptr;
     QPushButton *mOpenInNewWindowButton = nullptr;
 
     /// User's preferred expand/collapse state, kept separate from
-    /// `mRawGroup->isChecked()` so a record with no raw bytes (forced
-    /// collapsed) doesn't overwrite the user's intent. Restored on
+    /// `mRawCheckBox->isChecked()` so a record with no raw bytes (forced
+    /// unchecked) doesn't overwrite the user's intent. Restored on
     /// the next record that has raw bytes. `mSuppressRawToggleHandler`
     /// gates programmatic toggles so they don't update the preference.
     bool mUserPrefersRawExpanded = false;
     bool mSuppressRawToggleHandler = false;
+    bool mHasAccessKeys = false;
 
     /// Debounces `resizeRowsToContents` (O(rows * cells)) during a
     /// horizontal drag, which can emit dozens of resize events per

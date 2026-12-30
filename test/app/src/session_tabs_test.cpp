@@ -1793,7 +1793,7 @@ private slots:
         }
         window.activeSession()->Loader()->OpenLiveTail(path);
         QTRY_VERIFY_WITH_TIMEOUT(model->IsStreamingActive() && model->rowCount() == 5, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(0).contains(QStringLiteral("Ingesting")), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(0).contains(QStringLiteral("Live")), 60000);
         QVERIFY2(!window.activeSession()->HasUnsavedChanges(), "opening a stream is not an unsaved change");
 
         auto *pauseStream = window.findChild<QAction *>(QStringLiteral("actionPauseStream"));
@@ -1806,7 +1806,7 @@ private slots:
         QVERIFY(window.Tabs()->tabText(0).contains(QStringLiteral("Paused")));
 
         pauseStream->setChecked(false);
-        QVERIFY(window.Tabs()->tabText(0).contains(QStringLiteral("Ingesting")));
+        QVERIFY(window.Tabs()->tabText(0).contains(QStringLiteral("Live")));
 
         // Stopping while paused ends the pause too.
         pauseStream->setChecked(true);
@@ -1820,7 +1820,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!model->IsStreamingActive(), 60000);
         QCoreApplication::processEvents();
         QVERIFY(!window.Tabs()->tabText(0).contains(QStringLiteral("Paused")));
-        QVERIFY(!window.Tabs()->tabText(0).contains(QStringLiteral("Ingesting")));
+        QVERIFY(!window.Tabs()->tabText(0).contains(QStringLiteral("Live")));
         QCOMPARE(model->rowCount(), 5);
     }
 
@@ -3047,13 +3047,13 @@ private slots:
 
         const QString tabText = window.Tabs()->tabText(0);
         QVERIFY(tabText.contains(QStringLiteral("application.log")));
-        QVERIFY(tabText.contains(QStringLiteral("Ingesting")));
+        QVERIFY(tabText.contains(QStringLiteral("Live")));
         QVERIFY(tabText.contains(QStringLiteral("\u25CF")));
-        QVERIFY(tabText.contains(QLatin1Char('!')));
+        QVERIFY(!window.Tabs()->tabIcon(0).isNull());
 
         const QString tooltip = window.Tabs()->tabToolTip(0);
         QVERIFY(tooltip.contains(QStringLiteral("C:/very/long/path/to/application.log")));
-        QVERIFY(tooltip.contains(QStringLiteral("Ingesting")));
+        QVERIFY(tooltip.contains(QStringLiteral("Live")));
         QVERIFY(tooltip.contains(QStringLiteral("Unsaved changes")));
         QVERIFY(tooltip.contains(QStringLiteral("3")));
     }

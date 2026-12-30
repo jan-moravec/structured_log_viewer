@@ -218,6 +218,7 @@ private slots:
         mAppFont = QApplication::font();
         TestSettings().SetTheme(QStringLiteral("Light"));
         TestSettings().SetLogFont({});
+        TestSettings().SetCompactRows(true);
         mTheme.emplace(TestSettings());
         mTab.emplace(&*mTheme);
         QVERIFY(mTab->Open(LOG));
@@ -385,24 +386,96 @@ private slots:
         QVERIFY(header->sectionSize(first) >= header->sectionSizeHint(first));
     }
 
+    void TestRowsAreHighEnoughForALargeFont_data()
+    {
+        QTest::addColumn<bool>("compact");
+        QTest::newRow("compact") << true;
+        QTest::newRow("high") << false;
+    }
+
     void TestRowsAreHighEnoughForALargeFont()
     {
+        QFETCH(const bool, compact);
+        TestSettings().SetCompactRows(compact);
         const int usual = Table()->rowHeight(INFO_ROW);
-        ChangeApplicationFont(Resized(mAppFont, 6));
-        QCOMPARE(Table()->rowHeight(INFO_ROW), usual);
         ChangeApplicationFont(Resized(mAppFont, 32));
         QVERIFY(Table()->rowHeight(INFO_ROW) >= QFontMetrics(mTheme->LogFont()).height());
         ChangeApplicationFont(mAppFont);
         QCOMPARE(Table()->rowHeight(INFO_ROW), usual);
     }
 
+    void TestHighRowsKeepTheirHeightForASmallFont()
+    {
+        TestSettings().SetCompactRows(false);
+        const int usual = Table()->rowHeight(INFO_ROW);
+        ChangeApplicationFont(Resized(mAppFont, 6));
+        QCOMPARE(Table()->rowHeight(INFO_ROW), usual);
+    }
+
     void TestRowHeightFollowsTheStyle()
     {
+        TestSettings().SetCompactRows(false);
         ChangeApplicationFont(Resized(mAppFont, 32));
         Table()->setStyle(&mHighRows);
         QCOMPARE(Table()->rowHeight(INFO_ROW), HighRowsStyle::ROW_HEIGHT);
         Table()->setStyle(nullptr);
         QVERIFY(Table()->rowHeight(INFO_ROW) < HighRowsStyle::ROW_HEIGHT);
+    }
+
+    void TestCompactRowsAreLowerAndGrowWithZoomAndFont()
+    {
+        const auto height = [this] { return Table()->rowHeight(INFO_ROW); };
+        const auto letters = [this] { return QFontMetrics(mTheme->TableFont()).height(); };
+        const int compact = height();
+        QVERIFY(compact >= letters());
+        TestSettings().SetCompactRows(false);
+        QVERIFY(height() > compact);
+        TestSettings().SetCompactRows(true);
+        QCOMPARE(height(), compact);
+
+        for (const int zoom : {50, 150, 300})
+        {
+            TestSettings().SetTableZoom(zoom);
+            QVERIFY2(height() >= letters(), qPrintable(QString::number(zoom)));
+            QCOMPARE(height() > compact, zoom > 100);
+        }
+        TestSettings().SetTableZoom(100);
+
+        ChangeApplicationFont(Resized(mAppFont, 24));
+        QVERIFY(height() > compact);
+        QVERIFY(height() >= letters());
+    }
+
+    void TestChangingTheRowHeightKeepsTheRows()
+    {
+        QVERIFY(mTab->Open(Lines(200), QStringLiteral("long.jsonl")));
+        QTRY_VERIFY(mTab->Model()->rowCount() >= 200);
+        QScrollBar *const bar = Table()->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 0);
+
+        bar->setValue(Table()->verticalHeader()->sectionPosition(50));
+        for (const bool compact : {false, true})
+        {
+            TestSettings().SetCompactRows(compact);
+            QCoreApplication::processEvents();
+            QCOMPARE(Table()->rowAt(0), 50);
+        }
+    }
+
+    void TestChangingTheRowHeightKeepsALiveTailAtItsNewestRow()
+    {
+        QVERIFY(mTab->Follow(Lines(200)));
+        QTRY_COMPARE(mTab->Model()->rowCount(), 200);
+        QScrollBar *const bar = Table()->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 0);
+        // The window scrolls to new rows, and this tab has none.
+        bar->setValue(bar->maximum());
+        for (const bool compact : {false, true})
+        {
+            TestSettings().SetCompactRows(compact);
+            QCoreApplication::processEvents();
+            QCOMPARE(bar->value(), bar->maximum());
+        }
     }
 
     void TestTheTableStaysAtTheSameRows()

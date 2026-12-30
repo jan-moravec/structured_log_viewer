@@ -148,6 +148,9 @@ void AdvancedFilterEditor::changeEvent(QEvent *event)
     if (event->type() == QEvent::PaletteChange && mHelpLabel != nullptr)
     {
         logapp::UseMutedColor(mHelpLabel);
+        mHighlighter->UpdateColors();
+        // The status and the underline of an error have colors of the old theme.
+        ReparseAndUpdate();
     }
 }
 
@@ -155,15 +158,16 @@ void AdvancedFilterEditor::SetupLayout()
 {
     auto *layout = new QVBoxLayout(this);
 
-    auto *editorLabel = new QLabel(tr("Filter query"), this);
+    auto *editorLabel = new QLabel(tr("Filter &query"), this);
     editorLabel->setObjectName(QStringLiteral("advancedFilterEditorLabel"));
     layout->addWidget(editorLabel);
 
     mQueryEdit = new QPlainTextEdit(this);
     mQueryEdit->setObjectName(QStringLiteral("advancedFilterQueryEdit"));
     SetLogFont(mQueryEdit->font());
+    editorLabel->setBuddy(mQueryEdit);
     // Live syntax highlighting; parented to the document, Qt owns it.
-    new AdvancedFilterHighlighter(mQueryEdit->document());
+    mHighlighter = new AdvancedFilterHighlighter(mQueryEdit->document());
     layout->addWidget(mQueryEdit);
 
     // Concise operator cheat-sheet. The literal is inlined (not
@@ -171,7 +175,7 @@ void AdvancedFilterEditor::SetupLayout()
     // translation. Two-column table keeps the italic gloss
     // vertically aligned regardless of example width.
     mHelpLabel = new QLabel(
-        tr("Combine <b>leaves</b> (column, operator, value &mdash; see below) with "
+        tr("Combine <b>conditions</b> (column, operator, value &mdash; see below) with "
            "<b>AND</b> / <b>OR</b> / <b>NOT</b> / <b>IN</b> (case-insensitive) and parentheses. "
            "Leave empty to match every row."
            "<table cellspacing='0' cellpadding='2'>"

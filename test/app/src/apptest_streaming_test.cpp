@@ -1599,7 +1599,8 @@ private slots:
         loglib::KeyIndex &keys = sink->Keys();
         const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
 
-        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 20, /*declareNewKey=*/true));
+        // More rows than the view can show, or there is nothing to scroll away from.
+        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 100, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
 
         QScrollBar *vbar = tableView->verticalScrollBar();
@@ -1609,11 +1610,11 @@ private slots:
         vbar->triggerAction(QAbstractSlider::SliderToMinimum);
         QCoreApplication::processEvents();
 
-        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 21, 3, /*declareNewKey=*/false));
+        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 101, 3, /*declareNewKey=*/false));
         QCoreApplication::processEvents();
         QCOMPARE(pill->Count(), 3);
 
-        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 24, 5, /*declareNewKey=*/false));
+        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 104, 5, /*declareNewKey=*/false));
         QCoreApplication::processEvents();
         QCOMPARE(pill->Count(), 8);
 

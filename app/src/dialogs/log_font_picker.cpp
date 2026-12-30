@@ -98,7 +98,7 @@ LogFontPicker::LogFontPicker(const ThemeControl *theme, QWidget *parent)
     mSizeSpin->setSuffix(tr(" pt"));
     mSizeSpin->setToolTip(tr("Size of the log text. Automatic uses the size of the menus."));
 
-    mShowAllCheck = new QCheckBox(tr("Show all fonts"), this);
+    mShowAllCheck = new QCheckBox(tr("Show &all fonts"), this);
     mShowAllCheck->setObjectName(QStringLiteral("logFontShowAllCheck"));
     mShowAllCheck->setToolTip(tr("Also list fonts in which the letters are not equally wide."));
 
@@ -109,9 +109,9 @@ LogFontPicker::LogFontPicker(const ThemeControl *theme, QWidget *parent)
     // A large font cuts the line off instead of making the dialog wider.
     mSample->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
-    auto *const fontLabel = new QLabel(tr("Log font:"), this);
+    auto *const fontLabel = new QLabel(tr("&Log font:"), this);
     fontLabel->setBuddy(mFontCombo);
-    auto *const sizeLabel = new QLabel(tr("Size:"), this);
+    auto *const sizeLabel = new QLabel(tr("Si&ze:"), this);
     sizeLabel->setBuddy(mSizeSpin);
 
     auto *const row = new QHBoxLayout();

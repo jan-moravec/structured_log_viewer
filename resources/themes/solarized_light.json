@@ -32,13 +32,13 @@
     ],
     "chrome": {
         "window": "#EEE8D5",
-        "windowText": "#586E75",
+        "windowText": "#556B71",
         "text": "#586E75",
         "button": "#E0D9C0",
-        "buttonText": "#586E75",
+        "buttonText": "#4D6167",
         "placeholderText": "#5E6B6B",
         "toolTipBase": "#EEE8D5",
-        "toolTipText": "#586E75"
+        "toolTipText": "#556B71"
     },
     "app": {
         "qtStyle": "fusion"

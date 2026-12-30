@@ -15,6 +15,7 @@
 #include <QLocale>
 #include <QStackedWidget>
 #include <QStringList>
+#include <QStyle>
 #include <QTabBar>
 
 #include <algorithm>
@@ -60,7 +61,7 @@ constexpr std::array OPERATION_MARKS = {
     OperationMark{
         .state = SessionOperationState::Ingesting,
         .symbol = "\u25B6",
-        .word = QT_TRANSLATE_NOOP("SessionTabs", "Ingesting"),
+        .word = QT_TRANSLATE_NOOP("SessionTabs", "Live"),
     },
     OperationMark{
         .state = SessionOperationState::Decompressing,
@@ -105,10 +106,6 @@ QString TabTitle(const LogSession &session, const SessionPresentationSnapshot &s
     if (session.HasUnsavedChanges())
     {
         title += QStringLiteral(" \u25CF");
-    }
-    if (snapshot.errorCount > 0)
-    {
-        title += QStringLiteral(" !");
     }
     return title;
 }
@@ -278,6 +275,7 @@ void SessionTabs::RefreshTab(const LogSession *session)
     const SessionPresentationSnapshot snapshot = session->PresentationSnapshot();
     setTabText(index, logapp::LiteralMenuText(TabTitle(*session, snapshot)));
     setTabToolTip(index, TabToolTip(*session, snapshot));
+    setTabIcon(index, snapshot.errorCount > 0 ? style()->standardIcon(QStyle::SP_MessageBoxWarning) : QIcon());
     UpdateStripVisibility();
 }
 

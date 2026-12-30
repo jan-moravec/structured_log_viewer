@@ -59,6 +59,11 @@ protected:
     /// via Esc / X / Alt+F4.
     void closeEvent(QCloseEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    void changeEvent(QEvent *event) override;
+
+private:
+    /** @brief Makes the list as wide as its longest name, up to a share of the dialog. */
+    void FitListWidth();
 
 private slots:
     void OnSelectionChanged();

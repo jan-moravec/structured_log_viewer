@@ -91,11 +91,13 @@ SessionBundleDialog::SessionBundleDialog(
     mDestinationEdit->setToolTip(
         tr("Destination file. The .slvbundle extension is appended automatically if missing.")
     );
-    mBrowseButton = new QPushButton(tr("Browse\u2026"), this);
+    mBrowseButton = new QPushButton(tr("&Browse\u2026"), this);
     connect(mBrowseButton, &QPushButton::clicked, this, &SessionBundleDialog::OnBrowseClicked);
     destinationRow->addWidget(mDestinationEdit, 1);
     destinationRow->addWidget(mBrowseButton);
-    form->addRow(tr("Destination:"), destinationRow);
+    auto *destinationLabel = new QLabel(tr("&Destination:"), this);
+    destinationLabel->setBuddy(mDestinationEdit);
+    form->addRow(destinationLabel, destinationRow);
 
     // Seed the destination with `<default-dir>/<stem>.slvbundle`.
     const remembered::BundleChoices saved = remembered::LoadBundleChoices({
@@ -124,7 +126,7 @@ SessionBundleDialog::SessionBundleDialog(
     form->addRow(mLiveTailNote);
 
     // A sibling container collapses without `QGroupBox` title padding.
-    mAdvancedToggle = new QCheckBox(tr("Advanced options"), this);
+    mAdvancedToggle = new QCheckBox(tr("&Advanced options"), this);
     mAdvancedToggle->setChecked(false);
 
     mAdvancedContainer = new QWidget(this);
@@ -141,7 +143,7 @@ SessionBundleDialog::SessionBundleDialog(
         tr("zstd compression level. 1 = fastest / worst compression, 22 = slowest / best. "
            "3 matches zstd's balanced default and is a good choice for interactive sharing.")
     );
-    advancedForm->addRow(tr("Compression level:"), mCompressionLevelSpin);
+    advancedForm->addRow(tr("Compression &level:"), mCompressionLevelSpin);
 
     mWorkersSpin = new QSpinBox(mAdvancedContainer);
     mWorkersSpin->setRange(0, MAX_WORKER_THREADS);
@@ -151,7 +153,7 @@ SessionBundleDialog::SessionBundleDialog(
         tr("zstd worker threads for the single bundle frame. "
            "Single-threaded compresses on one thread; positive values enable zstd multi-threading.")
     );
-    advancedForm->addRow(tr("Worker threads:"), mWorkersSpin);
+    advancedForm->addRow(tr("&Worker threads:"), mWorkersSpin);
 
     mAdvancedContainer->setVisible(false);
 

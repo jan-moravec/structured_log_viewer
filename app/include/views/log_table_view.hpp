@@ -146,6 +146,17 @@ public:
     void SetCellFont(const QFont &cellFont, bool followsTail, qreal zoom = 1.0);
 
     /**
+     * @brief Makes the rows just high enough for the letters, or as high as the style wants them.
+     *
+     * The table stays at the same rows, as after SetCellFont.
+     *
+     * @param followsTail As for SetCellFont.
+     */
+    void SetCompactRows(bool compact, bool followsTail);
+
+    [[nodiscard]] bool CompactRows() const noexcept;
+
+    /**
      * @brief Returns the first cell of a row that the user can see. If all columns are hidden, it is the cell of the
      * first column. Returns an invalid index if there is no such row.
      *
@@ -328,8 +339,14 @@ private:
     /// `setFixedWidth`) still get a positive reservation.
     [[nodiscard]] static int ResolvedRailWidth(const QWidget *rail);
 
-    /** @brief Makes the rows as high as the font of the cells needs, and at least as high as the style wants them. */
+    /**
+     * @brief Makes the rows as high as the font of the cells needs. Rows that are not compact are also at least as high
+     * as the style wants them.
+     */
     void UpdateRowHeight();
+
+    /** @brief Runs a change of the sizes of the table, after which it shows the same rows as before. */
+    void KeepingPlace(bool followsTail, const std::function<void()> &change);
 
     void OnVerticalScrollValueChanged(int value);
 
@@ -413,6 +430,7 @@ private:
 
     /** @brief The font of the cells. Empty as long as they use the font of the table. */
     std::optional<QFont> mCellFont;
+    bool mCompactRows = false;
 
     /** @brief How much larger than usual the rows are. */
     qreal mZoom = 1.0;

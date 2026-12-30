@@ -52,6 +52,12 @@ QAction *AddEntry(QMenu *menu, const QString &name, const QString &text)
     return entry;
 }
 
+/** Shows a key beside an entry. The action of the window listens to it, so the entry must not. */
+QString WithKey(const QString &text, const QKeySequence &key)
+{
+    return text + QLatin1Char('\t') + key.toString(QKeySequence::NativeText);
+}
+
 } // namespace
 
 TabMenus::TabMenus(SessionTabs *tabs, QList<QAction *> stripActions)
@@ -78,8 +84,8 @@ QMenu *TabMenus::CreateTabMenu(int index)
     menu->setObjectName(QStringLiteral("tabMenu"));
     menu->setToolTipsVisible(true);
 
-    QAction *const rename = AddEntry(menu, QStringLiteral("actionRenameThisTab"), tr("&Rename Tab"));
-    rename->setShortcut(QKeySequence(Qt::Key_F2));
+    const QAction *const rename =
+        AddEntry(menu, QStringLiteral("actionRenameThisTab"), WithKey(tr("&Rename Tab"), QKeySequence(Qt::Key_F2)));
     connect(rename, &QAction::triggered, this, [this, clicked] { mTabs->StartRename(mTabs->IndexOf(clicked)); });
     const QAction *const clear = AddEntry(menu, QStringLiteral("actionClearThisTab"), tr("C&lear Tab"));
     connect(clear, &QAction::triggered, this, [this, clicked] {
@@ -111,7 +117,9 @@ QMenu *TabMenus::CreateTabMenu(int index)
         logapp::SetDisabledReason(entry, sessions.isEmpty() ? tr("There are no such tabs.") : QString());
         connect(entry, &QAction::triggered, this, [this, sessions] { emit closeRequested(sessions); });
     };
-    addClose(QStringLiteral("actionCloseThisTab"), tr("&Close"), {session});
+    addClose(
+        QStringLiteral("actionCloseThisTab"), WithKey(tr("&Close"), QKeySequence(QStringLiteral("Ctrl+W"))), {session}
+    );
     addClose(QStringLiteral("actionCloseOtherTabs"), tr("Close &Others"), others);
     addClose(QStringLiteral("actionCloseTabsToTheRight"), tr("Close &Tabs to the Right"), toTheRight);
     return menu;

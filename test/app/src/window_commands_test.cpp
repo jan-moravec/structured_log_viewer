@@ -16,6 +16,7 @@
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "test_window.hpp"
+#include "theme/anchor_colors.hpp"
 #include "theme/dark_outline_style.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
@@ -46,6 +47,7 @@
 #include <QHash>
 #include <QHeaderView>
 #include <QImage>
+#include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLabel>
@@ -69,6 +71,8 @@
 #include <QTableWidgetItem>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
+#include <QToolBar>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QUrl>
@@ -319,6 +323,33 @@ private slots:
         mWindow->Trigger("actionResetZoom");
         QCOMPARE(TestSettings().TableZoom(), 100);
         QCOMPARE(Table()->verticalHeader()->defaultSectionSize(), rowHeight);
+    }
+
+    void TestCompactRowsChangesEveryTabOfEveryWindow()
+    {
+        QVERIFY(Open(LINES));
+        const LogTableView *const first = Table();
+        mWindow->Trigger("actionNewTab");
+        QVERIFY(Open(LINES, QStringLiteral("other.jsonl")));
+        TestWindow other(&*mTheme);
+        const QList<const LogTableView *> tables{first, Table(), other.activeSessionView()->TableView()};
+        QVERIFY(mWindow->Action("actionCompactRows")->isChecked());
+        const int compact = first->verticalHeader()->defaultSectionSize();
+
+        mWindow->Trigger("actionCompactRows");
+        QVERIFY(!TestSettings().CompactRows());
+        QVERIFY(!other.Action("actionCompactRows")->isChecked());
+        for (const LogTableView *const table : tables)
+        {
+            QVERIFY(table->verticalHeader()->defaultSectionSize() > compact);
+        }
+
+        other.Trigger("actionCompactRows");
+        QVERIFY(mWindow->Action("actionCompactRows")->isChecked());
+        for (const LogTableView *const table : tables)
+        {
+            QCOMPARE(table->verticalHeader()->defaultSectionSize(), compact);
+        }
     }
 
     void TestFullScreenReturnsToTheMaximizedWindow()
@@ -698,6 +729,92 @@ private slots:
         QVERIFY(!TestSettings().ShowOverviewRail());
     }
 
+    void TestAHiddenStreamToolbarStaysHidden()
+    {
+        QAction *const toggle = mWindow->Action("actionToggleStreamToolbar");
+        const auto *const toolbar = mWindow->findChild<QToolBar *>(QStringLiteral("streamToolbar"));
+        QVERIFY(toolbar != nullptr);
+        QVERIFY(!toggle->isEnabled());
+        QVERIFY(logapp::DisabledReason(toggle) == QStringLiteral("This tab has no running stream."));
+        QVERIFY(Follow(LINES));
+        QVERIFY(!toolbar->isHidden());
+        QVERIFY(toggle->isEnabled());
+        toggle->trigger();
+        QVERIFY(toolbar->isHidden());
+
+        // Each of these changes the session, after which the controls take its state again.
+        mWindow->Trigger("actionPauseStream");
+        QVERIFY(toolbar->isHidden());
+        mWindow->Trigger("actionPauseStream");
+        mWindow->Trigger("actionNewTab");
+        mWindow->Trigger("actionPreviousTab");
+        QVERIFY(mWindow->activeSession()->IsLiveTailSession());
+        QVERIFY(toolbar->isHidden());
+        QVERIFY(!TestSettings().ShowStreamToolbar());
+
+        toggle->trigger();
+        QVERIFY(!toolbar->isHidden());
+        // The program hides the toolbar here, which must not count as a choice.
+        mWindow->Trigger("actionStopStream");
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->IsSessionActive(), TIMEOUT_MS);
+        QVERIFY(toolbar->isHidden());
+        QVERIFY(TestSettings().ShowStreamToolbar());
+    }
+
+    void TestASavedLayoutDoesNotShowTheStreamToolbarWithoutAStream()
+    {
+        QVERIFY(Follow(LINES));
+        TestWindow other(&*mTheme);
+        logapp::persistence::WorkspaceWindow saved = other.CaptureWorkspaceWindow();
+        saved.dockState = mWindow->saveState();
+        other.ApplyWorkspaceWindow(saved, QString());
+        const auto *const toolbar = other.findChild<QToolBar *>(QStringLiteral("streamToolbar"));
+        QVERIFY(toolbar != nullptr);
+        QVERIFY(toolbar->isHidden());
+    }
+
+    void TestTheMenuOfTheToolbarHasTheOrderOfView()
+    {
+        const std::unique_ptr<QMenu> popup(mWindow->createPopupMenu());
+        const auto *const view = mWindow->findChild<QMenu *>(QStringLiteral("menuView"));
+        QVERIFY(view != nullptr);
+        QList<QAction *> popupActions = popup->actions();
+        popupActions.removeIf([](const QAction *action) { return action->isSeparator(); });
+        QList<QAction *> viewActions = view->actions();
+        viewActions.removeIf([&popupActions](QAction *action) { return !popupActions.contains(action); });
+        QCOMPARE(popupActions, viewActions);
+        for (const QAction *const action : view->actions())
+        {
+            QVERIFY2(!action->isCheckable() || !action->isIconVisibleInMenu(), qPrintable(action->text()));
+        }
+    }
+
+    void TestGoToLineAsksForTheLineAndGoesThere()
+    {
+        QVERIFY(Open("{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n"));
+        // The dialog runs a loop of its own, so the answer has to wait inside it.
+        const auto answer = [](const QString &line, QString *offered) {
+            QTimer::singleShot(0, qApp, [line, offered] {
+                auto *const dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog != nullptr);
+                *offered = dialog->textValue();
+                dialog->setTextValue(line);
+                dialog->accept();
+            });
+        };
+        QString offered;
+        answer(QStringLiteral("3"), &offered);
+        mWindow->Trigger("actionGotoLine");
+        QCOMPARE(Table()->currentIndex().row(), 2);
+        QVERIFY(offered.isEmpty());
+
+        // The next time the dialog offers the line of the last time.
+        answer(QStringLiteral("1"), &offered);
+        mWindow->Trigger("actionGotoLine");
+        QCOMPARE(Table()->currentIndex().row(), 0);
+        QCOMPARE(offered, QStringLiteral("3"));
+    }
+
     void TestTheMenuOfATabHasItsCommands()
     {
         QVERIFY(Open(LINES));
@@ -829,7 +946,7 @@ private slots:
         entry(QStringLiteral("Copy Note"))->trigger();
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("look here"));
         QApplication::activePopupWidget()->close();
-        entry(QStringLiteral("Color 5"))->trigger();
+        entry(logapp::AnchorColorName(&*mTheme, 4))->trigger();
         QApplication::activePopupWidget()->close();
         QCOMPARE(int{anchors->ColorFor(key).value()}, 4);
         QCOMPARE(anchors->NoteFor(key).value(), std::string("look here"));
