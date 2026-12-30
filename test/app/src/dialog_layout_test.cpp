@@ -131,6 +131,17 @@ QString Describe(const QWidget *widget)
         .arg(QString::fromLatin1(widget->metaObject()->className()), widget->objectName(), text);
 }
 
+/**
+ * Returns the access key in a text, or an empty string. QKeySequence::mnemonic gives nothing on macOS, so the letter is
+ * taken from the text.
+ */
+QString AccessKeyOf(const QString &text)
+{
+    const QString single = QString(text).remove(QStringLiteral("&&"));
+    const qsizetype at = single.indexOf(QLatin1Char('&'));
+    return at >= 0 && at + 1 < single.size() ? QString(single[at + 1].toUpper()) : QString();
+}
+
 /** OK, Cancel and Close have Enter and Escape, so they need no access key. */
 bool HasAKeyOfItsOwn(QAbstractButton *button)
 {
@@ -174,7 +185,7 @@ QStringList ControlsWithoutNames(const QWidget *dialog)
         }
         if (const auto *const group = qobject_cast<const QGroupBox *>(child); group != nullptr && group->isCheckable())
         {
-            if (QKeySequence::mnemonic(group->title()).isEmpty())
+            if (AccessKeyOf(group->title()).isEmpty())
             {
                 missing.append(QStringLiteral("no access key: group box \"%1\"").arg(group->title()));
             }
@@ -189,14 +200,14 @@ QStringList ControlsWithoutNames(const QWidget *dialog)
             // A button that shows only an icon has the key of its label.
             const QLabel *const label = LabelOf(button);
             const QString text = label != nullptr ? label->text() : button->text();
-            if (!HasAKeyOfItsOwn(button) && QKeySequence::mnemonic(text).isEmpty())
+            if (!HasAKeyOfItsOwn(button) && AccessKeyOf(text).isEmpty())
             {
                 missing.append(QStringLiteral("no access key: ") + Describe(button));
             }
             continue;
         }
         const QLabel *const label = LabelOf(child);
-        if (label != nullptr ? QKeySequence::mnemonic(label->text()).isEmpty() : child->accessibleName().isEmpty())
+        if (label != nullptr ? AccessKeyOf(label->text()).isEmpty() : child->accessibleName().isEmpty())
         {
             missing.append(QStringLiteral("no name: ") + Describe(child));
         }
@@ -210,7 +221,7 @@ QStringList RepeatedAccessKeys(const QWidget *dialog)
     QMap<QString, QString> users;
     QStringList repeated;
     const auto add = [&users, &repeated](const QString &text, const QWidget *user) {
-        const QString key = QKeySequence::mnemonic(text).toString();
+        const QString key = AccessKeyOf(text);
         if (key.isEmpty())
         {
             return;
