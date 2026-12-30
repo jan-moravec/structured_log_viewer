@@ -1015,7 +1015,9 @@ private slots:
     void TestNotesOfTheExportDialogFollowTheTheme()
     {
         TestSettings().SetTheme(QStringLiteral("Light"));
-        const ExportDialog dialog(TestPrompts(), 2, 0, QStringLiteral("log"), QString(), /*isLiveTail=*/true);
+        const ExportDialog dialog(
+            TestPrompts(), TestRemembered(), 2, 0, QStringLiteral("log"), QString(), /*isLiveTail=*/true
+        );
         for (const char *theme : {"Light", "Nord", "Solarized Light", "Dark"})
         {
             TestSettings().SetTheme(QString::fromLatin1(theme));

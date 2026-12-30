@@ -12,6 +12,7 @@ class AppSettings;
 class RegexTemplateRegistry;
 class SessionHistoryManager;
 class ThemeControl;
+class RememberedState;
 class UserPrompts;
 
 /** @brief The shared objects. None of them is owned, and all must outlive the windows. */
@@ -20,6 +21,7 @@ struct WindowServices
     // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
     AppSettings &settings;
     UserPrompts &prompts;
+    RememberedState &remembered;
     // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
     /** @brief Without it, the windows use the colors of the system. */

@@ -8,6 +8,7 @@
 #pragma once
 
 #include "settings/app_settings.hpp"
+#include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
 #include "window/main_window.hpp"
 #include "window/session_opener.hpp"
@@ -18,6 +19,7 @@
 #include <QStringList>
 
 class QAction;
+class QSettings;
 class RegexTemplateRegistry;
 class SessionHistoryManager;
 class ThemeControl;
@@ -38,6 +40,12 @@ void UseTestProfile();
  * They are saved like those of the program, so call UseTestProfile first.
  */
 [[nodiscard]] AppSettings &TestSettings();
+
+/** @brief The store of the settings of a test program. */
+[[nodiscard]] QSettings &TestStore();
+
+/** @brief The remembered state on the store of the test program. */
+[[nodiscard]] RememberedState &TestRemembered();
 
 /**
  * @brief Records what a window shows to the user, and answers at once.

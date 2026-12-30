@@ -13,6 +13,7 @@ class QEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class RememberedState;
 class UserPrompts;
 
 /// Modal-per-window dialog for **File -> Export Filtered Rows...**.
@@ -53,6 +54,7 @@ public:
     /// @p isLiveTail        show the live-tail snapshot caveat when true.
     ExportDialog(
         UserPrompts &prompts,
+        RememberedState &remembered,
         std::size_t rowCountFiltered,
         std::size_t rowCountSelected,
         QString defaultStem,
@@ -92,6 +94,7 @@ private:
     void UpdateOptionVisibility();
 
     UserPrompts &mPrompts;
+    RememberedState &mRemembered;
     std::size_t mRowCountFiltered = 0;
     std::size_t mRowCountSelected = 0;
     QString mDefaultDir;

@@ -470,7 +470,7 @@ private slots:
         settings.setValue(QStringLiteral("recentSessions/size"), std::numeric_limits<int>::max());
         settings.sync();
 
-        const QSettingsRecentsIndexStorage storage;
+        const QSettingsRecentsIndexStorage storage(TestStore());
         // No entries written; the cap bounds the read loop.
         const QList<RecentSessionEntry> entries = storage.Read();
         QVERIFY(entries.isEmpty());
@@ -505,7 +505,7 @@ private slots:
         settings.setValue(QStringLiteral("recentSessions/entries/2/uuid"), QString());
         settings.sync();
 
-        const QSettingsRecentsIndexStorage storage;
+        const QSettingsRecentsIndexStorage storage(TestStore());
         const QList<RecentSessionEntry> entries = storage.Read();
         QCOMPARE(entries.size(), 1);
         QCOMPARE(entries.front().uuid, realUuid);
@@ -535,7 +535,7 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
         SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
         );
 
         loglib::LogConfiguration cfg;

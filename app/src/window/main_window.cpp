@@ -162,8 +162,14 @@ void MainWindow::CreateParts()
     );
     mFilterController = new FilterController(mUi->menuFilters, mUi->actionClearAllFilters, mServices.theme, this);
     mColumnMenus = new ColumnMenus(mUi->menuSort, mUi->actionClearSort, mFilterController, mServices.theme, this);
-    mDocks =
-        new WindowDocks(mUi->actionToggleRecordDetails, mFilterController, mServices.settings, mServices.theme, this);
+    mDocks = new WindowDocks(
+        mUi->actionToggleRecordDetails,
+        mFilterController,
+        mServices.settings,
+        mServices.remembered,
+        mServices.theme,
+        this
+    );
     mFindBar = new FindBar(mTabs);
     mTabs->SetHeader(mFindBar);
     mFindController = new FindController(mFindBar, this);
@@ -171,9 +177,10 @@ void MainWindow::CreateParts()
     mRotationActions = new RotationActions(
         mUi->actionAutoDetectRotationHistory, mUi->actionUndoRotationExpansion, mServices.settings, mArchive, this
     );
-    mExportActions = new ExportActions(mServices.prompts, this);
+    mExportActions = new ExportActions(mServices.prompts, mServices.remembered, this);
     mStatusPanel = new StatusPanel(statusBar());
-    mPreferencesEditor = new PreferencesEditor(mServices.settings, mServices.prompts, mServices.theme, this);
+    mPreferencesEditor =
+        new PreferencesEditor(mServices.settings, mServices.prompts, mServices.remembered, mServices.theme, this);
 }
 
 void MainWindow::ConnectParts()
@@ -696,7 +703,7 @@ void MainWindow::ShowShortcuts()
 
 void MainWindow::RestoreWindowChrome()
 {
-    const auto [geometry, dockState] = remembered::LoadWindowChrome();
+    const auto [geometry, dockState] = mServices.remembered.LoadWindowChrome();
     ApplyWindowChrome(geometry, dockState);
 }
 
@@ -864,7 +871,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
         event->ignore();
         return;
     }
-    remembered::SaveWindowChrome({.geometry = saveGeometry(), .dockState = saveState()});
+    mServices.remembered.SaveWindowChrome({.geometry = saveGeometry(), .dockState = saveState()});
 
     // Tell all of them first, so that they stop at the same time.
     const std::vector<LogSession *> sessions = mTabs->Sessions();

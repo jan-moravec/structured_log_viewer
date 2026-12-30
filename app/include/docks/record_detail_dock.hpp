@@ -10,6 +10,7 @@ class AnchorManager;
 class LogModel;
 class LogSession;
 class RecordDetailWidget;
+class RememberedState;
 class QCloseEvent;
 struct SessionBindContext;
 
@@ -27,7 +28,7 @@ class RecordDetailDock : public QDockWidget
 
 public:
     /** @brief Creates a dock without a session. Bind gives it one. */
-    explicit RecordDetailDock(QWidget *parent = nullptr);
+    explicit RecordDetailDock(RememberedState &remembered, QWidget *parent = nullptr);
 
     /**
      * @brief Pins and displays a source row.

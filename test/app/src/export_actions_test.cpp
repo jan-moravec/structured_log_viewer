@@ -155,7 +155,7 @@ private slots:
         TestSettings().SetRetentionLines(loglib::DEFAULT_RETENTION_LINES);
         mTab.emplace();
         mWindow.emplace();
-        mActions = new ExportActions(TestPrompts(), &*mWindow);
+        mActions = new ExportActions(TestPrompts(), TestRemembered(), &*mWindow);
         mActions->Bind(&mTab->session, &mTab->view);
     }
 
@@ -505,7 +505,9 @@ private slots:
     {
         const QTemporaryDir folder;
         QVERIFY(folder.isValid());
-        ExportDialog dialog(TestPrompts(), 2, 0, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false);
+        ExportDialog dialog(
+            TestPrompts(), TestRemembered(), 2, 0, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false
+        );
         const auto tryPath = [&dialog](const QString &path) {
             SetDestination(dialog, path);
             Accept(dialog);
@@ -532,7 +534,9 @@ private slots:
     {
         const QTemporaryDir folder;
         QVERIFY(folder.isValid());
-        SessionBundleDialog dialog(TestPrompts(), 2, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false);
+        SessionBundleDialog dialog(
+            TestPrompts(), TestRemembered(), 2, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false
+        );
         SetDestination(dialog, QString());
         Accept(dialog);
         QCOMPARE(TestPrompts().Messages().size(), 1);
@@ -567,9 +571,13 @@ private slots:
             }
             return dialog.findChild<QLineEdit *>(QString(), Qt::FindDirectChildrenOnly)->text();
         };
-        ExportDialog rows(TestPrompts(), 2, 0, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false);
+        ExportDialog rows(
+            TestPrompts(), TestRemembered(), 2, 0, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false
+        );
         QCOMPARE(browse(rows), QDir::toNativeSeparators(chosen));
-        SessionBundleDialog bundle(TestPrompts(), 2, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false);
+        SessionBundleDialog bundle(
+            TestPrompts(), TestRemembered(), 2, QStringLiteral("log"), folder.path(), /*isLiveTail=*/false
+        );
         QCOMPARE(browse(bundle), chosen + QStringLiteral(".slvbundle"));
         QCOMPARE(TestPrompts().FileChoices().size(), 2);
         QVERIFY(!TestPrompts().FileChoices().first().confirmOverwrite);

@@ -21,6 +21,7 @@ class QPushButton;
 class QResizeEvent;
 class QTableWidget;
 class QTimer;
+class RememberedState;
 
 /// Item-data role flagging the muted em-dash "empty value"
 /// placeholder so consumers can tell a synthetic placeholder from a
@@ -86,7 +87,7 @@ class RecordDetailWidget : public QWidget
     Q_OBJECT
 
 public:
-    explicit RecordDetailWidget(QWidget *parent = nullptr);
+    explicit RecordDetailWidget(RememberedState &remembered, QWidget *parent = nullptr);
 
     /// Replace the displayed content. Idempotent.
     void SetContent(const RecordDetailContent &content);

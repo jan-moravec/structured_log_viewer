@@ -551,7 +551,7 @@ private slots:
         }
         QVERIFY2(withContinuation != nullptr, "a built-in template with continuation lines must exist");
 
-        NetworkStreamDialog dialog(TestPrompts());
+        NetworkStreamDialog dialog(TestPrompts(), TestRemembered());
         auto *templates = dialog.findChild<QComboBox *>(QStringLiteral("networkRegexTemplate"));
         auto *pattern = dialog.findChild<QLineEdit *>(QStringLiteral("networkRegexPattern"));
         auto *continuation = dialog.findChild<QComboBox *>(QStringLiteral("networkRegexContinuation"));
@@ -594,7 +594,7 @@ private slots:
         const QString keyPath = writeFile(QStringLiteral("key.pem"));
         QVERIFY(!certPath.isEmpty() && !keyPath.isEmpty());
 
-        NetworkStreamDialog dialog(TestPrompts());
+        NetworkStreamDialog dialog(TestPrompts(), TestRemembered());
         auto *tcp = dialog.findChild<QRadioButton *>(QStringLiteral("networkTcpRadio"));
         auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
         auto *enable = dialog.findChild<QCheckBox *>(QStringLiteral("networkTlsEnable"));
@@ -626,7 +626,7 @@ private slots:
     void TestNetworkDialogRemembersTheLastStream()
     {
         {
-            NetworkStreamDialog dialog(TestPrompts());
+            NetworkStreamDialog dialog(TestPrompts(), TestRemembered());
             auto *udp = dialog.findChild<QRadioButton *>(QStringLiteral("networkUdpRadio"));
             auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
             auto *listenOn = dialog.findChild<QComboBox *>(QStringLiteral("networkListenOn"));
@@ -642,7 +642,7 @@ private slots:
             buttons->button(QDialogButtonBox::Ok)->click();
             QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
         }
-        const NetworkStreamDialog::Config next = NetworkStreamDialog(TestPrompts()).Configuration();
+        const NetworkStreamDialog::Config next = NetworkStreamDialog(TestPrompts(), TestRemembered()).Configuration();
         QCOMPARE(next.protocol, NetworkStreamDialog::Protocol::Udp);
         QCOMPARE(next.format, NetworkStreamDialog::Format::Logfmt);
         QCOMPARE(next.bindAddress, QStringLiteral("::1"));
@@ -650,7 +650,7 @@ private slots:
 
     static void TestNetworkStreamListensOnThisComputerByDefault()
     {
-        NetworkStreamDialog dialog(TestPrompts());
+        NetworkStreamDialog dialog(TestPrompts(), TestRemembered());
         const auto label = [&dialog](const char *name) {
             return dialog.findChild<QLabel *>(QString::fromLatin1(name));
         };
@@ -699,7 +699,7 @@ private slots:
         QFETCH(const int, choice);
         const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("networkStream/bindAddress")); });
         QSettings().setValue(QStringLiteral("networkStream/bindAddress"), address);
-        NetworkStreamDialog dialog(TestPrompts());
+        NetworkStreamDialog dialog(TestPrompts(), TestRemembered());
         QCOMPARE(dialog.findChild<QComboBox *>(QStringLiteral("networkListenOn"))->currentIndex(), choice);
         QCOMPARE(dialog.Configuration().bindAddress, address);
         dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();

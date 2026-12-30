@@ -658,7 +658,7 @@ private slots:
         QCOMPARE(mTheme->LogFont().pointSize(), 14);
         QCOMPARE(TestSettings().LogFont(), missing);
 
-        const PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        const PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
         QCOMPARE(FontList(editor)->currentText(), QStringLiteral("No Such Font (not installed)"));
         FontList(editor)->showPopup();
         FontList(editor)->hidePopup();
@@ -669,7 +669,7 @@ private slots:
     {
         const LogFontChoice before = Custom(Included(), 11);
         TestSettings().SetLogFont(before);
-        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
         editor.show();
         auto *const size = editor.findChild<QSpinBox *>(QStringLiteral("logFontSizeSpin"));
         QCOMPARE(size->value(), 11);
@@ -710,7 +710,7 @@ private slots:
 
     void TestFontListHasTheIncludedFont()
     {
-        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
         QComboBox *const list = FontList(editor);
         // Measuring all fonts takes a while, so that waits until the user opens the list.
         QCOMPARE(list->count(), 2);
@@ -740,7 +740,7 @@ private slots:
     void TestTheFontListWorksWithTheKeyboardAndTheWheel()
     {
         {
-            PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+            PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
             editor.show();
             QComboBox *const list = FontList(editor);
             QCOMPARE(list->count(), 2);
@@ -752,7 +752,7 @@ private slots:
         }
         QCOMPARE(TestSettings().LogFont(), LogFontChoice{});
 
-        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
         editor.show();
         QComboBox *const list = FontList(editor);
         const QPointF center = QRectF(list->rect()).center();
@@ -774,7 +774,7 @@ private slots:
     {
         WriteTheme(QStringLiteral("Own Font"), QStringLiteral(R"({"fontFamily": "Courier New"})"));
         mTheme->ReloadAll();
-        const PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        const PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
         QCOMPARE(FontList(editor)->itemText(0), QStringLiteral("Default (Roboto Mono)"));
         TestSettings().SetTheme(QStringLiteral("Own Font"));
         QCOMPARE(FontList(editor)->itemText(0), QStringLiteral("Default (Courier New, from the theme)"));
@@ -784,7 +784,7 @@ private slots:
 
     void TestChosenFontStaysInTheList()
     {
-        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
         auto *const showAll = editor.findChild<QCheckBox *>(QStringLiteral("logFontShowAllCheck"));
         QComboBox *const list = FontList(editor);
         list->showPopup();

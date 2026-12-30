@@ -52,8 +52,8 @@ QString NameOfLog(const LogSession &session)
 
 } // namespace
 
-ExportActions::ExportActions(UserPrompts &prompts, QWidget *window)
-    : QObject(window), mPrompts(prompts), mWindow(window)
+ExportActions::ExportActions(UserPrompts &prompts, RememberedState &remembered, QWidget *window)
+    : QObject(window), mPrompts(prompts), mRemembered(remembered), mWindow(window)
 {
 }
 
@@ -100,10 +100,11 @@ void ExportActions::ExportRows()
     const LogTableView *const table = mView->TableView();
     ExportDialog dialog(
         mPrompts,
+        mRemembered,
         static_cast<std::size_t>(table->model()->rowCount()),
         static_cast<std::size_t>(table->selectionModel()->selectedRows().size()),
         name.isEmpty() ? QStringLiteral("export") : name,
-        remembered::ExportFolder(),
+        mRemembered.ExportFolder(),
         mSession->IsLiveTailSession(),
         mWindow
     );
@@ -142,6 +143,7 @@ void ExportActions::ExportRows()
     }
     request.includeAllFieldsForJson = true;
     request.includeHeaderRow = choice.includeHeaderRow;
+    RememberFolderOfNextExport(*mSession->Exporter());
     mSession->Exporter()->ExportRows(std::move(request), choice.destination, ExportDialog::FormatLabel(choice.format));
 }
 
@@ -173,9 +175,10 @@ void ExportActions::ExportBundle()
     }
     SessionBundleDialog dialog(
         mPrompts,
+        mRemembered,
         model->Table().Data().Lines().size(),
         name,
-        remembered::ExportFolder(),
+        mRemembered.ExportFolder(),
         mSession->IsLiveTailSession(),
         mWindow
     );
@@ -191,6 +194,25 @@ void ExportActions::ExportBundle()
     const auto choice = dialog.Configuration();
     if (!choice.destination.isEmpty())
     {
+        RememberFolderOfNextExport(*mSession->Exporter());
         mSession->Exporter()->ExportBundle(choice.destination, choice.compressionLevel, choice.totalWorkers);
     }
+}
+
+void ExportActions::RememberFolderOfNextExport(SessionExporter &exporter)
+{
+    // The exporter is the context, so that this also happens if the tab has moved to another window in the meantime.
+    connect(
+        &exporter,
+        &SessionExporter::finished,
+        &exporter,
+        [&remembered = mRemembered](const ExportResult &result) {
+            // Only a folder that could be written to is worth offering again.
+            if (!result.cancelled && result.error.isEmpty())
+            {
+                remembered.RememberExportFolderOf(result.destination);
+            }
+        },
+        Qt::SingleShotConnection
+    );
 }

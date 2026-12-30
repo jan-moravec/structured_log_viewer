@@ -95,8 +95,8 @@ private:
         const bool isPrimary = !commandLine.allowNewInstance && !commandLine.readStdin;
         mProgram = std::make_unique<Application>(Application::Environment{
             .prompts = std::move(prompts),
+            .settings = std::make_unique<QSettings>(),
             .sessionsDir = QDir(mSessions->path()),
-            .recentSessions = std::make_unique<QSettingsRecentsIndexStorage>(),
             .isPrimary = isPrimary,
         });
         mProgram->Start(commandLine);
@@ -340,7 +340,7 @@ private slots:
         QVERIFY(QFile::remove(mProgram->History().PathForUuid(first)));
         // The program is destroyed without saving its windows. A crash also leaves the marks of the sessions behind.
         mProgram.reset();
-        QSettingsRecentsIndexStorage().WriteOpenSessions(open);
+        QSettingsRecentsIndexStorage(TestStore()).WriteOpenSessions(open);
 
         Start();
         // The session without its file is left out, and no empty window stands in for it.
@@ -361,7 +361,7 @@ private slots:
         const QStringList open = mProgram->History().OpenSessions();
         QCOMPARE(open.size(), 2);
         mProgram.reset();
-        QSettingsRecentsIndexStorage().WriteOpenSessions(open);
+        QSettingsRecentsIndexStorage(TestStore()).WriteOpenSessions(open);
 
         Start();
         QCOMPARE(Windows().size(), std::size_t{2});
@@ -406,7 +406,7 @@ private slots:
             ));
         }
         mProgram.reset();
-        QSettingsRecentsIndexStorage().WriteOpenSessions(open);
+        QSettingsRecentsIndexStorage(TestStore()).WriteOpenSessions(open);
 
         Start();
         QCOMPARE(Windows().size(), WorkspacePersistence::DEFAULT_RESTORE_CAP);

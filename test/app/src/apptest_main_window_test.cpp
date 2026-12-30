@@ -2301,7 +2301,7 @@ private slots:
 
         // Drive the copy path through the actual widget so the
         // clipboard layout is exercised end-to-end.
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
         widget.SetContent(content);
         QClipboard *clipboard = QApplication::clipboard();
         clipboard->clear();
@@ -3080,7 +3080,7 @@ private slots:
         // that the label's textFormat forces plain text -- this
         // guards the fix against a future refactor that omits the
         // `setTextFormat` call.
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
         RecordDetailContent content;
         content.valid = true;
         content.summary = QStringLiteral("row summary");
@@ -4325,7 +4325,7 @@ private slots:
     // content hides the table and shows the placeholder label.
     void TestRecordDetailWidgetRenderingAndPlaceholder()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4371,7 +4371,7 @@ private slots:
     /** The panel beside the table is narrow, and the window for one record is wide. */
     void TestRecordDetailButtonsWrapInANarrowPanel()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
         RecordDetailContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1 \u00B7 2026-01-01 10:00:00.000 \u00B7 a longer summary of this record");
@@ -4405,7 +4405,7 @@ private slots:
     // pretty-printed display text.
     void TestRecordDetailWidgetCopyRawJsonPushesRawBytes()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4433,7 +4433,7 @@ private slots:
     // "Copy as key/value" writes one `header: value` line per field.
     void TestRecordDetailWidgetCopyAsKeyValuePushesPairs()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4461,7 +4461,7 @@ private slots:
     // pinned-but-evicted line). The check box for the raw JSON also disables and retitles.
     void TestRecordDetailWidgetCopyRawJsonDisabledForEmptyRaw()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4501,7 +4501,7 @@ private slots:
     // C-style so each field still lands on one line.
     void TestRecordDetailWidgetCopyAsKeyValueEscapesSpecialChars()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4535,7 +4535,7 @@ private slots:
     // field across two output lines.
     void TestRecordDetailWidgetCopyAsKeyValueEscapesHeaderSpecialChars()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4734,7 +4734,7 @@ private slots:
     // em-dash value stays distinguishable because the flag is unset.
     void TestRecordDetailWidgetEmptyValuePlaceholderUsesEmDashAndFlag()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4786,7 +4786,7 @@ private slots:
     // italic font, and muted foreground when re-bound to a real value.
     void TestRecordDetailWidgetReusedCellClearsPlaceholderState()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent withEmpty;
         withEmpty.valid = true;
@@ -4830,7 +4830,7 @@ private slots:
     // order would otherwise interleave cells or duplicate rows.
     void TestRecordDetailWidgetFieldsTableCopyCoalescesMultiRanges()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4886,7 +4886,7 @@ private slots:
         const StreamingRun run = RunStreaming(fixture.Path());
         QCOMPARE(run.model->rowCount(), 2);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         QCOMPARE(dock.CurrentSourceRow(), -1);
 
@@ -4955,7 +4955,7 @@ private slots:
         // runs; suppress the warning across the body with a matching
         // end-marker at the closing brace.
         // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-        QPointer<RecordDetailWindow> window = new RecordDetailWindow(snapshot);
+        QPointer<RecordDetailWindow> window = new RecordDetailWindow(snapshot, TestRemembered());
         const QScopeGuard cleanup([&]() {
             if (!window.isNull())
             {
@@ -5189,7 +5189,7 @@ private slots:
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 100, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 100);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(&model));
         // Drive the visibility gate via the signal (see the namespace
         // note above for why we don't `dock.show()` here).
@@ -5254,7 +5254,7 @@ private slots:
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 50, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 50);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(&model));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5291,7 +5291,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5400,7 +5400,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Pin row 0 while visible (see namespace note for signal use).
         emit dock.visibilityChanged(true);
@@ -5467,7 +5467,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5575,7 +5575,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5612,7 +5612,7 @@ private slots:
         const StreamingRun run = RunStreaming(fixture.Path());
         QCOMPARE(run.model->rowCount(), 2);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);

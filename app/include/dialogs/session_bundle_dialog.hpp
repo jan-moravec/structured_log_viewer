@@ -11,6 +11,7 @@ class QLineEdit;
 class QPushButton;
 class QSpinBox;
 class QWidget;
+class RememberedState;
 class UserPrompts;
 
 /// Modal dialog for **File -> Export Session Bundle...**.
@@ -38,6 +39,7 @@ public:
     /// @p isLiveTail  show the live-tail snapshot caveat when true.
     SessionBundleDialog(
         UserPrompts &prompts,
+        RememberedState &remembered,
         std::size_t rowCount,
         const QString &defaultStem,
         QString defaultDir,
@@ -54,6 +56,7 @@ private slots:
 
 private:
     UserPrompts &mPrompts;
+    RememberedState &mRemembered;
     QString mDefaultDir;
 
     QLineEdit *mDestinationEdit = nullptr;

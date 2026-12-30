@@ -1,5 +1,7 @@
 #include "views/field_name_column.hpp"
 
+#include "settings/remembered_state.hpp"
+
 #include <QEvent>
 #include <QHeaderView>
 #include <QStyle>
@@ -20,13 +22,6 @@ constexpr int PERCENT = 100;
 /** A dragged border leaves at least this much of the value column, so that it cannot be lost. */
 constexpr int LEAST_VALUE_WIDTH = 40;
 
-/** The width that the user dragged to. All tables share it until the program ends. */
-std::optional<int> &DraggedWidth()
-{
-    static std::optional<int> width;
-    return width;
-}
-
 /** A name stays on one line and ends with an ellipsis if it does not fit, while values wrap. */
 class NameDelegate : public QStyledItemDelegate
 {
@@ -44,8 +39,8 @@ protected:
 
 } // namespace
 
-FieldNameColumn::FieldNameColumn(QTableWidget *table)
-    : QObject(table), mTable(table)
+FieldNameColumn::FieldNameColumn(RememberedState &remembered, QTableWidget *table)
+    : QObject(table), mRemembered(remembered), mTable(table)
 {
     mTable->setItemDelegateForColumn(NAME_COLUMN, new NameDelegate(this));
     mTable->horizontalHeader()->setSectionResizeMode(NAME_COLUMN, QHeaderView::Interactive);
@@ -59,7 +54,7 @@ void FieldNameColumn::Update()
 {
     const int available = mTable->viewport()->width();
     int width = 0;
-    if (const std::optional<int> dragged = DraggedWidth(); dragged.has_value())
+    if (const std::optional<int> dragged = mRemembered.FieldNameWidth(); dragged.has_value())
     {
         width = std::min(*dragged, available - LEAST_VALUE_WIDTH);
     }
@@ -94,7 +89,7 @@ void FieldNameColumn::OnSectionResized(int column, int width)
     }
     if (!mResizing)
     {
-        DraggedWidth() = width;
+        mRemembered.SetFieldNameWidth(width);
         UpdateTooltips();
     }
     emit widthChanged();

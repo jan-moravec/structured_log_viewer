@@ -1,6 +1,7 @@
 #pragma once
 
 #include "session/live_stream.hpp"
+#include "settings/remembered_state.hpp"
 
 #include <QDialog>
 #include <QString>
@@ -20,11 +21,6 @@ namespace loglib
 {
 struct RegexTemplate;
 }
-namespace remembered
-{
-struct NetworkInputs;
-}
-
 /// Modal dialog for `MainWindow::OpenNetworkStream`. Lets the user
 /// pick a protocol (TCP or UDP), a bind address + port, and (TCP-only,
 /// only when the binary is built with TLS support) optional TLS cert /
@@ -53,7 +49,10 @@ public:
     /// (tests and minimal-fixture entry points) to fall back to
     /// the library's built-in catalog only.
     explicit NetworkStreamDialog(
-        UserPrompts &prompts, RegexTemplateRegistry *registry = nullptr, QWidget *parent = nullptr
+        UserPrompts &prompts,
+        RememberedState &remembered,
+        RegexTemplateRegistry *registry = nullptr,
+        QWidget *parent = nullptr
     );
 
     /** @brief Fills in the choices of a stream that was opened before, in place of the last inputs. */
@@ -75,7 +74,7 @@ private slots:
 
 private:
     void ShowLastInputs();
-    void ShowInputs(const remembered::NetworkInputs &inputs);
+    void ShowInputs(const RememberedState::NetworkInputs &inputs);
 
     /** @brief Enables and shows the inputs that the current choices need. */
     void UpdateInputs();
@@ -104,6 +103,7 @@ private:
     void ShowTemplate(const loglib::RegexTemplate &tmpl);
 
     UserPrompts &mPrompts;
+    RememberedState &mRemembered;
     QRadioButton *mTcpRadio = nullptr;
     QRadioButton *mUdpRadio = nullptr;
     QComboBox *mFormat = nullptr;

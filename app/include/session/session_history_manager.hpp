@@ -287,7 +287,11 @@ private:
 class QSettingsRecentsIndexStorage final : public IRecentsIndexStorage
 {
 public:
-    QSettingsRecentsIndexStorage() = default;
+    /** @brief Keeps the list in store, which has to outlive the object. */
+    explicit QSettingsRecentsIndexStorage(QSettings &store)
+        : mStore(store)
+    {
+    }
 
     QList<RecentSessionEntry> Read() const override;
     void Write(const QList<RecentSessionEntry> &entries) override;
@@ -298,7 +302,11 @@ public:
 
 private:
     /** @brief Writes the settings to the disk, and warns once if that fails, for example because the disk is full. */
-    void Sync(QSettings &settings, const char *context);
+    void Sync(const char *context);
 
+    /** @brief The store with what is saved now, also by another instance of the program. */
+    [[nodiscard]] QSettings &Saved() const;
+
+    QSettings &mStore;
     bool mHasWarned = false;
 };

@@ -13,14 +13,14 @@
 #include <QModelIndex>
 #include <QObject>
 
-RecordDetailDock::RecordDetailDock(QWidget *parent)
+RecordDetailDock::RecordDetailDock(RememberedState &remembered, QWidget *parent)
     : QDockWidget(tr("Record Details"), parent)
 {
     setObjectName(QStringLiteral("recordDetailDock"));
     setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
     setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
 
-    mWidget = new RecordDetailWidget(this);
+    mWidget = new RecordDetailWidget(remembered, this);
     setWidget(mWidget);
 
     connect(

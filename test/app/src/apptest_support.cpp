@@ -6,6 +6,7 @@
 #include "views/log_table_view.hpp"
 
 #include "session/session_loader.hpp"
+#include "settings/remembered_state.hpp"
 #include "support/qstring_path.hpp"
 #include "support/time_zones.hpp"
 #include "support/translations.hpp"
@@ -69,10 +70,23 @@ void UseTestProfile()
     logapp::InstallTranslations();
 }
 
+QSettings &TestStore()
+{
+    // The application object takes it along, so that it does not outlive Qt.
+    static auto *const STORE = new QSettings(qApp);
+    return *STORE;
+}
+
 AppSettings &TestSettings()
 {
-    static AppSettings settings;
+    static AppSettings settings(TestStore());
     return settings;
+}
+
+RememberedState &TestRemembered()
+{
+    static RememberedState remembered(TestStore());
+    return remembered;
 }
 
 void RecordingPrompts::Clear()
@@ -152,6 +166,7 @@ TestWindow::TestWindow(
           {
               .settings = TestSettings(),
               .prompts = TestPrompts(),
+              .remembered = TestRemembered(),
               .theme = theme,
               .history = history,
               .templates = templates,

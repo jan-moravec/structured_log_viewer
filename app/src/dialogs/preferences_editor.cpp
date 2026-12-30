@@ -2,6 +2,7 @@
 
 #include "dialogs/log_font_picker.hpp"
 #include "settings/app_settings.hpp"
+#include "settings/remembered_state.hpp"
 #include "support/close_on_escape.hpp"
 #include "support/content_window.hpp"
 #include "support/user_prompts.hpp"
@@ -41,17 +42,12 @@ constexpr int THEME_STATUS_CLEAR_MS = 5000;
 /** The space around the texts in the list of pages, in letters and lines. */
 constexpr int PAGE_NAME_PADDING_LETTERS = 3;
 constexpr double PAGE_NAME_HEIGHT_LINES = 1.8;
-
-/** The page to open with. The dialog comes back to where the user left it while the program runs. */
-int &LastPage()
-{
-    static int page = 0;
-    return page;
-}
 } // namespace
 
-PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts, ThemeControl *theme, QWidget *parent)
-    : QWidget{parent}, mSettings(settings), mPrompts(prompts), mTheme(theme)
+PreferencesEditor::PreferencesEditor(
+    AppSettings &settings, UserPrompts &prompts, RememberedState &remembered, ThemeControl *theme, QWidget *parent
+)
+    : QWidget{parent}, mSettings(settings), mPrompts(prompts), mRemembered(remembered), mTheme(theme)
 {
     setWindowFlags(Qt::Window);
     setWindowTitle(tr("Preferences"));
@@ -283,7 +279,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         if (row >= 0)
         {
             mPageStack->setCurrentIndex(row);
-            LastPage() = row;
+            mRemembered.SetPreferencesPage(row);
         }
     });
     const auto labelFor = [](QWidget *field, const QString &text) {
@@ -345,7 +341,8 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     layout->addLayout(pages, 1);
     layout->addWidget(buttons);
     FitPageList();
-    mPageList->setCurrentRow(std::min(LastPage(), mPageList->count() - 1));
+    // The dialog comes back to where the user left it.
+    mPageList->setCurrentRow(std::min(mRemembered.PreferencesPage(), mPageList->count() - 1));
 
     UpdateFields();
 }

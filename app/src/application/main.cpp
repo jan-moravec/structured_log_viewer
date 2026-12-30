@@ -16,6 +16,7 @@
 #include <QEventLoop>
 #include <QObject>
 #include <QProcessEnvironment>
+#include <QSettings>
 #include <QString>
 #include <QStringList>
 
@@ -67,8 +68,8 @@ namespace
 
     Application application({
         .prompts = std::make_unique<DialogPrompts>(),
+        .settings = std::make_unique<QSettings>(),
         .sessionsDir = SessionHistoryManager::DefaultSessionsDir(),
-        .recentSessions = std::make_unique<QSettingsRecentsIndexStorage>(),
         .loggers = loggers,
         .isPrimary = isPrimary,
     });

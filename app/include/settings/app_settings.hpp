@@ -2,9 +2,9 @@
  * @brief The preferences of the user, saved between runs.
  *
  * AppSettings has a typed getter and setter for each preference, so nothing else has to know the keys or the defaults.
- * The program creates one object and passes it to its windows. A preference that changes something on the screen also
- * has a change signal. Whatever it concerns listens to that signal, which is how a change reaches every tab of every
- * window.
+ * The program creates one object on the store of the program and passes it to its windows. A preference that changes
+ * something on the screen also has a change signal. Whatever it concerns listens to that signal, which is how a change
+ * reaches every tab of every window.
  *
  * It is the lowest layer of the app and knows neither sessions nor widgets. State that the user does not set as a
  * preference, such as the folder that was opened last, is in remembered_state.hpp.
@@ -15,8 +15,11 @@
 
 #include <QObject>
 #include <QString>
+#include <QVariant>
 
 #include <cstddef>
+
+class QSettings;
 
 /** @brief How wide the overview rail beside the table is. */
 enum class OverviewRailWidthMode
@@ -73,7 +76,8 @@ public:
     static constexpr int LOWEST_TABLE_ZOOM = 50;
     static constexpr int HIGHEST_TABLE_ZOOM = 300;
 
-    explicit AppSettings(QObject *parent = nullptr);
+    /** @brief Reads and writes the preferences in store, which has to outlive the object. */
+    explicit AppSettings(QSettings &store, QObject *parent = nullptr);
 
     /** @brief How many rows a live tail keeps. The setter limits it to the range that loglib allows. */
     [[nodiscard]] std::size_t RetentionLines() const;
@@ -164,4 +168,15 @@ signals:
     void overviewRailWidthChanged(OverviewRailWidthMode width);
     void histogramCountsOnlyShownRowsChanged(bool onlyShown);
     void autoDetectRotatedHistoryChanged(bool detect);
+
+private:
+    /** @brief The store with what is saved now, also by another instance of the program. */
+    [[nodiscard]] QSettings &Saved() const;
+
+    [[nodiscard]] bool ReadBool(const char *key, bool defaultValue) const;
+
+    /** @brief Saves a value at once, so that it survives a crash and other instances see it. */
+    void Write(const char *key, const QVariant &value);
+
+    QSettings &mStore;
 };

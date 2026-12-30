@@ -243,7 +243,7 @@ bool SessionArchive::SaveSession(LogSession *session)
         mWindow,
         {
             .title = tr("Save Session"),
-            .folder = remembered::OpenFolder(),
+            .folder = mServices.remembered.OpenFolder(),
             .filter = tr("JSON (*.json);;All Files (*)"),
         }
     );
@@ -251,7 +251,7 @@ bool SessionArchive::SaveSession(LogSession *session)
     {
         return false;
     }
-    remembered::RememberOpenFolderOf(path);
+    mServices.remembered.RememberOpenFolderOf(path);
     try
     {
         session->SaveToFile(path, columnsOnly ? loglib::SaveScope::Columns : loglib::SaveScope::Full);
@@ -276,7 +276,7 @@ void SessionArchive::SaveColumns(LogSession *session)
         mWindow,
         {
             .title = tr("Save Configuration"),
-            .folder = remembered::OpenFolder(),
+            .folder = mServices.remembered.OpenFolder(),
             .filter = tr("JSON (*.json);;All Files (*)"),
         }
     );
@@ -284,7 +284,7 @@ void SessionArchive::SaveColumns(LogSession *session)
     {
         return;
     }
-    remembered::RememberOpenFolderOf(path);
+    mServices.remembered.RememberOpenFolderOf(path);
     try
     {
         session->SaveToFile(path, loglib::SaveScope::Columns);

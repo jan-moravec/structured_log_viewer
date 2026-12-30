@@ -79,7 +79,8 @@ private:
         mWindow->resize(800, 500);
         auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), nullptr, &*mWindow);
         filters->Bind(&mTab->session);
-        auto *const docks = new WindowDocks(new QAction(&*mWindow), filters, TestSettings(), nullptr, &*mWindow);
+        auto *const docks =
+            new WindowDocks(new QAction(&*mWindow), filters, TestSettings(), TestRemembered(), nullptr, &*mWindow);
         docks->Bind(&mTab->session, &mTab->view);
         docks->ToggleHistogram()->trigger();
         mWindow->show();

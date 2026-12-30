@@ -18,7 +18,7 @@ class RecordDetailWindow : public QWidget
 public:
     /// Construct a frozen snapshot view. The "Open in new window"
     /// button is hidden -- this *is* a new window.
-    explicit RecordDetailWindow(const RecordDetailContent &content, QWidget *parent = nullptr);
+    RecordDetailWindow(const RecordDetailContent &content, RememberedState &remembered, QWidget *parent = nullptr);
 
     /** @brief Sets the font of the field values and of the raw record. */
     void SetLogFont(const QFont &font);

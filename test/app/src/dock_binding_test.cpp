@@ -682,7 +682,7 @@ private slots:
         // requiring a populated model.
         sessionA->SetRecordDetailPin({.pinnedSourceRow = -1, .everPinned = true});
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
         QCOMPARE(dock.BoundSession(), sessionA.get());
 
@@ -718,7 +718,7 @@ private slots:
         // placeholder -- pin the `everPinned` latch instead).
         session->SetRecordDetailPin({.pinnedSourceRow = -1, .everPinned = true});
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
 
         // `everPinned=true` + `pinnedSourceRow=-1` restores as the
@@ -732,7 +732,7 @@ private slots:
         auto session = std::make_unique<LogSession>(TestSettings());
         auto view = std::make_unique<LogSessionView>(session.get());
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         QCOMPARE(dock.BoundSession(), session.get());
 
@@ -752,7 +752,7 @@ private slots:
         auto session = std::make_unique<LogSession>(TestSettings());
         auto view = std::make_unique<LogSessionView>(session.get());
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         QCOMPARE(dock.BoundSession(), session.get());
 
@@ -834,7 +834,7 @@ private slots:
         // tear down and rebind").
         session->SetRecordDetailPin({.pinnedSourceRow = -1, .everPinned = true});
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         QCOMPARE(dock.BoundSession(), session.get());
 
@@ -1023,7 +1023,7 @@ private slots:
             {.pinnedSourceRow = -1, .everPinned = true, .keyLocator = "/tmp/foo.jsonl", .keyLineId = 12345}
         );
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
 
         // Rebind (unbind) forces SaveStateIntoBoundSession.

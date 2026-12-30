@@ -1138,7 +1138,7 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
         SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
         );
         LogSession session(TestSettings(), nullptr, &manager);
         session.MarkFiltersDirty();
@@ -1182,7 +1182,7 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
         SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
         );
         LogSession autosaveable(TestSettings(), nullptr, &manager);
         loglib::SourceDescriptor fileSource;

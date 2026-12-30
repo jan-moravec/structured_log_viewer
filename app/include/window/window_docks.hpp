@@ -34,6 +34,7 @@ class QMenu;
 class QModelIndex;
 class RecordDetailDock;
 class RecordDetails;
+class RememberedState;
 class ThemeControl;
 
 /** @brief The docks of a window and their actions. */
@@ -47,6 +48,7 @@ public:
         QAction *showRecordDetails,
         FilterController *filters,
         AppSettings &settings,
+        RememberedState &remembered,
         ThemeControl *theme,
         QMainWindow *window
     );
@@ -150,6 +152,7 @@ private:
     template <class Dock> void Connect(Dock *dock, QAction *toggle, void (Dock::*closed)());
 
     QMainWindow *mWindow;
+    RememberedState &mRemembered;
     ThemeControl *mTheme;
 
     /** @brief The sides of the window that have the width of the user, or got one for the first time. */

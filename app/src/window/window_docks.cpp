@@ -42,10 +42,11 @@ WindowDocks::WindowDocks(
     QAction *showRecordDetails,
     FilterController *filters,
     AppSettings &settings,
+    RememberedState &remembered,
     ThemeControl *theme,
     QMainWindow *window
 )
-    : QObject(window), mWindow(window), mTheme(theme), mToggleRecordDetails(showRecordDetails)
+    : QObject(window), mWindow(window), mRemembered(remembered), mTheme(theme), mToggleRecordDetails(showRecordDetails)
 {
     CreateAnchors();
     CreateHistogram(filters, settings);
@@ -132,9 +133,9 @@ void WindowDocks::CreateParseErrors()
 
 void WindowDocks::CreateRecordDetails(FilterController *filters)
 {
-    mRecordDetails = new RecordDetailDock(mWindow);
+    mRecordDetails = new RecordDetailDock(mRemembered, mWindow);
     mWindow->addDockWidget(Qt::RightDockWidgetArea, mRecordDetails);
-    mDetails = new RecordDetails(mRecordDetails, filters, mTheme, mWindow);
+    mDetails = new RecordDetails(mRecordDetails, filters, mTheme, mRemembered, mWindow);
     // The shortcut works only after the action was added to a widget, and the View menu is empty until it is opened.
     mWindow->addAction(mToggleRecordDetails);
     Connect(mRecordDetails, mToggleRecordDetails, &RecordDetailDock::closed);
@@ -251,7 +252,7 @@ Qt::DockWidgetArea WindowDocks::SideOf(QDockWidget *dock) const
 
 void WindowDocks::KeepRestoredWidths()
 {
-    mSidesWithWidth = remembered::SidesWithWidth();
+    mSidesWithWidth = mRemembered.SidesWithWidth();
     for (QDockWidget *const dock : Panels())
     {
         if (!dock->isHidden())
@@ -269,7 +270,7 @@ void WindowDocks::ChooseWidth(QDockWidget *dock)
         return;
     }
     mSidesWithWidth |= side;
-    remembered::RememberSideWithWidth(side);
+    mRemembered.RememberSideWithWidth(side);
     constexpr int WINDOW_SHARE = 4;
     const int width = std::max(mWindow->width() / WINDOW_SHARE, dock->minimumSizeHint().width());
     mWindow->resizeDocks({dock}, {width}, Qt::Horizontal);

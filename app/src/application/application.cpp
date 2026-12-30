@@ -35,9 +35,12 @@ constexpr std::size_t MAX_RESTORED_WINDOWS = WorkspacePersistence::DEFAULT_RESTO
 } // namespace
 
 Application::Application(Environment environment)
-    : mPrompts(std::move(environment.prompts)),
+    : mStore(std::move(environment.settings)),
+      mSettings(*mStore),
+      mRemembered(*mStore),
+      mPrompts(std::move(environment.prompts)),
       mTheme(mSettings),
-      mHistory(mSettings, environment.sessionsDir, std::move(environment.recentSessions)),
+      mHistory(mSettings, environment.sessionsDir, std::make_unique<QSettingsRecentsIndexStorage>(*mStore)),
       mWorkspace(environment.sessionsDir),
       mLoggers(std::move(environment.loggers)),
       mIsPrimary(environment.isPrimary)
@@ -242,6 +245,7 @@ MainWindow *Application::CreateWindow(MainWindow::ChromeRestore chromeRestore)
         {
             .settings = mSettings,
             .prompts = *mPrompts,
+            .remembered = mRemembered,
             .theme = &mTheme,
             .history = &mHistory,
             .templates = &mTemplates,

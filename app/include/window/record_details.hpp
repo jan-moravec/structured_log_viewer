@@ -17,6 +17,7 @@ class LogSessionView;
 class QModelIndex;
 class QWidget;
 class RecordDetailDock;
+class RememberedState;
 class ThemeControl;
 
 /** @brief Connects the record details dock to the selected row. */
@@ -30,7 +31,13 @@ public:
      *
      * The filters add the entries for the value of a field to the menu of the dock.
      */
-    RecordDetails(RecordDetailDock *dock, FilterController *filters, ThemeControl *theme, QWidget *window);
+    RecordDetails(
+        RecordDetailDock *dock,
+        FilterController *filters,
+        ThemeControl *theme,
+        RememberedState &remembered,
+        QWidget *window
+    );
 
     /** @brief Follows the selected row of a tab until the next call. */
     void Bind(LogSession *session, LogSessionView *view);
@@ -47,6 +54,7 @@ public:
 private:
     RecordDetailDock *mDock;
     ThemeControl *mTheme;
+    RememberedState &mRemembered;
     QWidget *mWindow;
 
     QPointer<LogSession> mSession;

@@ -1253,7 +1253,9 @@ private slots:
         QCOMPARE(report(), QStringLiteral("2 parse errors"));
 
         const auto preview = [&](std::size_t rows) {
-            const ExportDialog dialog(TestPrompts(), rows, 0, QStringLiteral("a"), mDir->path(), /*isLiveTail=*/false);
+            const ExportDialog dialog(
+                TestPrompts(), TestRemembered(), rows, 0, QStringLiteral("a"), mDir->path(), /*isLiveTail=*/false
+            );
             return dialog.findChild<QLabel *>(QStringLiteral("exportPreviewLabel"))->text();
         };
         QCOMPARE(preview(1), QStringLiteral("Will export 1 row matching the current filter."));

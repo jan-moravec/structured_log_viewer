@@ -4507,7 +4507,7 @@ private slots:
         for (const bool includeHidden : {false, true})
         {
             // The dialog starts with the choices of the last export.
-            remembered::SaveExportChoices(
+            TestRemembered().SaveExportChoices(
                 {.format = static_cast<int>(loglib::ExportFormat::Csv), .includeHidden = includeHidden}
             );
             const QString path =
@@ -4521,7 +4521,7 @@ private slots:
             QVERIFY(header.contains("n"));
             QCOMPARE(header.contains("msg"), includeHidden);
         }
-        remembered::SaveExportChoices({.format = static_cast<int>(loglib::ExportFormat::JsonLines)});
+        TestRemembered().SaveExportChoices({.format = static_cast<int>(loglib::ExportFormat::JsonLines)});
     }
 
     static void TestAnExportThatCannotStartSaysWhy()

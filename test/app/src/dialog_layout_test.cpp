@@ -289,7 +289,13 @@ private:
                 "export",
                 [] {
                     return std::make_unique<ExportDialog>(
-                        TestPrompts(), 100, 10, QStringLiteral("log"), QStringLiteral("/tmp"), /*isLiveTail=*/true
+                        TestPrompts(),
+                        TestRemembered(),
+                        100,
+                        10,
+                        QStringLiteral("log"),
+                        QStringLiteral("/tmp"),
+                        /*isLiveTail=*/true
                     );
                 },
             },
@@ -305,13 +311,15 @@ private:
             {"go to timestamp", [] { return goto_dialogs::ForTimestamp(QString()); }},
             {
                 "record window",
-                [model] { return std::make_unique<RecordDetailWindow>(BuildRecordDetailContent(*model, 0)); },
+                [model] {
+                    return std::make_unique<RecordDetailWindow>(BuildRecordDetailContent(*model, 0), TestRemembered());
+                },
             },
-            {"network stream", [] { return std::make_unique<NetworkStreamDialog>(TestPrompts()); }},
+            {"network stream", [] { return std::make_unique<NetworkStreamDialog>(TestPrompts(), TestRemembered()); }},
             {
                 "network stream with every field",
                 [] {
-                    auto dialog = std::make_unique<NetworkStreamDialog>(TestPrompts());
+                    auto dialog = std::make_unique<NetworkStreamDialog>(TestPrompts(), TestRemembered());
                     // The last choices are the ones with more fields.
                     auto *const format = dialog->findChild<QComboBox *>(QStringLiteral("networkFormat"));
                     format->setCurrentIndex(format->count() - 1);
@@ -327,7 +335,12 @@ private:
                 "session bundle",
                 [] {
                     return std::make_unique<SessionBundleDialog>(
-                        TestPrompts(), 100, QStringLiteral("log"), QStringLiteral("/tmp"), /*isLiveTail=*/true
+                        TestPrompts(),
+                        TestRemembered(),
+                        100,
+                        QStringLiteral("log"),
+                        QStringLiteral("/tmp"),
+                        /*isLiveTail=*/true
                     );
                 },
             },
@@ -346,7 +359,8 @@ private:
         for (int page = 0; page < pages.size(); ++page)
         {
             dialogs.emplace_back(QByteArray("preferences, ") + pages[page].toUtf8(), [this, page] {
-                auto dialog = std::make_unique<PreferencesEditor>(TestSettings(), TestPrompts(), &*mTheme);
+                auto dialog =
+                    std::make_unique<PreferencesEditor>(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
                 dialog->UpdateFields();
                 dialog->findChild<QListWidget *>(QStringLiteral("preferencesPages"))->setCurrentRow(page);
                 return dialog;
@@ -357,7 +371,7 @@ private:
 
     [[nodiscard]] QStringList PreferencesPages()
     {
-        const PreferencesEditor dialog(TestSettings(), TestPrompts(), &*mTheme);
+        const PreferencesEditor dialog(TestSettings(), TestPrompts(), TestRemembered(), &*mTheme);
         const auto *const pages = dialog.findChild<QListWidget *>(QStringLiteral("preferencesPages"));
         QStringList names;
         for (int row = 0; pages != nullptr && row < pages->count(); ++row)
@@ -521,7 +535,7 @@ private slots:
 
     void TestALongFieldNameLeavesRoomForTheValue()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
         RecordDetailContent content;
         content.valid = true;
         const QString longName(80, QLatin1Char('n'));
@@ -546,7 +560,7 @@ private slots:
         table->horizontalHeader()->resizeSection(0, DRAGGED);
         widget.SetContent(content);
         QCOMPARE(table->columnWidth(0), DRAGGED);
-        RecordDetailWidget other;
+        RecordDetailWidget other(TestRemembered());
         other.SetContent(content);
         other.resize(600, 500);
         other.show();
@@ -559,7 +573,7 @@ private slots:
 
     static void TestTheRawJsonShowsOnlyWhileItsBoxIsChecked()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
         RecordDetailContent content;
         content.valid = true;
         content.rawJson = QStringLiteral("{}");

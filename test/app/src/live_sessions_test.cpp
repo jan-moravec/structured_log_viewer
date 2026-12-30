@@ -772,7 +772,7 @@ private slots:
             .headerAnchor = QStringLiteral("^x"),
         };
         config.maxConcurrentClients = 5;
-        NetworkStreamDialog dialog(TestPrompts());
+        NetworkStreamDialog dialog(TestPrompts(), TestRemembered());
         dialog.ShowConfiguration(config);
         const NetworkStreamConfig shown = dialog.Configuration();
         QCOMPARE(shown.protocol, config.protocol);

@@ -82,7 +82,7 @@ private slots:
         auto *const details = new QAction(QStringLiteral("Details"), &*mWindow);
         details->setObjectName(QStringLiteral("details"));
         details->setCheckable(true);
-        mDocks = new WindowDocks(details, filters, TestSettings(), nullptr, &*mWindow);
+        mDocks = new WindowDocks(details, filters, TestSettings(), TestRemembered(), nullptr, &*mWindow);
         mDocks->Bind(&mTab->session, &mTab->view);
     }
 

@@ -25,6 +25,7 @@ class QShowEvent;
 class QStackedWidget;
 class QVBoxLayout;
 class ThemeControl;
+class RememberedState;
 class UserPrompts;
 
 /**
@@ -42,10 +43,15 @@ class PreferencesEditor : public QWidget
 public:
     /**
      * @param settings Not owned, and must outlive the dialog.
+     * @param remembered Keeps the page that was shown last. Not owned, and must outlive the dialog.
      * @param theme Tells which themes there are. Not owned. Without it, only Auto can be chosen.
      */
     PreferencesEditor(
-        AppSettings &settings, UserPrompts &prompts, ThemeControl *theme = nullptr, QWidget *parent = nullptr
+        AppSettings &settings,
+        UserPrompts &prompts,
+        RememberedState &remembered,
+        ThemeControl *theme = nullptr,
+        QWidget *parent = nullptr
     );
 
     /** @brief Brings the old look back if the program ends while the dialog is open. */
@@ -115,6 +121,7 @@ private:
 
     AppSettings &mSettings;
     UserPrompts &mPrompts;
+    RememberedState &mRemembered;
 
     /** @brief Not owned. Null in tests without a theme. */
     ThemeControl *mTheme;

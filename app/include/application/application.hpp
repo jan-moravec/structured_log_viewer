@@ -13,12 +13,14 @@
 #include "session/workspace_persistence.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
+#include "settings/remembered_state.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "theme/theme_control.hpp"
 #include "window/main_window.hpp"
 
 #include <QDir>
 #include <QObject>
+#include <QSettings>
 #include <QStringList>
 
 #include <memory>
@@ -40,9 +42,10 @@ public:
     struct Environment
     {
         std::unique_ptr<UserPrompts> prompts;
+        /** @brief Where the preferences, the remembered state and the list of recent sessions are saved. */
+        std::unique_ptr<QSettings> settings;
         /** @brief The folder for the saved sessions and the saved windows. */
         QDir sessionsDir;
-        std::unique_ptr<IRecentsIndexStorage> recentSessions;
         DiagnosticsLoggers loggers = {};
         /** @brief False for an instance that runs beside the first one. It does not touch the saved windows. */
         bool isPrimary = true;
@@ -121,7 +124,9 @@ private:
     void RestoreOpenSessions(MainWindow &first);
 
     // The windows use everything else, so they are destroyed first.
+    std::unique_ptr<QSettings> mStore;
     AppSettings mSettings;
+    RememberedState mRemembered;
     std::unique_ptr<UserPrompts> mPrompts;
     ThemeControl mTheme;
     RegexTemplateRegistry mTemplates;

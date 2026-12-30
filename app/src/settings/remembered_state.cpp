@@ -41,81 +41,87 @@ constexpr char KEY_REQUIRE_CLIENT_CERTIFICATE[] = "networkStream/tls/requireClie
     const int value = settings.value(key, defaultValue).toInt(&ok);
     return ok ? value : defaultValue;
 }
+} // namespace
 
-/** A saved folder, or empty if it does not exist any more. */
-[[nodiscard]] QString ExistingFolder(const char *key)
+RememberedState::RememberedState(QSettings &store)
+    : mStore(store)
 {
-    const QSettings settings;
-    const QString folder = settings.value(key).toString();
+}
+
+QSettings &RememberedState::Saved() const
+{
+    mStore.sync();
+    return mStore;
+}
+
+QString RememberedState::ExistingFolder(const char *key) const
+{
+    const QString folder = Saved().value(key).toString();
     return QFileInfo(folder).isDir() ? folder : QString();
 }
 
-void SaveFolderOf(const char *key, const QString &path)
+void RememberedState::SaveFolderOf(const char *key, const QString &path)
 {
     if (!path.isEmpty())
     {
-        QSettings settings;
-        settings.setValue(key, QFileInfo(path).absolutePath());
+        mStore.setValue(key, QFileInfo(path).absolutePath());
+        mStore.sync();
     }
 }
-} // namespace
 
-namespace remembered
+RememberedState::WindowChrome RememberedState::LoadWindowChrome() const
 {
-
-WindowChrome LoadWindowChrome()
-{
-    const QSettings settings;
+    const QSettings &settings = Saved();
     return {
         .geometry = settings.value(KEY_WINDOW_GEOMETRY).toByteArray(),
         .dockState = settings.value(KEY_WINDOW_STATE).toByteArray(),
     };
 }
 
-void SaveWindowChrome(const WindowChrome &chrome)
+void RememberedState::SaveWindowChrome(const WindowChrome &chrome)
 {
-    QSettings settings;
-    settings.setValue(KEY_WINDOW_GEOMETRY, chrome.geometry);
-    settings.setValue(KEY_WINDOW_STATE, chrome.dockState);
+    mStore.setValue(KEY_WINDOW_GEOMETRY, chrome.geometry);
+    mStore.setValue(KEY_WINDOW_STATE, chrome.dockState);
+    mStore.sync();
 }
 
-Qt::DockWidgetAreas SidesWithWidth()
+Qt::DockWidgetAreas RememberedState::SidesWithWidth() const
 {
-    const QSettings settings;
+    const QSettings &settings = Saved();
     return Qt::DockWidgetAreas::fromInt(ReadInt(settings, KEY_SIDES_WITH_WIDTH, 0)) & Qt::AllDockWidgetAreas;
 }
 
-void RememberSideWithWidth(Qt::DockWidgetArea side)
+void RememberedState::RememberSideWithWidth(Qt::DockWidgetArea side)
 {
-    QSettings settings;
-    settings.setValue(KEY_SIDES_WITH_WIDTH, (SidesWithWidth() | side).toInt());
+    mStore.setValue(KEY_SIDES_WITH_WIDTH, (SidesWithWidth() | side).toInt());
+    mStore.sync();
 }
 
-QString OpenFolder()
+QString RememberedState::OpenFolder() const
 {
     const QString folder = ExistingFolder(KEY_OPEN_FOLDER);
     return folder.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) : folder;
 }
 
-void RememberOpenFolderOf(const QString &path)
+void RememberedState::RememberOpenFolderOf(const QString &path)
 {
     SaveFolderOf(KEY_OPEN_FOLDER, path);
 }
 
-QString ExportFolder()
+QString RememberedState::ExportFolder() const
 {
     const QString folder = ExistingFolder(KEY_EXPORT_FOLDER);
     return folder.isEmpty() ? OpenFolder() : folder;
 }
 
-void RememberExportFolderOf(const QString &path)
+void RememberedState::RememberExportFolderOf(const QString &path)
 {
     SaveFolderOf(KEY_EXPORT_FOLDER, path);
 }
 
-ExportChoices LoadExportChoices(const ExportChoices &defaults)
+RememberedState::ExportChoices RememberedState::LoadExportChoices(const ExportChoices &defaults) const
 {
-    const QSettings settings;
+    const QSettings &settings = Saved();
     return {
         .format = ReadInt(settings, KEY_EXPORT_FORMAT, defaults.format),
         .includeHeader = settings.value(KEY_EXPORT_HEADER, defaults.includeHeader).toBool(),
@@ -123,17 +129,17 @@ ExportChoices LoadExportChoices(const ExportChoices &defaults)
     };
 }
 
-void SaveExportChoices(const ExportChoices &choices)
+void RememberedState::SaveExportChoices(const ExportChoices &choices)
 {
-    QSettings settings;
-    settings.setValue(KEY_EXPORT_FORMAT, choices.format);
-    settings.setValue(KEY_EXPORT_HEADER, choices.includeHeader);
-    settings.setValue(KEY_EXPORT_HIDDEN, choices.includeHidden);
+    mStore.setValue(KEY_EXPORT_FORMAT, choices.format);
+    mStore.setValue(KEY_EXPORT_HEADER, choices.includeHeader);
+    mStore.setValue(KEY_EXPORT_HIDDEN, choices.includeHidden);
+    mStore.sync();
 }
 
-BundleChoices LoadBundleChoices(const BundleChoices &defaults)
+RememberedState::BundleChoices RememberedState::LoadBundleChoices(const BundleChoices &defaults) const
 {
-    const QSettings settings;
+    const QSettings &settings = Saved();
     const QString folder = settings.value(KEY_BUNDLE_FOLDER).toString();
     return {
         .compressionLevel = ReadInt(settings, KEY_BUNDLE_LEVEL, defaults.compressionLevel),
@@ -142,17 +148,17 @@ BundleChoices LoadBundleChoices(const BundleChoices &defaults)
     };
 }
 
-void SaveBundleChoices(const BundleChoices &choices)
+void RememberedState::SaveBundleChoices(const BundleChoices &choices)
 {
-    QSettings settings;
-    settings.setValue(KEY_BUNDLE_LEVEL, choices.compressionLevel);
-    settings.setValue(KEY_BUNDLE_WORKERS, choices.workerThreads);
-    settings.setValue(KEY_BUNDLE_FOLDER, choices.folder);
+    mStore.setValue(KEY_BUNDLE_LEVEL, choices.compressionLevel);
+    mStore.setValue(KEY_BUNDLE_WORKERS, choices.workerThreads);
+    mStore.setValue(KEY_BUNDLE_FOLDER, choices.folder);
+    mStore.sync();
 }
 
-NetworkInputs LoadNetworkInputs(const NetworkInputs &defaults)
+RememberedState::NetworkInputs RememberedState::LoadNetworkInputs(const NetworkInputs &defaults) const
 {
-    const QSettings settings;
+    const QSettings &settings = Saved();
     return {
         .protocol = settings.value(KEY_PROTOCOL, defaults.protocol).toString(),
         .format = settings.value(KEY_FORMAT, defaults.format).toString(),
@@ -172,23 +178,21 @@ NetworkInputs LoadNetworkInputs(const NetworkInputs &defaults)
     };
 }
 
-void SaveNetworkInputs(const NetworkInputs &inputs)
+void RememberedState::SaveNetworkInputs(const NetworkInputs &inputs)
 {
-    QSettings settings;
-    settings.setValue(KEY_PROTOCOL, inputs.protocol);
-    settings.setValue(KEY_FORMAT, inputs.format);
-    settings.setValue(KEY_REGEX_TEMPLATE, inputs.regexTemplate);
-    settings.setValue(KEY_REGEX_PATTERN, inputs.regexPattern);
-    settings.setValue(KEY_REGEX_CONTINUATION, inputs.regexContinuation);
-    settings.setValue(KEY_REGEX_HEADER_ANCHOR, inputs.regexHeaderAnchor);
-    settings.setValue(KEY_BIND_ADDRESS, inputs.bindAddress);
-    settings.setValue(KEY_PORT, inputs.port);
-    settings.setValue(KEY_MAX_CLIENTS, inputs.maxClients);
-    settings.setValue(KEY_USE_TLS, inputs.useTls);
-    settings.setValue(KEY_CERTIFICATE, inputs.certificatePath);
-    settings.setValue(KEY_PRIVATE_KEY, inputs.privateKeyPath);
-    settings.setValue(KEY_CA, inputs.caPath);
-    settings.setValue(KEY_REQUIRE_CLIENT_CERTIFICATE, inputs.requireClientCertificate);
+    mStore.setValue(KEY_PROTOCOL, inputs.protocol);
+    mStore.setValue(KEY_FORMAT, inputs.format);
+    mStore.setValue(KEY_REGEX_TEMPLATE, inputs.regexTemplate);
+    mStore.setValue(KEY_REGEX_PATTERN, inputs.regexPattern);
+    mStore.setValue(KEY_REGEX_CONTINUATION, inputs.regexContinuation);
+    mStore.setValue(KEY_REGEX_HEADER_ANCHOR, inputs.regexHeaderAnchor);
+    mStore.setValue(KEY_BIND_ADDRESS, inputs.bindAddress);
+    mStore.setValue(KEY_PORT, inputs.port);
+    mStore.setValue(KEY_MAX_CLIENTS, inputs.maxClients);
+    mStore.setValue(KEY_USE_TLS, inputs.useTls);
+    mStore.setValue(KEY_CERTIFICATE, inputs.certificatePath);
+    mStore.setValue(KEY_PRIVATE_KEY, inputs.privateKeyPath);
+    mStore.setValue(KEY_CA, inputs.caPath);
+    mStore.setValue(KEY_REQUIRE_CLIENT_CERTIFICATE, inputs.requireClientCertificate);
+    mStore.sync();
 }
-
-} // namespace remembered

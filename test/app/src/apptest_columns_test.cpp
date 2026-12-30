@@ -3526,7 +3526,7 @@ private slots:
     /** The window is wide enough for its content, which has no horizontal scroll bar. */
     void TestPreferencesFitsItsContent()
     {
-        PreferencesEditor editor(TestSettings(), TestPrompts(), mTheme.data(), mWindow);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), mTheme.data(), mWindow);
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
         auto *const pages = editor.findChild<QListWidget *>(QStringLiteral("preferencesPages"));
@@ -3611,7 +3611,7 @@ private slots:
         QCOMPARE(toggled(), togglesBefore);
         QCOMPARE(numbers(), numbersBefore);
         // The next dialog opens on the page that was used last.
-        PreferencesEditor other(TestSettings(), TestPrompts(), mTheme.data());
+        PreferencesEditor other(TestSettings(), TestPrompts(), TestRemembered(), mTheme.data());
         QCOMPARE(other.findChild<QListWidget *>(QStringLiteral("preferencesPages"))->currentRow(), pages->count() - 1);
         pages->setCurrentRow(0);
     }
@@ -5403,7 +5403,7 @@ private slots:
         QCOMPARE(run.model->rowCount(), 2);
         QVERIFY(run.model->columnCount() >= 3);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);

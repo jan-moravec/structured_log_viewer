@@ -126,8 +126,10 @@ QHBoxLayout *PathRow(
 
 } // namespace
 
-NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegistry *registry, QWidget *parent)
-    : QDialog(parent), mPrompts(prompts), mRegistry(registry)
+NetworkStreamDialog::NetworkStreamDialog(
+    UserPrompts &prompts, RememberedState &remembered, RegexTemplateRegistry *registry, QWidget *parent
+)
+    : QDialog(parent), mPrompts(prompts), mRemembered(remembered), mRegistry(registry)
 {
     setWindowTitle(tr("Open Network Stream"));
     setModal(true);
@@ -695,16 +697,14 @@ void NetworkStreamDialog::Accepted()
 
 void NetworkStreamDialog::ShowLastInputs()
 {
-    ShowInputs(
-        remembered::LoadNetworkInputs({
-            .protocol = QStringLiteral("tcp"),
-            .format = NameOf(Format::AutoDetect),
-            .regexContinuation = static_cast<int>(loglib::ContinuationMode::None),
-            .bindAddress = QString::fromLatin1(THIS_COMPUTER),
-            .port = mPort->value(),
-            .maxClients = mMaxConcurrentClients->value(),
-        })
-    );
+    ShowInputs(mRemembered.LoadNetworkInputs({
+        .protocol = QStringLiteral("tcp"),
+        .format = NameOf(Format::AutoDetect),
+        .regexContinuation = static_cast<int>(loglib::ContinuationMode::None),
+        .bindAddress = QString::fromLatin1(THIS_COMPUTER),
+        .port = mPort->value(),
+        .maxClients = mMaxConcurrentClients->value(),
+    }));
 }
 
 QString NetworkStreamDialog::TemplateNameOf(const RegexChoice &regex) const
@@ -738,7 +738,7 @@ void NetworkStreamDialog::ShowConfiguration(const Config &config)
     });
 }
 
-void NetworkStreamDialog::ShowInputs(const remembered::NetworkInputs &inputs)
+void NetworkStreamDialog::ShowInputs(const RememberedState::NetworkInputs &inputs)
 {
     const bool isUdp = inputs.protocol.compare(QLatin1String("udp"), Qt::CaseInsensitive) == 0;
     (isUdp ? mUdpRadio : mTcpRadio)->setChecked(true);
@@ -778,7 +778,7 @@ void NetworkStreamDialog::ShowInputs(const remembered::NetworkInputs &inputs)
 
 void NetworkStreamDialog::RememberInputs() const
 {
-    remembered::SaveNetworkInputs({
+    mRemembered.SaveNetworkInputs({
         .protocol = mTcpRadio->isChecked() ? QStringLiteral("tcp") : QStringLiteral("udp"),
         .format = NameOf(static_cast<Format>(mFormat->currentData().toInt())),
         // The template is stored by name, so a custom pattern that equals a template's pattern stays custom.

@@ -46,31 +46,35 @@ constexpr std::array<std::pair<LogFontKind, const char *>, 3> LOG_FONT_NAMES{
         {LogFontKind::Custom, "custom"},
     },
 };
-
-[[nodiscard]] bool ReadBool(const char *key, bool defaultValue)
-{
-    const QSettings settings;
-    return settings.value(QLatin1String(key), defaultValue).toBool();
-}
-
-void Write(const char *key, const QVariant &value)
-{
-    QSettings settings;
-    settings.setValue(QLatin1String(key), value);
-}
 } // namespace
 
-AppSettings::AppSettings(QObject *parent)
-    : QObject(parent)
+AppSettings::AppSettings(QSettings &store, QObject *parent)
+    : QObject(parent), mStore(store)
 {
     // Saved by an old version. Nothing reads them.
-    QSettings settings;
-    settings.remove(QStringLiteral("appearance"));
+    mStore.remove(QStringLiteral("appearance"));
+}
+
+QSettings &AppSettings::Saved() const
+{
+    mStore.sync();
+    return mStore;
+}
+
+bool AppSettings::ReadBool(const char *key, bool defaultValue) const
+{
+    return Saved().value(QLatin1String(key), defaultValue).toBool();
+}
+
+void AppSettings::Write(const char *key, const QVariant &value)
+{
+    mStore.setValue(QLatin1String(key), value);
+    mStore.sync();
 }
 
 std::size_t AppSettings::RetentionLines() const
 {
-    const QSettings settings;
+    const QSettings &settings = Saved();
     bool ok = false;
     const qulonglong lines = settings.value(QLatin1String(KEY_RETENTION_LINES)).toULongLong(&ok);
     if (!ok || lines < loglib::MIN_RETENTION_LINES || lines > loglib::MAX_RETENTION_LINES)
@@ -123,7 +127,7 @@ void AppSettings::SetFileNewestFirst(bool newestFirst)
 
 QString AppSettings::Theme() const
 {
-    const QSettings settings;
+    const QSettings &settings = Saved();
     return settings.value(QLatin1String(KEY_THEME)).toString();
 }
 
@@ -169,7 +173,7 @@ void AppSettings::SetHighContrastLevels(bool highContrast)
 
 LogFontChoice AppSettings::LogFont() const
 {
-    const QSettings settings;
+    const QSettings &settings = Saved();
     LogFontChoice choice;
     const QString saved = settings.value(QLatin1String(KEY_LOG_FONT)).toString();
     for (const auto &[kind, name] : LOG_FONT_NAMES)
@@ -225,7 +229,7 @@ void AppSettings::SetLogFont(const LogFontChoice &choice)
 int AppSettings::TableZoom() const
 {
     constexpr int ACTUAL_SIZE = 100;
-    const QSettings settings;
+    const QSettings &settings = Saved();
     bool ok = false;
     const int percent = settings.value(QLatin1String(KEY_TABLE_ZOOM)).toInt(&ok);
     return ok ? std::clamp(percent, LOWEST_TABLE_ZOOM, HIGHEST_TABLE_ZOOM) : ACTUAL_SIZE;
@@ -304,7 +308,7 @@ void AppSettings::SetHistogramCountsOnlyShownRows(bool onlyShown)
 
 OverviewRailWidthMode AppSettings::OverviewRailWidth() const
 {
-    const QSettings settings;
+    const QSettings &settings = Saved();
     const QString saved = settings.value(QLatin1String(KEY_OVERVIEW_RAIL_WIDTH)).toString();
     for (const auto &[width, name] : RAIL_WIDTH_NAMES)
     {
@@ -352,7 +356,6 @@ bool AppSettings::RestoreLastSession() const
     return ReadBool(KEY_RESTORE_LAST_SESSION, true);
 }
 
-// NOLINTNEXTLINE(readability-make-member-function-const)
 void AppSettings::SetRestoreLastSession(bool restore)
 {
     if (restore != RestoreLastSession())
@@ -366,7 +369,6 @@ bool AppSettings::ListenAgainAtStart() const
     return ReadBool(KEY_LISTEN_AGAIN_AT_START, true);
 }
 
-// NOLINTNEXTLINE(readability-make-member-function-const)
 void AppSettings::SetListenAgainAtStart(bool listen)
 {
     if (listen != ListenAgainAtStart())
@@ -377,14 +379,13 @@ void AppSettings::SetListenAgainAtStart(bool listen)
 
 int AppSettings::MaxRecentSessions() const
 {
-    const QSettings settings;
+    const QSettings &settings = Saved();
     bool ok = false;
     const int count = settings.value(QLatin1String(KEY_MAX_RECENT_SESSIONS)).toInt(&ok);
     return ok ? std::clamp(count, LOWEST_MAX_RECENT_SESSIONS, HIGHEST_MAX_RECENT_SESSIONS)
               : DEFAULT_MAX_RECENT_SESSIONS;
 }
 
-// NOLINTNEXTLINE(readability-make-member-function-const)
 void AppSettings::SetMaxRecentSessions(int count)
 {
     const int allowed = std::clamp(count, LOWEST_MAX_RECENT_SESSIONS, HIGHEST_MAX_RECENT_SESSIONS);

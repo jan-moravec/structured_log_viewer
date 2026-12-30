@@ -45,7 +45,9 @@ public:
     SessionHistoryManager history{
         TestSettings(), QDir(mSessions.path()), std::make_unique<InMemoryRecentsIndexStorage>()
     };
-    WindowServices services{.settings = TestSettings(), .prompts = TestPrompts(), .history = &history};
+    WindowServices services{
+        .settings = TestSettings(), .prompts = TestPrompts(), .remembered = TestRemembered(), .history = &history
+    };
     QWidget window;
     SessionTabs *tabs = new SessionTabs(services, &window);
     HighlightRulesDialog *highlightRules = new HighlightRulesDialog(TestPrompts(), nullptr, &window);

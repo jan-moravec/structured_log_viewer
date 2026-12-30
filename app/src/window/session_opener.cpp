@@ -307,11 +307,11 @@ void SessionOpener::OpenFromOutside(const QStringList &files)
 QStringList SessionOpener::AskForFiles()
 {
     const QStringList files = mServices.prompts.ChooseFilesToOpen(
-        mWindow, {.title = tr("Select Log Files"), .folder = remembered::OpenFolder(), .filter = LogFilter()}
+        mWindow, {.title = tr("Select Log Files"), .folder = mServices.remembered.OpenFolder(), .filter = LogFilter()}
     );
     if (!files.isEmpty())
     {
-        remembered::RememberOpenFolderOf(files.first());
+        mServices.remembered.RememberOpenFolderOf(files.first());
     }
     return files;
 }
@@ -332,7 +332,7 @@ void SessionOpener::ChooseFileToFollow()
         mWindow,
         {
             .title = tr("Open Log Stream"),
-            .folder = remembered::OpenFolder(),
+            .folder = mServices.remembered.OpenFolder(),
             .filter = tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt);;All Files (*.*)"),
         }
     );
@@ -340,7 +340,7 @@ void SessionOpener::ChooseFileToFollow()
     {
         return;
     }
-    remembered::RememberOpenFolderOf(file);
+    mServices.remembered.RememberOpenFolderOf(file);
     if (!TakesStream())
     {
         mTabs->AddTab();
@@ -354,13 +354,13 @@ void SessionOpener::ChooseConfiguration()
         mWindow,
         {
             .title = tr("Load Configuration"),
-            .folder = remembered::OpenFolder(),
+            .folder = mServices.remembered.OpenFolder(),
             .filter = tr("JSON (*.json);;All Files (*)"),
         }
     );
     if (!file.isEmpty())
     {
-        remembered::RememberOpenFolderOf(file);
+        mServices.remembered.RememberOpenFolderOf(file);
         LoadConfiguration(file);
     }
 }
@@ -506,7 +506,7 @@ std::optional<loglib::LogConfiguration> SessionOpener::Read(const QString &path)
 
 void SessionOpener::ChooseNetworkStream()
 {
-    NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
+    NetworkStreamDialog dialog(mServices.prompts, mServices.remembered, mServices.templates, mWindow);
     if (dialog.exec() == QDialog::Accepted)
     {
         OpenNetworkStream(dialog.Configuration());
@@ -523,7 +523,7 @@ void SessionOpener::ChangeFailedAddress()
     {
         return;
     }
-    NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
+    NetworkStreamDialog dialog(mServices.prompts, mServices.remembered, mServices.templates, mWindow);
     dialog.setWindowTitle(tr("Change Address"));
     dialog.ShowConfiguration(*listener);
     if (dialog.exec() == QDialog::Accepted)
@@ -539,7 +539,7 @@ void SessionOpener::ChangeAddress()
     {
         return;
     }
-    NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
+    NetworkStreamDialog dialog(mServices.prompts, mServices.remembered, mServices.templates, mWindow);
     dialog.setWindowTitle(tr("Change Address"));
     if (const std::optional<NetworkStreamConfig> config =
             ListenerConfigOf(session.CurrentSource().value_or(loglib::SourceDescriptor()));

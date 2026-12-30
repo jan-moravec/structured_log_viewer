@@ -835,7 +835,7 @@ private slots:
         QVERIFY(mTheme != nullptr);
 
         TestSettings().SetTheme(QStringLiteral("Light"));
-        PreferencesEditor editor(TestSettings(), TestPrompts(), mTheme.data());
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), mTheme.data());
         auto *themes = editor.findChild<QComboBox *>(QStringLiteral("themeCombo"));
         QVERIFY(themes != nullptr);
         const int dark = themes->findData(QStringLiteral("Dark"));
@@ -1184,13 +1184,13 @@ private slots:
         QVERIFY(sessionsDir.isValid());
         const QStringList expected{QStringLiteral("uuid-a"), QStringLiteral("uuid-b"), QStringLiteral("uuid-c")};
         SessionHistoryManager before(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
         );
         (void)before.TakeOpenSessions();
         before.AddOpenSessions(expected);
 
         SessionHistoryManager after(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
         );
         // The settings may refuse the write on some Windows test machines.
         if (after.OpenSessions().isEmpty())
