@@ -730,10 +730,36 @@ private slots:
             port->setValue(next.port);
             Accept(dialog);
         });
-        mOpener->ChangeAddress();
+        mOpener->ChangeFailedAddress();
         QCOMPARE(shownPort, config.port);
         QVERIFY(Session()->OpenFailures().empty());
         QVERIFY(SendAndWait(Session(), next, R"({"n":1})"));
+    }
+
+    /** A stream that failed to start leaves the one of the tab alone, and the menu command means the latter. */
+    void TestTheMenuChangesTheStreamOfTheTab()
+    {
+        const NetworkStreamConfig own = LocalStream(Protocol::Udp, FreePort(Protocol::Udp));
+        mOpener->OpenNetworkStream(own);
+        const LogSession *const session = Session();
+        QVERIFY(session->IsLiveTailSession());
+        QUdpSocket other;
+        QVERIFY(other.bind(QHostAddress::LocalHost, 0, QUdpSocket::DontShareAddress));
+        mOpener->OpenNetworkStream(LocalStream(Protocol::Udp, other.localPort()));
+        QCOMPARE(Session(), session);
+        QCOMPARE(session->OpenFailures().size(), std::size_t{1});
+
+        std::uint16_t shownPort = 0;
+        const auto readPort = [&shownPort](QDialog &dialog) {
+            shownPort = static_cast<std::uint16_t>(dialog.findChildren<QSpinBox *>().first()->value());
+            dialog.reject();
+        };
+        UseNextDialog(readPort);
+        mOpener->ChangeAddress();
+        QCOMPARE(shownPort, own.port);
+        UseNextDialog(readPort);
+        mOpener->ChangeFailedAddress();
+        QCOMPARE(shownPort, other.localPort());
     }
 
     static void TestTheDialogShowsAConfiguration()

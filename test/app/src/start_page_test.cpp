@@ -355,6 +355,25 @@ private slots:
         QCOMPARE(mWindow->Tabs()->tabText(0), QStringLiteral("Untitled"));
     }
 
+    void TestTheStartPageStaysAfterAFailure()
+    {
+        LogSession *const session = mWindow->activeSession();
+        session->Loader()->OpenFiles(
+            {mDir->filePath(QStringLiteral("missing.log")), mDir->filePath(QStringLiteral("gone.log"))}
+        );
+        QTRY_COMPARE_WITH_TIMEOUT(session->OpenFailures().size(), std::size_t{2}, TIMEOUT_MS);
+        QCOMPARE(mWindow->Tabs()->tabText(0), QStringLiteral("Untitled"));
+        QVERIFY(mWindow->activeSessionView()->TableView()->ShowsStartPage());
+        QVERIFY(Page()->isVisible());
+
+        // The logs that did open are not a failed tab either.
+        const QString log = WriteLog(QStringLiteral("good.jsonl"));
+        session->Loader()->OpenFiles({mDir->filePath(QStringLiteral("missing.log")), log});
+        QTRY_VERIFY_WITH_TIMEOUT(session->Model()->rowCount() > 0 && !session->IsSessionActive(), TIMEOUT_MS);
+        QCOMPARE(session->OpenFailures().size(), std::size_t{1});
+        QCOMPARE(mWindow->Tabs()->tabText(0), QStringLiteral("good.jsonl"));
+    }
+
     void TestAFileThatCannotBeReadSaysWhy_data()
     {
         QTest::addColumn<QString>("name");

@@ -277,6 +277,9 @@ public:
     /** @brief Ends the offer, for example because the user did something that opening the logs again would lose. */
     void DismissMergedLogs();
 
+    /** @brief Takes the logs that were not opened out of the offer. It ends if fewer than two are left. */
+    void KeepOpenedMergedLogs();
+
     /**
      * @brief Whether the tab has a filter, sort, anchor, highlight rule, name or column that clearing it would lose.
      */
@@ -288,9 +291,10 @@ public:
         return mOpenFailures;
     }
 
-    void AddOpenFailure(OpenFailure failure);
+    /** @brief Adds failures and emits openFailuresChanged once, because a screen reader speaks each change. */
+    void AddOpenFailures(std::vector<OpenFailure> failures);
 
-    /** @brief Forgets the failures, because something else is opened or the tab is cleared. */
+    /** @brief Forgets the failures, because something else is opened, the tab is cleared or the user read them. */
     void ClearOpenFailures();
 
     /** @brief The filters of the Filters menu by their id. FilterOrder has their order. */

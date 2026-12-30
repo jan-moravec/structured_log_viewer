@@ -213,8 +213,10 @@ SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path
                                  .arg(QFileInfo(path).fileName()));
         return Outcome::RejectedWhileReading;
     }
-    // An open log keeps its rows. Its view is what the configuration replaces.
-    if (!Session().HasNoLog() && !mArchive->PrepareConfiguration(&Session(), QFileInfo(path).fileName()))
+    // An open log keeps its rows, and its view is what the configuration replaces. An empty tab can have unsaved
+    // filters.
+    if (Session().HasNoLog() ? !mArchive->PrepareClose(&Session())
+                             : !mArchive->PrepareConfiguration(&Session(), QFileInfo(path).fileName()))
     {
         return Outcome::Cancelled;
     }
@@ -511,25 +513,28 @@ void SessionOpener::ChooseNetworkStream()
     }
 }
 
+void SessionOpener::ChangeFailedAddress()
+{
+    const std::vector<OpenFailure> &failures = Session().OpenFailures();
+    const auto failed = std::ranges::find(failures, OpenFailure::Kind::Listener, &OpenFailure::kind);
+    // A copy, because opening clears the failures.
+    const std::optional<NetworkStreamConfig> listener = failed != failures.end() ? failed->listener : std::nullopt;
+    if (!listener.has_value())
+    {
+        return;
+    }
+    NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
+    dialog.setWindowTitle(tr("Change Address"));
+    dialog.ShowConfiguration(*listener);
+    if (dialog.exec() == QDialog::Accepted)
+    {
+        OpenNetworkStream(dialog.Configuration());
+    }
+}
+
 void SessionOpener::ChangeAddress()
 {
     const LogSession &session = Session();
-    // A stream that never started has no tab of its own. The failure has its choices.
-    const auto failed = std::ranges::find(session.OpenFailures(), OpenFailure::Kind::Listener, &OpenFailure::kind);
-    // A copy, because opening clears the failures.
-    if (const std::optional<NetworkStreamConfig> listener =
-            failed != session.OpenFailures().end() ? failed->listener : std::nullopt;
-        listener.has_value())
-    {
-        NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
-        dialog.setWindowTitle(tr("Change Address"));
-        dialog.ShowConfiguration(*listener);
-        if (dialog.exec() == QDialog::Accepted)
-        {
-            OpenNetworkStream(dialog.Configuration());
-        }
-        return;
-    }
     if (!session.IsNetworkStream())
     {
         return;
@@ -585,12 +590,11 @@ void SessionOpener::OpenStandardInput()
     if (loglib::IsStdinInteractive())
     {
         Session().ClearOpenFailures();
-        Session().AddOpenFailure(
-            OpenFailure::OfStandardInput(
-                tr("it is a terminal, not a pipe or a redirected file. Pipe log data into the viewer (e.g. `mysvc | "
-                   "StructuredLogViewer -`) or redirect from a file (`StructuredLogViewer --stdin < mylog.log`)")
-            )
+        OpenFailure failure = OpenFailure::OfStandardInput(
+            tr("it is a terminal, not a pipe or a redirected file. Pipe log data into the viewer (e.g. `mysvc | "
+               "StructuredLogViewer -`) or redirect from a file (`StructuredLogViewer --stdin < mylog.log`)")
         );
+        Session().AddOpenFailures({std::move(failure)});
         return;
     }
     // At the start of the program, standard input replaces a file that is still being opened.
@@ -623,7 +627,7 @@ bool SessionOpener::OpenLiveStream(
     {
         OpenFailure failure = describeFailure(error);
         mServices.loggers.app.warn(std::runtime_error(failure.Text().toStdString()), "opening the stream failed");
-        Session().AddOpenFailure(std::move(failure));
+        Session().AddOpenFailures({std::move(failure)});
         return false;
     }
     if (!reusesTab)

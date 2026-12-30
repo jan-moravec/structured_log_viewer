@@ -40,6 +40,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 
@@ -256,6 +257,36 @@ void LogSession::DismissMergedLogs()
     if (!mMergedLogs.empty())
     {
         SetMergedLogs({});
+    }
+}
+
+void LogSession::KeepOpenedMergedLogs()
+{
+    if (mMergedLogs.empty())
+    {
+        return;
+    }
+    std::unordered_set<std::string> opened;
+    if (mCurrentSource.has_value())
+    {
+        for (const loglib::SourceLocator &locator : mCurrentSource->locators)
+        {
+            opened.insert(locator.key);
+        }
+    }
+    std::vector<QStringList> logs = mMergedLogs;
+    const auto removed = std::erase_if(logs, [&opened](const QStringList &files) {
+        return std::ranges::none_of(files, [&opened](const QString &file) {
+            return opened.contains(logapp::PathKeyOf(file));
+        });
+    });
+    if (logs.size() < 2)
+    {
+        logs.clear();
+    }
+    if (removed > 0)
+    {
+        SetMergedLogs(std::move(logs));
     }
 }
 
@@ -1465,10 +1496,16 @@ void LogSession::ReportErrors(
     }
 }
 
-void LogSession::AddOpenFailure(OpenFailure failure)
+void LogSession::AddOpenFailures(std::vector<OpenFailure> failures)
 {
-    mOpenFailures.push_back(std::move(failure));
+    if (failures.empty())
+    {
+        return;
+    }
+    std::ranges::move(failures, std::back_inserter(mOpenFailures));
     emit openFailuresChanged();
+    // The loader marks the session as failed until it has handed the failures over.
+    emit presentationChanged();
 }
 
 void LogSession::ClearOpenFailures()
@@ -1484,7 +1521,7 @@ void LogSession::ClearOpenFailures()
 void LogSession::ReportFailedTail(const QString &path, const std::exception &error)
 {
     mAppLogger.warn(error, {loglib::field::INPUT, path.toStdString()}, "opening the tail failed");
-    AddOpenFailure(OpenFailure::OfFile(OpenFailure::Kind::FollowedFile, path, QString::fromUtf8(error.what())));
+    AddOpenFailures({OpenFailure::OfFile(OpenFailure::Kind::FollowedFile, path, QString::fromUtf8(error.what()))});
 }
 
 void LogSession::ReportFailedListener(const QString &address, const QString &reason)

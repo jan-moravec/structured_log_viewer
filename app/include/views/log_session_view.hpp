@@ -333,6 +333,9 @@ signals:
     /** @brief The user wants to open another file, from the strip about a log that could not be opened. */
     void openAnotherFileRequested();
 
+    /** @brief The user wants another address for a network stream that could not start, from the same strip. */
+    void changeFailedAddressRequested();
+
     /** @brief The user wants a tab for each of the logs that the table holds. */
     void separateTabsRequested();
 

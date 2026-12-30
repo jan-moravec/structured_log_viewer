@@ -1340,8 +1340,12 @@ void LogSessionView::UpdateOpenFailures()
             mFailureStrip, &OpenFailureStrip::regexTemplatesRequested, this, &LogSessionView::regexTemplatesRequested
         );
         connect(
-            mFailureStrip, &OpenFailureStrip::changeAddressRequested, this, &LogSessionView::changeAddressRequested
+            mFailureStrip,
+            &OpenFailureStrip::changeAddressRequested,
+            this,
+            &LogSessionView::changeFailedAddressRequested
         );
+        connect(mFailureStrip, &OpenFailureStrip::closeRequested, mSession, &LogSession::ClearOpenFailures);
         mLayout->insertWidget(0, mFailureStrip);
     }
     mFailureStrip->Show(mSession->OpenFailures());
@@ -1369,7 +1373,7 @@ void LogSessionView::UpdateMergedLogsNotice()
 
 void LogSessionView::UpdateListenStrip()
 {
-    // The strip about a failed attempt takes its place until something else happens.
+    // The strip about a failed attempt takes its place until the user closes it or opens something.
     if (mSession == nullptr || !mSession->CanStartListening() || !mSession->OpenFailures().empty())
     {
         if (mListenStrip != nullptr)

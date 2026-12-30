@@ -65,6 +65,8 @@ LogHeaderView::LogHeaderView(Qt::Orientation orientation, QWidget *parent)
     // A header made by hand ignores clicks; only the default header that
     // `QTableView` creates is clickable. Click-to-sort needs this.
     setSectionsClickable(true);
+    // A column that moves takes its width to another position, which is not a new width.
+    connect(this, &QHeaderView::sectionMoved, this, [this] { mWidthsAtPress.clear(); });
 }
 
 void LogHeaderView::CenterIconAlignmentForIconOnlySection(QStyleOptionHeader *option)

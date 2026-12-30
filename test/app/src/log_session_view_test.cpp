@@ -469,6 +469,31 @@ private slots:
         QVERIFY(IsCapped(tab, 0));
     }
 
+    /** A column takes its width along, so moving it chooses no width. */
+    static void TestMovingAColumnChoosesNoWidth()
+    {
+        TestTab tab;
+        ShowView(tab);
+        QVERIFY(tab.Open("{\"a\":\"a rather long text\",\"b\":2,\"c\":3}\n"));
+        QHeaderView *const header = tab.Table()->horizontalHeader();
+        const auto *const logHeader = qobject_cast<LogHeaderView *>(header);
+        QVERIFY(logHeader != nullptr);
+        const QSignalSpy chosen(logHeader, &LogHeaderView::widthChosen);
+        const auto center = [header](int column) {
+            return QPoint(
+                header->sectionViewportPosition(column) + (header->sectionSize(column) / 2), header->height() / 2
+            );
+        };
+        const QPoint from = center(0);
+        const QPoint to = center(1) + QPoint(5, 0);
+        QTest::mousePress(header->viewport(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(header->viewport(), (from + to) / 2);
+        QTest::mouseMove(header->viewport(), to);
+        QTest::mouseRelease(header->viewport(), Qt::LeftButton, {}, to);
+        QCOMPARE(tab.Model()->headerData(0, Qt::Horizontal).toString(), QStringLiteral("b"));
+        QCOMPARE(chosen.count(), 0);
+    }
+
     static void TestAChosenWidthStays()
     {
         ThemeControl theme(TestSettings());

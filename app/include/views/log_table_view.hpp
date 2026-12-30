@@ -77,7 +77,7 @@ private:
      */
     void ReportChangedWidths(const std::vector<int> &before);
 
-    /** @brief The widths at the last press of a mouse button. */
+    /** @brief The widths at the last press of a mouse button. Empty if the press moved a column. */
     std::vector<int> mWidthsAtPress;
 };
 

@@ -422,6 +422,7 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     connect(view, &LogSessionView::advancedFilterRequested, mUi->actionAdvancedFilter, &QAction::trigger);
     connect(view, &LogSessionView::startListeningRequested, this, [session] { session->Loader()->StartListening(); });
     connect(view, &LogSessionView::changeAddressRequested, mOpener, &SessionOpener::ChangeAddress);
+    connect(view, &LogSessionView::changeFailedAddressRequested, mOpener, &SessionOpener::ChangeFailedAddress);
     connect(view, &LogSessionView::openAnotherFileRequested, mUi->actionOpen, &QAction::trigger);
     connect(view, &LogSessionView::separateTabsRequested, mOpener, [this, session] {
         mOpener->OpenInSeparateTabs(session);

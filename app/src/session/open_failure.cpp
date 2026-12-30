@@ -2,6 +2,7 @@
 
 #include <loglib/core/error.hpp>
 
+#include <QDir>
 #include <QFileInfo>
 #include <QLatin1Char>
 
@@ -44,7 +45,8 @@ QString OpenFailure::Text() const
 
 OpenFailure OpenFailure::OfFile(Kind kind, const QString &path, const QString &error)
 {
-    const QFileInfo file(path);
+    // Some file managers end the path of a folder with a slash, which would leave no name.
+    const QFileInfo file(QDir::cleanPath(path));
     QString reason;
     if (!file.exists())
     {

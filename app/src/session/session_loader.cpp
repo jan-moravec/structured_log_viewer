@@ -705,6 +705,7 @@ void SessionLoader::ContinueAfterFailedFile()
     else
     {
         ReportOpenErrors();
+        mSession.KeepOpenedMergedLogs();
     }
 }
 
@@ -809,10 +810,7 @@ void SessionLoader::ReportParsedFile()
 
 void SessionLoader::ReportOpenErrors()
 {
-    for (OpenFailure &failure : std::exchange(mOpenFailures, {}))
-    {
-        mSession.AddOpenFailure(std::move(failure));
-    }
+    mSession.AddOpenFailures(std::exchange(mOpenFailures, {}));
 }
 
 void SessionLoader::FollowWaitingFileLater()
@@ -935,6 +933,7 @@ void SessionLoader::Finish(StreamingResult result)
         // There are no rows to describe.
         mSession.SetCurrentSource(std::nullopt);
     }
+    mSession.KeepOpenedMergedLogs();
     mSession.ApplyWaitingSort();
     if (result == StreamingResult::Success && loglib::CanReopen(mSession.CurrentSource()))
     {

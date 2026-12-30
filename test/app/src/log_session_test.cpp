@@ -1527,11 +1527,14 @@ private slots:
         session.ClearFiltersDirty();
         QCOMPARE(spy.count(), expected);
 
-        // The start and the end of an open and of an export each emit once.
+        // The start and the end of an open and of an export each emit once. A failure emits once more when the session
+        // gets it, because the loader counts as failed until then.
         session.Loader()->OpenFiles({QStringLiteral("C:/logs/missing.log.gz")});
         QCOMPARE(spy.count(), ++expected);
         QTRY_VERIFY_WITH_TIMEOUT(!session.Loader()->IsOpeningFile(), 60000);
-        QCOMPARE(spy.count(), ++expected);
+        QCOMPARE(session.OpenFailures().size(), std::size_t{1});
+        expected += 2;
+        QCOMPARE(spy.count(), expected);
         session.Exporter()->ExportRows(loglib::ExportRequest(), QStringLiteral("no-such-folder/out.csv"), QString{});
         QCOMPARE(spy.count(), ++expected);
         session.Exporter()->Cancel();

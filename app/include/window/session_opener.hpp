@@ -119,10 +119,16 @@ public:
     /**
      * @brief Lets the user change where and how the network stream of this tab listens, and starts it again there.
      *
-     * The filters stay and the rows go, so it asks first if there are any. For a stream that could not start, it shows
-     * the choices of that attempt and opens the stream again. Does nothing for any other tab.
+     * The filters stay and the rows go, so it asks first if there are any. Does nothing for any other tab.
      */
     void ChangeAddress();
+
+    /**
+     * @brief Shows the choices of the network stream that could not start, and opens it with the ones the user takes.
+     *
+     * The tab can have a stream of its own, which this leaves alone. Does nothing without such a failure.
+     */
+    void ChangeFailedAddress();
 
     /** @brief Listens on a port. The size of the buffer for lines that were not read yet has a default. */
     void OpenNetworkStream(

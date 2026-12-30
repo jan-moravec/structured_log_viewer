@@ -35,6 +35,9 @@ signals:
     void regexTemplatesRequested();
     void changeAddressRequested();
 
+    /** @brief The user has read the strip and does not want to see it. */
+    void closeRequested();
+
 private:
     QLabel *mText;
     QPushButton *mTemplates;

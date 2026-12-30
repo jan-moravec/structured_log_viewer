@@ -10,9 +10,13 @@
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/error.hpp>
 
+#include <QAbstractButton>
+#include <QDir>
+#include <QFile>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMimeData>
+#include <QSignalSpy>
 #include <QTest>
 #include <QUrl>
 
@@ -162,6 +166,44 @@ private slots:
             QVERIFY(session->MergedLogs().empty());
         }
         QVERIFY(notice->isHidden());
+    }
+
+    /** Logs with a time are sorted when they have loaded, which is not something the user did. */
+    void TestLogsWithATimeCanBeGivenTabsOfTheirOwn()
+    {
+        QStringList logs;
+        for (const char *const name : {"late.jsonl", "early.jsonl"})
+        {
+            QFile file(mTest->Path(QString::fromLatin1(name)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            const QByteArray hour = file.fileName().contains(QStringLiteral("late")) ? "12" : "09";
+            file.write("{\"msg\":\"x\",\"timestamp\":\"2026-01-02T" + hour + ":00:00Z\",\"level\":\"info\"}\n");
+            logs.append(file.fileName());
+        }
+        mOpener->Open(logs);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 2));
+        QTRY_VERIFY(!Session()->IsSessionActive());
+        QCOMPARE(Session()->MergedLogs().size(), std::size_t{2});
+    }
+
+    void TestALogThatCannotBeOpenedIsNotCounted()
+    {
+        QStringList logs = ThreeLogs();
+        logs.insert(1, mTest->Path(QStringLiteral("missing.jsonl")));
+        mOpener->Open(logs);
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
+        QTRY_COMPARE(Session()->OpenFailures().size(), std::size_t{1});
+        QCOMPARE(Session()->MergedLogs().size(), std::size_t{3});
+
+        // One log alone needs no tab of its own.
+        mOpener->Open({logs.first(), mTest->Path(QStringLiteral("missing.jsonl"))});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 1));
+        QTRY_COMPARE(Session()->OpenFailures().size(), std::size_t{1});
+        QVERIFY(Session()->MergedLogs().empty());
+
+        mOpener->Open({mTest->Path(QStringLiteral("missing.jsonl")), mTest->Path(QStringLiteral("gone.jsonl"))});
+        QTRY_COMPARE(Session()->OpenFailures().size(), std::size_t{2});
+        QVERIFY(Session()->MergedLogs().empty());
     }
 
     void TestRotatedPartsAreOneLog()
@@ -351,6 +393,21 @@ private slots:
         QVERIFY(Session()->AutoSaveUuid().isEmpty());
     }
 
+    /** A tab without a log can have filters that were never saved. */
+    void TestAConfigurationAsksBeforeItReplacesTheFiltersOfAnEmptyTab()
+    {
+        const QString configuration = WriteConfiguration();
+        QCOMPARE(mOpener->Open({configuration}), Outcome::AppliedConfiguration);
+        Session()->SetFilter(
+            "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 0.0}}}
+        );
+
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        QCOMPARE(mOpener->Open({configuration}), Outcome::Cancelled);
+        QCOMPARE(TestPrompts().Questions().size(), 1);
+        QCOMPARE(Session()->Filters().size(), std::size_t{1});
+    }
+
     void TestAConfigurationAsksNothingWithoutAView()
     {
         const QString configuration = WriteConfiguration();
@@ -412,6 +469,13 @@ private slots:
         QVERIFY(failure.Text().contains(QStringLiteral("[::1]:%1").arg(port)));
     }
 
+    static void TestAFolderIsNamed()
+    {
+        // Some file managers end the path of a folder with a slash.
+        const QString folder = QDir::tempPath() + QStringLiteral("/logs/");
+        QCOMPARE(OpenFailure::OfFile(OpenFailure::Kind::File, folder, {}).name, QStringLiteral("logs"));
+    }
+
     static void TestAFailureOfStandardInputIsASentence()
     {
         QCOMPARE(
@@ -428,7 +492,10 @@ private slots:
             missing.append(mTest->Path(QStringLiteral("missing%1.jsonl").arg(i)));
         }
         mOpener->Open(missing);
+        const QSignalSpy changed(Session(), &LogSession::openFailuresChanged);
         QTRY_COMPARE(Session()->OpenFailures().size(), std::size_t{20});
+        // A screen reader speaks each change.
+        QCOMPARE(changed.count(), 1);
         const auto *const strip = mTest->tabs->ActiveView()->findChild<QWidget *>(QStringLiteral("openFailureStrip"));
         QVERIFY(strip != nullptr);
         QString text;
@@ -437,6 +504,9 @@ private slots:
             text += label->text();
         }
         QVERIFY2(text.contains(QStringLiteral("more")), qPrintable(text));
+        strip->findChild<QAbstractButton *>(QStringLiteral("openFailureCloseButton"))->click();
+        QVERIFY(strip->isHidden());
+        QVERIFY(Session()->OpenFailures().empty());
     }
 
     void TestSeparateTabsNeedAnOffer()

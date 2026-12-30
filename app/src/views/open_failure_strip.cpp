@@ -6,6 +6,7 @@
 #include <QPushButton>
 #include <QStringList>
 #include <QStyle>
+#include <QToolButton>
 #include <QtGlobal>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 #include <QAccessible>
@@ -47,6 +48,15 @@ OpenFailureStrip::OpenFailureStrip(QWidget *parent)
     connect(mOpenFile, &QPushButton::clicked, this, &OpenFailureStrip::openAnotherFileRequested);
     connect(mChangeAddress, &QPushButton::clicked, this, &OpenFailureStrip::changeAddressRequested);
 
+    // The log of the tab can go on, so nothing else may ever take the strip away.
+    auto *const close = new QToolButton(this);
+    close->setObjectName(QStringLiteral("openFailureCloseButton"));
+    close->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton, nullptr, this));
+    close->setAutoRaise(true);
+    close->setToolTip(tr("Close"));
+    close->setAccessibleName(tr("Close"));
+    connect(close, &QToolButton::clicked, this, &OpenFailureStrip::closeRequested);
+
     auto *const layout = new QHBoxLayout(this);
     layout->setContentsMargins(MARGIN_H, MARGIN_V, MARGIN_H, MARGIN_V);
     layout->setSpacing(SPACING);
@@ -55,6 +65,7 @@ OpenFailureStrip::OpenFailureStrip(QWidget *parent)
     layout->addWidget(mTemplates, 0, Qt::AlignTop);
     layout->addWidget(mOpenFile, 0, Qt::AlignTop);
     layout->addWidget(mChangeAddress, 0, Qt::AlignTop);
+    layout->addWidget(close, 0, Qt::AlignTop);
     hide();
 }
 
