@@ -9,6 +9,7 @@
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/export_actions.hpp"
 
@@ -151,6 +152,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         TestPrompts().Clear();
         TestSettings().SetRetentionLines(loglib::DEFAULT_RETENTION_LINES);
         mTab.emplace();

@@ -2,6 +2,7 @@
 
 #include "models/log_filter_model.hpp"
 #include "session/stream_pause_scope.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/status_panel.hpp"
 
@@ -61,6 +62,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mFirst.emplace();
         mSecond.emplace();
         mBar.emplace();

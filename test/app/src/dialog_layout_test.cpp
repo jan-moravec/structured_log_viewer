@@ -18,6 +18,7 @@
 #include "docks/anchors_dock.hpp"
 #include "models/log_model.hpp"
 #include "settings/regex_template_registry.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
@@ -52,7 +53,6 @@
 #include <QPushButton>
 #include <QRect>
 #include <QScopeGuard>
-#include <QSettings>
 #include <QStackedWidget>
 #include <QTableWidget>
 #include <QTest>
@@ -330,7 +330,8 @@ private:
                     return dialog;
                 },
             },
-            {"regex templates", [this] { return std::make_unique<RegexTemplatesEditor>(&mRegistry, TestPrompts()); }},
+            {"regex templates",
+             [this] { return std::make_unique<RegexTemplatesEditor>(&Services().templates, TestPrompts()); }},
             {
                 "session bundle",
                 [] {
@@ -424,7 +425,6 @@ private:
         }
     }
 
-    RegexTemplateRegistry mRegistry{TestFolders().regexTemplates};
     QMainWindow mHost;
     std::optional<ThemeControl> mTheme;
     std::optional<TestTab> mTab;
@@ -490,7 +490,7 @@ private slots:
     static void TestPanelsLeaveRoomForTheTable()
     {
         QFETCH(const QString, action);
-        QSettings().remove(QStringLiteral("ui/mainWindow"));
+        TestStore().remove(QStringLiteral("ui/mainWindow"));
         TestWindow window;
         window.resize(900, 600);
         window.show();
@@ -504,7 +504,7 @@ private slots:
     /** The first width is only a start. What the user chooses comes back, also in the next window. */
     static void TestAPanelKeepsTheWidthOfTheUser()
     {
-        QSettings().remove(QStringLiteral("ui/mainWindow"));
+        TestStore().remove(QStringLiteral("ui/mainWindow"));
         constexpr int WIDTH = 370;
         {
             TestWindow window;
@@ -530,7 +530,7 @@ private slots:
         next.Trigger("actionToggleAnchors");
         QCoreApplication::processEvents();
         QCOMPARE(anchors->width(), WIDTH);
-        QSettings().remove(QStringLiteral("ui/mainWindow"));
+        TestStore().remove(QStringLiteral("ui/mainWindow"));
     }
 
     void TestALongFieldNameLeavesRoomForTheValue()
@@ -598,7 +598,7 @@ private slots:
         large.setPointSizeF(before.pointSizeF() * 1.5);
         QApplication::setFont(large);
         const auto restore = qScopeGuard([&before] { QApplication::setFont(before); });
-        RegexTemplatesEditor editor(&mRegistry, TestPrompts());
+        RegexTemplatesEditor editor(&Services().templates, TestPrompts());
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
 

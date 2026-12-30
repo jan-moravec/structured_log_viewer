@@ -28,6 +28,7 @@
 #include "settings/shortcut_catalog.hpp"
 #include "support/qstring_path.hpp"
 #include "test_recent_sessions.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
@@ -87,7 +88,6 @@
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QScopeGuard>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QStandardItem>
@@ -446,7 +446,7 @@ private slots:
 
     static void init()
     {
-        QSettings().clear();
+        ResetServices();
         TestPrompts().Clear();
     }
 

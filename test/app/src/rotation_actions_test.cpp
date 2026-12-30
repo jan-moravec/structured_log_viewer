@@ -2,6 +2,7 @@
 
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
+#include "test_services.hpp"
 #include "test_session_tabs.hpp"
 #include "window/rotation_actions.hpp"
 
@@ -31,6 +32,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         TestPrompts().Clear();
         TestSettings().SetAutoDetectRotatedHistory(true);
         mTest.emplace();

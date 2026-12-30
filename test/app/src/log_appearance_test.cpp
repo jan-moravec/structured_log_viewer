@@ -4,6 +4,7 @@
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/row_anchors.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
@@ -106,6 +107,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         TestSettings().SetTheme(QStringLiteral("Light"));
         TestSettings().SetShowLevelIcons(true);
         mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());

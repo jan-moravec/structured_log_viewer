@@ -4,6 +4,7 @@
 #include "dialogs/export_dialog.hpp"
 #include "test_appearance.hpp"
 #include "test_color_scheme.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
 #include "theme/dark_outline_style.hpp"
@@ -26,7 +27,6 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPlainTextEdit>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QString>
@@ -53,15 +53,6 @@ void WriteUserTheme(const QDir &dir, const QString &fileName, const QString &jso
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
     QTextStream stream(&file);
     stream << json;
-}
-
-void RemoveAllUserThemes(const QDir &dir)
-{
-    const QStringList entries = dir.entryList(QStringList{QStringLiteral("*.json")}, QDir::Files);
-    for (const QString &name : entries)
-    {
-        QFile::remove(dir.filePath(name));
-    }
 }
 
 /** The lowest contrast that WCAG accepts for text of normal size. */
@@ -100,8 +91,7 @@ private slots:
 
     void init()
     {
-        QSettings().clear();
-        RemoveAllUserThemes(TestFolders().themes);
+        ResetServices();
         mDesktop = DesktopState{};
         mTheme.emplace(
             TestSettings(), TestFolders().themes, QApplication::font(), std::make_unique<FakeColorScheme>(mDesktop)
@@ -113,12 +103,6 @@ private slots:
     {
         mAppearance.reset();
         mTheme.reset();
-    }
-
-    void cleanupTestCase()
-    {
-        QSettings().clear();
-        RemoveAllUserThemes(TestFolders().themes);
     }
 
     /** A desktop sends several events to every widget for one change. */

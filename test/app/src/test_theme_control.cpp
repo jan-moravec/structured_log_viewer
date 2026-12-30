@@ -1,6 +1,7 @@
 /** Tests which theme ThemeControl makes active, and how it keeps the themes of the user. */
 
 #include "test_color_scheme.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
 #include "theme/system_color_scheme.hpp"
@@ -16,7 +17,6 @@
 #include <QFile>
 #include <QPalette>
 #include <QScopedPointer>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QString>
@@ -41,15 +41,6 @@ void WriteUserTheme(const QDir &dir, const QString &fileName, const QString &jso
     stream << json;
 }
 
-void RemoveAllUserThemes(const QDir &dir)
-{
-    const QStringList entries = dir.entryList(QStringList{QStringLiteral("*.json")}, QDir::Files);
-    for (const QString &name : entries)
-    {
-        QFile::remove(dir.filePath(name));
-    }
-}
-
 } // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
@@ -70,8 +61,7 @@ private slots:
     void init()
     {
         // A light desktop, no themes of the user and nothing chosen.
-        QSettings().clear();
-        RemoveAllUserThemes(TestFolders().themes);
+        ResetServices();
         mDesktop = DesktopState{};
         CreateTheme();
     }
@@ -79,12 +69,6 @@ private slots:
     void cleanup()
     {
         mTheme.reset();
-    }
-
-    void cleanupTestCase()
-    {
-        QSettings().clear();
-        RemoveAllUserThemes(TestFolders().themes);
     }
 
     /// Auto + light OS scheme -> built-in Light.

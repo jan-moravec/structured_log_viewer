@@ -102,7 +102,6 @@
 #include <QScopeGuard>
 #include <QScopedPointer>
 #include <QScrollBar>
-#include <QSettings>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>

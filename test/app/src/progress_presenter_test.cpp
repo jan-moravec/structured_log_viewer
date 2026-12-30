@@ -5,6 +5,7 @@
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
 #include "support/readable_amount.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "views/log_session_view.hpp"
 #include "window/progress_presenter.hpp"
@@ -109,6 +110,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mDir.emplace();
         QVERIFY(mDir->isValid());
         QFile file(mDir->filePath(QStringLiteral("a.jsonl")));

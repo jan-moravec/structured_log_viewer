@@ -3,8 +3,7 @@
  *
  * The GUI tests are split into several QtTest executables by area. This header holds what they share: temporary fixture
  * files, runners that push a file through the streaming pipeline into a LogModel, synthetic row batches, lookups of
- * actions and menu entries, and AppTestBase, the QtTest base class that owns a MainWindow and a ThemeControl for each
- * test function.
+ * actions and menu entries, and AppTestBase, the QtTest base class that owns a MainWindow for each test function.
  *
  * It is built into the apptest_support static library, which every GUI test executable links.
  */
@@ -41,7 +40,6 @@
 #include <QMenu>
 #include <QObject>
 #include <QPushButton>
-#include <QScopedPointer>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -446,11 +444,11 @@ QAction *FindActionByObjectName(QMainWindow *window, const QString &name);
 }
 
 /**
- * @brief QtTest base class that gives each test function a fresh MainWindow and ThemeControl.
+ * @brief QtTest base class that gives each test function new shared objects and a MainWindow.
  *
  * The first test function of a run sets up a test-only settings identity, redirects the standard paths and loads the
- * time zone database. Each test function then starts with cleared settings and a new window, and ends by deleting the
- * window before the theme controller.
+ * time zone database. Each test function then starts with nothing saved and a new window, and ends by deleting the
+ * window.
  */
 class AppTestBase : public QObject
 {
@@ -503,7 +501,8 @@ protected:
     static void AssertTimestampFixture(StreamingRun &run, qint64 expectedFirstUtcUs, int rowCount);
 
     TestWindow *mWindow{};
-    QScopedPointer<ThemeControl> mTheme;
+    /** @brief The theme of the running test. */
+    ThemeControl *mTheme = nullptr;
 };
 
 } // namespace apptest_support

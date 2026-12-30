@@ -113,7 +113,6 @@
 #include <QScopedPointer>
 #include <QScrollArea>
 #include <QScrollBar>
-#include <QSettings>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
@@ -648,7 +647,7 @@ private slots:
         }
         const TempJsonFile fixture(lines);
 
-        const StreamingRun run = RunStreaming(fixture.Path(), mTheme.data());
+        const StreamingRun run = RunStreaming(fixture.Path(), mTheme);
         QCOMPARE(run.finishedCount, 1);
         QCOMPARE(run.cancelled, false);
 
@@ -692,7 +691,7 @@ private slots:
             QStringLiteral(R"({"level": "warn"})"),
         };
         const TempJsonFile fixture(lines);
-        const StreamingRun run = RunStreaming(fixture.Path(), mTheme.data());
+        const StreamingRun run = RunStreaming(fixture.Path(), mTheme);
         QCOMPARE(run.cancelled, false);
         QVERIFY(run.model != nullptr);
 
@@ -738,7 +737,7 @@ private slots:
             QStringLiteral(R"({"level": "info"})"),
         };
         const TempJsonFile fixture(lines);
-        const StreamingRun run = RunStreaming(fixture.Path(), mTheme.data());
+        const StreamingRun run = RunStreaming(fixture.Path(), mTheme);
         QCOMPARE(run.cancelled, false);
         QVERIFY(run.model != nullptr);
         run.model->SetShowLevelIcons(true);
@@ -749,7 +748,7 @@ private slots:
         const QModelIndex cell = run.model->index(0, levelCol);
         QVERIFY(cell.isValid());
 
-        const LevelCellDelegate delegate(mTheme.data());
+        const LevelCellDelegate delegate(mTheme);
 
         // Pixmap > cell rect, filled with a sentinel colour. Any
         // sentinel pixel changing after `paint` means the clip
@@ -856,7 +855,7 @@ private slots:
         const TempJsonFile fixture(lines);
 
         TestSettings().SetTheme(QStringLiteral("Light"));
-        const StreamingRun run = RunStreaming(fixture.Path(), mTheme.data());
+        const StreamingRun run = RunStreaming(fixture.Path(), mTheme);
         QCOMPARE(run.cancelled, false);
         QVERIFY(run.model != nullptr);
 
@@ -3529,7 +3528,7 @@ private slots:
     /** The window is wide enough for its content, which has no horizontal scroll bar. */
     void TestPreferencesFitsItsContent()
     {
-        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), mTheme.data(), mWindow);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), mTheme, mWindow);
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
         auto *const pages = editor.findChild<QListWidget *>(QStringLiteral("preferencesPages"));
@@ -3614,7 +3613,7 @@ private slots:
         QCOMPARE(toggled(), togglesBefore);
         QCOMPARE(numbers(), numbersBefore);
         // The next dialog opens on the page that was used last.
-        PreferencesEditor other(TestSettings(), TestPrompts(), TestRemembered(), mTheme.data());
+        PreferencesEditor other(TestSettings(), TestPrompts(), TestRemembered(), mTheme);
         QCOMPARE(other.findChild<QListWidget *>(QStringLiteral("preferencesPages"))->currentRow(), pages->count() - 1);
         pages->setCurrentRow(0);
     }

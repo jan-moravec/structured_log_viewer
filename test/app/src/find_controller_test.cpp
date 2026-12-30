@@ -3,6 +3,7 @@
 #include "models/find_query.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/overview_rail_model.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "theme/color_math.hpp"
 #include "views/find_bar.hpp"
@@ -162,6 +163,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mFirst.emplace();
         mSecond.emplace();
         QVERIFY(mFirst->Open(LINES));

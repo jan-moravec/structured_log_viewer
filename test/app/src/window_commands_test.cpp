@@ -15,6 +15,7 @@
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/anchor_colors.hpp"
 #include "theme/dark_outline_style.hpp"
@@ -60,7 +61,6 @@
 #include <QPalette>
 #include <QPoint>
 #include <QPushButton>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QStringList>
@@ -189,7 +189,7 @@ private slots:
 
     void init()
     {
-        QSettings().clear();
+        ResetServices();
         TestPrompts().Clear();
         mDir.emplace();
         mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());

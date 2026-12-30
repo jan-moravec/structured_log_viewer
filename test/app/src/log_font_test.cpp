@@ -7,6 +7,7 @@
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/log_font.hpp"
@@ -214,6 +215,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         const QDir themes = TestFolders().themes;
         for (const QString &file : themes.entryList({QStringLiteral("*.json")}, QDir::Files))
         {

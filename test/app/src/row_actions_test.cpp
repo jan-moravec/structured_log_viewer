@@ -3,6 +3,7 @@
 #include "docks/anchors_dock.hpp"
 #include "models/anchor_manager.hpp"
 #include "session/log_session.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "theme/theme_control.hpp"
 #include "window/filter_controller.hpp"
@@ -107,6 +108,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
         mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());

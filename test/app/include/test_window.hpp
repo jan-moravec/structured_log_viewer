@@ -1,9 +1,10 @@
 /**
- * @brief The main window, the settings and the prompts that tests use in place of those of the program.
+ * @brief The main window and the prompts that tests use in place of those of the program, with short names for the
+ * shared objects of the running test.
  *
- * The program creates its settings and other shared objects in main and passes them to the windows. This header does
- * the same for a test, so that a test needs one line for a window or a session. In place of the dialogs, a test gets an
- * object that records them and gives prepared answers.
+ * The program creates its settings and other shared objects and passes them to the windows. TestServices does the same
+ * for a test, so that a test needs one line for a window or a session. In place of the dialogs, a test gets an object
+ * that records them and gives prepared answers.
  */
 #pragma once
 
@@ -35,20 +36,16 @@ namespace apptest_support
  */
 void UseTestProfile();
 
-/**
- * @brief The preferences of the test program. All of its windows, sessions and themes share them, as in the program.
- *
- * They are saved like those of the program, so call UseTestProfile first.
- */
+/** @brief The preferences of the running test. All of its windows, sessions and themes share them. */
 [[nodiscard]] AppSettings &TestSettings();
 
-/** @brief The store of the settings of a test program. */
+/** @brief The file that the settings of the running test are saved in. */
 [[nodiscard]] QSettings &TestStore();
 
-/** @brief The remembered state on the store of the test program. */
+/** @brief The remembered state of the running test. */
 [[nodiscard]] RememberedState &TestRemembered();
 
-/** @brief The folders of this executable, which are those that Qt gives to tests. */
+/** @brief The folders of the running test, inside a temporary folder. */
 [[nodiscard]] DataFolders TestFolders();
 
 /**
@@ -121,10 +118,11 @@ private:
     QFile mFile;
 };
 
-/** @brief A main window with the preferences and the prompts of the test program. */
+/** @brief A main window on the shared objects of the running test. */
 class TestWindow : public MainWindow
 {
 public:
+    /** @brief Each object that is not given is the one of the test. */
     explicit TestWindow(
         ThemeControl *theme = nullptr,
         SessionHistoryManager *history = nullptr,

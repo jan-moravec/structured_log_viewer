@@ -7,6 +7,7 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -165,6 +166,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mDir.emplace();
         QVERIFY(mDir->isValid());
     }

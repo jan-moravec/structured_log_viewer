@@ -3,6 +3,7 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
@@ -97,6 +98,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mDir.emplace();
         mWindow.emplace();
         mWindow->resize(900, 500);

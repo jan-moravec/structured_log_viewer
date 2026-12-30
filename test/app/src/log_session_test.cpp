@@ -15,6 +15,7 @@
 #include "session/session_loader.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 
 #include <Qt>
@@ -114,6 +115,11 @@ private slots:
     static void initTestCase()
     {
         UseTestProfile();
+    }
+
+    static void init()
+    {
+        ResetServices();
     }
 
     static void TestConstructsWithoutServices()
@@ -1208,7 +1214,7 @@ private slots:
         // `ui/autoDetectRotatedHistory`. Reset it to the documented
         // default (`true`) before probing.
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.setValue(QStringLiteral("ui/autoDetectRotatedHistory"), true);
             settings.sync();
         }

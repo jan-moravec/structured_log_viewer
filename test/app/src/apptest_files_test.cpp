@@ -106,7 +106,6 @@
 #include <QScopeGuard>
 #include <QScopedPointer>
 #include <QScrollBar>
-#include <QSettings>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
@@ -2636,7 +2635,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // Stage 1: open a static session and let it auto-save.
         // Drain `changed` before the assertion window.

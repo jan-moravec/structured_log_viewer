@@ -11,6 +11,7 @@
 #include "session/session_loader.hpp"
 #include "session/workspace_persistence.hpp"
 #include "settings/app_settings.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "window/session_archive.hpp"
 #include "window/session_opener.hpp"
@@ -96,7 +97,7 @@ private:
         const bool isPrimary = !commandLine.allowNewInstance && !commandLine.readStdin;
         mProgram = std::make_unique<Application>(Application::Environment{
             .prompts = std::move(prompts),
-            .settings = std::make_unique<QSettings>(),
+            .settings = std::make_unique<QSettings>(TestStore().fileName(), QSettings::IniFormat),
             .folders = Folders(),
             .timeZone = TestTimeZone(),
             .isPrimary = isPrimary,
@@ -167,7 +168,7 @@ private slots:
 
     void init()
     {
-        QSettings().clear();
+        ResetServices();
         mLogs.emplace();
         mSessions.emplace();
         QVERIFY(mLogs->isValid() && mSessions->isValid());

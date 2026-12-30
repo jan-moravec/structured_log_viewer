@@ -13,6 +13,7 @@
 #include "session/log_session.hpp"
 #include "support/time_zones.hpp"
 #include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/histogram_widget.hpp"
@@ -42,7 +43,6 @@
 #include <QModelIndex>
 #include <QMouseEvent>
 #include <QPoint>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QString>
 #include <QStringList>
@@ -261,6 +261,11 @@ private slots:
             "`tzdata/` directory must live next to the apptest binary "
             "(handled by test/app/CMakeLists.txt)."
         );
+    }
+
+    static void init()
+    {
+        ResetServices();
     }
 
     /// No time column -> empty state: no buckets, `HasTimeColumn` false.
@@ -946,7 +951,6 @@ private slots:
     /// the plumbing from `mouseReleaseEvent` to `MainWindow::mFilters`.
     static void TestMainWindowInstallsHistogramTimeRangeFilter()
     {
-        QSettings().clear();
         TestWindow window;
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         OpenFixtureInMainWindow(window, fixture);
@@ -990,7 +994,6 @@ private slots:
     /// bucket `0` maps to source row `0`.
     static void TestMainWindowJumpToFirstRowInBucket()
     {
-        QSettings().clear();
         TestWindow window;
         const HistogramFixture fixture(10, /*stepSeconds=*/1);
         OpenFixtureInMainWindow(window, fixture);

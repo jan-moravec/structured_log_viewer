@@ -3,6 +3,7 @@
  */
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 
 #include <loglib/core/stream_line_source.hpp>
@@ -34,7 +35,7 @@ private slots:
 
     static void init()
     {
-        QSettings().clear();
+        ResetServices();
     }
 
     static void TestFirstStartUsesTheDefaults()
@@ -95,7 +96,7 @@ private slots:
     /** The keys must stay, or an update of the program would forget the preferences. */
     static void TestKeysOfEarlierVersionsAreRead()
     {
-        QSettings saved;
+        QSettings &saved = TestStore();
         saved.setValue(QStringLiteral("streaming/retentionLines"), 5000);
         saved.setValue(QStringLiteral("streaming/newestFirst"), true);
         saved.setValue(QStringLiteral("static/newestFirst"), true);
@@ -124,7 +125,7 @@ private slots:
 
     static void TestDamagedValuesGiveTheDefaults()
     {
-        QSettings saved;
+        QSettings &saved = TestStore();
         saved.setValue(QStringLiteral("streaming/retentionLines"), QStringLiteral("many"));
         saved.setValue(QStringLiteral("ui/overviewRailWidth"), QStringLiteral("huge"));
         saved.setValue(QStringLiteral("recentSessions/maxEntries"), QStringLiteral("some"));
@@ -235,7 +236,7 @@ private slots:
         QCOMPARE(TestRemembered().LoadBundleChoices(bundleDefaults).compressionLevel, 9);
         QCOMPARE(TestRemembered().LoadBundleChoices(bundleDefaults).workerThreads, 0);
         QCOMPARE(TestRemembered().LoadBundleChoices(bundleDefaults).folder, QStringLiteral("/b"));
-        QSettings().setValue(QStringLiteral("session_bundle/workers"), QStringLiteral("all"));
+        TestStore().setValue(QStringLiteral("session_bundle/workers"), QStringLiteral("all"));
         QCOMPARE(TestRemembered().LoadBundleChoices(bundleDefaults).workerThreads, 4);
 
         const RememberedState::NetworkInputs networkDefaults{.protocol = "tcp", .port = 5141};

@@ -4,6 +4,7 @@
 #include "dialogs/filter_editor.hpp"
 #include "filter_conditions.hpp"
 #include "models/log_filter_model.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/filter_controller.hpp"
 
@@ -142,6 +143,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
         mWindow.emplace();

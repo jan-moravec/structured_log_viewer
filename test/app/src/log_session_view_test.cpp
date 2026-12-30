@@ -6,6 +6,7 @@
 #include "models/overview_rail_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
@@ -84,6 +85,11 @@ private slots:
     static void initTestCase()
     {
         UseTestProfile();
+    }
+
+    static void init()
+    {
+        ResetServices();
     }
 
     static void TestNoticeSaysThatTheFilterHidesEveryRow()

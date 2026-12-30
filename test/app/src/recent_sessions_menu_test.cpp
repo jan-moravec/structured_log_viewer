@@ -2,6 +2,7 @@
 
 #include "apptest_support.hpp"
 #include "session/session_history_manager.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "window/recent_sessions_menu.hpp"
 
@@ -52,6 +53,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mFolder.emplace();
         auto storage = std::make_unique<InMemoryRecentsIndexStorage>();
         mStorage = storage.get();

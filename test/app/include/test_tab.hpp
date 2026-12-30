@@ -9,6 +9,7 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
@@ -29,10 +30,12 @@ public:
     /** @brief How long a test waits for something that happens on another thread. */
     static constexpr int TIMEOUT_MS = 60000;
 
-    /** @param theme Colors and icons for the rows. It must outlive the tab. */
+    /** @param theme Colors and icons for the rows, in place of the theme of the test. It must outlive the tab. */
     explicit TestTab(ThemeControl *theme = nullptr)
-        : session(TestSettings(), theme), view(&session, theme)
+        : session(TestSettings(), theme != nullptr ? theme : &Services().theme, &Services().history),
+          view(&session, theme != nullptr ? theme : &Services().theme)
     {
+        session.Loader()->SetTemplates(&Services().templates);
     }
 
     LogSession session;

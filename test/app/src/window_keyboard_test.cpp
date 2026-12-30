@@ -7,6 +7,7 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
@@ -26,7 +27,6 @@
 #include <QMenu>
 #include <QPoint>
 #include <QPushButton>
-#include <QSettings>
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTableWidget>
@@ -150,7 +150,7 @@ private slots:
 
     void init()
     {
-        QSettings().clear();
+        ResetServices();
         TestPrompts().Clear();
         mDir.emplace();
         mWindow.emplace();

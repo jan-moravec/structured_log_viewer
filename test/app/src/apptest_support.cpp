@@ -11,6 +11,7 @@
 #include "support/time_zones.hpp"
 #include "support/translations.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_services.hpp"
 #include "views/record_detail_widget.hpp"
 #include "window/drop_areas.hpp"
 #include "window/session_tabs.hpp"
@@ -70,33 +71,85 @@ void UseTestProfile()
     logapp::InstallTranslations();
 }
 
-QSettings &TestStore()
+namespace
 {
-    // The application object takes it along, so that it does not outlive Qt.
-    static auto *const STORE = new QSettings(qApp);
-    return *STORE;
-}
 
-AppSettings &TestSettings()
+/** Creates the folders that the program would use, inside one folder of a test. */
+DataFolders FoldersIn(const QTemporaryDir &folder)
 {
-    static AppSettings settings(TestStore());
-    return settings;
-}
-
-RememberedState &TestRemembered()
-{
-    static RememberedState remembered(TestStore());
-    return remembered;
-}
-
-DataFolders TestFolders()
-{
-    const QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    const QDir data(folder.path());
+    for (const char *const name : {"sessions", "themes", "regex_templates"})
+    {
+        if (!folder.isValid() || !data.mkpath(QLatin1String(name)))
+        {
+            qFatal("The folders of the test could not be created");
+        }
+    }
     return {
         .sessions = QDir(data.filePath(QStringLiteral("sessions"))),
         .themes = QDir(data.filePath(QStringLiteral("themes"))),
         .regexTemplates = QDir(data.filePath(QStringLiteral("regex_templates"))),
     };
+}
+
+std::unique_ptr<TestServices> &CurrentServices()
+{
+    static std::unique_ptr<TestServices> services;
+    return services;
+}
+
+} // namespace
+
+TestServices::TestServices()
+    : folders(FoldersIn(mFolder)),
+      store(mFolder.filePath(QStringLiteral("settings.ini")), QSettings::IniFormat),
+      theme(settings, folders.themes, QApplication::font(), std::make_unique<FakeColorScheme>(desktop)),
+      history(settings, folders.sessions, std::make_unique<InMemoryRecentsIndexStorage>()),
+      templates(folders.regexTemplates)
+{
+}
+
+TestServices &Services()
+{
+    std::unique_ptr<TestServices> &services = CurrentServices();
+    if (services == nullptr)
+    {
+        // The theme needs the application, so the last set has to go before that does.
+        static const bool REGISTERED = [] {
+            qAddPostRoutine(ResetServices);
+            return true;
+        }();
+        Q_UNUSED(REGISTERED);
+        services = std::make_unique<TestServices>();
+    }
+    return *services;
+}
+
+void ResetServices()
+{
+    // Windows and sessions that wait to be deleted may still save to these objects.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    CurrentServices().reset();
+}
+
+QSettings &TestStore()
+{
+    return Services().store;
+}
+
+AppSettings &TestSettings()
+{
+    return Services().settings;
+}
+
+RememberedState &TestRemembered()
+{
+    return Services().remembered;
+}
+
+DataFolders TestFolders()
+{
+    return Services().folders;
 }
 
 void RecordingPrompts::Clear()
@@ -177,9 +230,9 @@ TestWindow::TestWindow(
               .settings = TestSettings(),
               .prompts = TestPrompts(),
               .remembered = TestRemembered(),
-              .theme = theme,
-              .history = history,
-              .templates = templates,
+              .theme = theme != nullptr ? theme : &Services().theme,
+              .history = history != nullptr ? history : &Services().history,
+              .templates = templates != nullptr ? templates : &Services().templates,
               .timeZone = TestTimeZone(),
           },
           chromeRestore
@@ -258,14 +311,11 @@ void AppTestBase::cleanupTestCase()
 
 void AppTestBase::init()
 {
-    // Wipe the dedicated test QSettings so recents, open-windows and restore-last values never bleed across tests.
-    QSettings().clear();
+    // New shared objects, so that no test sees what another one saved.
+    ResetServices();
     TestPrompts().Clear();
-    // A fresh `ThemeControl` per test mirrors the production `main()` flow: the dependency is constructed after
-    // `QApplication` and outlives the window. The themed `MainWindow` overload threads the pointer down into
-    // `LogModel`, so theme-aware assertions see real brushes.
-    mTheme.reset(new ThemeControl(TestSettings(), TestFolders().themes, QApplication::font()));
-    mWindow = new TestWindow(mTheme.data());
+    mTheme = &Services().theme;
+    mWindow = new TestWindow();
 }
 
 int AppTestBase::StreamFixtureForColumnTests()
@@ -452,8 +502,6 @@ void AppTestBase::cleanup()
 {
     delete mWindow;
     mWindow = nullptr;
-    // The theme controller must outlive the window during teardown.
-    mTheme.reset();
 }
 
 void MarkRecordDetails(const RecordDetailDock &dock)

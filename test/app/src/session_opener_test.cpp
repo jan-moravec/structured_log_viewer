@@ -2,6 +2,7 @@
 
 #include "models/anchor_manager.hpp"
 #include "session/session_loader.hpp"
+#include "test_services.hpp"
 #include "test_session_tabs.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
@@ -62,6 +63,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         TestPrompts().Clear();
         mTest.emplace();
         mOpener = new SessionOpener(mTest->tabs, mTest->archive, mTest->services, &mTest->window);

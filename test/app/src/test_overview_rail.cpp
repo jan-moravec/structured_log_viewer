@@ -20,6 +20,7 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "support/time_zones.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
@@ -222,13 +223,9 @@ private slots:
         QCoreApplication::setApplicationName(QStringLiteral("OverviewRailTest"));
     }
 
-    void cleanupTestCase()
+    static void init()
     {
-        // Belt-and-braces cleanup: even under `setTestModeEnabled`
-        // the file/registry hive lingers on disk. Clearing keeps
-        // successive local runs deterministic.
-        QSettings settings;
-        settings.clear();
+        ResetServices();
     }
 
     /// Empty model + no anchors -> zero row count, no anchor
@@ -1665,7 +1662,7 @@ private slots:
         // test-mode QSettings; clear the specific key we probe
         // so a prior run doesn't seed the pref off.
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
 
@@ -1697,7 +1694,7 @@ private slots:
         QVERIFY(view->ReservedRightMargin() > 0);
 
         // Persisted preference reflects the current state.
-        const QSettings settings;
+        const QSettings &settings = TestStore();
         QCOMPARE(settings.value(QStringLiteral("ui/showOverviewRail")).toBool(), true);
     }
 
@@ -1721,7 +1718,7 @@ private slots:
     static void TestMainWindowOverviewRailHideDropsBuckets()
     {
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
         TestWindow window;
@@ -1755,7 +1752,7 @@ private slots:
     static void TestMainWindowOverviewRailAppliesToEveryTab()
     {
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
         TestWindow window;
@@ -1828,7 +1825,7 @@ private slots:
     static void TestFindBarRevealRestoresUnbiasedMatchTicks()
     {
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
         TestWindow window;
@@ -1905,7 +1902,7 @@ private slots:
     static void TestRailResizeReinstallsFindTicksAtNewBucketCount()
     {
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
         TestWindow window;
@@ -1974,7 +1971,7 @@ private slots:
     static void TestScrollToProxyRowPreservesSelectionOnDrag()
     {
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
         TestWindow window;
@@ -3077,7 +3074,7 @@ private slots:
     static void TestScrollToProxyRowDisengagesFollow()
     {
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
         TestWindow window;
@@ -3120,7 +3117,7 @@ private slots:
     static void TestRailToggleDoesNotRestoreTicksWhenFindClosed()
     {
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
         TestWindow window;
@@ -3182,7 +3179,7 @@ private slots:
     static void TestRailWheelDisengagesFollow()
     {
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
         TestWindow window;

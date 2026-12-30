@@ -4,6 +4,7 @@
 #include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -65,6 +66,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mDir.emplace();
         mResult.reset();
         QFile file(Path("a.jsonl"));

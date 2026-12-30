@@ -15,6 +15,7 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
@@ -112,6 +113,11 @@ private slots:
     static void initTestCase()
     {
         UseTestProfile();
+    }
+
+    static void init()
+    {
+        ResetServices();
     }
 
     static void TestDefaultContextIsUnbound()

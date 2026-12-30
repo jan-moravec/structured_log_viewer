@@ -2,6 +2,7 @@
 
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/session_exporter.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/disabled_reason.hpp"
 #include "window/stream_controls.hpp"
@@ -40,6 +41,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mFirst.emplace();
         mSecond.emplace();
         mWindow.emplace();

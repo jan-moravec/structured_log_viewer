@@ -2,6 +2,7 @@
 
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 
 #include <QObject>
@@ -18,6 +19,11 @@ private slots:
     static void initTestCase()
     {
         UseTestProfile();
+    }
+
+    static void init()
+    {
+        ResetServices();
     }
 
     static void TestDefaultPresentationSnapshotIsIdle()

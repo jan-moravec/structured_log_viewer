@@ -835,7 +835,7 @@ private slots:
         QVERIFY(mTheme != nullptr);
 
         TestSettings().SetTheme(QStringLiteral("Light"));
-        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), mTheme.data());
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), mTheme);
         auto *themes = editor.findChild<QComboBox *>(QStringLiteral("themeCombo"));
         QVERIFY(themes != nullptr);
         const int dark = themes->findData(QStringLiteral("Dark"));
@@ -859,7 +859,7 @@ private slots:
         QVERIFY(mTheme != nullptr);
 
         TestSettings().SetTheme(QStringLiteral("Light"));
-        auto window = std::make_unique<TestWindow>(mTheme.data());
+        auto window = std::make_unique<TestWindow>(mTheme);
         auto *themes = window->findChild<QComboBox *>(QStringLiteral("themeCombo"));
         QVERIFY(themes != nullptr);
         const int dark = themes->findData(QStringLiteral("Dark"));
@@ -870,7 +870,7 @@ private slots:
 
         bool windowWasComplete = false;
         const QObject *const shell = window.get();
-        const QMetaObject::Connection connection = connect(mTheme.data(), &ThemeControl::themeChanged, this, [&] {
+        const QMetaObject::Connection connection = connect(mTheme, &ThemeControl::themeChanged, this, [&] {
             windowWasComplete = shell->metaObject() == &MainWindow::staticMetaObject;
         });
         window.reset();
@@ -950,7 +950,7 @@ private slots:
         );
 
         // Seed an on-disk JSON via a real open.
-        auto seeder = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto seeder = std::make_unique<TestWindow>(mTheme, &manager);
         const QStringList fixtureLines{
             QStringLiteral(R"({"category": "info", "msg": "alpha"})"),
             QStringLiteral(R"({"category": "warn", "msg": "beta"})"),
@@ -970,7 +970,7 @@ private slots:
         seeder.reset();
 
         // Fresh window restores the snapshot.
-        auto restored = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto restored = std::make_unique<TestWindow>(mTheme, &manager);
         QSignalSpy restoredSpy(restored->activeSession()->Model(), &LogModel::streamingFinished);
         restored->Opener()->OpenLastSession(*lastPath);
         QVERIFY(restoredSpy.wait(60000));
@@ -995,7 +995,7 @@ private slots:
 
         // Seed: stream, engage a sort, save the session via the
         // close-event autosave so the saved JSON carries the sort.
-        auto seeder = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto seeder = std::make_unique<TestWindow>(mTheme, &manager);
         const QStringList fixtureLines{
             QStringLiteral(R"({"category": "info", "msg": "alpha"})"),
             QStringLiteral(R"({"category": "warn", "msg": "beta"})"),
@@ -1034,7 +1034,7 @@ private slots:
         }
 
         // Fresh window restores the snapshot.
-        auto restored = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto restored = std::make_unique<TestWindow>(mTheme, &manager);
         auto *restoredFilter = restored->activeSession()->FilterProxy();
         QVERIFY2(restoredFilter != nullptr, "restored window must own a LogFilterModel");
 
@@ -1079,7 +1079,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // Seed a recents entry via a real open.
         const QStringList fixtureLines{
@@ -1140,7 +1140,7 @@ private slots:
 
         // The fixture's `mWindow` is unwired; use the production
         // constructor that takes a manager.
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         auto *model = wired->activeSession()->Model();
         QVERIFY(model != nullptr);
@@ -1911,7 +1911,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // Two fixtures sharing a schema so we can assert on a sum.
         const TempJsonFile fixtureA({
@@ -1983,7 +1983,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const QTemporaryDir cfgDir;
         QVERIFY(cfgDir.isValid());
@@ -2018,7 +2018,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // Pre-seed so we can later assert nothing mutated.
         const TempJsonFile prior({QStringLiteral(R"({"msg": "kept"})")});
@@ -2080,7 +2080,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile logA({QStringLiteral(R"({"msg": "first"})")});
         const TempJsonFile logB({QStringLiteral(R"({"msg": "second"})")});
@@ -2111,7 +2111,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const QTemporaryDir emptyDir;
         QVERIFY(emptyDir.isValid());
@@ -2147,7 +2147,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const QString original = WriteBundleFixture(
             bundleDir,
@@ -2212,7 +2212,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // Only the second row matches `severity == "err"`.
         const QString bundle = WriteBundleFixture(
@@ -2275,7 +2275,7 @@ private slots:
 
         QString uuid;
         {
-            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
             const QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
             wired->Opener()->Open({bundle});
             QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 60000);
@@ -2287,7 +2287,7 @@ private slots:
             QVERIFY(!uuid.isEmpty());
         }
 
-        auto restored = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto restored = std::make_unique<TestWindow>(mTheme, &manager);
         const QSignalSpy restoredSpy(restored->activeSession()->Model(), &LogModel::streamingFinished);
         restored->Opener()->OpenRecent(uuid);
         QTRY_VERIFY_WITH_TIMEOUT(restoredSpy.count() >= 1, 60000);
@@ -2306,7 +2306,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile initial({QStringLiteral(R"({"msg":"plain"})")});
         const QSignalSpy initialSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
@@ -2344,7 +2344,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         auto restore = qScopeGuard([&wired] { wired->activeSession()->SetMode(LogSession::Mode::Idle); });
         wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
@@ -2392,7 +2392,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const QTemporaryDir cfgDir;
         QVERIFY(cfgDir.isValid());
@@ -2431,7 +2431,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
 
@@ -2471,7 +2471,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "track"})")});
 
@@ -2512,7 +2512,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile fixture({QStringLiteral(R"({"msg": "detach"})")});
 
@@ -2609,7 +2609,7 @@ private slots:
         loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
         QVERIFY(QFileInfo::exists(jsonPath));
 
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         wired->Opener()->OpenLastSession(jsonPath);
         QCoreApplication::processEvents();
@@ -2630,7 +2630,7 @@ private slots:
 
         // Case A: a followed file.
         {
-            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
             wired->activeSession()->SetCurrentSource(
                 loglib::SourceDescriptor{
                     .kind = loglib::SourceDescriptor::Kind::File,
@@ -2649,7 +2649,7 @@ private slots:
 
         // Case B: a network stream.
         {
-            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
             wired->activeSession()->SetCurrentSource(
                 loglib::SourceDescriptor{
                     .kind = loglib::SourceDescriptor::Kind::NetworkStream,
@@ -2667,7 +2667,7 @@ private slots:
 
         // Case C: standard input, whose other end is gone.
         {
-            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
             wired->activeSession()->SetCurrentSource(
                 loglib::SourceDescriptor{
                     .kind = loglib::SourceDescriptor::Kind::Stdin,
@@ -2711,7 +2711,7 @@ private slots:
         loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
         QVERIFY(QFileInfo::exists(jsonPath));
 
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         wired->Opener()->OpenLastSession(jsonPath);
         QCoreApplication::processEvents();
@@ -2752,7 +2752,7 @@ private slots:
         const QString adhocPath = adhocDir.filePath(QStringLiteral("not-a-uuid.json"));
         loglib::SaveConfiguration(builder, adhocPath.toStdString(), loglib::SaveScope::Full);
 
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         wired->Opener()->OpenLastSession(adhocPath);
@@ -2801,7 +2801,7 @@ private slots:
         loglib::SaveConfiguration(builder, externalPath.toStdString(), loglib::SaveScope::Full);
         QVERIFY(QFileInfo::exists(externalPath));
 
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         wired->Opener()->OpenLastSession(externalPath);
         QCoreApplication::processEvents();
@@ -2844,7 +2844,7 @@ private slots:
         const QString jsonPath = manager.PathForUuid(uuid);
         QVERIFY(QFileInfo::exists(jsonPath));
 
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         wired->Opener()->OpenLastSession(jsonPath);
         QCoreApplication::processEvents();
@@ -2881,7 +2881,7 @@ private slots:
         QVERIFY(!uuid.isEmpty());
         QVERIFY(QFileInfo::exists(manager.PathForUuid(uuid)));
 
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
         wired->Opener()->OpenRecent(uuid);
         QCoreApplication::processEvents();
 
@@ -2927,7 +2927,7 @@ private slots:
             f.write("this is not json {{");
         }
 
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
         wired->Opener()->OpenRecent(uuid);
         QCoreApplication::processEvents();
 
@@ -2950,7 +2950,7 @@ private slots:
             QDir(QDir::tempPath() + QStringLiteral("/abs-2-1")),
             std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // Source-less config (columns only, no `source` field).
         const QTemporaryDir scratch;
@@ -3003,7 +3003,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // Open a static session (auto-save publishes the uuid),
         // then clear the set so we exercise the unpublished close.
@@ -3029,10 +3029,10 @@ private slots:
     // `RestoreLastSessionOnLaunch` round-trip; default is `true`.
     void TestRestoreLastSessionOnLaunchPreferenceRoundTrip()
     {
-        QSettings settings;
+        QSettings &settings = TestStore();
         const QVariant previous = settings.value(QStringLiteral("recentSessions/restoreLastSessionOnLaunch"));
         auto restoreGuard = qScopeGuard([&]() {
-            QSettings restore;
+            QSettings &restore = TestStore();
             if (previous.isValid())
             {
                 restore.setValue(QStringLiteral("recentSessions/restoreLastSessionOnLaunch"), previous);

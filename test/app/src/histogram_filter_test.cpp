@@ -10,6 +10,7 @@
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "support/time_zones.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "views/histogram_widget.hpp"
@@ -176,6 +177,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mTab.emplace();
     }
 

@@ -111,7 +111,6 @@
 #include <QScopeGuard>
 #include <QScopedPointer>
 #include <QScrollBar>
-#include <QSettings>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
@@ -697,13 +696,13 @@ private slots:
     {
         QFETCH(const QString, address);
         QFETCH(const int, choice);
-        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("networkStream/bindAddress")); });
-        QSettings().setValue(QStringLiteral("networkStream/bindAddress"), address);
+        const auto forget = qScopeGuard([] { TestStore().remove(QStringLiteral("networkStream/bindAddress")); });
+        TestStore().setValue(QStringLiteral("networkStream/bindAddress"), address);
         NetworkStreamDialog dialog(TestPrompts(), TestRemembered());
         QCOMPARE(dialog.findChild<QComboBox *>(QStringLiteral("networkListenOn"))->currentIndex(), choice);
         QCOMPARE(dialog.Configuration().bindAddress, address);
         dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
-        QCOMPARE(QSettings().value(QStringLiteral("networkStream/bindAddress")).toString(), address);
+        QCOMPARE(TestStore().value(QStringLiteral("networkStream/bindAddress")).toString(), address);
     }
 
     // A template file with a broken pattern is left out of the registry, but a save under its name would still replace
@@ -4646,7 +4645,7 @@ private slots:
             });
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
-            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
             wired->Opener()->OpenLastSession(jsonPath);
             QCoreApplication::processEvents();
 
@@ -4673,7 +4672,7 @@ private slots:
             // Intentionally no `SetSource`.
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
-            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
             wired->Opener()->OpenLastSession(jsonPath);
             QCoreApplication::processEvents();
 
@@ -4683,7 +4682,7 @@ private slots:
 
         // Case C: no session pinned -- trivially empty.
         {
-            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
             QVERIFY(wired->activeSession()->AutoSaveUuid().isEmpty());
             QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
         }

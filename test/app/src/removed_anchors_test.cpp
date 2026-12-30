@@ -4,6 +4,7 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 
 #include <QSignalSpy>
@@ -51,6 +52,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
         mAnchors = mTab->session.Anchors();
