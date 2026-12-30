@@ -79,7 +79,7 @@ Regex templates and logfmt can fold several physical lines into one row.
 - **None** keeps strict line-per-record behavior and is the default for templates without `continuationMode`.
 - **Logfmt** uses the indented rule by default and appends to the previous record's last source-order key.
 
-Built-ins show these settings read-only; duplicate one under **Settings → Regex Templates…** to customize it. *Header anchor* is available only for *Until next header*; leave it empty to reuse the main pattern. Continuations append to the last named capture. If that capture is absent or parsed as a number / boolean on a header, its continuation lines are dropped and reported.
+Built-ins show these settings read-only; duplicate one under **Settings → Regex Templates…** to customize it. **Record starts with** is available only for *Until next header* (the template file calls this field the header anchor); leave it empty to reuse the main pattern. Continuations append to the last named capture. If that capture is absent or parsed as a number / boolean on a header, its continuation lines are dropped and reported.
 
 A continuation line that cannot be kept is dropped and reported. It is orphaned when no record is open: before the first header of the input, or in a live stream after a record was published by the time limit below. Otherwise it is dropped because the last capture is not in the record, is not text, or, in a live stream, because the record reached the line size limit. Consecutive dropped lines with the same reason are reported as one error, from the first to the last of them, with the number of lines. Blank lines inside such a run do not end it and are not counted. A header, a line that does not parse, a skipped line or the end of the input ends it. Files and live streams follow the same rules, except that in a very large file a run of dropped lines that crosses a parse batch of about 1 MiB can be reported as two errors. Blank lines are retained inside raw record text only when a later continuation proves they belong to that record. Live streams publish a pending record after at most 500 ms even if no later header arrives.
 
@@ -172,7 +172,7 @@ The pre-fill back-reads at most **retention** complete lines from the end of the
 
 ### Toolbar and **Stream** menu
 
-A toolbar appears above the table while a stream is running, mirroring the **Stream** menu:
+A toolbar appears above the table while a stream is running, mirroring the **Stream** menu. **View → Stream Toolbar**, also in the right-click menu of a toolbar, hides it or shows it again in every window, and the choice is remembered:
 
 | Action         | Shortcut       | Notes                                                                                                              |
 | -------------- | -------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -534,7 +534,7 @@ Anchors let you mark notable rows with one of eight colours, attach a short free
 
 ### Marking a row
 
-- Right-click a row → **Anchor**, or open **Anchors → Set Color**, and pick a color by its name.
+- Right-click a row → **Anchor**, or open **Anchors → Set Color**, and pick a color. Each entry has the number of the color and what it looks like in the active theme, for example **Color 1 (Red)**. The number is the key that sets it.
 - Or press `Ctrl+1` … `Ctrl+8` with one or more rows selected to apply that slot to every selected row.
 - The same chord on an already-anchored row re-colours it. Any [note](#anchor-notes) attached to the anchor is preserved across a recolour, so `Ctrl+1..8` is non-destructive.
 
@@ -591,7 +591,7 @@ Highlight rules let you paint whole rows in a custom foreground / background col
 
 ### Opening the editor
 
-**Filters → Highlight Rules…** opens a modeless editor: the rule list on the left, an inline form for the selected rule on the right, and top-bar controls for **New**, **Duplicate**, **Delete**, and **Move ↑ / ↓**. The window survives close/reopen so a half-typed rule is not lost when you flip back to the table. Only one editor exists per window; a second **Highlight Rules…** invocation raises the same instance.
+**Filters → Highlight Rules…** opens a modeless editor: the rule list on the left, an inline form for the selected rule on the right, and top-bar controls for **New**, **Duplicate**, **Delete**, and **Move ↑ / ↓**. A new rule starts with the first color that no other rule uses. It is named after the text it looks for, for example `Contains "timeout"`, until you give it a name of your own. The window survives close/reopen so a half-typed rule is not lost when you flip back to the table. Only one editor exists per window; a second **Highlight Rules…** invocation raises the same instance.
 
 ### What a rule matches
 
@@ -890,8 +890,8 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 ### Tab labels and indicators
 
 - While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. After a launch restore, stdin placeholders keep the name they had when the workspace was saved. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles persist with the workspace. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
-- Each tab includes a localized operation word so status is not colour-only: Idle, Ingesting, Decompressing, Exporting, Parsing, Waiting, Paused, Listening, Disconnected, or Failed. A glyph may prefix the label (`▶`, `↻`, `⇧`, `…`, `⧖`, `⏸`, `○`, `∅`, `⚠`) but is never the only representation.
-- The label ends with `●` for unsaved session changes, including an unsaved Highlight Rules draft, and `!` when parse errors are present.
+- Each tab includes a localized operation word so status is not colour-only: Idle, Live, Decompressing, Exporting, Parsing, Waiting, Paused, Listening, Disconnected, or Failed. A glyph may prefix the label (`▶`, `↻`, `⇧`, `…`, `⧖`, `⏸`, `○`, `∅`, `⚠`) but is never the only representation.
+- The label ends with `●` for unsaved session changes, including an unsaved Highlight Rules draft. A tab with parse errors has a warning icon.
 
 ### Closing tabs safely
 
@@ -974,7 +974,7 @@ Open **Settings → Preferences…** to change application-wide settings. The li
 
 **Appearance** — previewed live; reverted on Cancel.
 
-- **Theme** — see [Themes](#themes) above.
+- **Theme** — see [Themes](#themes) above. Your own themes are marked *(your theme)*. With **Auto**, a line below the list says which theme is used.
 - **Log font** — the font of the log table, of the values and the raw record in Record Details, and of the fields for expressions and queries. Menus and dialogs keep the font of the system.
   - **Default** is Roboto Mono, or the font of the theme if it names one. The entry says which.
   - **Same as Menus** uses the font of the menus. Messages take less room in it, but letters such as `l`, `I` and `1` can look alike.

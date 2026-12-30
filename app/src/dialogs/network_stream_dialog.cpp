@@ -220,7 +220,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     );
     mRegexTemplate->setAccessibleName(tr("Regex template"));
     mRegexTemplate->setObjectName(QStringLiteral("networkRegexTemplate"));
-    regexLayout->addRow(tr("Te&mplate:"), mRegexTemplate);
+    regexLayout->addRow(tr("Te&mplate:"), mRegexTemplate); // codespell:ignore
 
     mRegexPattern = new QLineEdit(mRegexGroup);
     mRegexPattern->setPlaceholderText(tr(R"(PCRE2 pattern, e.g. ^(?<Level>\w+) (?<Message>.*)$)"));
@@ -291,7 +291,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
         tr("The IPv4 or IPv6 address of one network interface of this computer. The address :: stands for all of them.")
     );
     mBindAddress->setPlaceholderText(tr("For example 192.168.1.20 or ::1"));
-    bindForm->addRow(tr("A&ddress:"), mBindAddress);
+    bindForm->addRow(tr("A&ddress:"), mBindAddress); // codespell:ignore
 
     mAddressProblem = new QLabel(bindBox);
     mAddressProblem->setObjectName(QStringLiteral("networkAddressProblem"));

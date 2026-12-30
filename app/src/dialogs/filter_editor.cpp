@@ -528,7 +528,7 @@ void FilterEditor::SetupLayout()
 
     QFormLayout *const textForm = addForm(PAGE_STRING);
     addField(textForm, tr("&Match:"), mMatchTypeComboBox);
-    addField(textForm, tr("Te&xt:"), mStringLineEdit);
+    addField(textForm, tr("Te&xt:"), mStringLineEdit); // codespell:ignore
 
     mBeginTimeEdit->setDisplayFormat("HH:mm:ss.zzz");
     mEndTimeEdit->setDisplayFormat("HH:mm:ss.zzz");

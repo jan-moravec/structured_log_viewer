@@ -395,7 +395,7 @@ HighlightRulesEditor::HighlightRulesEditor(
     formGrid->addWidget(mColumnCombo, row++, 1);
     formGrid->addWidget(labelFor(mTypeCombo, tr("Match &type:")), row, 0);
     formGrid->addWidget(mTypeCombo, row++, 1);
-    formGrid->addWidget(labelFor(mStringMatchCombo, tr("Matc&h:")), row, 0);
+    formGrid->addWidget(labelFor(mStringMatchCombo, tr("Matc&h:")), row, 0); // codespell:ignore
     formGrid->addWidget(mMatchStack, row++, 1);
     formGrid->addWidget(stylePane, row++, 0, 1, 2);
     formGrid->setColumnStretch(1, 1);

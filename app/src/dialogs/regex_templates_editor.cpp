@@ -245,7 +245,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
            "Only used when Continuation mode is 'Until next header'. Leave blank to reuse "
            "the main pattern via PCRE2's ANCHORED | PARTIAL_HARD match.")
     );
-    formLayout->addRow(tr("Record starts wit&h:"), mHeaderAnchorEdit);
+    formLayout->addRow(tr("Record starts wit&h:"), mHeaderAnchorEdit); // codespell:ignore
 
     mDescriptionEdit = new QPlainTextEdit(formContainer);
     mDescriptionEdit->setPlaceholderText(
