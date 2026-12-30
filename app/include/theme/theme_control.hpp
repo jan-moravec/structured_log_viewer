@@ -1,18 +1,24 @@
+/**
+ * @brief Keeps the active theme of the program and the fonts of the log.
+ *
+ * Widgets and models take their colors, fonts and icons from here, and repaint when it announces a change. It reads the
+ * preferences, picks a theme from ThemeStore and builds its ThemeStyle. ApplicationAppearance applies the theme to the
+ * application.
+ */
 #pragma once
 
 #include "theme/system_color_scheme.hpp"
+#include "theme/theme_store.hpp"
 #include "theme/theme_style.hpp"
 
 #include <loglib/support/theme.hpp>
 
 #include <QDir>
 #include <QFont>
-#include <QList>
 #include <QObject>
 #include <QString>
 #include <Qt>
 
-#include <map>
 #include <memory>
 #include <optional>
 
@@ -22,8 +28,8 @@ class AppSettings;
  * @brief Knows the active theme and the fonts of the log, and announces when they change.
  *
  * The chosen theme, the contrast of the levels, the font of the log and the zoom come from AppSettings, and a change
- * there is applied at once. Without a chosen theme, the active one is light or dark like the desktop. The built-in
- * themes are resources. A theme of the user with the same name replaces one of them.
+ * there is applied at once. Without a chosen theme, the active one is light or dark like the desktop. ThemeStore has
+ * the themes.
  *
  * It does not change the application: ApplicationAppearance applies the theme, and tells this class about changes of
  * the desktop. It only overrides the color scheme of the desktop for a chosen theme.
@@ -91,43 +97,17 @@ public:
     /// Auto if the chosen theme does not exist any more.
     [[nodiscard]] QString ActiveSelection() const;
 
-    /// One discovered theme entry. `fromUser` lets the UI tag
-    /// user themes.
-    struct ThemeListing
-    {
-        QString name;
-        loglib::ThemeKind kind = loglib::ThemeKind::Light;
-        bool fromUser = false;
-    };
+    /** @brief The themes to choose from, and their folder. */
+    [[nodiscard]] const ThemeStore &Themes() const noexcept;
 
-    /// Sorted alphabetically by name. Built-ins shadowed by a user
-    /// file appear once, marked `fromUser=true`.
-    [[nodiscard]] QList<ThemeListing> AvailableThemes() const;
-
-    /// Theme by name, or nullopt if no such entry. User files
-    /// shadow built-ins.
-    [[nodiscard]] std::optional<loglib::Theme> Load(const QString &name) const;
-
-    /** @brief The folder with the themes of the user. It is created if it does not exist. */
-    [[nodiscard]] QDir UserThemesDir() const;
-
-    /// Open the user themes folder in the OS file manager.
-    /// Returns false on failure.
-    [[nodiscard]] bool RevealUserThemesDir() const;
-
-    /// Atomically write @p theme to `<UserThemesDir>/<name>.json`
-    /// (the on-disk `name` field is set to @p name) and refresh
-    /// the index. Throws `std::runtime_error` on invalid @p name
-    /// (see `SanitiseThemeName`) or write failure. Does not change
-    /// the active selection.
+    /**
+     * @brief Saves a theme of the user and reads the themes again. It does not change the chosen theme.
+     *
+     * If the theme has the name of the active one, the new content takes effect at once.
+     *
+     * @throws std::runtime_error If the name cannot be used as a file name, or if the file cannot be written.
+     */
     void SaveUserTheme(const QString &name, loglib::Theme theme);
-
-    /// Validate @p name as a safe filename basename. Rejects path
-    /// separators, `..`, control characters, leading/trailing
-    /// whitespace, trailing dot or space, and reserved Win32
-    /// device names. Returns @p name unchanged on success, throws
-    /// `std::runtime_error` on rejection.
-    [[nodiscard]] static QString SanitiseThemeName(const QString &name);
 
 signals:
     /// Emitted when the resolved active theme changes. Receivers
@@ -149,8 +129,6 @@ private:
     /// strong level colours.
     void SetHighContrast(bool on);
 
-    void LoadConfiguration();
-    void DiscoverThemes();
     void ResolveAndApplyActive(bool emitWhenUnchanged);
     void ApplyColorSchemeHint(const loglib::Theme &theme);
 
@@ -166,18 +144,6 @@ private:
     /** @brief Works out the font of the log tables, and returns whether it is another one. */
     [[nodiscard]] bool TakeTableFont();
 
-    /// Per-name index. User-dir entries shadow built-ins.
-    struct IndexEntry
-    {
-        loglib::Theme theme;
-        bool fromUser = false;
-        /// Directory the theme JSON was loaded from (`":/themes"`
-        /// for built-ins, an absolute path for user themes). Used
-        /// by `BuildStyleCache` to resolve relative icon paths.
-        QString sourceDir;
-    };
-    std::map<QString, IndexEntry> mIndex;
-
     loglib::Theme mActive;
     QString mActiveName;
     /// Source directory of the active theme, cached for icon-path
@@ -189,7 +155,7 @@ private:
     bool mActiveFromUser = false;
 
     const AppSettings &mSettings;
-    QDir mThemesFolder;
+    ThemeStore mThemes;
 
     /// The chosen theme (empty = Auto).
     QString mActiveSelection;

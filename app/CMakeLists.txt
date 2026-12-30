@@ -236,7 +236,9 @@ set(PROJECT_SOURCES
     src/theme/anchor_colors.cpp
     include/theme/anchor_colors.hpp
     src/theme/theme_control.cpp
+    src/theme/theme_store.cpp
     include/theme/theme_control.hpp
+    include/theme/theme_store.hpp
     src/theme/theme_palette.cpp
     include/theme/theme_palette.hpp
     src/theme/theme_style.cpp
@@ -268,7 +270,9 @@ set(PROJECT_SOURCES
     include/support/time_zones.hpp
     src/support/translations.cpp
     include/support/translations.hpp
+    include/support/user_file_library.hpp
     include/support/user_prompts.hpp
+    src/support/user_file_library.cpp
     include/support/uuid_utils.hpp
     src/support/wrapping_layout.cpp
     include/support/wrapping_layout.hpp

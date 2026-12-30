@@ -240,7 +240,7 @@ private slots:
         ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         const ScopedAppearance appearance(theme);
         const TestTab tab;
-        for (const ThemeControl::ThemeListing &listing : theme.AvailableThemes())
+        for (const ThemeStore::Listing &listing : theme.Themes().Available())
         {
             TestSettings().SetTheme(listing.name);
             QCoreApplication::processEvents();

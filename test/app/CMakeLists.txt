@@ -123,6 +123,21 @@ target_link_libraries(apptest_theme_style PRIVATE Qt6::Test Qt6::Widgets logapp)
 target_include_directories(apptest_theme_style PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 add_test(NAME apptest_theme_style COMMAND apptest_theme_style WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_theme_style>)
 
+qt_add_executable(apptest_user_file_library src/test_user_file_library.cpp)
+target_link_libraries(apptest_user_file_library PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_include_directories(apptest_user_file_library PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_user_file_library
+    COMMAND apptest_user_file_library
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_user_file_library>
+)
+
+qt_add_resources(THEME_STORE_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
+qt_add_executable(apptest_theme_store src/test_theme_store.cpp ${THEME_STORE_RESOURCES})
+target_link_libraries(apptest_theme_store PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_include_directories(apptest_theme_store PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(NAME apptest_theme_store COMMAND apptest_theme_store WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_theme_store>)
+
 # Unit tests for ThemeControl. Needs a QApplication (palette + setStyle)
 # and the built-in theme JSONs from resources.qrc, so it links the
 # resources separately.

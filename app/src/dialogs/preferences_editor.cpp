@@ -81,10 +81,10 @@ PreferencesEditor::PreferencesEditor(
         // Surface failure (unwritable AppData, no file manager
         // registered for file:// URLs, etc.) instead of silently
         // no-op'ing.
-        if (!mTheme->RevealUserThemesDir())
+        if (!mTheme->Themes().Reveal())
         {
             ShowThemeStatus(tr("Could not open the user themes folder. The folder is at: %1")
-                                .arg(mTheme->UserThemesDir().absolutePath()));
+                                .arg(mTheme->Themes().Folder().absolutePath()));
         }
     });
 
@@ -106,7 +106,7 @@ PreferencesEditor::PreferencesEditor(
             // clicks don't overwrite.
             QString candidate = baseName + QStringLiteral("-copy");
             int suffix = 2;
-            while (mTheme->Load(candidate).has_value())
+            while (mTheme->Themes().Load(candidate).has_value())
             {
                 candidate = baseName + QStringLiteral("-copy ") + QString::number(suffix);
                 ++suffix;
@@ -115,7 +115,7 @@ PreferencesEditor::PreferencesEditor(
             // re-render the combo and reveal the file for editing.
             mTheme->SaveUserTheme(candidate, active);
             RepopulateThemeCombo();
-            static_cast<void>(mTheme->RevealUserThemesDir());
+            static_cast<void>(mTheme->Themes().Reveal());
             ShowThemeStatus(tr("Saved as \"%1\". Edit the file in your themes folder, then "
                                "click \"Reload Themes\" to apply.")
                                 .arg(candidate));
@@ -475,8 +475,8 @@ void PreferencesEditor::RepopulateThemeCombo()
     // Its data is not a name, so a theme can have the same name.
     mThemeComboBox->addItem(tr("Auto (follow system)"), QString::fromLatin1(ThemeControl::AUTO_TOKEN));
 
-    const QList<ThemeControl::ThemeListing> themes = mTheme->AvailableThemes();
-    for (const ThemeControl::ThemeListing &t : themes)
+    const QList<ThemeStore::Listing> themes = mTheme->Themes().Available();
+    for (const ThemeStore::Listing &t : themes)
     {
         const QString label = t.fromUser ? tr("%1 (your theme)").arg(t.name) : t.name;
         mThemeComboBox->addItem(label, t.name);

@@ -226,7 +226,7 @@ private slots:
             );
             return image.pixelColor(place * image.devicePixelRatio());
         };
-        for (const ThemeControl::ThemeListing &theme : mTheme->AvailableThemes())
+        for (const ThemeStore::Listing &theme : mTheme->Themes().Available())
         {
             TestSettings().SetTheme(theme.name);
             table->selectRow(ODD_ROW);

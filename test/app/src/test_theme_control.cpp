@@ -20,12 +20,10 @@
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QString>
-#include <QStringList>
 #include <QTextStream>
 #include <QtTest/QtTest>
 #include <Qt>
 
-#include <algorithm>
 #include <memory>
 
 using namespace apptest_support;
@@ -127,25 +125,10 @@ private slots:
         const loglib::LevelStyle infoStyle = loglib::StyleForLevel(active, loglib::LogLevel::Info);
         QVERIFY(infoStyle.foreground.has_value());
         QCOMPARE(QString::fromStdString(*infoStyle.foreground), QString::fromLatin1(OVERRIDE_FG));
-
-        // The listing must mark the entry `fromUser` so the UI
-        // can annotate it.
-        const auto listings = mTheme->AvailableThemes();
-        bool foundUserLight = false;
-        for (const auto &entry : listings)
-        {
-            if (entry.name == QStringLiteral("Light"))
-            {
-                foundUserLight = entry.fromUser;
-                break;
-            }
-        }
-        QVERIFY2(foundUserLight, "user-authored Light theme should shadow the built-in");
     }
 
-    /// A non-colliding user theme appears in the listing without
-    /// affecting auto resolution.
-    void TestUserThemeAppearsInListing()
+    /// A user theme with a name of its own does not change what Auto picks, and can be chosen.
+    void TestUserThemeCanBeChosen()
     {
         const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("Solarized.json"), QStringLiteral(R"({
@@ -156,12 +139,6 @@ private slots:
                 "app": {}
             })"));
         mTheme->ReloadAll();
-
-        const auto listings = mTheme->AvailableThemes();
-        const bool present = std::any_of(listings.begin(), listings.end(), [](const auto &entry) {
-            return entry.name == QStringLiteral("Solarized") && entry.fromUser;
-        });
-        QVERIFY2(present, "user theme should appear in AvailableThemes()");
 
         // Auto still picks the built-in Light, not the new user
         // theme.
@@ -287,33 +264,6 @@ private slots:
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
     }
 
-    /// `SaveUserTheme` rejects unsafe names so a path like
-    /// `../evil` can't write outside `UserThemesDir`.
-    void TestSaveUserThemeRejectsBadName()
-    {
-        loglib::Theme theme;
-        theme.name = "ignored";
-
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, mTheme->SaveUserTheme(QStringLiteral("../evil"), theme));
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, mTheme->SaveUserTheme(QStringLiteral("sub/dir/theme"), theme));
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, mTheme->SaveUserTheme(QStringLiteral(""), theme));
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, mTheme->SaveUserTheme(QStringLiteral("CON"), theme));
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, mTheme->SaveUserTheme(QStringLiteral("nul"), theme));
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, mTheme->SaveUserTheme(QStringLiteral(".."), theme));
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, mTheme->SaveUserTheme(QStringLiteral("contains\nnewline"), theme));
-        // Trailing `.` / ` ` would silently collide on Win32.
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, mTheme->SaveUserTheme(QStringLiteral("Dark."), theme));
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, mTheme->SaveUserTheme(QStringLiteral("Dark "), theme));
-        // A plain name must round-trip through the index.
-        mTheme->SaveUserTheme(QStringLiteral("Sepia"), theme);
-        mTheme->ReloadAll();
-        const auto listings = mTheme->AvailableThemes();
-        const bool present = std::any_of(listings.begin(), listings.end(), [](const auto &entry) {
-            return entry.name == QStringLiteral("Sepia") && entry.fromUser;
-        });
-        QVERIFY2(present, "valid user theme should round-trip through SaveUserTheme + ReloadAll");
-    }
-
     /// `ReloadAll` with no on-disk edits must not emit
     /// `themeChanged` (byte-equal fast-path).
     void TestReloadAllSkipsWhenUnchanged()
@@ -419,45 +369,6 @@ private slots:
         QVERIFY(mTheme->Style().PillBackgroundFor(loglib::LogLevel::Warn).style() == Qt::NoBrush);
     }
 
-    /// Every built-in theme parses cleanly and ships non-empty
-    /// `levels` + `levelsHighContrast` maps. Catches typos at
-    /// test time rather than at theme-pick time.
-    void TestThemeControlBuiltInThemesAreWellFormed()
-    {
-        const auto listings = mTheme->AvailableThemes();
-        // Not pinned exactly so adding a built-in doesn't break
-        // this test; we expect at least the 15 named themes.
-        QVERIFY(listings.size() >= 15);
-
-        const QStringList expected = {
-            QStringLiteral("Light"),
-            QStringLiteral("Dark"),
-            QStringLiteral("GitHub Dark"),
-            QStringLiteral("GitHub Light"),
-            QStringLiteral("Material Dark"),
-            QStringLiteral("Material Light"),
-            QStringLiteral("Monokai Dark"),
-            QStringLiteral("Monokai Light"),
-            QStringLiteral("Solarized Dark"),
-            QStringLiteral("Solarized Light"),
-            QStringLiteral("Nord"),
-            QStringLiteral("Dracula"),
-            QStringLiteral("Tokyo Night"),
-            QStringLiteral("Catppuccin Mocha"),
-            QStringLiteral("Paper Light"),
-        };
-        for (const QString &name : expected)
-        {
-            const auto loaded = mTheme->Load(name);
-            QVERIFY2(loaded.has_value(), qUtf8Printable(QStringLiteral("missing built-in: ") + name));
-            QVERIFY2(!loaded->levels.empty(), qUtf8Printable(QStringLiteral("built-in has empty levels: ") + name));
-            QVERIFY2(
-                !loaded->levelsHighContrast.empty(),
-                qUtf8Printable(QStringLiteral("built-in has empty levelsHighContrast: ") + name)
-            );
-        }
-    }
-
     /// `SetHighContrast(true)` swaps in `levelsHighContrast`
     /// brushes, `false` restores the subtle defaults, and
     /// repeated values are no-ops.
@@ -538,7 +449,7 @@ private slots:
         // The next theme with strong colors uses the preference.
         TestSettings().SetHighContrastLevels(true);
         TestSettings().SetTheme(QStringLiteral("Dark"));
-        const loglib::Theme dark = *mTheme->Load(QStringLiteral("Dark"));
+        const loglib::Theme dark = *mTheme->Themes().Load(QStringLiteral("Dark"));
         QCOMPARE(
             mTheme->Style().BackgroundFor(loglib::LogLevel::Error).color(),
             QColor(QString::fromStdString(*dark.levelsHighContrast.at("Error").background))

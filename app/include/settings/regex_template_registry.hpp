@@ -7,6 +7,8 @@
  */
 #pragma once
 
+#include "support/user_file_library.hpp"
+
 #include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
@@ -15,7 +17,6 @@
 #include <QObject>
 #include <QString>
 
-#include <map>
 #include <optional>
 
 /**
@@ -67,7 +68,7 @@ public:
      * @brief Saves a template of the user and makes it available.
      *
      * @param name Also becomes the name of the file and of the template itself.
-     * @throws std::runtime_error If SanitiseTemplateName refuses the name, or if the file cannot be written.
+     * @throws std::runtime_error If the name cannot be used as a file name, or if the file cannot be written.
      */
     void SaveUserTemplate(const QString &name, loglib::RegexTemplate tmpl);
 
@@ -91,32 +92,15 @@ public:
      */
     [[nodiscard]] bool WouldReplaceUserTemplate(const QString &name) const;
 
-    /**
-     * @brief Checks that a name can be used as the name of a file on every system.
-     *
-     * The rules are the same as for the names of themes.
-     *
-     * @return The unchanged name.
-     * @throws std::runtime_error If the name cannot be used. The message tells why.
-     */
-    [[nodiscard]] static QString SanitiseTemplateName(const QString &name);
-
 signals:
     /** @brief The files were read again, so the templates may have changed. */
     void templatesChanged();
 
 private:
-    /** @brief Reads the files of the user, and builds the index and the catalog from them. */
-    void Discover();
+    /** @brief Builds the catalog from the templates again, and announces the change. */
+    void Publish();
     void RebuildCatalog();
 
-    struct IndexEntry
-    {
-        loglib::RegexTemplate tmpl;
-        bool fromUser = false;
-    };
-    QDir mFolder;
-    /** @brief All templates by name. */
-    std::map<QString, IndexEntry> mIndex;
+    logapp::UserFileLibrary<loglib::RegexTemplate> mTemplates;
     loglib::RegexTemplateCatalog mCatalog = loglib::RegexTemplateCatalog::Builtin();
 };

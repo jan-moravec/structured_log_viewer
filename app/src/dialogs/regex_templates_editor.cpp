@@ -51,7 +51,7 @@ constexpr int PRIORITY_MAX = 10000;
 /// narrow enough to keep the form compact.
 constexpr int FLAGS_ROW_SPACING_PX = 16;
 
-/// Replace every character `RegexTemplateRegistry::SanitiseTemplateName`
+/// Replace every character `logapp::SanitiseFileName`
 /// would reject with an underscore, yielding a filename-safe name.
 /// Used by `Duplicate` so a built-in like "Apache / nginx Combined
 /// Log Format" seeds a name Save can accept without manual editing.

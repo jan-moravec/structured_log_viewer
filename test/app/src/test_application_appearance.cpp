@@ -319,7 +319,7 @@ private slots:
     void TestBuiltInThemesAreReadable()
     {
         QStringList problems;
-        for (const ThemeControl::ThemeListing &listing : mTheme->AvailableThemes())
+        for (const ThemeStore::Listing &listing : mTheme->Themes().Available())
         {
             TestSettings().SetTheme(listing.name);
             for (const bool highContrast : {false, true})
@@ -417,7 +417,7 @@ private slots:
 
     void TestChartShowsErrorsStrongerThanInfo()
     {
-        for (const ThemeControl::ThemeListing &listing : mTheme->AvailableThemes())
+        for (const ThemeStore::Listing &listing : mTheme->Themes().Available())
         {
             TestSettings().SetTheme(listing.name);
             const QColor table = QApplication::palette().color(QPalette::Base);
