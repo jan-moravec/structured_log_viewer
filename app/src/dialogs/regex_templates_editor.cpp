@@ -96,29 +96,29 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     // list they operate on.
     // ------------------------------------------------------------
     auto *topBar = new QHBoxLayout();
-    mNewButton = new QPushButton(tr("New\u2026"), this);
+    mNewButton = new QPushButton(tr("&New\u2026"), this);
     mNewButton->setObjectName(QStringLiteral("regexTemplateNewButton"));
     mNewButton->setToolTip(
         tr("Start a blank user template draft. Save it (or pick another row) to commit; "
            "discard by selecting another row.")
     );
-    mDuplicateButton = new QPushButton(tr("Duplicate"), this);
+    mDuplicateButton = new QPushButton(tr("D&uplicate"), this);
     mDuplicateButton->setObjectName(QStringLiteral("regexTemplateDuplicateButton"));
     mDuplicateButton->setToolTip(
         tr("Copy the selected entry's pattern / samples / priority into a new draft. "
            "Works for both built-in and user templates -- the duplicate becomes a user "
            "template once you Save.")
     );
-    mDeleteButton = new QPushButton(tr("Delete"), this);
+    mDeleteButton = new QPushButton(tr("&Delete"), this);
     mDeleteButton->setObjectName(QStringLiteral("regexTemplateDeleteButton"));
     mDeleteButton->setToolTip(
         tr("Delete the selected user template's JSON file. Built-in templates cannot be "
            "deleted; create a same-named user template to shadow one instead.")
     );
-    mOpenFolderButton = new QPushButton(tr("Open Folder"), this);
+    mOpenFolderButton = new QPushButton(tr("Open &Folder"), this);
     mOpenFolderButton->setObjectName(QStringLiteral("regexTemplateOpenFolderButton"));
     mOpenFolderButton->setToolTip(tr("Reveal the user regex templates folder in the OS file manager."));
-    mReloadButton = new QPushButton(tr("Reload"), this);
+    mReloadButton = new QPushButton(tr("&Reload"), this);
     mReloadButton->setObjectName(QStringLiteral("regexTemplateReloadButton"));
     mReloadButton->setToolTip(tr("Re-scan the user templates folder. Use after editing a JSON file outside the app."));
 
@@ -140,6 +140,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     mListWidget = new QListWidget(splitter);
     mListWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     mListWidget->setUniformItemSizes(true);
+    mListWidget->setAccessibleName(tr("Templates"));
     mListWidget->setToolTip(
         tr("Every template in the merged catalog (built-ins from the binary + user files "
            "from your templates folder). The (user) badge marks files you can edit "
@@ -163,7 +164,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
            "becomes the JSON file's basename so the same sanitisation rules as a filename "
            "apply (no path separators, no '..', no reserved Windows device names, etc.).")
     );
-    formLayout->addRow(tr("Name:"), mNameEdit);
+    formLayout->addRow(tr("N&ame:"), mNameEdit);
 
     mSourceLabel = new QLabel(formContainer);
     mSourceLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -182,7 +183,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     );
     mPatternEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
     mPatternEdit->setTabChangesFocus(true);
-    formLayout->addRow(tr("Pattern:"), mPatternEdit);
+    formLayout->addRow(tr("Pa&ttern:"), mPatternEdit);
 
     mSampleLinesEdit = new QPlainTextEdit(formContainer);
     mSampleLinesEdit->setObjectName(QStringLiteral("regexTemplateSampleLinesEdit"));
@@ -193,10 +194,10 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     );
     mSampleLinesEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
     mSampleLinesEdit->setTabChangesFocus(true);
-    formLayout->addRow(tr("Sample lines:"), mSampleLinesEdit);
+    formLayout->addRow(tr("Sa&mple lines:"), mSampleLinesEdit);
 
     auto *flagsRow = new QHBoxLayout();
-    mAutoDetectCheck = new QCheckBox(tr("Participate in auto-detect"), formContainer);
+    mAutoDetectCheck = new QCheckBox(tr("Partici&pate in auto-detect"), formContainer);
     mAutoDetectCheck->setToolTip(
         tr("When checked, the template joins the parser's IsValid probe loop "
            "(in priority order). Uncheck for corporate / niche templates you want "
@@ -204,8 +205,10 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
     );
     flagsRow->addWidget(mAutoDetectCheck);
     flagsRow->addSpacing(FLAGS_ROW_SPACING_PX);
-    flagsRow->addWidget(new QLabel(tr("Priority:"), formContainer));
+    auto *priorityLabel = new QLabel(tr("Priorit&y:"), formContainer);
+    flagsRow->addWidget(priorityLabel);
     mPrioritySpin = new QSpinBox(formContainer);
+    priorityLabel->setBuddy(mPrioritySpin);
     mPrioritySpin->setRange(PRIORITY_MIN, PRIORITY_MAX);
     mPrioritySpin->setValue(loglib::USER_TEMPLATE_DEFAULT_PRIORITY);
     mPrioritySpin->setToolTip(tr("Probe order: lower probes first. Built-ins are curated between 10 and 30 "
@@ -231,7 +234,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
            "the previous record. Slower per line but handles formats whose continuations mix "
            "indented and un-indented text (Python 'During handling of the above exception').")
     );
-    formLayout->addRow(tr("Continuation:"), mContinuationModeCombo);
+    formLayout->addRow(tr("&Continuation:"), mContinuationModeCombo);
 
     mHeaderAnchorEdit = new QLineEdit(formContainer);
     mHeaderAnchorEdit->setObjectName(QStringLiteral("regexTemplateHeaderAnchorEdit"));
@@ -241,7 +244,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
            "Only used when Continuation mode is 'Until next header'. Leave blank to reuse "
            "the main pattern via PCRE2's ANCHORED | PARTIAL_HARD match.")
     );
-    formLayout->addRow(tr("Header anchor:"), mHeaderAnchorEdit);
+    formLayout->addRow(tr("&Header anchor:"), mHeaderAnchorEdit);
 
     mDescriptionEdit = new QPlainTextEdit(formContainer);
     mDescriptionEdit->setPlaceholderText(
@@ -270,25 +273,25 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
         const int frameHeight = mDescriptionEdit->frameWidth() * 2;
         mDescriptionEdit->setMinimumHeight((fm.height() * DESCRIPTION_MIN_ROWS) + frameHeight);
     }
-    formLayout->addRow(tr("Description:"), mDescriptionEdit);
+    formLayout->addRow(tr("Descripti&on:"), mDescriptionEdit);
 
     // ------------------------------------------------------------
     // Per-form action row (Validate / Save / Revert), right-aligned
     // so Save+Revert sit next to the fields their state applies to.
     // ------------------------------------------------------------
     auto *formButtonsRow = new QHBoxLayout();
-    mValidateButton = new QPushButton(tr("Validate"), formPane);
+    mValidateButton = new QPushButton(tr("Va&lidate"), formPane);
     mValidateButton->setObjectName(QStringLiteral("regexTemplateValidateButton"));
     mValidateButton->setToolTip(
         tr("Compile the pattern and check every sample line matches. Reports first failure. "
            "Does not write to disk.")
     );
-    mSaveButton = new QPushButton(tr("Save"), formPane);
+    mSaveButton = new QPushButton(tr("&Save"), formPane);
     mSaveButton->setObjectName(QStringLiteral("regexTemplateSaveButton"));
     mSaveButton->setToolTip(
         tr("Save the template as a file in your templates folder. Files you open from now on can use it.")
     );
-    mRevertButton = new QPushButton(tr("Revert"), formPane);
+    mRevertButton = new QPushButton(tr("Re&vert"), formPane);
     mRevertButton->setObjectName(QStringLiteral("regexTemplateRevertButton"));
     mRevertButton->setToolTip(tr("Discard unsaved edits and reload the form from the registry."));
     formButtonsRow->addStretch(1);

@@ -145,7 +145,7 @@ ColumnEditor::ColumnEditor(LogModel *model, int columnIndex, QWidget *parent)
 
     mHeaderEdit = new QLineEdit(this);
     mHeaderEdit->setObjectName(QStringLiteral("headerEdit"));
-    form->addRow(tr("Header:"), mHeaderEdit);
+    form->addRow(tr("&Header:"), mHeaderEdit);
 
     mKeysLabel = new QLabel(this);
     mKeysLabel->setObjectName(QStringLiteral("keysLabel"));
@@ -160,9 +160,9 @@ ColumnEditor::ColumnEditor(LogModel *model, int columnIndex, QWidget *parent)
     {
         mTypeCombo->addItem(choice.label);
     }
-    form->addRow(tr("Type:"), mTypeCombo);
+    form->addRow(tr("&Type:"), mTypeCombo);
 
-    mVisibleCheck = new QCheckBox(tr("Show column in the table"), this);
+    mVisibleCheck = new QCheckBox(tr("&Show column in the table"), this);
     mVisibleCheck->setObjectName(QStringLiteral("visibleCheck"));
     form->addRow(QString(), mVisibleCheck);
 

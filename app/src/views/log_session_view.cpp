@@ -1,4 +1,5 @@
 #include "views/log_session_view.hpp"
+#include "dialogs/goto_dialogs.hpp"
 
 #include "models/anchor_manager.hpp"
 #include "models/log_filter_model.hpp"
@@ -34,11 +35,9 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
-#include <QIntValidator>
 #include <QItemSelection>
 #include <QItemSelectionModel>
 #include <QLabel>
-#include <QLineEdit>
 #include <QModelIndex>
 #include <QPoint>
 #include <QProgressBar>
@@ -741,35 +740,13 @@ void LogSessionView::PromptGotoLine()
 
     const int rowCount = model->rowCount();
 
-    // A `QInputDialog` (rather than the static `getInt` helper) so
-    // we can attach a `QIntValidator` and lean on Qt's accept-
-    // blocking instead of re-validating after `exec`. The label
-    // uses `QString::number` (not `QLocale`) to match the
-    // validator, which has no group separator -- otherwise `en_US`
-    // shows commas in a range the user cannot actually type.
-    QInputDialog dialog(this);
-    dialog.setWindowTitle(tr("Go to Line"));
-    // Reminder: with newest-first display active, "line 1" is
-    // still the earliest row (bottom of the list), not the top.
-    dialog.setLabelText(tr("Line number (1 = earliest row; 1 - %1):").arg(QString::number(rowCount)));
-    dialog.setInputMode(QInputDialog::TextInput);
-    dialog.setTextEchoMode(QLineEdit::Normal);
-    if (!mLastGotoLineInput.isEmpty())
-    {
-        dialog.setTextValue(mLastGotoLineInput);
-    }
-    if (auto *editor = dialog.findChild<QLineEdit *>())
-    {
-        editor->setValidator(new QIntValidator(1, rowCount, &dialog));
-        editor->setPlaceholderText(tr("e.g. 12345"));
-        editor->selectAll();
-    }
-    if (dialog.exec() != QDialog::Accepted)
+    const auto dialog = goto_dialogs::ForLine(rowCount, mLastGotoLineInput, this);
+    if (dialog->exec() != QDialog::Accepted)
     {
         return;
     }
 
-    const QString rawInput = dialog.textValue();
+    const QString rawInput = dialog->textValue();
     mLastGotoLineInput = rawInput;
     ExecuteGotoLine(rawInput);
 }
@@ -911,27 +888,13 @@ void LogSessionView::PromptGotoTimestamp()
         return;
     }
 
-    QInputDialog dialog(this);
-    dialog.setWindowTitle(tr("Go to Timestamp"));
-    // "local time" makes clear that a bare `YYYY-MM-DD HH:MM:SS`
-    // is interpreted in the display TZ, matching the table.
-    // Raw `Z`-suffixed values from the file hit the zoned parser
-    // and are not shifted.
-    dialog.setLabelText(tr("Timestamp (local time; ISO 8601 or -Nh / -Nm):"));
-    dialog.setInputMode(QInputDialog::TextInput);
-    dialog.setTextEchoMode(QLineEdit::Normal);
-    dialog.setTextValue(mLastGotoTimestampInput);
-    if (auto *editor = dialog.findChild<QLineEdit *>())
-    {
-        editor->setPlaceholderText(tr("e.g. 2024-04-28 12:34:56 (local) or -1h / -30m"));
-        editor->selectAll();
-    }
-    if (dialog.exec() != QDialog::Accepted)
+    const auto dialog = goto_dialogs::ForTimestamp(mLastGotoTimestampInput, this);
+    if (dialog->exec() != QDialog::Accepted)
     {
         return;
     }
 
-    ExecuteGotoTimestamp(dialog.textValue(), std::chrono::system_clock::now());
+    ExecuteGotoTimestamp(dialog->textValue(), std::chrono::system_clock::now());
 }
 
 void LogSessionView::ExecuteGotoTimestamp(const QString &input, std::chrono::system_clock::time_point now)

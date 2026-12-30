@@ -8,9 +8,11 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "dialogs/filter_editor.hpp"
+#include "dialogs/goto_dialogs.hpp"
 #include "dialogs/highlight_rules_editor.hpp"
 #include "dialogs/network_stream_dialog.hpp"
 #include "dialogs/preferences_editor.hpp"
+#include "dialogs/record_detail_window.hpp"
 #include "dialogs/regex_templates_editor.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "dialogs/shortcuts_dialog.hpp"
@@ -34,12 +36,17 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDialogButtonBox>
 #include <QFont>
+#include <QGroupBox>
 #include <QHeaderView>
+#include <QInputDialog>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QMap>
 #include <QPlainTextEdit>
 #include <QPoint>
 #include <QPushButton>
@@ -124,6 +131,121 @@ QString Describe(const QWidget *widget)
         .arg(QString::fromLatin1(widget->metaObject()->className()), widget->objectName(), text);
 }
 
+/** OK, Cancel and Close have Enter and Escape, so they need no access key. */
+bool HasAKeyOfItsOwn(const QAbstractButton *button)
+{
+    if (button->text() == QStringLiteral("Close"))
+    {
+        return true;
+    }
+    const auto *const box = qobject_cast<const QDialogButtonBox *>(button->parentWidget());
+    if (box == nullptr)
+    {
+        return false;
+    }
+    const QDialogButtonBox::StandardButton standard = box->standardButton(const_cast<QAbstractButton *>(button));
+    return standard == QDialogButtonBox::Ok || standard == QDialogButtonBox::Cancel ||
+           standard == QDialogButtonBox::Close;
+}
+
+/** Returns the label that stands for a field, or nullptr if there is none. */
+const QLabel *LabelOf(const QWidget *field)
+{
+    for (const QLabel *const label : field->window()->findChildren<QLabel *>())
+    {
+        const QWidget *const buddy = label->buddy();
+        if (buddy != nullptr && (buddy == field || buddy->focusProxy() == field))
+        {
+            return label;
+        }
+    }
+    return nullptr;
+}
+
+/** Returns the buttons, check boxes and fields of a dialog that lack a name or an access key. */
+QStringList ControlsWithoutNames(const QWidget *dialog)
+{
+    QStringList missing;
+    for (const QWidget *const child : dialog->findChildren<QWidget *>())
+    {
+        if (child->window() != dialog)
+        {
+            continue;
+        }
+        if (const auto *const group = qobject_cast<const QGroupBox *>(child); group != nullptr && group->isCheckable())
+        {
+            if (QKeySequence::mnemonic(group->title()).isEmpty())
+            {
+                missing.append(QStringLiteral("no access key: group box \"%1\"").arg(group->title()));
+            }
+            continue;
+        }
+        if (!IsControl(child) || qobject_cast<const QLabel *>(child) != nullptr)
+        {
+            continue;
+        }
+        if (const auto *const button = qobject_cast<const QAbstractButton *>(child))
+        {
+            // A button that shows only an icon has the key of its label.
+            const QLabel *const label = LabelOf(button);
+            const QString text = label != nullptr ? label->text() : button->text();
+            if (!HasAKeyOfItsOwn(button) && QKeySequence::mnemonic(text).isEmpty())
+            {
+                missing.append(QStringLiteral("no access key: ") + Describe(button));
+            }
+            continue;
+        }
+        const QLabel *const label = LabelOf(child);
+        if (label != nullptr ? QKeySequence::mnemonic(label->text()).isEmpty() : child->accessibleName().isEmpty())
+        {
+            missing.append(QStringLiteral("no name: ") + Describe(child));
+        }
+    }
+    return missing;
+}
+
+/** Returns the access keys that two controls of the page that is shown have. */
+QStringList RepeatedAccessKeys(const QWidget *dialog)
+{
+    QMap<QString, QString> users;
+    QStringList repeated;
+    const auto add = [&users, &repeated](const QString &text, const QWidget *user) {
+        const QString key = QKeySequence::mnemonic(text).toString();
+        if (key.isEmpty())
+        {
+            return;
+        }
+        if (users.contains(key))
+        {
+            repeated.append(QStringLiteral("%1: %2 and %3").arg(key, users.value(key), Describe(user)));
+        }
+        users.insert(key, Describe(user));
+    };
+    for (const QWidget *const child : dialog->findChildren<QWidget *>())
+    {
+        if (child->window() != dialog || !child->isVisible())
+        {
+            continue;
+        }
+        if (const auto *const button = qobject_cast<const QAbstractButton *>(child))
+        {
+            if (!HasAKeyOfItsOwn(button))
+            {
+                add(button->text(), child);
+            }
+        }
+        else if (const auto *const label = qobject_cast<const QLabel *>(child); label && label->buddy())
+        {
+            add(label->text(), child);
+        }
+        else if (const auto *const group = qobject_cast<const QGroupBox *>(child); group && group->isCheckable())
+        {
+            add(group->title(), child);
+        }
+    }
+    return repeated;
+}
+
 } // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
@@ -165,6 +287,12 @@ private:
                         std::vector<loglib::HighlightRule>{}, model->Layout().Columns(), TestPrompts(), &*mTheme
                     );
                 },
+            },
+            {"go to line", [] { return goto_dialogs::ForLine(100, QString()); }},
+            {"go to timestamp", [] { return goto_dialogs::ForTimestamp(QString()); }},
+            {
+                "record window",
+                [model] { return std::make_unique<RecordDetailWindow>(BuildRecordDetailContent(*model, 0)); },
             },
             {"network stream", [] { return std::make_unique<NetworkStreamDialog>(TestPrompts()); }},
             {
@@ -434,6 +562,22 @@ private slots:
         QVERIFY(!edit->isVisibleTo(&widget));
         widget.SetContent(content);
         QVERIFY(edit->isVisibleTo(&widget));
+    }
+
+    void TestEveryControlOfADialogHasANameAndAnAccessKey()
+    {
+        QStringList problems;
+        for (const auto &[name, create] : Dialogs())
+        {
+            const std::unique_ptr<QWidget> dialog = create();
+            dialog->show();
+            QVERIFY(QTest::qWaitForWindowExposed(dialog.get()));
+            for (const QString &problem : ControlsWithoutNames(dialog.get()) + RepeatedAccessKeys(dialog.get()))
+            {
+                problems.append(QString::fromUtf8(name) + QStringLiteral(": ") + problem);
+            }
+        }
+        QVERIFY2(problems.isEmpty(), qPrintable(QLatin1Char('\n') + problems.join(QLatin1Char('\n'))));
     }
 
     void TestHelpTextsNameNoInternalKeys()

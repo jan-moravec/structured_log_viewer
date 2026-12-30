@@ -158,13 +158,14 @@ void AdvancedFilterEditor::SetupLayout()
 {
     auto *layout = new QVBoxLayout(this);
 
-    auto *editorLabel = new QLabel(tr("Filter query"), this);
+    auto *editorLabel = new QLabel(tr("Filter &query"), this);
     editorLabel->setObjectName(QStringLiteral("advancedFilterEditorLabel"));
     layout->addWidget(editorLabel);
 
     mQueryEdit = new QPlainTextEdit(this);
     mQueryEdit->setObjectName(QStringLiteral("advancedFilterQueryEdit"));
     SetLogFont(mQueryEdit->font());
+    editorLabel->setBuddy(mQueryEdit);
     // Live syntax highlighting; parented to the document, Qt owns it.
     mHighlighter = new AdvancedFilterHighlighter(mQueryEdit->document());
     layout->addWidget(mQueryEdit);

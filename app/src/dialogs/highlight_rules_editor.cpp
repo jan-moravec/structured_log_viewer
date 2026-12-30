@@ -157,6 +157,7 @@ HighlightRulesEditor::HighlightRulesEditor(
     mListWidget = new QListWidget(this);
     mListWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     mListWidget->setUniformItemSizes(true);
+    mListWidget->setAccessibleName(tr("Rules"));
     connect(mListWidget, &QListWidget::currentRowChanged, this, [this](int) { OnSelectionChanged(); });
 
     mNewButton = new QPushButton(tr("&New"), this);
@@ -186,7 +187,7 @@ HighlightRulesEditor::HighlightRulesEditor(
 
     // -- Form side ---------------------------------------------------------
     mNameEdit = new QLineEdit(this);
-    mEnabledCheck = new QCheckBox(tr("Enabled"), this);
+    mEnabledCheck = new QCheckBox(tr("&Enabled"), this);
     mEnabledCheck->setChecked(true);
     mColumnCombo = new QComboBox(this);
     mTypeCombo = new QComboBox(this);
@@ -208,6 +209,7 @@ HighlightRulesEditor::HighlightRulesEditor(
         mStringMatchCombo->addItem(QString::fromLatin1(label));
     }
     mStringNeedleEdit = new QLineEdit(this);
+    mStringNeedleEdit->setAccessibleName(tr("Text to match"));
     mStringNeedleEdit->setPlaceholderText(tr("Pattern or literal"));
     connect(mStringMatchCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
         OnFieldEdited();
@@ -223,15 +225,17 @@ HighlightRulesEditor::HighlightRulesEditor(
     }
 
     // Number pane
-    mNumberMinEnabled = new QCheckBox(tr("Min"), this);
+    mNumberMinEnabled = new QCheckBox(tr("&Min"), this);
     mNumberMinValue = new QDoubleSpinBox(this);
+    mNumberMinValue->setAccessibleName(tr("Minimum value"));
     mNumberMinValue->setRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max());
     mNumberMinValue->setDecimals(NUMBER_SPIN_DECIMALS);
     // Scale the arrow-key step by the value's magnitude; the
     // default step of 1.0 is unusable across the full double range.
     mNumberMinValue->setStepType(QDoubleSpinBox::AdaptiveDecimalStepType);
-    mNumberMaxEnabled = new QCheckBox(tr("Max"), this);
+    mNumberMaxEnabled = new QCheckBox(tr("Ma&x"), this);
     mNumberMaxValue = new QDoubleSpinBox(this);
+    mNumberMaxValue->setAccessibleName(tr("Maximum value"));
     mNumberMaxValue->setRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max());
     mNumberMaxValue->setDecimals(NUMBER_SPIN_DECIMALS);
     mNumberMaxValue->setStepType(QDoubleSpinBox::AdaptiveDecimalStepType);
@@ -262,8 +266,8 @@ HighlightRulesEditor::HighlightRulesEditor(
     }
 
     // Boolean pane
-    mBoolIncludeTrue = new QCheckBox(tr("true"), this);
-    mBoolIncludeFalse = new QCheckBox(tr("false"), this);
+    mBoolIncludeTrue = new QCheckBox(tr("t&rue"), this);
+    mBoolIncludeFalse = new QCheckBox(tr("&false"), this);
     connect(mBoolIncludeTrue, &QCheckBox::toggled, this, [this](bool) { OnFieldEdited(); });
     connect(mBoolIncludeFalse, &QCheckBox::toggled, this, [this](bool) { OnFieldEdited(); });
 
@@ -312,19 +316,27 @@ HighlightRulesEditor::HighlightRulesEditor(
     // Style pickers
     mForegroundButton = BuildSwatchButton(/*isForeground=*/true);
     mBackgroundButton = BuildSwatchButton(/*isForeground=*/false);
-    mBoldCheck = new QCheckBox(tr("Bold"), this);
-    mItalicCheck = new QCheckBox(tr("Italic"), this);
+    mBoldCheck = new QCheckBox(tr("B&old"), this);
+    mItalicCheck = new QCheckBox(tr("&Italic"), this);
     connect(mBoldCheck, &QCheckBox::toggled, this, [this](bool) { OnFieldEdited(); });
     connect(mItalicCheck, &QCheckBox::toggled, this, [this](bool) { OnFieldEdited(); });
+
+    const auto labelFor = [this](QWidget *field, const QString &text) {
+        auto *label = new QLabel(text, this);
+        label->setBuddy(field);
+        return label;
+    };
 
     auto *stylePane = new QGroupBox(tr("Rendering"), this);
     {
         auto *layout = new QHBoxLayout(stylePane);
-        layout->addWidget(new QLabel(tr("Background:"), this));
+        layout->addWidget(labelFor(mBackgroundButton, tr("&Background:")));
         layout->addWidget(mBackgroundButton);
+        mBackgroundButton->setAccessibleName(tr("Background color"));
         layout->addSpacing(FORM_GROUP_SPACING_PX);
-        layout->addWidget(new QLabel(tr("Foreground:"), this));
+        layout->addWidget(labelFor(mForegroundButton, tr("Fore&ground:")));
         layout->addWidget(mForegroundButton);
+        mForegroundButton->setAccessibleName(tr("Foreground color"));
         layout->addSpacing(FORM_GROUP_SPACING_PX);
         layout->addWidget(mBoldCheck);
         layout->addWidget(mItalicCheck);
@@ -334,14 +346,14 @@ HighlightRulesEditor::HighlightRulesEditor(
     // Form layout
     auto *formGrid = new QGridLayout();
     int row = 0;
-    formGrid->addWidget(new QLabel(tr("Name:"), this), row, 0);
+    formGrid->addWidget(labelFor(mNameEdit, tr("N&ame:")), row, 0);
     formGrid->addWidget(mNameEdit, row++, 1);
     formGrid->addWidget(mEnabledCheck, row++, 1);
-    formGrid->addWidget(new QLabel(tr("Column:"), this), row, 0);
+    formGrid->addWidget(labelFor(mColumnCombo, tr("Co&lumn:")), row, 0);
     formGrid->addWidget(mColumnCombo, row++, 1);
-    formGrid->addWidget(new QLabel(tr("Match type:"), this), row, 0);
+    formGrid->addWidget(labelFor(mTypeCombo, tr("Match &type:")), row, 0);
     formGrid->addWidget(mTypeCombo, row++, 1);
-    formGrid->addWidget(new QLabel(tr("Match:"), this), row, 0);
+    formGrid->addWidget(labelFor(mStringMatchCombo, tr("Matc&h:")), row, 0);
     formGrid->addWidget(mMatchStack, row++, 1);
     formGrid->addWidget(stylePane, row++, 0, 1, 2);
     formGrid->setColumnStretch(1, 1);
@@ -367,7 +379,7 @@ HighlightRulesEditor::HighlightRulesEditor(
 
     mSaveButton = new QPushButton(tr("&Save"), this);
     mSaveButton->setDefault(true);
-    mRevertButton = new QPushButton(tr("&Revert"), this);
+    mRevertButton = new QPushButton(tr("Re&vert"), this);
     mCloseButton = new QPushButton(tr("&Close"), this);
     connect(mSaveButton, &QPushButton::clicked, this, &HighlightRulesEditor::OnSaveClicked);
     connect(mRevertButton, &QPushButton::clicked, this, &HighlightRulesEditor::OnRevertClicked);

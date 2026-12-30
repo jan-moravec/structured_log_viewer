@@ -90,7 +90,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     mThemeStatusClearTimer->setSingleShot(true);
     connect(mThemeStatusClearTimer, &QTimer::timeout, this, [this] { ShowThemeStatus(QString()); });
 
-    auto *openThemesButton = new QPushButton(tr("Open Themes Folder"), this);
+    auto *openThemesButton = new QPushButton(tr("Open Themes &Folder"), this);
     openThemesButton->setObjectName(QStringLiteral("openThemesFolderButton"));
     openThemesButton->setToolTip(tr("Show your themes folder in the file manager."));
     connect(openThemesButton, &QPushButton::clicked, this, [this]() {
@@ -104,7 +104,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         }
     });
 
-    auto *duplicateThemeButton = new QPushButton(tr("Duplicate Active Theme"), this);
+    auto *duplicateThemeButton = new QPushButton(tr("D&uplicate Active Theme"), this);
     duplicateThemeButton->setObjectName(QStringLiteral("duplicateThemeButton"));
     duplicateThemeButton->setToolTip(
         tr("Save a copy of the theme in your themes folder and show the folder, so that you can edit the copy.")
@@ -146,7 +146,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         }
     });
 
-    auto *reloadThemesButton = new QPushButton(tr("Reload Themes"), this);
+    auto *reloadThemesButton = new QPushButton(tr("&Reload Themes"), this);
     reloadThemesButton->setObjectName(QStringLiteral("reloadThemesButton"));
     reloadThemesButton->setToolTip(
         tr("Read the theme files again and apply the active theme. Use this after you edited a theme file.")
@@ -208,18 +208,18 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
 
     mStreamRetentionSpinBox = new QSpinBox(this);
     mStreamRetentionSpinBox->setObjectName(QStringLiteral("retentionLines"));
-    mStreamNewestFirstCheckBox = new QCheckBox(tr("Show newest lines first"), this);
+    mStreamNewestFirstCheckBox = new QCheckBox(tr("Show &newest lines first"), this);
     mStreamNewestFirstCheckBox->setObjectName(QStringLiteral("streamNewestFirst"));
-    mStaticNewestFirstCheckBox = new QCheckBox(tr("Show newest lines first"), this);
+    mStaticNewestFirstCheckBox = new QCheckBox(tr("Show &newest lines first"), this);
     mStaticNewestFirstCheckBox->setObjectName(QStringLiteral("fileNewestFirst"));
-    mShowLevelIconsCheckBox = new QCheckBox(tr("Show level icons"), this);
+    mShowLevelIconsCheckBox = new QCheckBox(tr("Show level &icons"), this);
     mShowLevelIconsCheckBox->setObjectName(QStringLiteral("showLevelIcons"));
     connect(mShowLevelIconsCheckBox, &QCheckBox::toggled, this, [this](bool on) {
         RememberLook();
         mSettings.SetShowLevelIcons(on);
     });
 
-    mHighContrastLevelsCheckBox = new QCheckBox(tr("High contrast levels"), this);
+    mHighContrastLevelsCheckBox = new QCheckBox(tr("High &contrast levels"), this);
     mHighContrastLevelsCheckBox->setObjectName(QStringLiteral("highContrastLevels"));
     connect(mHighContrastLevelsCheckBox, &QCheckBox::toggled, this, [this](bool on) {
         RememberLook();
@@ -245,13 +245,13 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         );
     });
 
-    mRestoreLastSessionCheckBox = new QCheckBox(tr("Restore the last session at start"), this);
+    mRestoreLastSessionCheckBox = new QCheckBox(tr("&Restore the last session at start"), this);
     mRestoreLastSessionCheckBox->setObjectName(QStringLiteral("restoreLastSession"));
     mRestoreLastSessionCheckBox->setToolTip(tr(
         "Open the tabs from last time again. This is skipped if the program is started with a file, or runs already."
     ));
 
-    mListenAgainCheckBox = new QCheckBox(tr("Listen again at start"), this);
+    mListenAgainCheckBox = new QCheckBox(tr("&Listen again at start"), this);
     mListenAgainCheckBox->setObjectName(QStringLiteral("listenAgainAtStart"));
     mListenAgainCheckBox->setToolTip(
         tr("Restored tabs with a network stream listen on their addresses again at once. Otherwise they come back with "
@@ -305,7 +305,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     };
 
     QVBoxLayout *const appearance = AddPage(tr("Appearance"));
-    appearance->addWidget(labelFor(mThemeComboBox, tr("Theme:")));
+    appearance->addWidget(labelFor(mThemeComboBox, tr("&Theme:")));
     appearance->addWidget(mThemeComboBox);
     appearance->addWidget(mThemePreviewLabel);
     auto *const themeButtons = new QHBoxLayout();
@@ -317,11 +317,11 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     appearance->addWidget(mLogFontPicker);
     appearance->addWidget(mShowLevelIconsCheckBox);
     appearance->addWidget(mHighContrastLevelsCheckBox);
-    appearance->addWidget(labelFor(mOverviewRailWidthComboBox, tr("Overview rail width:")));
+    appearance->addWidget(labelFor(mOverviewRailWidthComboBox, tr("Overview rail &width:")));
     appearance->addWidget(mOverviewRailWidthComboBox);
 
     QVBoxLayout *const streaming = AddPage(tr("Streaming"));
-    streaming->addWidget(labelFor(mStreamRetentionSpinBox, tr("Lines to keep:")));
+    streaming->addWidget(labelFor(mStreamRetentionSpinBox, tr("Lines to &keep:")));
     streaming->addWidget(mStreamRetentionSpinBox);
     streaming->addWidget(mStreamNewestFirstCheckBox);
 
@@ -331,7 +331,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     QVBoxLayout *const sessions = AddPage(tr("Sessions"));
     sessions->addWidget(mRestoreLastSessionCheckBox);
     sessions->addWidget(mListenAgainCheckBox);
-    sessions->addWidget(labelFor(mRecentSessionsMaxSpinBox, tr("Number of recent sessions:")));
+    sessions->addWidget(labelFor(mRecentSessionsMaxSpinBox, tr("&Number of recent sessions:")));
     sessions->addWidget(mRecentSessionsMaxSpinBox);
 
     for (QVBoxLayout *const page : {appearance, streaming, files, sessions})

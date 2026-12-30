@@ -54,6 +54,7 @@ ShortcutsDialog::ShortcutsDialog(QMainWindow *host, QWidget *parent)
 
     auto *layout = new QVBoxLayout(this);
     mBrowser = new QTextBrowser(this);
+    mBrowser->setAccessibleName(tr("Keyboard shortcuts"));
     mBrowser->setOpenExternalLinks(false);
     mBrowser->setOpenLinks(false);
     layout->addWidget(mBrowser, 1);

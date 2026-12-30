@@ -91,6 +91,8 @@ set(PROJECT_SOURCES
     include/dialogs/export_dialog.hpp
     src/dialogs/filter_editor.cpp
     include/dialogs/filter_editor.hpp
+    src/dialogs/goto_dialogs.cpp
+    include/dialogs/goto_dialogs.hpp
     src/dialogs/highlight_rules_editor.cpp
     include/dialogs/highlight_rules_editor.hpp
     src/dialogs/network_stream_dialog.cpp
