@@ -625,6 +625,52 @@ private slots:
         QVERIFY(std::ranges::max(heights) <= 3);
     }
 
+    /** Bars of rows that need no attention must not outshine the errors, and the frame must not either. */
+    static void TestQuietBarsAreNoStrongerThanErrors()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("quiet.jsonl"));
+        {
+            std::ofstream stream(path.toStdString(), std::ios::binary);
+            for (int row = 0; row < 200; ++row)
+            {
+                stream << QStringLiteral(R"({"time": "2026-01-01T00:%1:%2", "level": "%3"})")
+                              .arg(row / 60, 2, 10, QLatin1Char('0'))
+                              .arg(row % 60, 2, 10, QLatin1Char('0'))
+                              .arg(row % 2 == 0 ? QStringLiteral("info") : QStringLiteral("debug"))
+                              .toStdString()
+                       << '\n';
+            }
+        }
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Dark"));
+        LogModel model;
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        StreamJsonPathInto(model, path);
+        WaitForBucketsChanged(hm);
+        HistogramWidget widget(&hm, &theme);
+        widget.resize(400, 200);
+
+        const QImage image = widget.grab().toImage();
+        const auto luminance = [](const QColor &color) {
+            return (0.2126 * color.redF()) + (0.7152 * color.greenF()) + (0.0722 * color.blueF());
+        };
+        const double error = luminance(theme.ChartColorFor(loglib::LogLevel::Error));
+        // The bottom of the widget holds a line of text, which is not part of the chart.
+        constexpr int TEXT_HEIGHT = 30;
+        for (int y = 0; y < image.height() - TEXT_HEIGHT; ++y)
+        {
+            for (int x = 0; x < image.width(); ++x)
+            {
+                const QColor pixel = image.pixelColor(x, y);
+                QVERIFY2(
+                    luminance(pixel) <= error,
+                    qPrintable(QStringLiteral("%1 at %2, %3").arg(pixel.name()).arg(x).arg(y))
+                );
+            }
+        }
+    }
+
     static void TestDockPassesOnTheSignalsOfItsWidget()
     {
         const HistogramDock dock(/*theme=*/nullptr);

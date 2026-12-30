@@ -94,17 +94,21 @@ constexpr int DRAG_BRUSH_ALPHA = 80;
 /// a defined chart border on both Hi-DPI and 100% displays.
 constexpr int FRAME_PEN_WIDTH = 2;
 
-/// Cosmetic pen width for per-bucket outlines. One pixel reads as a
-/// subtle divider on wider bars; skipped on very narrow bars.
-constexpr int BUCKET_PEN_WIDTH = 1;
+/** Bars narrower than this have no gap between them, because little would be left of them. */
+constexpr double MIN_GAPPED_BAR_WIDTH_PX = 3.0;
 
-/// Minimum bar width (px) at which we still draw the per-bucket
-/// outline. Below this, a 1 px outline on each side leaves no visible
-/// fill.
-constexpr double MIN_BUCKET_OUTLINE_WIDTH_PX = 3.0;
-
-/** The outline would cover most of a bar that is lower than this. */
-constexpr double MIN_BUCKET_OUTLINE_HEIGHT_PX = 5.0;
+/** A color halfway between the table and the muted text. */
+QColor FrameColor(const QPalette &palette)
+{
+    const QColor table = palette.color(QPalette::Base);
+    const QColor muted = palette.color(QPalette::PlaceholderText);
+    // The muted text of some palettes is see-through.
+    const float share = muted.alphaF() / 2.0F;
+    const auto mix = [share](float from, float to) { return from + ((to - from) * share); };
+    return QColor::fromRgbF(
+        mix(table.redF(), muted.redF()), mix(table.greenF(), muted.greenF()), mix(table.blueF(), muted.blueF())
+    );
+}
 
 /** @brief The date format for a bucket size. Its precision matches the bucket width, so a one hour bucket does not
  * claim a finer time than it has. The parts are in the order of the default time print format of the table. */
@@ -514,14 +518,10 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
 
     const QRect plotRect = PlotRect();
 
-    // Plot-area frame. Without it, dark level tints bleed into the
-    // dock background and the strip reads as an ambiguous smear.
-    // `QPalette::Mid` is Qt's semantic slot for subtle dividers and
-    // contrasts against `Window` in both light and dark palettes.
-    // Drawn one pixel outside `plotRect` (cosmetic pen) so it never
-    // clips the bars. Drawn before the empty-state early-return so
-    // the frame still tells the user where the histogram will appear.
-    const QColor frameColor = palette().color(QPalette::Mid);
+    // Without a frame, dark bars blend into the dock and the strip reads as a smear. The frame stays between the table
+    // and the muted text, so that the bars are the stronger shapes. It lies outside the plot, so it never clips a bar.
+    // It is drawn even without bars, to show where they will appear.
+    const QColor frameColor = FrameColor(palette());
     if (plotRect.width() > 0 && plotRect.height() > 0)
     {
         painter.save();
@@ -591,57 +591,29 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
         return;
     }
 
-    // Fill pass: paint each column's stacked level segments. Adjacent
-    // columns share their boundary pixel; the outline pass below
-    // separates them cleanly.
+    // Each column stacks its levels. The edges are whole pixels, so that all gaps are equally wide.
     const auto colorOf = [this](loglib::LogLevel level) {
         return mTheme != nullptr ? mTheme->ChartColorFor(level) : palette().color(QPalette::PlaceholderText);
     };
+    const int gap = layout.columnWidth >= MIN_GAPPED_BAR_WIDTH_PX ? 1 : 0;
+    const auto edgeOf = [&](std::size_t col) {
+        return std::round(plotRect.left() + (static_cast<double>(col) * layout.columnWidth));
+    };
     const double groundLine = plotRect.bottom() + 1.0;
-    std::vector<double> barTops(layout.columnCount, groundLine);
     for (std::size_t col = 0; col < layout.columnCount; ++col)
     {
-        const double columnX = plotRect.left() + (static_cast<double>(col) * layout.columnWidth);
-        const double columnPixelWidth = std::max(1.0, layout.columnWidth);
+        const double columnX = edgeOf(col);
+        const double barWidth = std::max(1.0, edgeOf(col + 1) - columnX - gap);
         const auto heights = SegmentHeights(merged[col], maxTotal, plotHeight);
+        double top = groundLine;
         for (std::size_t i = 0; i < STACK_ORDER.size(); ++i)
         {
             if (heights[i] > 0.0)
             {
-                barTops[col] -= heights[i];
-                painter.fillRect(QRectF(columnX, barTops[col], columnPixelWidth, heights[i]), colorOf(STACK_ORDER[i]));
+                top -= heights[i];
+                painter.fillRect(QRectF(columnX, top, barWidth, heights[i]), colorOf(STACK_ORDER[i]));
             }
         }
-    }
-
-    // Outline pass: trace each populated column with the frame colour.
-    // Adjacent outlines rasterise onto the same pixel column, merging
-    // into a single 1 px divider. Skipped on columns too narrow to
-    // fit any fill next to a 1 px outline on each side.
-    {
-        painter.save();
-        QPen bucketPen(frameColor);
-        bucketPen.setCosmetic(true);
-        bucketPen.setWidth(BUCKET_PEN_WIDTH);
-        painter.setPen(bucketPen);
-        painter.setBrush(Qt::NoBrush);
-        for (std::size_t col = 0; col < layout.columnCount; ++col)
-        {
-            const double barHeight = groundLine - barTops[col];
-            if (barHeight < MIN_BUCKET_OUTLINE_HEIGHT_PX)
-            {
-                continue;
-            }
-            const double columnPixelWidth = std::max(1.0, layout.columnWidth);
-            if (columnPixelWidth < MIN_BUCKET_OUTLINE_WIDTH_PX)
-            {
-                continue;
-            }
-            const double columnX = plotRect.left() + (static_cast<double>(col) * layout.columnWidth);
-            const QRectF columnRect(columnX, barTops[col], columnPixelWidth, barHeight);
-            painter.drawRect(columnRect);
-        }
-        painter.restore();
     }
 
     // Anchor tick strip. Painted after the bars so ticks sit visibly
