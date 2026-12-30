@@ -78,7 +78,8 @@ QVariant RowAppearance::Brush(int row, int role) const
     {
         return {};
     }
-    const QBrush brush = role == Qt::BackgroundRole ? mTheme->BackgroundFor(*level) : mTheme->ForegroundFor(*level);
+    const QBrush brush =
+        role == Qt::BackgroundRole ? mTheme->Style().BackgroundFor(*level) : mTheme->Style().ForegroundFor(*level);
     return brush.style() != Qt::NoBrush ? QVariant(brush) : QVariant();
 }
 
@@ -91,7 +92,7 @@ QVariant RowAppearance::AnchorColor(int row) const
 QBrush RowAppearance::AnchorBrush(int row, int role) const
 {
     const auto color = mAnchors.ColorOf(row);
-    return color.has_value() ? mTheme->AnchorBrushFor(*color, role) : QBrush();
+    return color.has_value() ? mTheme->Style().AnchorBrushFor(*color, role) : QBrush();
 }
 
 QBrush RowAppearance::HighlightBrush(int row, int role) const
@@ -103,7 +104,7 @@ QBrush RowAppearance::HighlightBrush(int row, int role) const
     }
     // Zero stands for no color.
     const auto color = role == Qt::BackgroundRole ? style->backgroundIndex : style->foregroundIndex;
-    return color != 0 ? mTheme->HighlightBrushFor(color, role) : QBrush();
+    return color != 0 ? mTheme->Style().HighlightBrushFor(color, role) : QBrush();
 }
 
 QVariant RowAppearance::Font(int row) const
@@ -111,17 +112,18 @@ QVariant RowAppearance::Font(int row) const
     const loglib::HighlightStyle *const style = HighlightOf(mHighlights, row);
     const bool isHighlighted = style != nullptr && (style->bold || style->italic);
     // Most themes have no fonts of their own, so do not look up the level for nothing.
-    if (!isHighlighted && (mTheme == nullptr || !mTheme->HasAnyFontStyle()))
+    if (!isHighlighted && (mTheme == nullptr || !mTheme->Style().HasAnyFontStyle()))
     {
         return {};
     }
     const std::optional<loglib::LogLevel> level = mTheme != nullptr ? LevelOf(row) : std::nullopt;
     if (!isHighlighted)
     {
-        return level.has_value() && mTheme->HasFontStyle(*level) ? QVariant(mTheme->FontFor(*level)) : QVariant();
+        return level.has_value() && mTheme->Style().HasFontStyle(*level) ? QVariant(mTheme->Style().FontFor(*level))
+                                                                         : QVariant();
     }
     // The rule adds to the font of the level. What neither sets comes from the table.
-    QFont font = level.has_value() ? mTheme->FontFor(*level) : QFont();
+    QFont font = level.has_value() ? mTheme->Style().FontFor(*level) : QFont();
     if (style->bold)
     {
         font.setBold(true);
@@ -141,7 +143,7 @@ QVariant RowAppearance::LevelIcon(int row, int column) const
     }
     // An unknown level gets an icon of its own. A missing one stays blank.
     const std::optional<loglib::LogLevel> level = ShownLevelOf(row);
-    const QIcon icon = level.has_value() ? mTheme->IconFor(*level) : QIcon();
+    const QIcon icon = level.has_value() ? mTheme->Style().IconFor(*level) : QIcon();
     return icon.isNull() ? QVariant() : QVariant(icon);
 }
 

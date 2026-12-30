@@ -334,8 +334,8 @@ private slots:
         // Every slot yields paint-ready brushes for BG and FG.
         for (uint8_t i = 0; i < loglib::ANCHOR_PALETTE_SIZE; ++i)
         {
-            const QBrush bg = mTheme->AnchorBrushFor(i, Qt::BackgroundRole);
-            const QBrush fg = mTheme->AnchorBrushFor(i, Qt::ForegroundRole);
+            const QBrush bg = mTheme->Style().AnchorBrushFor(i, Qt::BackgroundRole);
+            const QBrush fg = mTheme->Style().AnchorBrushFor(i, Qt::ForegroundRole);
             QVERIFY2(bg.style() != Qt::NoBrush, qPrintable(QStringLiteral("anchor slot %1 BG was invalid").arg(i)));
             QVERIFY2(fg.style() != Qt::NoBrush, qPrintable(QStringLiteral("anchor slot %1 FG was invalid").arg(i)));
             QVERIFY(bg.color().isValid());
@@ -344,17 +344,17 @@ private slots:
 
         // Distinct slots must paint distinct backgrounds.
         QVERIFY(
-            mTheme->AnchorBrushFor(0, Qt::BackgroundRole).color() !=
-            mTheme->AnchorBrushFor(4, Qt::BackgroundRole).color()
+            mTheme->Style().AnchorBrushFor(0, Qt::BackgroundRole).color() !=
+            mTheme->Style().AnchorBrushFor(4, Qt::BackgroundRole).color()
         );
 
         // Out-of-range -> invalid brush (model falls through to
         // the level branch).
-        const QBrush oob = mTheme->AnchorBrushFor(loglib::ANCHOR_PALETTE_SIZE, Qt::BackgroundRole);
+        const QBrush oob = mTheme->Style().AnchorBrushFor(loglib::ANCHOR_PALETTE_SIZE, Qt::BackgroundRole);
         QVERIFY(oob.style() == Qt::NoBrush);
 
         // Unhandled role -> invalid brush.
-        QVERIFY(mTheme->AnchorBrushFor(0, Qt::DisplayRole).style() == Qt::NoBrush);
+        QVERIFY(mTheme->Style().AnchorBrushFor(0, Qt::DisplayRole).style() == Qt::NoBrush);
     }
 
     // Double-clicking the anchor column jumps to the anchored row.
@@ -625,9 +625,9 @@ private slots:
         // `MainWindow` + `LogModel`; force Light for determinism.
         QVERIFY(mTheme != nullptr);
         TestSettings().SetTheme(QStringLiteral("Light"));
-        const QBrush expectedErrorBg = mTheme->BackgroundFor(loglib::LogLevel::Error);
+        const QBrush expectedErrorBg = mTheme->Style().BackgroundFor(loglib::LogLevel::Error);
         QVERIFY2(expectedErrorBg.style() != Qt::NoBrush, "the Light theme must define an Error background brush");
-        const QBrush expectedInfoBg = mTheme->BackgroundFor(loglib::LogLevel::Info);
+        const QBrush expectedInfoBg = mTheme->Style().BackgroundFor(loglib::LogLevel::Info);
         QCOMPARE(expectedInfoBg.style(), Qt::NoBrush);
 
         // Stream a tiny fixture so `level` promotes to `Type::Level`.
@@ -679,10 +679,10 @@ private slots:
     {
         QVERIFY(mTheme != nullptr);
         TestSettings().SetTheme(QStringLiteral("Light"));
-        QVERIFY2(mTheme->HasLevelColumnOverride(), "shipped Light theme must opt into icon mode");
-        QVERIFY2(!mTheme->LevelColumnHeaderIcon().isNull(), "shipped Light theme must ship a `headerIcon`");
+        QVERIFY2(mTheme->Style().HasLevelColumnOverride(), "shipped Light theme must opt into icon mode");
+        QVERIFY2(!mTheme->Style().LevelColumnHeaderIcon().isNull(), "shipped Light theme must ship a `headerIcon`");
         QVERIFY2(
-            !mTheme->LevelColumnHeaderTextOverride().has_value(),
+            !mTheme->Style().LevelColumnHeaderTextOverride().has_value(),
             "shipped Light theme must not set an explicit `header`"
         );
 
@@ -725,8 +725,8 @@ private slots:
         // Dark ships a concrete Info pill (`#1E3A5F`) to assert
         // against; pinning to a fixed theme keeps the test stable.
         TestSettings().SetTheme(QStringLiteral("Dark"));
-        QVERIFY(mTheme->HasLevelColumnOverride());
-        const QBrush expectedPill = mTheme->PillBackgroundFor(loglib::LogLevel::Info);
+        QVERIFY(mTheme->Style().HasLevelColumnOverride());
+        const QBrush expectedPill = mTheme->Style().PillBackgroundFor(loglib::LogLevel::Info);
         QVERIFY2(expectedPill.style() != Qt::NoBrush, "Dark theme must define an Info pill background");
         const QColor expectedPillColor = expectedPill.color();
         QVERIFY(expectedPillColor.isValid());
@@ -3668,7 +3668,7 @@ private slots:
         TestSettings().SetShowLevelIcons(true);
         TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
-        QVERIFY(mTheme->HasLevelColumnOverride());
+        QVERIFY(mTheme->Style().HasLevelColumnOverride());
         auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
         QVERIFY(model->LevelColumnInfo().ShowsIcons());
@@ -3710,9 +3710,10 @@ private slots:
         // `levelsHighContrast` block so the checkbox is enabled.
         TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
-        QVERIFY(mTheme->HasLevelsHighContrast());
+        QVERIFY(mTheme->Style().HasLevelsHighContrast());
         TestSettings().SetHighContrastLevels(false);
-        QVERIFY(!mTheme->IsHighContrast());
+        const auto errorRow = [this] { return mTheme->Style().BackgroundFor(loglib::LogLevel::Error).color(); };
+        const QColor plain = errorRow();
 
         auto *editor = mWindow->findChild<PreferencesEditor *>();
         QVERIFY2(editor != nullptr, "MainWindow must own a PreferencesEditor");
@@ -3727,17 +3728,16 @@ private slots:
         }
         QVERIFY(!checkbox->isChecked());
 
-        // Live preview: toggle on -> controller flag flips
-        // immediately, `themeChanged` fires via existing wiring.
+        // Live preview: the rows change at once.
         checkbox->setChecked(true);
         QCoreApplication::processEvents();
-        QVERIFY2(mTheme->IsHighContrast(), "Toggling the checkbox must live-preview high contrast ON");
+        QVERIFY2(errorRow() != plain, "Toggling the checkbox must live-preview high contrast ON");
 
         // X-close reverts via `closeEvent`.
         editor->close();
         QCoreApplication::processEvents();
 
-        QVERIFY2(!mTheme->IsHighContrast(), "Closing the dialog without Ok must revert the high-contrast live preview");
+        QVERIFY2(errorRow() == plain, "Closing the dialog without Ok must revert the high-contrast live preview");
         QVERIFY(!TestSettings().HighContrastLevels());
     }
 

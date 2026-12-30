@@ -113,7 +113,7 @@ QVariant HeaderAppearance::Text(int column) const
 {
     // A theme can have another text above the icons, which may be empty.
     const std::optional<QString> themeText =
-        mLevelColumn.ShowsIconsIn(column) ? mTheme->LevelColumnHeaderTextOverride() : std::nullopt;
+        mLevelColumn.ShowsIconsIn(column) ? mTheme->Style().LevelColumnHeaderTextOverride() : std::nullopt;
     if (themeText.has_value())
     {
         return *themeText;
@@ -129,14 +129,14 @@ QVariant HeaderAppearance::Icon(int column, const std::optional<loglib::ColumnTy
     }
     if (HasLevelIcon(column))
     {
-        return mTheme->LevelColumnHeaderIcon();
+        return mTheme->Style().LevelColumnHeaderIcon();
     }
     return HasFilter(column) ? QVariant(Funnel()) : QVariant();
 }
 
 bool HeaderAppearance::HasLevelIcon(int column) const
 {
-    return mLevelColumn.ShowsIconsIn(column) && !mTheme->LevelColumnHeaderIcon().isNull();
+    return mLevelColumn.ShowsIconsIn(column) && !mTheme->Style().LevelColumnHeaderIcon().isNull();
 }
 
 const QIcon &HeaderAppearance::Funnel() const

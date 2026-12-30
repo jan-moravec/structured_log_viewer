@@ -29,7 +29,7 @@ void LevelColumn::Forget() noexcept
 
 bool LevelColumn::ShowsIcons() const noexcept
 {
-    return mWantsIcons && mTheme != nullptr && mTheme->HasLevelColumnOverride();
+    return mWantsIcons && mTheme != nullptr && mTheme->Style().HasLevelColumnOverride();
 }
 
 bool LevelColumn::ShowsIconsIn(int column) const noexcept

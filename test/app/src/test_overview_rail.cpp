@@ -841,7 +841,7 @@ private slots:
         for (const loglib::LogLevel level :
              {loglib::LogLevel::Info, loglib::LogLevel::Warn, loglib::LogLevel::Error, loglib::LogLevel::Debug})
         {
-            const QColor color = theme.ChartColorFor(level);
+            const QColor color = theme.Style().ChartColorFor(level);
             QVERIFY2(painted.contains(color.rgb()), qPrintable(color.name()));
         }
 
@@ -904,7 +904,7 @@ private slots:
         // presence proves the 1-px severity floor keeps rare
         // anomalies visible; a regression that dropped the
         // floor for high-severity would zero the count.
-        const QRgb expectedFatal = theme.ChartColorFor(loglib::LogLevel::Fatal).rgb();
+        const QRgb expectedFatal = theme.Style().ChartColorFor(loglib::LogLevel::Fatal).rgb();
         int fatalPixels = 0;
         constexpr int CONTENT_LEFT = 2;
         const int contentRight = std::max(CONTENT_LEFT + 4, image.width() - 1);
@@ -956,7 +956,7 @@ private slots:
         widget.resize(43, HEIGHT);
         widget.show();
         const QImage image = widget.grab().toImage().convertToFormat(QImage::Format_ARGB32);
-        const QRgb error = theme.ChartColorFor(loglib::LogLevel::Error).rgb();
+        const QRgb error = theme.Style().ChartColorFor(loglib::LogLevel::Error).rgb();
         QRect found;
         for (int y = 0; y < image.height(); ++y)
         {
@@ -1029,8 +1029,8 @@ private slots:
         image.fill(Qt::transparent);
         widget->render(&image);
 
-        const QRgb fatalColor = theme.ChartColorFor(loglib::LogLevel::Fatal).rgb();
-        const QRgb traceColor = theme.ChartColorFor(loglib::LogLevel::Trace).rgb();
+        const QRgb fatalColor = theme.Style().ChartColorFor(loglib::LogLevel::Fatal).rgb();
+        const QRgb traceColor = theme.Style().ChartColorFor(loglib::LogLevel::Trace).rgb();
         int fatalPixels = 0;
         int tracePixels = 0;
         constexpr int CONTENT_LEFT = 2;
@@ -1092,7 +1092,7 @@ private slots:
     {
         ThemeControl theme(TestSettings(), TestFolders().themes);
         TestSettings().SetTheme(QStringLiteral("Nord"));
-        QVERIFY(theme.HasLevelsHighContrast());
+        QVERIFY(theme.Style().HasLevelsHighContrast());
         TestSettings().SetHighContrastLevels(false);
 
         LogModel model;
@@ -1111,7 +1111,7 @@ private slots:
         widget->resize(60, 200);
         widget->show();
 
-        const QRgb normalError = theme.ChartColorFor(loglib::LogLevel::Error).rgb();
+        const QRgb normalError = theme.Style().ChartColorFor(loglib::LogLevel::Error).rgb();
 
         auto countErrorTones = [&](QRgb wanted) {
             QImage image(widget->size(), QImage::Format_ARGB32);
@@ -1137,7 +1137,7 @@ private slots:
 
         TestSettings().SetHighContrastLevels(true);
         QApplication::processEvents();
-        const QRgb strongError = theme.ChartColorFor(loglib::LogLevel::Error).rgb();
+        const QRgb strongError = theme.Style().ChartColorFor(loglib::LogLevel::Error).rgb();
         QVERIFY(strongError != normalError);
         QVERIFY(countErrorTones(strongError) > 0);
         QCOMPARE(countErrorTones(normalError), 0);
@@ -1187,7 +1187,7 @@ private slots:
         const QColor base = widget.palette().color(QPalette::Base);
         const QRgb match =
             logapp::WithContrast(logapp::MatchColorsFor(base).background, base, logapp::SHAPE_CONTRAST).rgb();
-        const QRgb error = theme.ChartColorFor(loglib::LogLevel::Error).rgb();
+        const QRgb error = theme.Style().ChartColorFor(loglib::LogLevel::Error).rgb();
         const int y = (widget.BucketTop(10) + widget.BucketTop(11)) / 2;
         int firstMatch = image.width();
         int lastError = -1;

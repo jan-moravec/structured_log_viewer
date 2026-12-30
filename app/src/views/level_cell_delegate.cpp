@@ -207,7 +207,7 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
         pillRect.setBottom(centerY + PILL_CORNER_RADIUS_PX);
     }
 
-    const QBrush pillBackground = mTheme->PillBackgroundFor(*level);
+    const QBrush pillBackground = mTheme->Style().PillBackgroundFor(*level);
     if (pillBackground.style() != Qt::NoBrush)
     {
         // Clip path so anti-aliased edges stay inside the inset on
@@ -220,7 +220,7 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     // Icon centred in the pill, sized to `PM_SmallIconSize` or
     // shrunk to fit when the pill is smaller. The cached icon was
     // already rasterised at the right DPR by `BuildStyleCache`.
-    const QIcon icon = mTheme->IconFor(*level);
+    const QIcon icon = mTheme->Style().IconFor(*level);
     if (!icon.isNull())
     {
         const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * ZoomOf(mTheme));

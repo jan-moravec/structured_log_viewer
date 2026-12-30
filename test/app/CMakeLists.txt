@@ -117,6 +117,12 @@ qt_add_executable(apptest_color_math src/test_color_math.cpp)
 target_link_libraries(apptest_color_math PRIVATE Qt6::Test Qt6::Widgets logapp)
 add_test(NAME apptest_color_math COMMAND apptest_color_math WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_color_math>)
 
+qt_add_resources(THEME_STYLE_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
+qt_add_executable(apptest_theme_style src/test_theme_style.cpp ${THEME_STYLE_RESOURCES})
+target_link_libraries(apptest_theme_style PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_include_directories(apptest_theme_style PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(NAME apptest_theme_style COMMAND apptest_theme_style WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_theme_style>)
+
 # Unit tests for ThemeControl. Needs a QApplication (palette + setStyle)
 # and the built-in theme JSONs from resources.qrc, so it links the
 # resources separately.

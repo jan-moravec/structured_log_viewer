@@ -525,8 +525,8 @@ void HighlightRulesEditor::RebuildSwatchMenu(QToolButton *button, bool isForegro
     {
         for (std::uint8_t slot = 1; slot <= loglib::HIGHLIGHT_PALETTE_SIZE; ++slot)
         {
-            const QBrush bg = mTheme->HighlightBrushFor(slot, Qt::BackgroundRole);
-            const QBrush fg = mTheme->HighlightBrushFor(slot, Qt::ForegroundRole);
+            const QBrush bg = mTheme->Style().HighlightBrushFor(slot, Qt::BackgroundRole);
+            const QBrush fg = mTheme->Style().HighlightBrushFor(slot, Qt::ForegroundRole);
             QAction *act = menu->addAction(RenderSwatchIcon(bg, fg, SwatchIconSizePx(), true), tr("Slot %1").arg(slot));
             act->setData(slot);
             connect(act, &QAction::triggered, this, [this, button, slot, bg, fg, isForeground]() {
@@ -583,8 +583,8 @@ QIcon HighlightRulesEditor::FormatListIcon(const loglib::HighlightRule &rule, in
     {
         return {};
     }
-    const QBrush bg = mTheme->HighlightBrushFor(rule.style.backgroundIndex, Qt::BackgroundRole);
-    const QBrush fg = mTheme->HighlightBrushFor(rule.style.foregroundIndex, Qt::ForegroundRole);
+    const QBrush bg = mTheme->Style().HighlightBrushFor(rule.style.backgroundIndex, Qt::BackgroundRole);
+    const QBrush fg = mTheme->Style().HighlightBrushFor(rule.style.foregroundIndex, Qt::ForegroundRole);
     return RenderSwatchIcon(bg, fg, sizePx, true);
 }
 
@@ -819,14 +819,14 @@ void HighlightRulesEditor::LoadIntoForm(int row)
     mSelectedBackgroundIndex = rule.style.backgroundIndex;
     if (mTheme != nullptr)
     {
-        const QBrush fgBg = mTheme->HighlightBrushFor(rule.style.foregroundIndex, Qt::BackgroundRole);
-        const QBrush fgFg = mTheme->HighlightBrushFor(rule.style.foregroundIndex, Qt::ForegroundRole);
+        const QBrush fgBg = mTheme->Style().HighlightBrushFor(rule.style.foregroundIndex, Qt::BackgroundRole);
+        const QBrush fgFg = mTheme->Style().HighlightBrushFor(rule.style.foregroundIndex, Qt::ForegroundRole);
         mForegroundButton->setIcon(
             rule.style.foregroundIndex == 0 ? RenderSwatchIcon(QBrush{}, QBrush(Qt::gray), SwatchIconSizePx(), true)
                                             : RenderSwatchIcon(fgBg, fgFg, SwatchIconSizePx(), true)
         );
-        const QBrush bgBg = mTheme->HighlightBrushFor(rule.style.backgroundIndex, Qt::BackgroundRole);
-        const QBrush bgFg = mTheme->HighlightBrushFor(rule.style.backgroundIndex, Qt::ForegroundRole);
+        const QBrush bgBg = mTheme->Style().HighlightBrushFor(rule.style.backgroundIndex, Qt::BackgroundRole);
+        const QBrush bgFg = mTheme->Style().HighlightBrushFor(rule.style.backgroundIndex, Qt::ForegroundRole);
         mBackgroundButton->setIcon(
             rule.style.backgroundIndex == 0 ? RenderSwatchIcon(QBrush{}, QBrush(Qt::gray), SwatchIconSizePx(), true)
                                             : RenderSwatchIcon(bgBg, bgFg, SwatchIconSizePx(), true)

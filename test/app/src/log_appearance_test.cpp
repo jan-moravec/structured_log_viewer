@@ -121,7 +121,7 @@ private slots:
 
     void TestLevelColorsTheWholeRow()
     {
-        const QBrush expected = mTheme->BackgroundFor(loglib::LogLevel::Error);
+        const QBrush expected = mTheme->Style().BackgroundFor(loglib::LogLevel::Error);
         QCOMPARE(Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(), expected);
         QCOMPARE(Cell(ERROR_ROW, Qt::BackgroundRole, "level").value<QBrush>(), expected);
         QVERIFY(!Cell(ODD_ROW, Qt::BackgroundRole).isValid());
@@ -130,13 +130,18 @@ private slots:
     void TestHighlightWinsOverLevelAndAnchorWinsOverBoth()
     {
         mTab->session.SetHighlightRules({MessageRule("failed", {.backgroundIndex = 2})});
-        QCOMPARE(Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(), mTheme->HighlightBrushFor(2, Qt::BackgroundRole));
+        QCOMPARE(
+            Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(),
+            mTheme->Style().HighlightBrushFor(2, Qt::BackgroundRole)
+        );
         // The rule has no color for the text, so that of the level stays.
-        const QBrush text = mTheme->ForegroundFor(loglib::LogLevel::Error);
+        const QBrush text = mTheme->Style().ForegroundFor(loglib::LogLevel::Error);
         QCOMPARE(Cell(ERROR_ROW, Qt::ForegroundRole).isValid(), text.style() != Qt::NoBrush);
 
         Anchor(ERROR_ROW, 3);
-        QCOMPARE(Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(), mTheme->AnchorBrushFor(3, Qt::BackgroundRole));
+        QCOMPARE(
+            Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(), mTheme->Style().AnchorBrushFor(3, Qt::BackgroundRole)
+        );
     }
 
     void TestHighlightAddsToTheFont()
@@ -171,7 +176,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&mTab->view));
         Anchor(ERROR_ROW, 3);
         table->selectRow(ERROR_ROW);
-        const QColor anchor = mTheme->AnchorBrushFor(3, Qt::BackgroundRole).color();
+        const QColor anchor = mTheme->Style().AnchorBrushFor(3, Qt::BackgroundRole).color();
         const QColor selection = table->palette().color(QPalette::Highlight);
         QVERIFY(anchor != selection);
 

@@ -235,6 +235,10 @@ set(PROJECT_SOURCES
     include/theme/anchor_colors.hpp
     src/theme/theme_control.cpp
     include/theme/theme_control.hpp
+    src/theme/theme_palette.cpp
+    include/theme/theme_palette.hpp
+    src/theme/theme_style.cpp
+    include/theme/theme_style.hpp
     src/settings/app_settings.cpp
     include/settings/app_settings.hpp
     src/settings/remembered_state.cpp

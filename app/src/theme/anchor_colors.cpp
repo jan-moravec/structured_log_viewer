@@ -70,7 +70,7 @@ QString AnchorColorName(const ThemeControl *theme, std::uint8_t color)
     {
         return number;
     }
-    const QColor shown = theme->AnchorBrushFor(color, Qt::BackgroundRole).color();
+    const QColor shown = theme->Style().AnchorBrushFor(color, Qt::BackgroundRole).color();
     return QCoreApplication::translate("AnchorColors", "%1 (%2)").arg(number, HueName(shown));
 }
 
@@ -86,8 +86,8 @@ QIcon AnchorColorIcon(const ThemeControl *theme, std::uint8_t color, int size)
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setBrush(theme->AnchorBrushFor(color, Qt::BackgroundRole));
-    painter.setPen(QPen(theme->AnchorBrushFor(color, Qt::ForegroundRole).color(), 1));
+    painter.setBrush(theme->Style().AnchorBrushFor(color, Qt::BackgroundRole));
+    painter.setPen(QPen(theme->Style().AnchorBrushFor(color, Qt::ForegroundRole).color(), 1));
     painter.drawRoundedRect(QRectF(BORDER, BORDER, size - 1, size - 1), CORNER_RADIUS, CORNER_RADIUS);
     painter.end();
     return {pixmap};

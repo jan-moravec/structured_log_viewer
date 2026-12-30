@@ -605,7 +605,7 @@ private slots:
         widget.resize(400, 200);
 
         const QImage image = widget.grab().toImage();
-        const QColor error = theme.ChartColorFor(loglib::LogLevel::Error);
+        const QColor error = theme.Style().ChartColorFor(loglib::LogLevel::Error);
         QList<int> heights;
         for (int x = 0; x < image.width(); ++x)
         {
@@ -655,7 +655,7 @@ private slots:
         const auto luminance = [](const QColor &color) {
             return (0.2126 * color.redF()) + (0.7152 * color.greenF()) + (0.0722 * color.blueF());
         };
-        const double error = luminance(theme.ChartColorFor(loglib::LogLevel::Error));
+        const double error = luminance(theme.Style().ChartColorFor(loglib::LogLevel::Error));
         // The bottom of the widget holds a line of text, which is not part of the chart.
         constexpr int TEXT_HEIGHT = 30;
         for (int y = 0; y < image.height() - TEXT_HEIGHT; ++y)

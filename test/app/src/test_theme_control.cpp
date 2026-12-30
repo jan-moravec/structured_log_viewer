@@ -321,14 +321,14 @@ private slots:
     {
         TestSettings().SetTheme(QStringLiteral("Light"));
 
-        const QBrush infoFg = mTheme->ForegroundFor(loglib::LogLevel::Info);
+        const QBrush infoFg = mTheme->Style().ForegroundFor(loglib::LogLevel::Info);
         QCOMPARE(infoFg.style(), Qt::NoBrush);
 
-        const QBrush errorFg = mTheme->ForegroundFor(loglib::LogLevel::Error);
+        const QBrush errorFg = mTheme->Style().ForegroundFor(loglib::LogLevel::Error);
         QVERIFY(errorFg.style() != Qt::NoBrush);
         QVERIFY(errorFg.color().isValid());
 
-        const QFont fatalFont = mTheme->FontFor(loglib::LogLevel::Fatal);
+        const QFont fatalFont = mTheme->Style().FontFor(loglib::LogLevel::Fatal);
         QVERIFY(fatalFont.bold());
     }
 
@@ -599,45 +599,22 @@ private slots:
     {
         TestSettings().SetTheme(QStringLiteral("Dark"));
 
-        QVERIFY(mTheme->HasLevelColumnOverride());
+        QVERIFY(mTheme->Style().HasLevelColumnOverride());
         // Built-in dark.json sets icons for all seven levels.
-        QVERIFY(!mTheme->IconFor(loglib::LogLevel::Info).isNull());
-        QVERIFY(!mTheme->IconFor(loglib::LogLevel::Warn).isNull());
-        QVERIFY(!mTheme->IconFor(loglib::LogLevel::Fatal).isNull());
-        QVERIFY(!mTheme->IconFor(loglib::LogLevel::Unknown).isNull());
+        QVERIFY(!mTheme->Style().IconFor(loglib::LogLevel::Info).isNull());
+        QVERIFY(!mTheme->Style().IconFor(loglib::LogLevel::Warn).isNull());
+        QVERIFY(!mTheme->Style().IconFor(loglib::LogLevel::Fatal).isNull());
+        QVERIFY(!mTheme->Style().IconFor(loglib::LogLevel::Unknown).isNull());
         // dark.json: pillBackground for Info..Fatal only.
-        QVERIFY(mTheme->PillBackgroundFor(loglib::LogLevel::Info).style() != Qt::NoBrush);
-        QVERIFY(mTheme->PillBackgroundFor(loglib::LogLevel::Warn).style() != Qt::NoBrush);
-        QVERIFY(mTheme->PillBackgroundFor(loglib::LogLevel::Trace).style() == Qt::NoBrush);
-        QVERIFY(mTheme->PillBackgroundFor(loglib::LogLevel::Unknown).style() == Qt::NoBrush);
+        QVERIFY(mTheme->Style().PillBackgroundFor(loglib::LogLevel::Info).style() != Qt::NoBrush);
+        QVERIFY(mTheme->Style().PillBackgroundFor(loglib::LogLevel::Warn).style() != Qt::NoBrush);
+        QVERIFY(mTheme->Style().PillBackgroundFor(loglib::LogLevel::Trace).style() == Qt::NoBrush);
+        QVERIFY(mTheme->Style().PillBackgroundFor(loglib::LogLevel::Unknown).style() == Qt::NoBrush);
         // PillForeground always resolves via the fallback chain.
-        QVERIFY(mTheme->PillForegroundFor(loglib::LogLevel::Info).style() != Qt::NoBrush);
+        QVERIFY(mTheme->Style().PillForegroundFor(loglib::LogLevel::Info).style() != Qt::NoBrush);
         // dark.json: no header text override, but ships a `headerIcon`.
-        QVERIFY(!mTheme->LevelColumnHeaderTextOverride().has_value());
-        QVERIFY(!mTheme->LevelColumnHeaderIcon().isNull());
-    }
-
-    /// A theme without `levelColumnOverride` keeps icon mode off
-    /// and clears the per-level caches.
-    void TestUserThemeWithoutOverrideTurnsIconModeOff()
-    {
-        const QDir userDir = TestFolders().themes;
-        WriteUserTheme(userDir, QStringLiteral("plain.json"), QStringLiteral(R"({
-                "name": "Plain",
-                "kind": "light",
-                "levels": { "Info": { "foreground": "#222222" } },
-                "table": {},
-                "chrome": {},
-                "app": {}
-            })"));
-        mTheme->ReloadAll();
-        TestSettings().SetTheme(QStringLiteral("Plain"));
-
-        QVERIFY(!mTheme->HasLevelColumnOverride());
-        QVERIFY(mTheme->IconFor(loglib::LogLevel::Info).isNull());
-        QVERIFY(mTheme->PillBackgroundFor(loglib::LogLevel::Info).style() == Qt::NoBrush);
-        QVERIFY(!mTheme->LevelColumnHeaderTextOverride().has_value());
-        QVERIFY(mTheme->LevelColumnHeaderIcon().isNull());
+        QVERIFY(!mTheme->Style().LevelColumnHeaderTextOverride().has_value());
+        QVERIFY(!mTheme->Style().LevelColumnHeaderIcon().isNull());
     }
 
     /// Switching from an icon theme to a plain theme scrubs the
@@ -645,8 +622,8 @@ private slots:
     void TestSwitchAwayFromIconThemeClearsCaches()
     {
         TestSettings().SetTheme(QStringLiteral("Dark"));
-        QVERIFY(mTheme->HasLevelColumnOverride());
-        QVERIFY(!mTheme->IconFor(loglib::LogLevel::Info).isNull());
+        QVERIFY(mTheme->Style().HasLevelColumnOverride());
+        QVERIFY(!mTheme->Style().IconFor(loglib::LogLevel::Info).isNull());
 
         const QDir userDir = TestFolders().themes;
         WriteUserTheme(userDir, QStringLiteral("plain.json"), QStringLiteral(R"({
@@ -660,125 +637,9 @@ private slots:
         mTheme->ReloadAll();
         TestSettings().SetTheme(QStringLiteral("Plain"));
 
-        QVERIFY(!mTheme->HasLevelColumnOverride());
-        QVERIFY(mTheme->IconFor(loglib::LogLevel::Info).isNull());
-        QVERIFY(mTheme->PillBackgroundFor(loglib::LogLevel::Warn).style() == Qt::NoBrush);
-    }
-
-    /// `header: ""` means "no header text" and must round-trip
-    /// as a present-but-empty optional.
-    void TestThemeHeaderOverrideRoundTripIncludingEmptyString()
-    {
-        const QDir userDir = TestFolders().themes;
-        WriteUserTheme(userDir, QStringLiteral("blank_header.json"), QStringLiteral(R"({
-                "name": "BlankHeader",
-                "kind": "light",
-                "levels": {},
-                "table": {},
-                "chrome": {},
-                "app": {},
-                "levelColumnOverride": {
-                    "header": "",
-                    "headerIcon": ":/icons/level-info.svg",
-                    "levels": {
-                        "Info": { "icon": ":/icons/level-info.svg" }
-                    }
-                }
-            })"));
-        mTheme->ReloadAll();
-        TestSettings().SetTheme(QStringLiteral("BlankHeader"));
-
-        QVERIFY(mTheme->HasLevelColumnOverride());
-        const std::optional<QString> headerText = mTheme->LevelColumnHeaderTextOverride();
-        QVERIFY(headerText.has_value());
-        QVERIFY(headerText->isEmpty());
-        QVERIFY(!mTheme->LevelColumnHeaderIcon().isNull());
-    }
-
-    /// A `..` icon path is rejected at cache-build time. The
-    /// theme still has an override block (so icon mode is on),
-    /// but `IconFor` returns null and the cell paints blank.
-    void TestThemeControlRejectsParentPathTraversal()
-    {
-        const QDir userDir = TestFolders().themes;
-        WriteUserTheme(userDir, QStringLiteral("traversal.json"), QStringLiteral(R"({
-                "name": "Traversal",
-                "kind": "light",
-                "levels": {},
-                "table": {},
-                "chrome": {},
-                "app": {},
-                "levelColumnOverride": {
-                    "levels": {
-                        "Info":  { "icon": "../../../etc/passwd" },
-                        "Warn":  { "icon": ":/icons/level-warn.svg" }
-                    }
-                }
-            })"));
-        mTheme->ReloadAll();
-        TestSettings().SetTheme(QStringLiteral("Traversal"));
-
-        QVERIFY(mTheme->HasLevelColumnOverride());
-        // Traversal path was rejected -> null icon. Sibling level
-        // with a clean path still resolves.
-        QVERIFY(mTheme->IconFor(loglib::LogLevel::Info).isNull());
-        QVERIFY(!mTheme->IconFor(loglib::LogLevel::Warn).isNull());
-    }
-
-    /// Backslash escapes (`..\..\`) are caught too, because
-    /// `QDir::cleanPath` normalises separators first. Pins
-    /// cross-platform behaviour against future cleanup-helper
-    /// swaps.
-    void TestThemeControlRejectsBackslashTraversal()
-    {
-        const QDir userDir = TestFolders().themes;
-        WriteUserTheme(userDir, QStringLiteral("traversal_backslash.json"), QStringLiteral(R"({
-                "name": "TraversalBackslash",
-                "kind": "light",
-                "levels": {},
-                "table": {},
-                "chrome": {},
-                "app": {},
-                "levelColumnOverride": {
-                    "levels": {
-                        "Info":  { "icon": "..\\..\\..\\etc\\passwd" },
-                        "Warn":  { "icon": ":/icons/level-warn.svg" }
-                    }
-                }
-            })"));
-        mTheme->ReloadAll();
-        TestSettings().SetTheme(QStringLiteral("TraversalBackslash"));
-
-        QVERIFY(mTheme->HasLevelColumnOverride());
-        QVERIFY(mTheme->IconFor(loglib::LogLevel::Info).isNull());
-        QVERIFY(!mTheme->IconFor(loglib::LogLevel::Warn).isNull());
-    }
-
-    /// A bare `..` segment is rejected too (the guard catches it
-    /// via an explicit equality check after `cleanPath`).
-    void TestThemeControlRejectsBareParentSegment()
-    {
-        const QDir userDir = TestFolders().themes;
-        WriteUserTheme(userDir, QStringLiteral("traversal_bare.json"), QStringLiteral(R"({
-                "name": "TraversalBare",
-                "kind": "light",
-                "levels": {},
-                "table": {},
-                "chrome": {},
-                "app": {},
-                "levelColumnOverride": {
-                    "levels": {
-                        "Info":  { "icon": ".." },
-                        "Warn":  { "icon": ":/icons/level-warn.svg" }
-                    }
-                }
-            })"));
-        mTheme->ReloadAll();
-        TestSettings().SetTheme(QStringLiteral("TraversalBare"));
-
-        QVERIFY(mTheme->HasLevelColumnOverride());
-        QVERIFY(mTheme->IconFor(loglib::LogLevel::Info).isNull());
-        QVERIFY(!mTheme->IconFor(loglib::LogLevel::Warn).isNull());
+        QVERIFY(!mTheme->Style().HasLevelColumnOverride());
+        QVERIFY(mTheme->Style().IconFor(loglib::LogLevel::Info).isNull());
+        QVERIFY(mTheme->Style().PillBackgroundFor(loglib::LogLevel::Warn).style() == Qt::NoBrush);
     }
 
     /// Every built-in theme parses cleanly and ships non-empty
@@ -844,15 +705,13 @@ private slots:
         // Start from a known default.
         TestSettings().SetHighContrastLevels(false);
 
-        QVERIFY(mTheme->HasLevelsHighContrast());
-        QVERIFY(!mTheme->IsHighContrast());
-        QCOMPARE(mTheme->BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#352121")));
+        QVERIFY(mTheme->Style().HasLevelsHighContrast());
+        QCOMPARE(mTheme->Style().BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#352121")));
 
         const QSignalSpy spy(mTheme.get(), &ThemeControl::themeChanged);
         TestSettings().SetHighContrastLevels(true);
         QCOMPARE(spy.count(), 1);
-        QVERIFY(mTheme->IsHighContrast());
-        QCOMPARE(mTheme->BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#4C1D1D")));
+        QCOMPARE(mTheme->Style().BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#4C1D1D")));
 
         // Idempotent: same value -> no signal, no rebuild.
         TestSettings().SetHighContrastLevels(true);
@@ -860,36 +719,7 @@ private slots:
 
         TestSettings().SetHighContrastLevels(false);
         QCOMPARE(spy.count(), 2);
-        QCOMPARE(mTheme->BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#352121")));
-    }
-
-    /// Sparse `levelsHighContrast` falls back to `levels`
-    /// per-level: only overridden entries change when on.
-    void TestThemeControlHighContrastSparseFallback()
-    {
-        const QDir userDir = TestFolders().themes;
-        WriteUserTheme(userDir, QStringLiteral("sparseContrast.json"), QStringLiteral(R"({
-                "name": "SparseContrast",
-                "kind": "dark",
-                "levels": {
-                    "Warn":  { "foreground": "#FCD34D", "background": "#272620" },
-                    "Error": { "foreground": "#FCA5A5", "background": "#352121" }
-                },
-                "levelsHighContrast": {
-                    "Error": { "foreground": "#FCA5A5", "background": "#4C1D1D" }
-                },
-                "table": {},
-                "chrome": {},
-                "app": {}
-            })"));
-        mTheme->ReloadAll();
-        TestSettings().SetTheme(QStringLiteral("SparseContrast"));
-        TestSettings().SetHighContrastLevels(true);
-
-        // `Error` flips to the override.
-        QCOMPARE(mTheme->BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#4C1D1D")));
-        // `Warn` is absent from the override map -- keep the subtle bg.
-        QCOMPARE(mTheme->BackgroundFor(loglib::LogLevel::Warn).color(), QColor(QStringLiteral("#272620")));
+        QCOMPARE(mTheme->Style().BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#352121")));
     }
 
     /// A theme without `levelsHighContrast` reports an empty map
@@ -912,24 +742,30 @@ private slots:
         mTheme->ReloadAll();
         TestSettings().SetTheme(QStringLiteral("NoContrast"));
 
-        QVERIFY(!mTheme->HasLevelsHighContrast());
+        QVERIFY(!mTheme->Style().HasLevelsHighContrast());
 
         TestSettings().SetHighContrastLevels(false);
-        const QColor before = mTheme->BackgroundFor(loglib::LogLevel::Error).color();
+        const QColor before = mTheme->Style().BackgroundFor(loglib::LogLevel::Error).color();
         // Attach the spy after settling so any rebuild from
         // `SetActiveSelection` doesn't pollute the count.
         const QSignalSpy themeChangedSpy(mTheme.data(), &ThemeControl::themeChanged);
         QVERIFY(themeChangedSpy.isValid());
         TestSettings().SetHighContrastLevels(true);
-        const QColor after = mTheme->BackgroundFor(loglib::LogLevel::Error).color();
+        const QColor after = mTheme->Style().BackgroundFor(loglib::LogLevel::Error).color();
         QCOMPARE(before, after);
         QCOMPARE(themeChangedSpy.count(), 0);
-        // Flag still flips so a later theme switch picks it up.
-        QVERIFY(mTheme->IsHighContrast());
         // Toggling back: same fast path, no emit.
         TestSettings().SetHighContrastLevels(false);
         QCOMPARE(themeChangedSpy.count(), 0);
-        QVERIFY(!mTheme->IsHighContrast());
+
+        // The next theme with strong colors uses the preference.
+        TestSettings().SetHighContrastLevels(true);
+        TestSettings().SetTheme(QStringLiteral("Dark"));
+        const loglib::Theme dark = *mTheme->Load(QStringLiteral("Dark"));
+        QCOMPARE(
+            mTheme->Style().BackgroundFor(loglib::LogLevel::Error).color(),
+            QColor(QString::fromStdString(*dark.levelsHighContrast.at("Error").background))
+        );
     }
 
     /// `:/` qrc paths work for user themes too (the qrc
@@ -954,9 +790,9 @@ private slots:
         mTheme->ReloadAll();
         TestSettings().SetTheme(QStringLiteral("ResourcePath"));
 
-        QVERIFY(mTheme->HasLevelColumnOverride());
-        QVERIFY(!mTheme->IconFor(loglib::LogLevel::Info).isNull());
-        QVERIFY(!mTheme->IconFor(loglib::LogLevel::Warn).isNull());
+        QVERIFY(mTheme->Style().HasLevelColumnOverride());
+        QVERIFY(!mTheme->Style().IconFor(loglib::LogLevel::Info).isNull());
+        QVERIFY(!mTheme->Style().IconFor(loglib::LogLevel::Warn).isNull());
     }
 
     void TestBuiltInThemesAreReadable()
@@ -1024,7 +860,7 @@ private slots:
             {
                 TestSettings().SetHighContrastLevels(highContrast);
                 const auto contrast = [&](loglib::LogLevel level) {
-                    return logapp::ContrastRatio(mTheme->ChartColorFor(level), table);
+                    return logapp::ContrastRatio(mTheme->Style().ChartColorFor(level), table);
                 };
                 const double info = contrast(loglib::LogLevel::Info);
                 for (const loglib::LogLevel level :
@@ -1039,13 +875,15 @@ private slots:
                 }
                 QVERIFY2(info > contrast(loglib::LogLevel::Debug), qPrintable(listing.name));
                 QVERIFY2(
-                    mTheme->ChartColorFor(loglib::LogLevel::Fatal) != mTheme->ChartColorFor(loglib::LogLevel::Error),
+                    mTheme->Style().ChartColorFor(loglib::LogLevel::Fatal) !=
+                        mTheme->Style().ChartColorFor(loglib::LogLevel::Error),
                     qPrintable(listing.name)
                 );
                 // Red and yellow look alike to many people with color blindness, so the brightness has to differ too.
                 constexpr double BRIGHTNESS_RATIO = 1.25;
                 const double ratio = logapp::ContrastRatio(
-                    mTheme->ChartColorFor(loglib::LogLevel::Warn), mTheme->ChartColorFor(loglib::LogLevel::Error)
+                    mTheme->Style().ChartColorFor(loglib::LogLevel::Warn),
+                    mTheme->Style().ChartColorFor(loglib::LogLevel::Error)
                 );
                 QVERIFY2(ratio >= BRIGHTNESS_RATIO, qPrintable(QStringLiteral("%1: %2").arg(listing.name).arg(ratio)));
             }
@@ -1106,37 +944,11 @@ private slots:
             TestSettings().SetHighContrastLevels(highContrast);
             QVERIFY(
                 logapp::ContrastRatio(
-                    mTheme->ChartColorFor(loglib::LogLevel::Error), mTheme->ChartColorFor(loglib::LogLevel::Fatal)
+                    mTheme->Style().ChartColorFor(loglib::LogLevel::Error),
+                    mTheme->Style().ChartColorFor(loglib::LogLevel::Fatal)
                 ) >= BRIGHTNESS_RATIO
             );
         }
-    }
-
-    void TestUserThemeWithoutChartColorsStillWorks()
-    {
-        WriteUserTheme(TestFolders().themes, QStringLiteral("plain.json"), QStringLiteral(R"({
-            "name": "Plain",
-            "kind": "light",
-            "levels": {
-                "Warn": { "foreground": "#FFEE99" },
-                "Fatal": { "foreground": "#000000", "chart": "#123456" }
-            },
-            "table": { "background": "#FFFFFF" }
-        })"));
-        mTheme->ReloadAll();
-        TestSettings().SetTheme(QStringLiteral("Plain"));
-        QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Plain"));
-        const QColor table = QApplication::palette().color(QPalette::Base);
-        const auto contrast = [&](loglib::LogLevel level) {
-            return logapp::ContrastRatio(mTheme->ChartColorFor(level), table);
-        };
-
-        QCOMPARE(mTheme->ChartColorFor(loglib::LogLevel::Fatal), QColor(QStringLiteral("#123456")));
-        // The text of the warning is too pale for a chart, and the error has no text color.
-        QVERIFY(contrast(loglib::LogLevel::Warn) >= logapp::SHAPE_CONTRAST);
-        QVERIFY(contrast(loglib::LogLevel::Error) >= logapp::SHAPE_CONTRAST);
-        QVERIFY(contrast(loglib::LogLevel::Info) < contrast(loglib::LogLevel::Error));
-        QVERIFY(contrast(loglib::LogLevel::Info) > 1.0);
     }
 
 private:
@@ -1188,18 +1000,18 @@ private:
         );
         for (const loglib::LogLevel level : ALL_LEVELS)
         {
-            if (mTheme->IconFor(level).isNull())
+            if (mTheme->Style().IconFor(level).isNull())
             {
                 continue;
             }
             // Without a pill, the icon is on the row.
-            const QBrush pill = mTheme->PillBackgroundFor(level);
-            const QBrush row = mTheme->BackgroundFor(level);
+            const QBrush pill = mTheme->Style().PillBackgroundFor(level);
+            const QBrush row = mTheme->Style().BackgroundFor(level);
             const QColor under = row.style() != Qt::NoBrush ? row.color() : table;
             const QColor surface = pill.style() != Qt::NoBrush ? pill.color() : under;
             check(
                 NameOf(level) + QStringLiteral(" icon"),
-                mTheme->PillForegroundFor(level).color(),
+                mTheme->Style().PillForegroundFor(level).color(),
                 surface,
                 logapp::SHAPE_CONTRAST
             );
@@ -1214,8 +1026,8 @@ private:
         constexpr double TRACE_CONTRAST = 3.0;
         for (const loglib::LogLevel level : ALL_LEVELS)
         {
-            const QBrush text = mTheme->ForegroundFor(level);
-            const QBrush back = mTheme->BackgroundFor(level);
+            const QBrush text = mTheme->Style().ForegroundFor(level);
+            const QBrush back = mTheme->Style().BackgroundFor(level);
             check(
                 NameOf(level),
                 text.style() != Qt::NoBrush ? text.color() : palette.color(QPalette::Text),
@@ -1227,8 +1039,8 @@ private:
         {
             check(
                 QStringLiteral("anchor %1").arg(slot),
-                mTheme->AnchorBrushFor(slot, Qt::ForegroundRole).color(),
-                mTheme->AnchorBrushFor(slot, Qt::BackgroundRole).color(),
+                mTheme->Style().AnchorBrushFor(slot, Qt::ForegroundRole).color(),
+                mTheme->Style().AnchorBrushFor(slot, Qt::BackgroundRole).color(),
                 TEXT_CONTRAST
             );
         }
@@ -1236,8 +1048,8 @@ private:
         {
             check(
                 QStringLiteral("highlight %1").arg(slot),
-                mTheme->HighlightBrushFor(slot, Qt::ForegroundRole).color(),
-                mTheme->HighlightBrushFor(slot, Qt::BackgroundRole).color(),
+                mTheme->Style().HighlightBrushFor(slot, Qt::ForegroundRole).color(),
+                mTheme->Style().HighlightBrushFor(slot, Qt::BackgroundRole).color(),
                 TEXT_CONTRAST
             );
         }

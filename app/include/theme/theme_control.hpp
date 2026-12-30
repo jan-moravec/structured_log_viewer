@@ -1,22 +1,17 @@
 #pragma once
 
 #include "theme/system_color_scheme.hpp"
+#include "theme/theme_style.hpp"
 
-#include <loglib/config/anchor_entry.hpp>
-#include <loglib/config/highlight_rule.hpp>
-#include <loglib/core/log_level.hpp>
 #include <loglib/support/theme.hpp>
 
-#include <QBrush>
 #include <QDir>
 #include <QFont>
-#include <QIcon>
 #include <QList>
 #include <QObject>
 #include <QString>
 #include <Qt>
 
-#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -75,35 +70,12 @@ public:
     /// Currently resolved theme.
     [[nodiscard]] const loglib::Theme &Active() const;
 
-    /// Cached brushes / fonts for `LogModel::data()`. Returns an
-    /// invalid brush when the theme doesn't style @p level, which
-    /// the model converts to "use palette default".
-    [[nodiscard]] QBrush ForegroundFor(loglib::LogLevel level) const noexcept;
-    [[nodiscard]] QBrush BackgroundFor(loglib::LogLevel level) const noexcept;
-
     /**
-     * @brief Returns the color of a level in the histogram and the overview rail.
+     * @brief The brushes, fonts and icons of the active theme.
      *
-     * Warnings and errors are strong and the other levels are pale, so that a few errors among many rows stand out. A
-     * theme can choose the colors. If it does not, they come from the text colors of the levels and the muted text.
+     * Ask again after themeChanged, because the object is built anew.
      */
-    [[nodiscard]] QColor ChartColorFor(loglib::LogLevel level) const noexcept;
-
-    /**
-     * @brief Returns bold and italic of a level, as the theme sets them.
-     *
-     * Nothing else is set in the font, so a cell takes the family and the size from its table. A level without a style
-     * gets a font that changes nothing. Painting asks for every cell, so check HasFontStyle first.
-     */
-    [[nodiscard]] QFont FontFor(loglib::LogLevel level) const noexcept;
-
-    /// True iff the active theme sets bold or italic for @p level.
-    [[nodiscard]] bool HasFontStyle(loglib::LogLevel level) const noexcept;
-
-    /// True iff *any* level sets bold or italic. Lets the model
-    /// skip the per-cell `FontRole` resolve when no theme entry
-    /// changes the font.
-    [[nodiscard]] bool HasAnyFontStyle() const noexcept;
+    [[nodiscard]] const ThemeStyle &Style() const;
 
     /** @brief Returns the font of all log text. See log_font.hpp for where it comes from. */
     [[nodiscard]] const QFont &LogFont() const noexcept;
@@ -121,56 +93,6 @@ public:
      * also sets that font.
      */
     void FollowApplicationFont();
-
-    /**
-     * @brief Returns the row color of an anchor for the background role, and black or white for the foreground role.
-     *
-     * Any other role and a color that does not exist give a brush without a color, so that the caller goes on with its
-     * usual colors.
-     */
-    [[nodiscard]] QBrush AnchorBrushFor(std::uint8_t colorIndex, int role) const noexcept;
-
-    /// Cached highlight-rule brush for @p slotIndex (1-indexed:
-    /// 1..`HIGHLIGHT_PALETTE_SIZE`). @p role must be
-    /// `Qt::BackgroundRole` or `Qt::ForegroundRole`. Slot 0
-    /// ("inherit") and out-of-range values return an invalid brush.
-    /// Each slot carries an independent fg/bg pair; the built-in
-    /// fallback palette fills what the theme leaves empty.
-    [[nodiscard]] QBrush HighlightBrushFor(std::uint8_t slotIndex, int role) const noexcept;
-
-    /// True iff the active theme ships a `levelColumnOverride`.
-    /// The single bool every consumer reads to decide "icon mode?".
-    [[nodiscard]] bool HasLevelColumnOverride() const noexcept;
-
-    /// True iff the active theme ships a non-empty
-    /// `levelsHighContrast` map. The Preferences dialog greys out
-    /// the high-contrast checkbox when this is false.
-    [[nodiscard]] bool HasLevelsHighContrast() const noexcept;
-
-    /// Whether rows use the strong level colours, if the theme has some.
-    [[nodiscard]] bool IsHighContrast() const noexcept;
-
-    /// Cached icon for @p level. Null when the theme has no icon
-    /// for it or when icon mode is off.
-    [[nodiscard]] QIcon IconFor(loglib::LogLevel level) const noexcept;
-
-    /// Pill background for @p level. Invalid brush when the theme
-    /// omits `pillBackground` for this level (the delegate then
-    /// skips the pill and paints the icon over the row fill).
-    [[nodiscard]] QBrush PillBackgroundFor(loglib::LogLevel level) const noexcept;
-
-    /// Pill foreground for @p level (tints the icon). Resolution
-    /// chain: `override.pillForeground` -> `LevelStyle::foreground`
-    /// -> `QPalette::WindowText`. Always valid in icon mode.
-    [[nodiscard]] QBrush PillForegroundFor(loglib::LogLevel level) const noexcept;
-
-    /// Theme's header-text override (`Column::header` fallback when
-    /// nullopt). Empty `QString` means "render no header text".
-    [[nodiscard]] std::optional<QString> LevelColumnHeaderTextOverride() const;
-
-    /// Theme's header-icon override. Null when not set. The header
-    /// shows it next to the text.
-    [[nodiscard]] QIcon LevelColumnHeaderIcon() const;
 
     /// The theme that the user chose (empty = Auto). It is also
     /// Auto if the chosen theme does not exist any more.
@@ -239,8 +161,6 @@ private:
     void ResolveAndApplyActive(bool emitWhenUnchanged);
     void ApplyTheme(const loglib::Theme &theme);
     void ApplyColorSchemeHint(const loglib::Theme &theme);
-    void ApplyPalette(const loglib::Theme &theme);
-    void BuildStyleCache(const loglib::Theme &theme);
 
     /** @brief Works out the font of the log text again, and tells if it is another one. */
     void UpdateLogFont();
@@ -282,58 +202,11 @@ private:
     /// colour-scheme hint.
     QString mAppliedSelection;
 
-    /// Per-`LogLevel` style cache, indexed by enum value
-    /// (`Unknown=0 .. Fatal=6`).
-    static constexpr size_t LEVEL_SLOTS = 7;
-    std::array<QBrush, LEVEL_SLOTS> mForeground;
-    std::array<QBrush, LEVEL_SLOTS> mBackground;
-    std::array<QColor, LEVEL_SLOTS> mChartColors;
-    std::array<QFont, LEVEL_SLOTS> mFonts;
-    std::array<bool, LEVEL_SLOTS> mBold{};
-    std::array<bool, LEVEL_SLOTS> mItalic{};
-
-    /// Per-anchor-slot brush cache. Built by `BuildStyleCache` from
-    /// `theme.anchorPalette`, with the built-in palette filling gaps.
-    std::array<QBrush, loglib::ANCHOR_PALETTE_SIZE> mAnchorBackground;
-    std::array<QBrush, loglib::ANCHOR_PALETTE_SIZE> mAnchorForeground;
-
-    /// Highlight-slot brush cache; `mHighlight*[i]` corresponds to
-    /// `HighlightStyle::*Index == i + 1` (slot 0 = inherit). Built
-    /// by `BuildStyleCache` with a fallback palette for missing
-    /// entries.
-    std::array<QBrush, loglib::HIGHLIGHT_PALETTE_SIZE> mHighlightBackground;
-    std::array<QBrush, loglib::HIGHLIGHT_PALETTE_SIZE> mHighlightForeground;
-
-    /// Mirrors `theme.levelColumnOverride.has_value()`.
-    bool mHasLevelColumnOverride = false;
-
-    /// Mirrors `!theme.levelsHighContrast.empty()`. Refreshed by
-    /// `BuildStyleCache`.
-    bool mHasLevelsHighContrast = false;
-
-    /// Mirrors the high contrast preference. Drives the
-    /// per-level resolution in `BuildStyleCache`.
+    /** @brief Whether rows use the strong level colors. */
     bool mHighContrast = false;
 
-    /// Header-text override; `nullopt` falls back to
-    /// `Column::header`. Empty string is preserved (= "no text").
-    std::optional<QString> mLevelColumnHeaderText;
-
-    /// Header identity icon; null when the theme didn't set
-    /// `headerIcon`.
-    QIcon mLevelColumnHeaderIcon;
-
-    /// Per-`LogLevel` icon cache. Null = no icon for this level.
-    std::array<QIcon, LEVEL_SLOTS> mLevelIcons;
-
-    /// Per-`LogLevel` pill brushes. Invalid `mPillBackground` = no
-    /// pill (icon paints over the row tint).
-    std::array<QBrush, LEVEL_SLOTS> mPillBackground;
-    std::array<QBrush, LEVEL_SLOTS> mPillForeground;
-
-    /// Any-level bold-or-italic flag for the `HasAnyFontStyle`
-    /// fast-path. Refreshed by `BuildStyleCache`.
-    bool mHasAnyFontStyle = false;
+    /** @brief The style of the active theme, or none until something asks for it. */
+    mutable std::optional<ThemeStyle> mStyle;
 
     /// Re-entrancy guard for `ApplyTheme`. `qApp->setPalette` /
     /// `qApp->setStyle` fire events that round-trip back through

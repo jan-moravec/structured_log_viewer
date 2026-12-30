@@ -459,7 +459,7 @@ void PreferencesEditor::UpdateFields()
 
 void PreferencesEditor::RefreshLevelIconsCheckboxAvailability()
 {
-    const bool hasIcons = (mTheme != nullptr) && mTheme->HasLevelColumnOverride();
+    const bool hasIcons = (mTheme != nullptr) && mTheme->Style().HasLevelColumnOverride();
     mShowLevelIconsCheckBox->setEnabled(hasIcons);
     mShowLevelIconsCheckBox->setToolTip(
         hasIcons ? tr("Show colored icons instead of the level text. Copy and Find still use the text.")
@@ -469,7 +469,7 @@ void PreferencesEditor::RefreshLevelIconsCheckboxAvailability()
 
 void PreferencesEditor::RefreshHighContrastCheckboxAvailability()
 {
-    const bool hasStrongColors = (mTheme != nullptr) && mTheme->HasLevelsHighContrast();
+    const bool hasStrongColors = (mTheme != nullptr) && mTheme->Style().HasLevelsHighContrast();
     mHighContrastLevelsCheckBox->setEnabled(hasStrongColors);
     mHighContrastLevelsCheckBox->setToolTip(
         hasStrongColors ? tr("Use strong row colors for warnings and errors, so that they stand out more.")

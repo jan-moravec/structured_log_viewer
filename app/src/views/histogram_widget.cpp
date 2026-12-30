@@ -496,7 +496,7 @@ void HistogramWidget::PaintAnchorTickStrip(QPainter &painter)
             }
             const double bandTop = tickRect.top() + (static_cast<double>(bandIndex) * bandHeight);
             const QRectF band(columnX, bandTop, columnWidth, bandHeight);
-            const QBrush brush = mTheme->AnchorBrushFor(static_cast<uint8_t>(slot), Qt::BackgroundRole);
+            const QBrush brush = mTheme->Style().AnchorBrushFor(static_cast<uint8_t>(slot), Qt::BackgroundRole);
             QColor color = brush.style() != Qt::NoBrush ? brush.color() : palette().color(QPalette::Highlight);
             // Slight alpha so the underlying bar tints through and
             // the tick reads as an overlay, not a bar slice.
@@ -593,7 +593,7 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
 
     // Each column stacks its levels. The edges are whole pixels, so that all gaps are equally wide.
     const auto colorOf = [this](loglib::LogLevel level) {
-        return mTheme != nullptr ? mTheme->ChartColorFor(level) : palette().color(QPalette::PlaceholderText);
+        return mTheme != nullptr ? mTheme->Style().ChartColorFor(level) : palette().color(QPalette::PlaceholderText);
     };
     const int gap = layout.columnWidth >= MIN_GAPPED_BAR_WIDTH_PX ? 1 : 0;
     const auto edgeOf = [&](std::size_t col) {

@@ -1304,8 +1304,8 @@ private slots:
         QVERIFY(anchoredFg.canConvert<QBrush>());
         const auto bgBrush = anchoredBg.value<QBrush>();
         const auto fgBrush = anchoredFg.value<QBrush>();
-        QCOMPARE(bgBrush.color(), theme.AnchorBrushFor(3, Qt::BackgroundRole).color());
-        QCOMPARE(fgBrush.color(), theme.AnchorBrushFor(3, Qt::ForegroundRole).color());
+        QCOMPARE(bgBrush.color(), theme.Style().AnchorBrushFor(3, Qt::BackgroundRole).color());
+        QCOMPARE(fgBrush.color(), theme.Style().AnchorBrushFor(3, Qt::ForegroundRole).color());
 
         // Other rows keep their pre-anchor brush.
         QVERIFY(model.data(model.index(1, 0), Qt::BackgroundRole) == preAnchorBg);

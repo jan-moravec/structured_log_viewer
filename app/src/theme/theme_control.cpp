@@ -6,6 +6,7 @@
 #include "theme/dark_outline_style.hpp"
 #include "theme/icon_loader.hpp"
 #include "theme/log_font.hpp"
+#include "theme/theme_palette.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/highlight_rule.hpp>
@@ -44,43 +45,6 @@
 namespace
 {
 
-/// Fallback anchor palette used when the active theme's slot is
-/// empty. Eight saturated, hue-distinct entries; readable on both
-/// light and dark chrome.
-constexpr std::array<const char *, loglib::ANCHOR_PALETTE_SIZE> ANCHOR_FALLBACK_PALETTE = {
-    "#B91C1C",
-    "#C2410C",
-    "#A16207",
-    "#15803D",
-    "#0F766E",
-    "#0369A1",
-    "#7E22CE",
-    "#BE185D",
-};
-
-/**
- * The backgrounds of highlight rules that a theme leaves out, sixteen different hues. BuildStyleCache adds a readable
- * text color. A rule counts them from 1, because 0 stands for no color.
- */
-constexpr std::array<const char *, loglib::HIGHLIGHT_PALETTE_SIZE> HIGHLIGHT_FALLBACK_BACKGROUND_PALETTE = {
-    "#FCA5A5", // red-300
-    "#FDBA74", // orange-300
-    "#FCD34D", // amber-300
-    "#FDE047", // yellow-300
-    "#BEF264", // lime-300
-    "#86EFAC", // green-300
-    "#6EE7B7", // emerald-300
-    "#5EEAD4", // teal-300
-    "#7DD3FC", // sky-300
-    "#93C5FD", // blue-300
-    "#A5B4FC", // indigo-300
-    "#C4B5FD", // violet-300
-    "#D8B4FE", // purple-300
-    "#F0ABFC", // fuchsia-300
-    "#F9A8D4", // pink-300
-    "#D1D5DB", // gray-300 (neutral)
-};
-
 constexpr char BUILTIN_LIGHT_NAME[] = "Light";
 constexpr char BUILTIN_DARK_NAME[] = "Dark";
 
@@ -102,96 +66,6 @@ constexpr char BUILTIN_DRACULA_PATH[] = ":/themes/dracula.json";
 constexpr char BUILTIN_TOKYO_NIGHT_PATH[] = ":/themes/tokyo_night.json";
 constexpr char BUILTIN_CATPPUCCIN_MOCHA_PATH[] = ":/themes/catppuccin_mocha.json";
 constexpr char BUILTIN_PAPER_LIGHT_PATH[] = ":/themes/paper_light.json";
-
-/// Linear `lerp(@p fg, @p bg, @p t)` in sRGB. Used to dim Disabled
-/// text roles toward their surrounding surface.
-QColor BlendTowards(const QColor &fg, const QColor &bg, float t)
-{
-    const float clamped = std::clamp(t, 0.0F, 1.0F);
-    return QColor::fromRgbF(
-        (fg.redF() * (1.0F - clamped)) + (bg.redF() * clamped),
-        (fg.greenF() * (1.0F - clamped)) + (bg.greenF() * clamped),
-        (fg.blueF() * (1.0F - clamped)) + (bg.blueF() * clamped),
-        1.0F
-    );
-}
-
-/**
- * The color of links, which no theme names. It is a blue that is made lighter or darker until it can be read on each of
- * the surfaces. The surfaces of one theme are all light or all dark, so that a later one never undoes an earlier one.
- */
-QColor LinkColor(bool dark, std::initializer_list<QColor> surfaces)
-{
-    constexpr double TEXT_CONTRAST = 4.5;
-    QColor link(dark ? QStringLiteral("#4C9BE8") : QStringLiteral("#0B5CAD"));
-    for (const QColor &surface : surfaces)
-    {
-        link = logapp::WithContrast(link, surface, TEXT_CONTRAST);
-    }
-    return link;
-}
-
-/** The color of a level in charts. The theme can leave out any color, also the one of the text. */
-QColor ChartColor(const loglib::LevelStyle &style, loglib::LogLevel level, const QPalette &palette)
-{
-    const auto parse = [](const std::optional<std::string> &hex) {
-        return hex.has_value() && !hex->empty() ? QColor(QString::fromStdString(*hex)) : QColor();
-    };
-    if (const QColor own = parse(style.chart); own.isValid())
-    {
-        return own;
-    }
-    const QColor surface = palette.color(QPalette::Base);
-    const auto strong = [&](const QColor &usual) {
-        const QColor text = parse(style.foreground);
-        return logapp::WithContrast(text.isValid() ? text : usual, surface, logapp::SHAPE_CONTRAST);
-    };
-    // How much of the muted text goes into the color. The rest is the background.
-    constexpr float INFO_SHARE = 0.6F;
-    constexpr float QUIET_SHARE = 0.45F;
-    const auto pale = [&](float share) {
-        return BlendTowards(palette.color(QPalette::PlaceholderText), surface, 1.0F - share);
-    };
-    switch (level)
-    {
-    case loglib::LogLevel::Fatal:
-    case loglib::LogLevel::Error:
-        return strong(QColor(logapp::ErrorTextColorHex(surface)));
-    case loglib::LogLevel::Warn:
-        return strong(QColor(QStringLiteral("#D97706")));
-    case loglib::LogLevel::Info:
-        return pale(INFO_SHARE);
-    case loglib::LogLevel::Debug:
-    case loglib::LogLevel::Trace:
-    case loglib::LogLevel::Unknown:
-        break;
-    }
-    return pale(QUIET_SHARE);
-}
-
-size_t LevelIndex(loglib::LogLevel level) noexcept
-{
-    return static_cast<size_t>(level);
-}
-
-QBrush BrushFromHex(const std::optional<std::string> &hex)
-{
-    if (!hex.has_value() || hex->empty())
-    {
-        return QBrush{}; // invalid -> "use palette default"
-    }
-    const QString hexQ = QString::fromStdString(*hex);
-    const QColor color(hexQ);
-    if (!color.isValid())
-    {
-        // Silent here: `WarnOnUnparsableHex` already warns once
-        // per bad hex at discovery time. `BuildStyleCache` runs
-        // on every theme/font/palette change, so re-warning would
-        // spam the log.
-        return QBrush{};
-    }
-    return QBrush{color};
-}
 
 /// Read a UTF-8 text file via Qt so resource paths (`:/...`) work
 /// alongside on-disk paths. Returns nullopt on open failure.
@@ -348,62 +222,6 @@ void WarnOnUnparsableHex(const QString &source, const loglib::Theme &theme)
     }
 }
 
-/// Resolve a theme-supplied icon path.
-///   1. `:/...` qrc paths: allowed for built-in and user themes.
-///   2. Absolute paths: allowed only for user themes (built-ins
-///      should always use qrc).
-///   3. Relative paths: resolved against the theme file's dir.
-///   4. User-theme paths containing `..` segments are rejected
-///      (stops a shared JSON from reaching unrelated files).
-/// Returns an empty `QString` on rejection (with a `qWarning`).
-QString ResolveIconPath(const std::string &relativeOrAbsolute, const QString &sourceDir, bool fromUser)
-{
-    QString path = QString::fromStdString(relativeOrAbsolute);
-    if (path.isEmpty())
-    {
-        return {};
-    }
-    if (path.startsWith(QLatin1String(":/")))
-    {
-        return path;
-    }
-    const bool isAbsolute = QFileInfo(path).isAbsolute();
-    if (isAbsolute)
-    {
-        if (!fromUser)
-        {
-            qWarning(
-                "Built-in theme references absolute icon path %s; expected a `:/...` "
-                "resource path. Icon ignored.",
-                qUtf8Printable(path)
-            );
-            return {};
-        }
-        return path;
-    }
-    if (fromUser)
-    {
-        // `QDir::cleanPath` collapses `./` and `..`; anything left
-        // is an escape attempt.
-        const QString cleaned = QDir::cleanPath(path);
-        if (cleaned.startsWith(QStringLiteral("../")) || cleaned == QStringLiteral("..") ||
-            cleaned.contains(QStringLiteral("/../")))
-        {
-            qWarning(
-                "User theme icon path %s uses parent-directory traversal; "
-                "icon ignored.",
-                qUtf8Printable(path)
-            );
-            return {};
-        }
-    }
-    if (sourceDir.isEmpty())
-    {
-        return path;
-    }
-    return QDir(sourceDir).filePath(path);
-}
-
 bool IsReservedWin32DeviceName(const QString &name)
 {
     // Win32 reserves these names (with or without an extension);
@@ -506,57 +324,13 @@ const loglib::Theme &ThemeControl::Active() const
     return mActive;
 }
 
-QBrush ThemeControl::ForegroundFor(loglib::LogLevel level) const noexcept
+const ThemeStyle &ThemeControl::Style() const
 {
-    const size_t idx = LevelIndex(level);
-    if (idx >= mForeground.size())
+    if (!mStyle.has_value())
     {
-        return {};
+        mStyle = BuildThemeStyle(mActive, mHighContrast, mActiveSourceDir, mActiveFromUser);
     }
-    return mForeground[idx];
-}
-
-QColor ThemeControl::ChartColorFor(loglib::LogLevel level) const noexcept
-{
-    const size_t idx = LevelIndex(level);
-    // There is no color until a theme was applied.
-    return idx < mChartColors.size() && mChartColors[idx].isValid() ? mChartColors[idx]
-                                                                    : qApp->palette().color(QPalette::PlaceholderText);
-}
-
-QBrush ThemeControl::BackgroundFor(loglib::LogLevel level) const noexcept
-{
-    const size_t idx = LevelIndex(level);
-    if (idx >= mBackground.size())
-    {
-        return {};
-    }
-    return mBackground[idx];
-}
-
-QFont ThemeControl::FontFor(loglib::LogLevel level) const noexcept
-{
-    const size_t idx = LevelIndex(level);
-    if (idx >= mFonts.size())
-    {
-        return {};
-    }
-    return mFonts[idx];
-}
-
-bool ThemeControl::HasFontStyle(loglib::LogLevel level) const noexcept
-{
-    const size_t idx = LevelIndex(level);
-    if (idx >= mBold.size())
-    {
-        return false;
-    }
-    return mBold[idx] || mItalic[idx];
-}
-
-bool ThemeControl::HasAnyFontStyle() const noexcept
-{
-    return mHasAnyFontStyle;
+    return *mStyle;
 }
 
 const QFont &ThemeControl::LogFont() const noexcept
@@ -622,60 +396,6 @@ void ThemeControl::UpdateTableFont()
     emit tableFontChanged();
 }
 
-QBrush ThemeControl::AnchorBrushFor(std::uint8_t colorIndex, int role) const noexcept
-{
-    if (colorIndex >= loglib::ANCHOR_PALETTE_SIZE)
-    {
-        return {};
-    }
-    switch (role)
-    {
-    case Qt::BackgroundRole:
-        return mAnchorBackground[colorIndex];
-    case Qt::ForegroundRole:
-        return mAnchorForeground[colorIndex];
-    default:
-        // Other roles have no anchor meaning; invalid brush lets
-        // the caller fall through to its normal handling.
-        return {};
-    }
-}
-
-QBrush ThemeControl::HighlightBrushFor(std::uint8_t slotIndex, int role) const noexcept
-{
-    // Slot 0 = "inherit"; positive values are 1-indexed. Reject
-    // both so callers can pass the raw `HighlightRule` field.
-    if (slotIndex == 0 || slotIndex > loglib::HIGHLIGHT_PALETTE_SIZE)
-    {
-        return {};
-    }
-    const std::size_t idx = static_cast<std::size_t>(slotIndex) - 1;
-    switch (role)
-    {
-    case Qt::BackgroundRole:
-        return mHighlightBackground[idx];
-    case Qt::ForegroundRole:
-        return mHighlightForeground[idx];
-    default:
-        return {};
-    }
-}
-
-bool ThemeControl::HasLevelColumnOverride() const noexcept
-{
-    return mHasLevelColumnOverride;
-}
-
-bool ThemeControl::HasLevelsHighContrast() const noexcept
-{
-    return mHasLevelsHighContrast;
-}
-
-bool ThemeControl::IsHighContrast() const noexcept
-{
-    return mHighContrast;
-}
-
 void ThemeControl::SetHighContrast(bool on)
 {
     if (mHighContrast == on)
@@ -683,58 +403,13 @@ void ThemeControl::SetHighContrast(bool on)
         return;
     }
     mHighContrast = on;
-    // Fast path when the theme has no `levelsHighContrast`: skip
-    // the rebuild + repaint cascade (brushes wouldn't change).
-    // The flag still flips so a later theme switch picks it up.
-    if (!mHasLevelsHighContrast)
+    // Without strong colors in the theme, nothing looks different, and the next theme picks the preference up.
+    if (mActive.levelsHighContrast.empty())
     {
         return;
     }
-    // Rebuild through the single entry point even though the pill
-    // caches don't depend on this flag -- one rebuild path is
-    // cheaper than splitting the cache.
-    BuildStyleCache(mActive);
+    mStyle.reset();
     emit themeChanged();
-}
-
-QIcon ThemeControl::IconFor(loglib::LogLevel level) const noexcept
-{
-    const size_t idx = LevelIndex(level);
-    if (idx >= mLevelIcons.size())
-    {
-        return {};
-    }
-    return mLevelIcons[idx];
-}
-
-QBrush ThemeControl::PillBackgroundFor(loglib::LogLevel level) const noexcept
-{
-    const size_t idx = LevelIndex(level);
-    if (idx >= mPillBackground.size())
-    {
-        return {};
-    }
-    return mPillBackground[idx];
-}
-
-QBrush ThemeControl::PillForegroundFor(loglib::LogLevel level) const noexcept
-{
-    const size_t idx = LevelIndex(level);
-    if (idx >= mPillForeground.size())
-    {
-        return {};
-    }
-    return mPillForeground[idx];
-}
-
-std::optional<QString> ThemeControl::LevelColumnHeaderTextOverride() const
-{
-    return mLevelColumnHeaderText;
-}
-
-QIcon ThemeControl::LevelColumnHeaderIcon() const
-{
-    return mLevelColumnHeaderIcon;
 }
 
 QString ThemeControl::ActiveSelection() const
@@ -1131,7 +806,7 @@ void ThemeControl::ApplyTheme(const loglib::Theme &theme)
     // scheme before we layer overrides on top.
     ApplyColorSchemeHint(theme);
 
-    ApplyPalette(theme);
+    qApp->setPalette(ThemePalette(theme, qApp->style()->standardPalette()));
 
     // Font: revert to the startup font when the theme omits the
     // overrides; overlay family/size onto the startup font
@@ -1159,7 +834,8 @@ void ThemeControl::ApplyTheme(const loglib::Theme &theme)
         qApp->setFont(mStartupFont);
     }
 
-    BuildStyleCache(theme);
+    // Built again when something asks for it.
+    mStyle.reset();
 
     mApplyingTheme = false;
 }
@@ -1174,318 +850,4 @@ void ThemeControl::ApplyColorSchemeHint(const loglib::Theme &theme)
         return;
     }
     mSystemColorScheme->Pin(theme.kind == loglib::ThemeKind::Dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
-}
-
-void ThemeControl::ApplyPalette(const loglib::Theme &theme)
-{
-    // Build a complete palette per theme kind so a Force-Light on
-    // a dark OS (or vice versa) has every role matching the
-    // theme, not the OS. Otherwise text rendered with the OS
-    // `Text` colour on the theme's `Base` can be invisible.
-    const bool dark = (theme.kind == loglib::ThemeKind::Dark);
-
-    auto hexOr = [](const std::optional<std::string> &hex, const QColor &fallback) {
-        if (!hex.has_value() || hex->empty())
-        {
-            return fallback;
-        }
-        const QColor color(QString::fromStdString(*hex));
-        return color.isValid() ? color : fallback;
-    };
-
-    // Per-kind defaults match the built-in JSON, so a partial
-    // theme still produces a self-consistent palette.
-    const QColor base = hexOr(theme.table.background, dark ? QColor(0x22, 0x22, 0x22) : QColor(0xFF, 0xFF, 0xFF));
-    const QColor altBase =
-        hexOr(theme.table.alternateRowBackground, dark ? QColor(0x2A, 0x2A, 0x2A) : QColor(0xF3, 0xF4, 0xF6));
-    const QColor text = hexOr(theme.chrome.text, dark ? QColor(0xE5, 0xE7, 0xEB) : QColor(0x0F, 0x17, 0x2A));
-    const QColor window = hexOr(theme.chrome.window, dark ? QColor(0x2A, 0x2A, 0x2A) : QColor(0xF7, 0xF7, 0xF7));
-    const QColor windowText =
-        hexOr(theme.chrome.windowText, dark ? QColor(0xE5, 0xE7, 0xEB) : QColor(0x0F, 0x17, 0x2A));
-    const QColor button = hexOr(theme.chrome.button, dark ? QColor(0x37, 0x41, 0x51) : QColor(0xF3, 0xF4, 0xF6));
-    const QColor buttonText =
-        hexOr(theme.chrome.buttonText, dark ? QColor(0xE5, 0xE7, 0xEB) : QColor(0x0F, 0x17, 0x2A));
-    const QColor placeholder =
-        hexOr(theme.chrome.placeholderText, dark ? QColor(0x9C, 0xA3, 0xAF) : QColor(0x6B, 0x72, 0x80));
-    const QColor toolTipBase = hexOr(theme.chrome.toolTipBase, window);
-    const QColor toolTipText = hexOr(theme.chrome.toolTipText, text);
-    const QColor highlight =
-        hexOr(theme.table.selectionBackground, dark ? QColor(0x00, 0x51, 0x8F) : QColor(0xAD, 0xD4, 0xFF));
-    const QColor highlightedText =
-        hexOr(theme.table.selectionForeground, dark ? QColor(0xFF, 0xFF, 0xFF) : QColor(0x00, 0x00, 0x00));
-
-    // Start from the style's standard palette so style-specific
-    // roles (Mid, Shadow, Light, ...) carry through.
-    QPalette palette = qApp->style()->standardPalette();
-
-    palette.setColor(QPalette::Base, base);
-    palette.setColor(QPalette::AlternateBase, altBase);
-    palette.setColor(QPalette::Text, text);
-    palette.setColor(QPalette::Window, window);
-    palette.setColor(QPalette::WindowText, windowText);
-    palette.setColor(QPalette::Button, button);
-    palette.setColor(QPalette::ButtonText, buttonText);
-    palette.setColor(QPalette::ToolTipBase, toolTipBase);
-    palette.setColor(QPalette::ToolTipText, toolTipText);
-    palette.setColor(QPalette::PlaceholderText, placeholder);
-
-    // Without this they keep the dark blue of the style, which cannot be read on a dark theme.
-    const QColor link = LinkColor(dark, {window, base, altBase});
-    palette.setColor(QPalette::Link, link);
-    palette.setColor(QPalette::LinkVisited, link);
-
-    // Pin the highlight across Active+Inactive so an unfocused
-    // window keeps the same selection colour as a focused one.
-    // (Other roles were already broadcast to all groups by the
-    // group-less `setColor` calls above.)
-    for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive})
-    {
-        palette.setColor(group, QPalette::Highlight, highlight);
-        palette.setColor(group, QPalette::HighlightedText, highlightedText);
-    }
-
-    // Dim text-bearing roles in the Disabled group toward their
-    // backing surface so disabled chrome reads as dimmer without
-    // vanishing. Surface roles below stay at full strength.
-    constexpr float DISABLED_TEXT_MIX = 0.55F;
-    constexpr float DISABLED_HIGHLIGHT_MIX = 0.40F;
-    const QColor disabledHighlight = BlendTowards(highlight, window, DISABLED_HIGHLIGHT_MIX);
-
-    struct DisabledOverride
-    {
-        QPalette::ColorRole role{QPalette::NoRole};
-        QColor foreground;
-        QColor background;
-        float mix{0.0F};
-    };
-    const std::array<DisabledOverride, 9> textOverrides = {
-        {{.role = QPalette::Text, .foreground = text, .background = base, .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::WindowText, .foreground = windowText, .background = window, .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::ButtonText, .foreground = buttonText, .background = button, .mix = DISABLED_TEXT_MIX},
-         // ToolTipText blends toward `toolTipBase` (its surface),
-         // not `base`, per the ChromeStyle contract.
-         {.role = QPalette::ToolTipText,
-          .foreground = toolTipText,
-          .background = toolTipBase,
-          .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::PlaceholderText, .foreground = placeholder, .background = base, .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::Link, .foreground = link, .background = base, .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::LinkVisited, .foreground = link, .background = base, .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::Highlight, .foreground = highlight, .background = window, .mix = DISABLED_HIGHLIGHT_MIX},
-         {.role = QPalette::HighlightedText,
-          .foreground = highlightedText,
-          .background = disabledHighlight,
-          .mix = DISABLED_TEXT_MIX}}
-    };
-    for (const DisabledOverride &entry : textOverrides)
-    {
-        palette.setColor(QPalette::Disabled, entry.role, BlendTowards(entry.foreground, entry.background, entry.mix));
-    }
-    // Surface roles stay at full strength -- only text dims.
-    palette.setColor(QPalette::Disabled, QPalette::Base, base);
-    palette.setColor(QPalette::Disabled, QPalette::AlternateBase, altBase);
-    palette.setColor(QPalette::Disabled, QPalette::Window, window);
-    palette.setColor(QPalette::Disabled, QPalette::Button, button);
-    palette.setColor(QPalette::Disabled, QPalette::ToolTipBase, toolTipBase);
-
-    qApp->setPalette(palette);
-}
-
-void ThemeControl::BuildStyleCache(const loglib::Theme &theme)
-{
-    mForeground.fill(QBrush{});
-    mBackground.fill(QBrush{});
-    mBold.fill(false);
-    mItalic.fill(false);
-    mHasAnyFontStyle = false;
-
-    // Only bold and italic are set. The table of the logs gives the family and the size.
-    mFonts.fill(QFont());
-
-    // Refresh the high-contrast mirror before the loop so
-    // Preferences sees the correct enable state.
-    mHasLevelsHighContrast = !theme.levelsHighContrast.empty();
-
-    for (const LogLevel level : ALL_LEVELS)
-    {
-        const loglib::LevelStyle style = loglib::StyleForLevel(theme, level, mHighContrast);
-        const size_t idx = LevelIndex(level);
-        mForeground[idx] = BrushFromHex(style.foreground);
-        mBackground[idx] = BrushFromHex(style.background);
-        mChartColors[idx] = ChartColor(style, level, qApp->palette());
-        mBold[idx] = style.bold;
-        mItalic[idx] = style.italic;
-        if (style.bold)
-        {
-            mFonts[idx].setBold(true);
-        }
-        if (style.italic)
-        {
-            mFonts[idx].setItalic(true);
-        }
-        mHasAnyFontStyle = mHasAnyFontStyle || style.bold || style.italic;
-    }
-
-    // Anchor colors come from the theme, or from the built-in palette where the theme has none.
-    for (size_t slot = 0; slot < loglib::ANCHOR_PALETTE_SIZE; ++slot)
-    {
-        QColor background;
-        if (slot < theme.anchorPalette.size() && !theme.anchorPalette[slot].empty())
-        {
-            background = QColor(QString::fromStdString(theme.anchorPalette[slot]));
-        }
-        if (!background.isValid())
-        {
-            background = QColor(QString::fromLatin1(ANCHOR_FALLBACK_PALETTE[slot]));
-        }
-        mAnchorBackground[slot] = QBrush{background};
-        mAnchorForeground[slot] = QBrush{logapp::ReadableTextOn(background)};
-    }
-
-    // A highlight slot can lack either color. A missing text color is the readable one, as for anchors.
-    for (size_t slot = 0; slot < loglib::HIGHLIGHT_PALETTE_SIZE; ++slot)
-    {
-        QColor background;
-        QColor foreground;
-        if (slot < theme.highlightPalette.size())
-        {
-            const loglib::HighlightSlot &themeSlot = theme.highlightPalette[slot];
-            if (themeSlot.background.has_value() && !themeSlot.background->empty())
-            {
-                background = QColor(QString::fromStdString(*themeSlot.background));
-            }
-            if (themeSlot.foreground.has_value() && !themeSlot.foreground->empty())
-            {
-                foreground = QColor(QString::fromStdString(*themeSlot.foreground));
-            }
-        }
-        if (!background.isValid())
-        {
-            background = QColor(QString::fromLatin1(HIGHLIGHT_FALLBACK_BACKGROUND_PALETTE[slot]));
-        }
-        if (!foreground.isValid())
-        {
-            foreground = logapp::ReadableTextOn(background);
-        }
-        mHighlightBackground[slot] = QBrush{background};
-        mHighlightForeground[slot] = QBrush{foreground};
-    }
-
-    // Reset the level-column override caches so a theme without
-    // the block reverts to plain text after switching away from
-    // an icon-mode theme.
-    mHasLevelColumnOverride = false;
-    mLevelColumnHeaderText.reset();
-    mLevelColumnHeaderIcon = QIcon{};
-    mLevelIcons.fill(QIcon{});
-    mPillBackground.fill(QBrush{});
-    mPillForeground.fill(QBrush{});
-
-    if (!theme.levelColumnOverride.has_value())
-    {
-        return;
-    }
-    mHasLevelColumnOverride = true;
-    const loglib::LevelColumnOverride &override = *theme.levelColumnOverride;
-
-    // Preserve nullopt vs "" vs set verbatim -- `LogModel::headerData`
-    // distinguishes the three.
-    if (override.header.has_value())
-    {
-        mLevelColumnHeaderText = QString::fromStdString(*override.header);
-    }
-
-    // Rasterise icons at `PM_SmallIconSize` * DPR so strokes stay
-    // sharp; the delegate downsamples to fit the pill.
-    constexpr int FALLBACK_ICON_SIZE_PX = 16;
-    int sizePx = FALLBACK_ICON_SIZE_PX;
-    if (const QStyle *style = qApp->style(); style != nullptr)
-    {
-        const int metric = style->pixelMetric(QStyle::PM_SmallIconSize);
-        if (metric > 0)
-        {
-            sizePx = metric;
-        }
-    }
-    const qreal dpr = qApp->devicePixelRatio();
-    const QColor paletteWindowText = qApp->palette().color(QPalette::Active, QPalette::WindowText);
-
-    // Project string-keyed overrides into a `LogLevel`-indexed
-    // lookup so the per-level loop below is O(1) per level.
-    std::array<const loglib::LevelDisplayOverride *, LEVEL_SLOTS> perLevel{};
-    perLevel.fill(nullptr);
-    for (const auto &[key, value] : override.levels)
-    {
-        for (const LogLevel level : ALL_LEVELS)
-        {
-            if (std::string_view(key) == loglib::CanonicalLevelName(level))
-            {
-                perLevel[LevelIndex(level)] = &value;
-                break;
-            }
-        }
-    }
-
-    // Header identity icon (only set when the theme provides
-    // one). Tinted with `WindowText` since it's not level-specific.
-    if (override.headerIcon.has_value() && !override.headerIcon->empty())
-    {
-        const QString resolved = ResolveIconPath(*override.headerIcon, mActiveSourceDir, mActiveFromUser);
-        if (!resolved.isEmpty())
-        {
-            mLevelColumnHeaderIcon = icon_loader::MakeThemedIcon(resolved, paletteWindowText, sizePx, dpr);
-        }
-    }
-
-    // Per-level icon + pill caches.
-    //   Foreground: override.pillForeground -> LevelStyle.foreground -> WindowText
-    //   Background: override.pillBackground only (absent = no pill;
-    //               delegate skips the rounded-rect fill).
-    for (const LogLevel level : ALL_LEVELS)
-    {
-        const size_t idx = LevelIndex(level);
-        const loglib::LevelDisplayOverride *entry = perLevel[idx];
-        if (entry == nullptr)
-        {
-            continue;
-        }
-
-        const QBrush pillBg = BrushFromHex(entry->pillBackground);
-        mPillBackground[idx] = pillBg;
-
-        QColor pillFgColor;
-        if (entry->pillForeground.has_value() && !entry->pillForeground->empty())
-        {
-            // Silent parse: `WarnOnUnparsableHex` already warned
-            // once at discovery time.
-            pillFgColor = QColor(QString::fromStdString(*entry->pillForeground));
-        }
-        if (!pillFgColor.isValid())
-        {
-            const QBrush levelFg = mForeground[idx];
-            if (levelFg.style() != Qt::NoBrush)
-            {
-                pillFgColor = levelFg.color();
-            }
-        }
-        if (!pillFgColor.isValid())
-        {
-            pillFgColor = paletteWindowText;
-        }
-        mPillForeground[idx] = QBrush{pillFgColor};
-
-        if (entry->icon.has_value() && !entry->icon->empty())
-        {
-            const QString resolved = ResolveIconPath(*entry->icon, mActiveSourceDir, mActiveFromUser);
-            if (!resolved.isEmpty())
-            {
-                mLevelIcons[idx] = icon_loader::MakeThemedIcon(resolved, pillFgColor, sizePx, dpr);
-                // The table can be zoomed in, and the small picture would look blurred there.
-                constexpr int LARGEST_ZOOM = AppSettings::HIGHEST_TABLE_ZOOM / 100;
-                const int largePx = sizePx * LARGEST_ZOOM;
-                const QIcon large = icon_loader::MakeThemedIcon(resolved, pillFgColor, largePx, dpr);
-                mLevelIcons[idx].addPixmap(large.pixmap(QSize(largePx, largePx), dpr));
-            }
-        }
-    }
 }

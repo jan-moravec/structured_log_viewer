@@ -130,7 +130,7 @@ QColor ColorForAnchorSlot(const ThemeControl *theme, std::uint8_t colorIndex, co
     // yields an invalid brush and collapses to `Highlight`.
     if (theme != nullptr)
     {
-        const QBrush brush = theme->AnchorBrushFor(colorIndex, static_cast<int>(Qt::BackgroundRole));
+        const QBrush brush = theme->Style().AnchorBrushFor(colorIndex, static_cast<int>(Qt::BackgroundRole));
         if (brush.style() != Qt::NoBrush)
         {
             return brush.color();
@@ -317,7 +317,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
 
     const QColor highlightColor = pal.color(QPalette::Highlight);
     const auto colorOf = [this, &pal](loglib::LogLevel level) {
-        return mTheme != nullptr ? mTheme->ChartColorFor(level) : pal.color(QPalette::PlaceholderText);
+        return mTheme != nullptr ? mTheme->Style().ChartColorFor(level) : pal.color(QPalette::PlaceholderText);
     };
 
     // Single content slot shared by bins + overlays. Paint order
