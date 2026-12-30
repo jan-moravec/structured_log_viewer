@@ -60,7 +60,9 @@ void NoRowsNotice::SetHiddenRows(int rows)
 
 bool NoRowsNotice::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == mTable->viewport() && (event->type() == QEvent::Resize || event->type() == QEvent::Move))
+    // The type comes first. The rows still send events while the table is destroyed and can no longer be asked for
+    // them.
+    if ((event->type() == QEvent::Resize || event->type() == QEvent::Move) && watched == mTable->viewport())
     {
         Place();
     }

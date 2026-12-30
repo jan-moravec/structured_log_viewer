@@ -8,9 +8,11 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "dialogs/filter_editor.hpp"
+#include "dialogs/goto_dialogs.hpp"
 #include "dialogs/highlight_rules_editor.hpp"
 #include "dialogs/network_stream_dialog.hpp"
 #include "dialogs/preferences_editor.hpp"
+#include "dialogs/record_detail_window.hpp"
 #include "dialogs/regex_templates_editor.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "dialogs/shortcuts_dialog.hpp"
@@ -21,6 +23,7 @@
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
+#include "views/record_detail_widget.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -30,19 +33,28 @@
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDialogButtonBox>
 #include <QFont>
+#include <QGroupBox>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QMap>
 #include <QPlainTextEdit>
 #include <QPoint>
 #include <QPushButton>
 #include <QRect>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QStackedWidget>
+#include <QTableWidget>
 #include <QTest>
 #include <QTextEdit>
 #include <QToolTip>
@@ -51,6 +63,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 using namespace apptest_support;
@@ -120,6 +133,132 @@ QString Describe(const QWidget *widget)
         .arg(QString::fromLatin1(widget->metaObject()->className()), widget->objectName(), text);
 }
 
+/**
+ * Returns the access key in a text, or an empty string. QKeySequence::mnemonic gives nothing on macOS, so the letter is
+ * taken from the text.
+ */
+QString AccessKeyOf(const QString &text)
+{
+    const QString single = QString(text).remove(QStringLiteral("&&"));
+    const qsizetype at = single.indexOf(QLatin1Char('&'));
+    return at >= 0 && at + 1 < single.size() ? QString(single[at + 1].toUpper()) : QString();
+}
+
+/** OK, Cancel and Close have Enter and Escape, so they need no access key. */
+bool HasAKeyOfItsOwn(QAbstractButton *button)
+{
+    if (button->text() == QStringLiteral("Close"))
+    {
+        return true;
+    }
+    const auto *const box = qobject_cast<const QDialogButtonBox *>(button->parentWidget());
+    if (box == nullptr)
+    {
+        return false;
+    }
+    const QDialogButtonBox::StandardButton standard = box->standardButton(button);
+    return standard == QDialogButtonBox::Ok || standard == QDialogButtonBox::Cancel ||
+           standard == QDialogButtonBox::Close;
+}
+
+/** Returns the label that stands for a field, or nullptr if there is none. */
+const QLabel *LabelOf(const QWidget *field)
+{
+    for (const QLabel *const label : field->window()->findChildren<QLabel *>())
+    {
+        const QWidget *const buddy = label->buddy();
+        if (buddy != nullptr && (buddy == field || buddy->focusProxy() == field))
+        {
+            return label;
+        }
+    }
+    return nullptr;
+}
+
+/** Returns the buttons, check boxes and fields of a dialog that lack a name or an access key. */
+QStringList ControlsWithoutNames(const QWidget *dialog)
+{
+    QStringList missing;
+    for (QWidget *const child : dialog->findChildren<QWidget *>())
+    {
+        if (child->window() != dialog)
+        {
+            continue;
+        }
+        if (const auto *const group = qobject_cast<const QGroupBox *>(child); group != nullptr && group->isCheckable())
+        {
+            if (AccessKeyOf(group->title()).isEmpty())
+            {
+                missing.append(QStringLiteral("no access key: group box \"%1\"").arg(group->title()));
+            }
+            continue;
+        }
+        if (!IsControl(child) || qobject_cast<const QLabel *>(child) != nullptr)
+        {
+            continue;
+        }
+        if (auto *const button = qobject_cast<QAbstractButton *>(child))
+        {
+            // A button that shows only an icon has the key of its label.
+            const QLabel *const label = LabelOf(button);
+            const QString text = label != nullptr ? label->text() : button->text();
+            if (!HasAKeyOfItsOwn(button) && AccessKeyOf(text).isEmpty())
+            {
+                missing.append(QStringLiteral("no access key: ") + Describe(button));
+            }
+            continue;
+        }
+        const QLabel *const label = LabelOf(child);
+        if (label != nullptr ? AccessKeyOf(label->text()).isEmpty() : child->accessibleName().isEmpty())
+        {
+            missing.append(QStringLiteral("no name: ") + Describe(child));
+        }
+    }
+    return missing;
+}
+
+/** Returns the access keys that two controls of the page that is shown have. */
+QStringList RepeatedAccessKeys(const QWidget *dialog)
+{
+    QMap<QString, QString> users;
+    QStringList repeated;
+    const auto add = [&users, &repeated](const QString &text, const QWidget *user) {
+        const QString key = AccessKeyOf(text);
+        if (key.isEmpty())
+        {
+            return;
+        }
+        if (users.contains(key))
+        {
+            repeated.append(QStringLiteral("%1: %2 and %3").arg(key, users.value(key), Describe(user)));
+        }
+        users.insert(key, Describe(user));
+    };
+    for (QWidget *const child : dialog->findChildren<QWidget *>())
+    {
+        if (child->window() != dialog || !child->isVisible())
+        {
+            continue;
+        }
+        if (auto *const button = qobject_cast<QAbstractButton *>(child))
+        {
+            if (!HasAKeyOfItsOwn(button))
+            {
+                add(button->text(), child);
+            }
+        }
+        else if (const auto *const label = qobject_cast<const QLabel *>(child); label && label->buddy())
+        {
+            add(label->text(), child);
+        }
+        else if (const auto *const group = qobject_cast<const QGroupBox *>(child); group && group->isCheckable())
+        {
+            add(group->title(), child);
+        }
+    }
+    return repeated;
+}
+
 } // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
@@ -161,6 +300,12 @@ private:
                         std::vector<loglib::HighlightRule>{}, model->Layout().Columns(), TestPrompts(), &*mTheme
                     );
                 },
+            },
+            {"go to line", [] { return goto_dialogs::ForLine(100, QString()); }},
+            {"go to timestamp", [] { return goto_dialogs::ForTimestamp(QString()); }},
+            {
+                "record window",
+                [model] { return std::make_unique<RecordDetailWindow>(BuildRecordDetailContent(*model, 0)); },
             },
             {"network stream", [] { return std::make_unique<NetworkStreamDialog>(TestPrompts()); }},
             {
@@ -372,6 +517,117 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(anchors->width(), WIDTH);
         QSettings().remove(QStringLiteral("ui/mainWindow"));
+    }
+
+    void TestALongFieldNameLeavesRoomForTheValue()
+    {
+        RecordDetailWidget widget;
+        RecordDetailContent content;
+        content.valid = true;
+        const QString longName(80, QLatin1Char('n'));
+        content.fields.append({longName, QStringLiteral("a value")});
+        content.fields.append({QStringLiteral("short"), QStringLiteral("another value")});
+        widget.SetContent(content);
+        widget.resize(400, 500);
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        auto *const table = widget.findChild<QTableWidget *>(QStringLiteral("fieldsTable"));
+        QVERIFY(table != nullptr);
+        const int width = table->viewport()->width();
+        QVERIFY2(table->columnWidth(1) >= width / 2, qPrintable(QString::number(table->columnWidth(1))));
+        // The cut name is whole in its tooltip.
+        QVERIFY(table->item(0, 0)->toolTip().contains(longName));
+        QVERIFY(table->item(1, 0)->toolTip().isEmpty());
+        // A name does not wrap.
+        QCOMPARE(table->rowHeight(0), table->rowHeight(1));
+
+        // A dragged width stays for other records and other tables.
+        constexpr int DRAGGED = 250;
+        table->horizontalHeader()->resizeSection(0, DRAGGED);
+        widget.SetContent(content);
+        QCOMPARE(table->columnWidth(0), DRAGGED);
+        RecordDetailWidget other;
+        other.SetContent(content);
+        other.resize(600, 500);
+        other.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&other));
+        QCOMPARE(other.findChild<QTableWidget *>(QStringLiteral("fieldsTable"))->columnWidth(0), DRAGGED);
+        // It never pushes the values out of a narrow table.
+        widget.resize(widget.minimumSizeHint().width(), 500);
+        QTRY_VERIFY(table->columnWidth(1) > 0);
+    }
+
+    static void TestTheRawJsonShowsOnlyWhileItsBoxIsChecked()
+    {
+        RecordDetailWidget widget;
+        RecordDetailContent content;
+        content.valid = true;
+        content.rawJson = QStringLiteral("{}");
+        content.formattedJson = content.rawJson;
+        widget.SetContent(content);
+        auto *const box = widget.findChild<QCheckBox *>(QStringLiteral("showRawJsonCheckBox"));
+        const auto *const edit = widget.findChild<QPlainTextEdit *>(QStringLiteral("rawJsonEdit"));
+        QVERIFY(box != nullptr && edit != nullptr);
+        QVERIFY(!edit->isVisibleTo(&widget));
+        box->click();
+        QVERIFY(edit->isVisibleTo(&widget));
+        widget.SetContent(RecordDetailContent{});
+        QVERIFY(!edit->isVisibleTo(&widget));
+        widget.SetContent(content);
+        QVERIFY(edit->isVisibleTo(&widget));
+    }
+
+    void TestTheTemplateListShowsItsNamesWithALargeFont()
+    {
+        const QFont before = QApplication::font();
+        QFont large = before;
+        large.setPointSizeF(before.pointSizeF() * 1.5);
+        QApplication::setFont(large);
+        const auto restore = qScopeGuard([&before] { QApplication::setFont(before); });
+        RegexTemplatesEditor editor(&mRegistry, TestPrompts());
+        editor.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&editor));
+
+        const auto *const list = editor.findChild<QListWidget *>();
+        QVERIFY(list != nullptr && list->count() > 0);
+        QVERIFY(list->width() <= (editor.width() * 2 / 5) + 1);
+        for (int row = 0; row < list->count(); ++row)
+        {
+            const QListWidgetItem *const item = list->item(row);
+            QVERIFY2(
+                list->visualItemRect(item).width() >=
+                        static_cast<const QAbstractItemView *>(list)->sizeHintForColumn(0) ||
+                    !item->toolTip().isEmpty(),
+                qPrintable(item->text())
+            );
+        }
+    }
+
+    void TestEveryControlOfADialogHasANameAndAnAccessKey()
+    {
+        QStringList problems;
+        for (const auto &[name, create] : Dialogs())
+        {
+            const std::unique_ptr<QWidget> dialog = create();
+            dialog->show();
+            QVERIFY(QTest::qWaitForWindowExposed(dialog.get()));
+            QStringList found = ControlsWithoutNames(dialog.get()) + RepeatedAccessKeys(dialog.get());
+            // The keys of a page can meet those around it, so each page has to be shown once.
+            for (QStackedWidget *const stack : dialog->findChildren<QStackedWidget *>())
+            {
+                for (int page = 0; page < stack->count(); ++page)
+                {
+                    stack->setCurrentIndex(page);
+                    found += RepeatedAccessKeys(dialog.get());
+                }
+            }
+            found.removeDuplicates();
+            for (const QString &problem : std::as_const(found))
+            {
+                problems.append(QString::fromUtf8(name) + QStringLiteral(": ") + problem);
+            }
+        }
+        QVERIFY2(problems.isEmpty(), qPrintable(QLatin1Char('\n') + problems.join(QLatin1Char('\n'))));
     }
 
     void TestHelpTextsNameNoInternalKeys()

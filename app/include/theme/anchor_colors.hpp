@@ -8,6 +8,7 @@
 
 #include <QIcon>
 #include <QList>
+#include <QString>
 
 #include <cstdint>
 #include <optional>
@@ -21,6 +22,14 @@ namespace logapp
 
 /** @brief Draws a square in an anchor color of the active theme. Returns an empty icon without a theme. */
 [[nodiscard]] QIcon AnchorColorIcon(const ThemeControl *theme, std::uint8_t color, int size);
+
+/**
+ * @brief Returns the number of an anchor color and what it looks like, for example Color 1 (Red).
+ *
+ * The same number has other colors in other themes, so the name comes from the color of the active theme. The number
+ * is the key that sets the color. Without a theme there is only the number.
+ */
+[[nodiscard]] QString AnchorColorName(const ThemeControl *theme, std::uint8_t color);
 
 /**
  * @brief Adds an entry for each anchor color to a menu.

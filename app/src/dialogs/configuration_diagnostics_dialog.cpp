@@ -130,6 +130,7 @@ ConfigurationDiagnosticsDialog::ConfigurationDiagnosticsDialog(LogModel *model, 
     layout->addWidget(mSummaryLabel);
 
     mTable = new QTableWidget(this);
+    mTable->setAccessibleName(tr("Columns"));
     mTable->setObjectName(QStringLiteral("diagnosticsTable"));
     const QStringList headers{
         tr("Column"),
@@ -153,7 +154,7 @@ ConfigurationDiagnosticsDialog::ConfigurationDiagnosticsDialog(LogModel *model, 
     layout->addWidget(mTable, 1);
 
     auto *buttonRow = new QHBoxLayout();
-    mRefreshButton = new QPushButton(tr("Refresh"), this);
+    mRefreshButton = new QPushButton(tr("&Refresh"), this);
     mRefreshButton->setObjectName(QStringLiteral("refreshButton"));
     buttonRow->addWidget(mRefreshButton);
     buttonRow->addStretch(1);

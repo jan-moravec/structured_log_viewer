@@ -379,7 +379,7 @@ void RowActions::EditNote(const AnchorManager::Key &key)
 
     QInputDialog dialog(mWindow);
     dialog.setWindowTitle(tr("Anchor Note"));
-    dialog.setLabelText(tr("Note for this anchor:"));
+    dialog.setLabelText(tr("&Note for this anchor:"));
     dialog.setInputMode(QInputDialog::TextInput);
     dialog.setTextValue(QString::fromStdString(anchors->NoteFor(key).value_or(std::string())));
     if (auto *const field = dialog.findChild<QLineEdit *>(); field != nullptr)

@@ -35,7 +35,7 @@
         "windowText": "#93A1A1",
         "text": "#93A1A1",
         "button": "#094652",
-        "buttonText": "#93A1A1",
+        "buttonText": "#A2AEAE",
         "placeholderText": "#859CA3",
         "toolTipBase": "#073642",
         "toolTipText": "#93A1A1"
@@ -49,7 +49,7 @@
             "Trace":   { "icon": ":/icons/level-trace.svg" },
             "Debug":   { "icon": ":/icons/level-debug.svg" },
             "Info":    { "icon": ":/icons/level-info.svg",    "pillBackground": "#0E4A5E" },
-            "Warn":    { "icon": ":/icons/level-warn.svg",    "pillBackground": "#6B5310" },
+            "Warn":    { "icon": ":/icons/level-warn.svg",    "pillBackground": "#6B5310", "pillForeground": "#E6BE3C" },
             "Error":   { "icon": ":/icons/level-error.svg",   "pillBackground": "#6E2120" },
             "Fatal":   { "icon": ":/icons/level-fatal.svg",   "pillBackground": "#85201E", "pillForeground": "#FDF6E3" },
             "Unknown": { "icon": ":/icons/level-unknown.svg" }

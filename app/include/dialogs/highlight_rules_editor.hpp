@@ -167,6 +167,8 @@ private:
     /// Read the form back into `mLocalRules[mCurrentRow]`. No-op
     /// with no selection.
     void GatherForm();
+    /** @brief Takes the form like GatherForm, and lets an automatic name follow what the rule looks for. */
+    void GatherFormAndName();
 
     void UpdateFormEnabled();
     void UpdateListButtons();

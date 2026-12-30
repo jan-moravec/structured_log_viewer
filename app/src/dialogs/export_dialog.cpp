@@ -206,7 +206,7 @@ ExportDialog::ExportDialog(
     auto *optionsLayout = new QVBoxLayout;
     layout->addLayout(optionsLayout);
 
-    mSelectionOnly = new QCheckBox(tr("Export selection only"), this);
+    mSelectionOnly = new QCheckBox(tr("Export &selection only"), this);
     mSelectionOnly->setChecked(false);
     if (rowCountSelected == 0)
     {
@@ -215,12 +215,12 @@ ExportDialog::ExportDialog(
     }
     optionsLayout->addWidget(mSelectionOnly);
 
-    mIncludeHeader = new QCheckBox(tr("Include header row"), this);
+    mIncludeHeader = new QCheckBox(tr("Include &header row"), this);
     mIncludeHeader->setChecked(saved.includeHeader);
     mIncludeHeader->setToolTip(tr("Applies to CSV and Markdown output."));
     optionsLayout->addWidget(mIncludeHeader);
 
-    mIncludeHidden = new QCheckBox(tr("Include hidden columns"), this);
+    mIncludeHidden = new QCheckBox(tr("Include hidden &columns"), this);
     mIncludeHidden->setChecked(saved.includeHidden);
     mIncludeHidden->setToolTip(
         tr("By default, CSV and Markdown emit only visible columns. JSON Lines "

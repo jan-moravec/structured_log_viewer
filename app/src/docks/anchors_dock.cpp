@@ -19,6 +19,7 @@
 #include <QIcon>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QLabel>
 #include <QList>
 #include <QMenu>
 #include <QModelIndex>
@@ -286,6 +287,29 @@ AnchorsDock::AnchorsDock(ThemeControl *theme, QWidget *parent)
     }
     layout->addWidget(mTree, 1);
     host->setFocusProxy(mTree);
+
+    // The empty list says how to fill it.
+    auto *const emptyLayout = new QVBoxLayout(mTree->viewport());
+    auto *const emptyLabel = new QLabel(
+        tr("Select a row and press %1 to %2 to anchor it.")
+            .arg(
+                QKeySequence(QStringLiteral("Ctrl+1")).toString(QKeySequence::NativeText),
+                QKeySequence(QStringLiteral("Ctrl+8")).toString(QKeySequence::NativeText)
+            ),
+        mTree->viewport()
+    );
+    emptyLabel->setObjectName(QStringLiteral("anchorsEmptyLabel"));
+    emptyLabel->setAlignment(Qt::AlignCenter);
+    emptyLabel->setWordWrap(true);
+    emptyLabel->setForegroundRole(QPalette::PlaceholderText);
+    emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+    emptyLayout->addWidget(emptyLabel);
+    const auto showWhenEmpty = [this, emptyLabel] { emptyLabel->setVisible(mTree->topLevelItemCount() == 0); };
+    for (const auto signal : {&QAbstractItemModel::rowsInserted, &QAbstractItemModel::rowsRemoved})
+    {
+        connect(mTree->model(), signal, emptyLabel, showWhenEmpty);
+    }
+    connect(mTree->model(), &QAbstractItemModel::modelReset, emptyLabel, showWhenEmpty);
 
     setWidget(host);
 

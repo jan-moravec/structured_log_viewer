@@ -50,7 +50,7 @@ private slots:
         };
         mActions = {.pause = addAction(true), .follow = addAction(true), .stop = addAction(false)};
         auto *icons = new ThemedIcons(&*mWindow);
-        mControls = new StreamControls(mActions, *icons, &*mWindow);
+        mControls = new StreamControls(mActions, TestSettings(), *icons, &*mWindow);
         mControls->Bind(&mFirst->session, &mFirst->view);
         icons->Refresh();
     }

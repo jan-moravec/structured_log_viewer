@@ -11,14 +11,19 @@ AdvancedFilterHighlighter::AdvancedFilterHighlighter(QTextDocument *parent)
     RebuildRules();
 }
 
+void AdvancedFilterHighlighter::UpdateColors()
+{
+    RebuildRules();
+    rehighlight();
+}
+
 void AdvancedFilterHighlighter::RebuildRules()
 {
     const QPalette pal = QApplication::palette();
 
     QTextCharFormat keywordFormat;
     keywordFormat.setFontWeight(QFont::Bold);
-    // Accent that reads on light/dark themes without clashing with
-    // the error underline (which uses the error-tint colour).
+    // An accent that can be read on every theme and is not the color of the error underline.
     keywordFormat.setForeground(pal.color(QPalette::Link));
 
     QTextCharFormat operatorFormat;

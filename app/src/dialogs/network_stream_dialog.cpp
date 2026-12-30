@@ -105,6 +105,7 @@ QHBoxLayout *PathRow(
     QLineEdit *edit,
     void (NetworkStreamDialog::*browseSlot)(),
     QObject *receiver,
+    const QString &buttonText,
     const QString &accessibleName
 )
 {
@@ -115,7 +116,7 @@ QHBoxLayout *PathRow(
     // The end of a path tells more than its start, and the cursor keeps it in view.
     QObject::connect(edit, &QLineEdit::textChanged, edit, &QWidget::setToolTip);
     QObject::connect(edit, &QLineEdit::editingFinished, edit, [edit] { edit->end(false); });
-    auto *button = new QPushButton(QObject::tr("Browse\u2026"), parent);
+    auto *button = new QPushButton(buttonText, parent);
     button->setAccessibleName(accessibleName);
     button->setToolTip(accessibleName);
     QObject::connect(button, &QPushButton::clicked, receiver, browseSlot);
@@ -139,9 +140,9 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     // Protocol picker.
     auto *protoBox = new QGroupBox(tr("Protocol"), this);
     auto *protoLayout = new QHBoxLayout(protoBox);
-    mTcpRadio = new QRadioButton(tr("TCP"), protoBox);
+    mTcpRadio = new QRadioButton(tr("&TCP"), protoBox);
     mTcpRadio->setObjectName(QStringLiteral("networkTcpRadio"));
-    mUdpRadio = new QRadioButton(tr("UDP"), protoBox);
+    mUdpRadio = new QRadioButton(tr("&UDP"), protoBox);
     mUdpRadio->setObjectName(QStringLiteral("networkUdpRadio"));
     mTcpRadio->setChecked(true);
     protoLayout->addWidget(mTcpRadio);
@@ -219,7 +220,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     );
     mRegexTemplate->setAccessibleName(tr("Regex template"));
     mRegexTemplate->setObjectName(QStringLiteral("networkRegexTemplate"));
-    regexLayout->addRow(tr("Template:"), mRegexTemplate);
+    regexLayout->addRow(tr("Te&mplate:"), mRegexTemplate); // codespell:ignore
 
     mRegexPattern = new QLineEdit(mRegexGroup);
     mRegexPattern->setPlaceholderText(tr(R"(PCRE2 pattern, e.g. ^(?<Level>\w+) (?<Message>.*)$)"));
@@ -230,7 +231,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     );
     mRegexPattern->setAccessibleName(tr("Regex pattern"));
     mRegexPattern->setObjectName(QStringLiteral("networkRegexPattern"));
-    regexLayout->addRow(tr("Pattern:"), mRegexPattern);
+    regexLayout->addRow(tr("&Pattern:"), mRegexPattern);
 
     mRegexContinuation = new QComboBox(mRegexGroup);
     mRegexContinuation->addItem(tr("None"), QVariant(static_cast<int>(loglib::ContinuationMode::None)));
@@ -241,13 +242,13 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     mRegexContinuation->setToolTip(tr("How lines that do not start a record are joined to the record before them."));
     mRegexContinuation->setAccessibleName(tr("Regex continuation"));
     mRegexContinuation->setObjectName(QStringLiteral("networkRegexContinuation"));
-    regexLayout->addRow(tr("Continuation:"), mRegexContinuation);
+    regexLayout->addRow(tr("Co&ntinuation:"), mRegexContinuation);
 
     mRegexHeaderAnchor = new QLineEdit(mRegexGroup);
     mRegexHeaderAnchor->setPlaceholderText(tr("Pattern of the first line of a record; empty uses the pattern above"));
-    mRegexHeaderAnchor->setAccessibleName(tr("Regex header anchor"));
+    mRegexHeaderAnchor->setAccessibleName(tr("Regex: record starts with"));
     mRegexHeaderAnchor->setObjectName(QStringLiteral("networkRegexHeaderAnchor"));
-    regexLayout->addRow(tr("Header anchor:"), mRegexHeaderAnchor);
+    regexLayout->addRow(tr("Record st&arts with:"), mRegexHeaderAnchor);
     connect(mRegexContinuation, &QComboBox::currentIndexChanged, this, [this] {
         mRegexHeaderAnchor->setEnabled(
             !mRegexPattern->isReadOnly() &&
@@ -282,7 +283,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     mListenOn->addItem(tr("All network interfaces"), QString::fromLatin1(ALL_INTERFACES));
     mListenOn->addItem(tr("Other address"));
     mListenOn->setToolTip(tr("Which computers can send data to this port."));
-    bindForm->addRow(tr("Listen on:"), mListenOn);
+    bindForm->addRow(tr("&Listen on:"), mListenOn);
 
     mBindAddress = new QLineEdit(bindBox);
     mBindAddress->setObjectName(QStringLiteral("networkBindAddress"));
@@ -290,7 +291,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
         tr("The IPv4 or IPv6 address of one network interface of this computer. The address :: stands for all of them.")
     );
     mBindAddress->setPlaceholderText(tr("For example 192.168.1.20 or ::1"));
-    bindForm->addRow(tr("Address:"), mBindAddress);
+    bindForm->addRow(tr("A&ddress:"), mBindAddress); // codespell:ignore
 
     mAddressProblem = new QLabel(bindBox);
     mAddressProblem->setObjectName(QStringLiteral("networkAddressProblem"));
@@ -305,14 +306,14 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     mPort->setValue(DEFAULT_PORT_NUMBER);
     mPort->setToolTip(tr("0 requests an OS-assigned ephemeral port (useful for testing)"));
     mPort->setAccessibleName(tr("Bind port"));
-    bindForm->addRow(tr("Port:"), mPort);
+    bindForm->addRow(tr("Po&rt:"), mPort);
 
     mMaxConcurrentClients = new QSpinBox(bindBox);
     mMaxConcurrentClients->setRange(1, MAX_CONCURRENT_CLIENTS_UPPER);
     mMaxConcurrentClients->setValue(static_cast<int>(loglib::ListenerSettings::DEFAULT_MAX_CLIENTS));
     mMaxConcurrentClients->setToolTip(tr("TCP only: maximum simultaneously-connected clients"));
     mMaxConcurrentClients->setAccessibleName(tr("Maximum concurrent TCP clients"));
-    bindForm->addRow(tr("Max concurrent clients (TCP):"), mMaxConcurrentClients);
+    bindForm->addRow(tr("Max &concurrent clients (TCP):"), mMaxConcurrentClients);
 
     // TLS group. The widgets are always created so the layout doesn't
     // shift between TLS-on / TLS-off builds, but the whole group is
@@ -321,7 +322,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     // DTLS is out of scope per the design).
     mTlsGroup = new QGroupBox(tr("TLS (TCP only)"), this);
     auto *tlsLayout = new QFormLayout(mTlsGroup);
-    mTlsEnable = new QCheckBox(tr("Enable TLS"), mTlsGroup);
+    mTlsEnable = new QCheckBox(tr("&Enable TLS"), mTlsGroup);
     mTlsEnable->setObjectName(QStringLiteral("networkTlsEnable"));
     mTlsEnable->setAccessibleName(tr("Enable TLS for this TCP listener"));
     tlsLayout->addRow(mTlsEnable);
@@ -330,30 +331,57 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     mTlsCertPath->setObjectName(QStringLiteral("networkTlsCertPath"));
     mTlsCertPath->setPlaceholderText(tr("PEM file with the server certificate chain"));
     mTlsCertPath->setAccessibleName(tr("TLS certificate chain path"));
+    auto *tlsCertLabel = new QLabel(tr("Certificate c&hain:"), mTlsGroup);
+    tlsCertLabel->setBuddy(mTlsCertPath);
     tlsLayout->addRow(
-        tr("Certificate chain:"),
-        PathRow(this, mTlsCertPath, &NetworkStreamDialog::BrowseCertChain, this, tr("Browse for certificate chain"))
+        tlsCertLabel,
+        PathRow(
+            this,
+            mTlsCertPath,
+            &NetworkStreamDialog::BrowseCertChain,
+            this,
+            tr("Bro&wse\u2026"),
+            tr("Browse for certificate chain")
+        )
     );
 
     mTlsKeyPath = new QLineEdit(mTlsGroup);
     mTlsKeyPath->setObjectName(QStringLiteral("networkTlsKeyPath"));
     mTlsKeyPath->setPlaceholderText(tr("PEM file with the server private key"));
     mTlsKeyPath->setAccessibleName(tr("TLS private key path"));
+    auto *tlsKeyLabel = new QLabel(tr("Private &key:"), mTlsGroup);
+    tlsKeyLabel->setBuddy(mTlsKeyPath);
     tlsLayout->addRow(
-        tr("Private key:"),
-        PathRow(this, mTlsKeyPath, &NetworkStreamDialog::BrowsePrivateKey, this, tr("Browse for private key"))
+        tlsKeyLabel,
+        PathRow(
+            this,
+            mTlsKeyPath,
+            &NetworkStreamDialog::BrowsePrivateKey,
+            this,
+            tr("Brow&se\u2026"),
+            tr("Browse for private key")
+        )
     );
 
     mTlsCaPath = new QLineEdit(mTlsGroup);
     mTlsCaPath->setObjectName(QStringLiteral("networkTlsCaPath"));
     mTlsCaPath->setPlaceholderText(tr("PEM CA bundle, needed to check client certificates"));
     mTlsCaPath->setAccessibleName(tr("TLS CA bundle path"));
+    auto *tlsCaLabel = new QLabel(tr("CA &bundle:"), mTlsGroup);
+    tlsCaLabel->setBuddy(mTlsCaPath);
     tlsLayout->addRow(
-        tr("CA bundle:"),
-        PathRow(this, mTlsCaPath, &NetworkStreamDialog::BrowseCaBundle, this, tr("Browse for CA bundle"))
+        tlsCaLabel,
+        PathRow(
+            this,
+            mTlsCaPath,
+            &NetworkStreamDialog::BrowseCaBundle,
+            this,
+            tr("Br&owse\u2026"),
+            tr("Browse for CA bundle")
+        )
     );
 
-    mTlsRequireClientCert = new QCheckBox(tr("Require valid client certificate"), mTlsGroup);
+    mTlsRequireClientCert = new QCheckBox(tr("Require &valid client certificate"), mTlsGroup);
     mTlsRequireClientCert->setObjectName(QStringLiteral("networkTlsRequireClientCert"));
     mTlsRequireClientCert->setAccessibleName(tr("Require valid client certificate"));
     tlsLayout->addRow(mTlsRequireClientCert);

@@ -81,11 +81,7 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     layout->setContentsMargins(OUTER_MARGIN, OUTER_MARGIN, OUTER_MARGIN, OUTER_MARGIN);
     layout->setSpacing(SECTION_SPACING);
 
-    mIntroLabel = new QLabel(
-        tr("Reorder columns with Move up / Move down, toggle visibility in the "
-           "Visible column, or use Edit\u2026 for the full per-column editor."),
-        this
-    );
+    mIntroLabel = new QLabel(tr("Uncheck a column to hide it."), this);
     mIntroLabel->setObjectName(QStringLiteral("introLabel"));
     mIntroLabel->setWordWrap(true);
     // Muted helper text via `PlaceholderText`. `RefreshPalette`
@@ -98,6 +94,7 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     layout->addLayout(body, 1);
 
     mTable = new QTableWidget(this);
+    mTable->setAccessibleName(tr("Columns"));
     mTable->setObjectName(QStringLiteral("columnsTable"));
     mTable->setColumnCount(COL_COUNT);
     const QStringList headers{
@@ -142,11 +139,11 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
 
     auto *buttons = new QVBoxLayout();
     buttons->setSpacing(BUTTON_SPACING);
-    mMoveUpButton = new QPushButton(tr("Move Up"), this);
+    mMoveUpButton = new QPushButton(tr("Move &Up"), this);
     mMoveUpButton->setObjectName(QStringLiteral("moveUpButton"));
-    mMoveDownButton = new QPushButton(tr("Move Down"), this);
+    mMoveDownButton = new QPushButton(tr("Move &Down"), this);
     mMoveDownButton->setObjectName(QStringLiteral("moveDownButton"));
-    mEditButton = new QPushButton(tr("Edit\u2026"), this);
+    mEditButton = new QPushButton(tr("&Edit\u2026"), this);
     mEditButton->setObjectName(QStringLiteral("editButton"));
     // Uniform minimum width so the right-rail buttons line up.
     buttons->addWidget(mMoveUpButton);

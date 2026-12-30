@@ -97,15 +97,17 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     mBeginDateEdit = new QDateEdit(this);
     mBeginDateEdit->setObjectName(QStringLiteral("beginDateEdit"));
     mBeginTimeEdit = new QTimeEdit(this);
+    mBeginTimeEdit->setAccessibleName(tr("From time"));
     mBeginTimeEdit->setObjectName(QStringLiteral("beginTimeEdit"));
     mEndDateEdit = new QDateEdit(this);
     mEndDateEdit->setObjectName(QStringLiteral("endDateEdit"));
     mEndTimeEdit = new QTimeEdit(this);
+    mEndTimeEdit->setAccessibleName(tr("To time"));
     mEndTimeEdit->setObjectName(QStringLiteral("endTimeEdit"));
 
-    mBeginUnboundedCheckBox = new QCheckBox(tr("No start limit"), this);
+    mBeginUnboundedCheckBox = new QCheckBox(tr("No &start limit"), this);
     mBeginUnboundedCheckBox->setObjectName(QStringLiteral("beginUnboundedCheckBox"));
-    mEndUnboundedCheckBox = new QCheckBox(tr("No end limit"), this);
+    mEndUnboundedCheckBox = new QCheckBox(tr("No &end limit"), this);
     mEndUnboundedCheckBox->setObjectName(QStringLiteral("endUnboundedCheckBox"));
 
     mStackedWidget = new QStackedWidget(this);
@@ -119,6 +121,7 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     mEnumValuesProxy->setSourceModel(mEnumValuesModel);
     mEnumValuesProxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
     mEnumValuesView = new QListView(this);
+    mEnumValuesView->setAccessibleName(tr("Values"));
     mEnumValuesView->setModel(mEnumValuesProxy);
     mEnumValuesView->setSelectionMode(QAbstractItemView::NoSelection);
     mEnumValuesView->setUniformItemSizes(true);
@@ -129,8 +132,8 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     mEnumSearchEdit->setPlaceholderText(tr("Filter values\u2026"));
     mEnumSearchEdit->setClearButtonEnabled(true);
 
-    mEnumSelectAllButton = new QPushButton(tr("Select All"), this);
-    mEnumClearAllButton = new QPushButton(tr("Clear All"), this);
+    mEnumSelectAllButton = new QPushButton(tr("&Select All"), this);
+    mEnumClearAllButton = new QPushButton(tr("C&lear All"), this);
     mEnumSelectionCount = new QLabel(tr("0 of 0 selected"), this);
     mEnumEmptyPlaceholder = new QLabel(tr("No values observed for this column yet."), this);
     mEnumEmptyPlaceholder->setObjectName(QStringLiteral("enumEmptyPlaceholder"));
@@ -157,9 +160,9 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     mBooleanQuestion = new QLabel(this);
     mBooleanQuestion->setObjectName(QStringLiteral("booleanQuestion"));
     mBooleanQuestion->setTextFormat(Qt::PlainText);
-    mBoolIncludeTrue = new QCheckBox(tr("true"), this);
+    mBoolIncludeTrue = new QCheckBox(tr("&true"), this);
     mBoolIncludeTrue->setObjectName(QStringLiteral("includeTrueCheckBox"));
-    mBoolIncludeFalse = new QCheckBox(tr("false"), this);
+    mBoolIncludeFalse = new QCheckBox(tr("&false"), this);
     mBoolIncludeFalse->setObjectName(QStringLiteral("includeFalseCheckBox"));
 
     mProblemLabel = new QLabel(this);
@@ -503,6 +506,7 @@ void FilterEditor::SetupLayout()
 {
     const auto addField = [this](QFormLayout *form, const QString &text, QWidget *field) {
         auto *const label = new QLabel(text, this);
+        label->setBuddy(field);
         mFieldLabels.append(label);
         form->addRow(label, field);
     };
@@ -519,12 +523,12 @@ void FilterEditor::SetupLayout()
     };
 
     auto *const columnForm = new QFormLayout();
-    addField(columnForm, tr("Rows that match:"), mEffectComboBox);
-    addField(columnForm, tr("Column:"), mRowComboBox);
+    addField(columnForm, tr("Rows th&at match:"), mEffectComboBox);
+    addField(columnForm, tr("&Column:"), mRowComboBox);
 
     QFormLayout *const textForm = addForm(PAGE_STRING);
-    addField(textForm, tr("Match:"), mMatchTypeComboBox);
-    addField(textForm, tr("Text:"), mStringLineEdit);
+    addField(textForm, tr("&Match:"), mMatchTypeComboBox);
+    addField(textForm, tr("Te&xt:"), mStringLineEdit); // codespell:ignore
 
     mBeginTimeEdit->setDisplayFormat("HH:mm:ss.zzz");
     mEndTimeEdit->setDisplayFormat("HH:mm:ss.zzz");
@@ -550,20 +554,23 @@ void FilterEditor::SetupLayout()
     timeGrid->setContentsMargins(0, 0, 0, 0);
     const auto addLimit = [&](int row, const QString &text, QWidget *date, QWidget *time, QWidget *noLimit) {
         auto *const label = new QLabel(text, this);
+        label->setBuddy(date);
         mFieldLabels.append(label);
         timeGrid->addWidget(label, row, 0);
         timeGrid->addWidget(date, row, 1);
         timeGrid->addWidget(time, row, 2);
         timeGrid->addWidget(noLimit, row, 3);
     };
-    addLimit(0, tr("From:"), mBeginDateEdit, mBeginTimeEdit, mBeginUnboundedCheckBox);
-    addLimit(1, tr("To:"), mEndDateEdit, mEndTimeEdit, mEndUnboundedCheckBox);
+    addLimit(0, tr("&From:"), mBeginDateEdit, mBeginTimeEdit, mBeginUnboundedCheckBox);
+    addLimit(1, tr("&To:"), mEndDateEdit, mEndTimeEdit, mEndUnboundedCheckBox);
     timeGrid->setColumnStretch(3, 1);
     timeGrid->setRowStretch(2, 1);
 
     auto *const valuesLayout = new QVBoxLayout(addPage(PAGE_ENUM));
     valuesLayout->setContentsMargins(0, 0, 0, 0);
-    valuesLayout->addWidget(new QLabel(tr("Values to match:"), this));
+    auto *const valuesLabel = new QLabel(tr("&Values to match:"), this);
+    valuesLabel->setBuddy(mEnumSearchEdit);
+    valuesLayout->addWidget(valuesLabel);
     valuesLayout->addWidget(mEnumSearchEdit);
     auto *const selectLayout = new QHBoxLayout();
     selectLayout->addWidget(mEnumSelectAllButton);
@@ -576,8 +583,8 @@ void FilterEditor::SetupLayout()
     valuesLayout->addWidget(mEnumEmptyPlaceholder);
 
     QFormLayout *const numberForm = addForm(PAGE_NUMERIC);
-    addField(numberForm, tr("At least:"), mNumericMinEdit);
-    addField(numberForm, tr("At most:"), mNumericMaxEdit);
+    addField(numberForm, tr("At &least:"), mNumericMinEdit);
+    addField(numberForm, tr("At m&ost:"), mNumericMaxEdit);
 
     auto *const booleanLayout = new QVBoxLayout(addPage(PAGE_BOOLEAN));
     booleanLayout->setContentsMargins(0, 0, 0, 0);

@@ -19,6 +19,8 @@ constexpr char KEY_LOG_FONT[] = "ui/logFont";
 constexpr char KEY_LOG_FONT_FAMILY[] = "ui/logFontFamily";
 constexpr char KEY_LOG_FONT_SIZE[] = "ui/logFontSize";
 constexpr char KEY_TABLE_ZOOM[] = "ui/tableZoom";
+constexpr char KEY_COMPACT_ROWS[] = "ui/compactRows";
+constexpr char KEY_SHOW_STREAM_TOOLBAR[] = "ui/streamToolbar";
 constexpr char KEY_SHOW_OVERVIEW_RAIL[] = "ui/showOverviewRail";
 constexpr char KEY_HISTOGRAM_ONLY_SHOWN_ROWS[] = "ui/histogramCountsOnlyShownRows";
 constexpr char KEY_OVERVIEW_RAIL_WIDTH[] = "ui/overviewRailWidth";
@@ -238,6 +240,36 @@ void AppSettings::SetTableZoom(int percent)
     }
     Write(KEY_TABLE_ZOOM, allowed);
     emit tableZoomChanged(allowed);
+}
+
+bool AppSettings::CompactRows() const
+{
+    return ReadBool(KEY_COMPACT_ROWS, true);
+}
+
+void AppSettings::SetCompactRows(bool compact)
+{
+    if (compact == CompactRows())
+    {
+        return;
+    }
+    Write(KEY_COMPACT_ROWS, compact);
+    emit compactRowsChanged(compact);
+}
+
+bool AppSettings::ShowStreamToolbar() const
+{
+    return ReadBool(KEY_SHOW_STREAM_TOOLBAR, true);
+}
+
+void AppSettings::SetShowStreamToolbar(bool show)
+{
+    if (show == ShowStreamToolbar())
+    {
+        return;
+    }
+    Write(KEY_SHOW_STREAM_TOOLBAR, show);
+    emit showStreamToolbarChanged(show);
 }
 
 bool AppSettings::ShowOverviewRail() const

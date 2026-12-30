@@ -44,6 +44,7 @@ private slots:
         QVERIFY(settings.Theme().isEmpty());
         QVERIFY(settings.ShowLevelIcons());
         QVERIFY(!settings.HighContrastLevels());
+        QVERIFY(settings.CompactRows());
         QVERIFY(settings.ShowOverviewRail());
         QCOMPARE(settings.OverviewRailWidth(), OverviewRailWidthMode::Medium);
         QCOMPARE(settings.LogFont(), LogFontChoice{});
@@ -62,6 +63,7 @@ private slots:
         before.SetTheme(QStringLiteral("Dark"));
         before.SetShowLevelIcons(false);
         before.SetHighContrastLevels(true);
+        before.SetCompactRows(false);
         before.SetShowOverviewRail(false);
         before.SetOverviewRailWidth(OverviewRailWidthMode::Wide);
         const LogFontChoice font{.kind = LogFontKind::Custom, .family = QStringLiteral("Fira Code"), .pointSize = 14};
@@ -78,6 +80,7 @@ private slots:
         QCOMPARE(after.Theme(), QStringLiteral("Dark"));
         QVERIFY(!after.ShowLevelIcons());
         QVERIFY(after.HighContrastLevels());
+        QVERIFY(!after.CompactRows());
         QVERIFY(!after.ShowOverviewRail());
         QCOMPARE(after.OverviewRailWidth(), OverviewRailWidthMode::Wide);
         QCOMPARE(after.LogFont(), font);
