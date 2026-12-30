@@ -1247,10 +1247,12 @@ private:
             // Without a pill, the icon is on the row.
             const QBrush pill = mTheme->PillBackgroundFor(level);
             const QBrush row = mTheme->BackgroundFor(level);
+            const QColor under = row.style() != Qt::NoBrush ? row.color() : table;
+            const QColor surface = pill.style() != Qt::NoBrush ? pill.color() : under;
             check(
                 NameOf(level) + QStringLiteral(" icon"),
                 mTheme->PillForegroundFor(level).color(),
-                pill.style() != Qt::NoBrush ? pill.color() : (row.style() != Qt::NoBrush ? row.color() : table),
+                surface,
                 ThemeControl::SHAPE_CONTRAST
             );
         }

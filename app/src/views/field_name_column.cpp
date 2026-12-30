@@ -15,6 +15,7 @@ namespace
 {
 
 constexpr int NAME_COLUMN = 0;
+constexpr int PERCENT = 100;
 
 /** A dragged border leaves at least this much of the value column, so that it cannot be lost. */
 constexpr int LEAST_VALUE_WIDTH = 40;
@@ -68,7 +69,7 @@ void FieldNameColumn::Update()
         const QAbstractItemView &view = *mTable;
         const int longest =
             std::max(view.sizeHintForColumn(NAME_COLUMN), mTable->horizontalHeader()->sectionSizeHint(NAME_COLUMN));
-        width = std::min(longest, available * LARGEST_PERCENT / 100);
+        width = std::min(longest, available * LARGEST_PERCENT / PERCENT);
     }
     mResizing = true;
     mTable->setColumnWidth(NAME_COLUMN, std::max(width, mTable->horizontalHeader()->minimumSectionSize()));

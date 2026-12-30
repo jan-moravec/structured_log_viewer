@@ -132,7 +132,7 @@ QString Describe(const QWidget *widget)
 }
 
 /** OK, Cancel and Close have Enter and Escape, so they need no access key. */
-bool HasAKeyOfItsOwn(const QAbstractButton *button)
+bool HasAKeyOfItsOwn(QAbstractButton *button)
 {
     if (button->text() == QStringLiteral("Close"))
     {
@@ -143,7 +143,7 @@ bool HasAKeyOfItsOwn(const QAbstractButton *button)
     {
         return false;
     }
-    const QDialogButtonBox::StandardButton standard = box->standardButton(const_cast<QAbstractButton *>(button));
+    const QDialogButtonBox::StandardButton standard = box->standardButton(button);
     return standard == QDialogButtonBox::Ok || standard == QDialogButtonBox::Cancel ||
            standard == QDialogButtonBox::Close;
 }
@@ -166,7 +166,7 @@ const QLabel *LabelOf(const QWidget *field)
 QStringList ControlsWithoutNames(const QWidget *dialog)
 {
     QStringList missing;
-    for (const QWidget *const child : dialog->findChildren<QWidget *>())
+    for (QWidget *const child : dialog->findChildren<QWidget *>())
     {
         if (child->window() != dialog)
         {
@@ -184,7 +184,7 @@ QStringList ControlsWithoutNames(const QWidget *dialog)
         {
             continue;
         }
-        if (const auto *const button = qobject_cast<const QAbstractButton *>(child))
+        if (auto *const button = qobject_cast<QAbstractButton *>(child))
         {
             // A button that shows only an icon has the key of its label.
             const QLabel *const label = LabelOf(button);
@@ -221,13 +221,13 @@ QStringList RepeatedAccessKeys(const QWidget *dialog)
         }
         users.insert(key, Describe(user));
     };
-    for (const QWidget *const child : dialog->findChildren<QWidget *>())
+    for (QWidget *const child : dialog->findChildren<QWidget *>())
     {
         if (child->window() != dialog || !child->isVisible())
         {
             continue;
         }
-        if (const auto *const button = qobject_cast<const QAbstractButton *>(child))
+        if (auto *const button = qobject_cast<QAbstractButton *>(child))
         {
             if (!HasAKeyOfItsOwn(button))
             {
@@ -577,7 +577,7 @@ private slots:
 
         const auto *const list = editor.findChild<QListWidget *>();
         QVERIFY(list != nullptr && list->count() > 0);
-        QVERIFY(list->width() <= editor.width() * 2 / 5 + 1);
+        QVERIFY(list->width() <= (editor.width() * 2 / 5) + 1);
         for (int row = 0; row < list->count(); ++row)
         {
             const QListWidgetItem *const item = list->item(row);

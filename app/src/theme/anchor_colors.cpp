@@ -65,7 +65,7 @@ QString HueName(const QColor &color)
 
 QString AnchorColorName(const ThemeControl *theme, std::uint8_t color)
 {
-    const QString number = QCoreApplication::translate("AnchorColors", "Color %1").arg(color + 1);
+    QString number = QCoreApplication::translate("AnchorColors", "Color %1").arg(color + 1);
     if (theme == nullptr)
     {
         return number;
