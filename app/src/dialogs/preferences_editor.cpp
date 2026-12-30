@@ -510,8 +510,7 @@ void PreferencesEditor::RepopulateThemeCombo()
     const QList<ThemeControl::ThemeListing> themes = mTheme->AvailableThemes();
     for (const ThemeControl::ThemeListing &t : themes)
     {
-        const QString label =
-            (t.fromUser ? tr("%1 (%2, your theme)") : tr("%1 (%2)")).arg(t.name, DescribeThemeKind(t.kind));
+        const QString label = t.fromUser ? tr("%1 (your theme)").arg(t.name) : t.name;
         mThemeComboBox->addItem(label, t.name);
     }
 

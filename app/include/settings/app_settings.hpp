@@ -115,6 +115,10 @@ public:
     [[nodiscard]] bool CompactRows() const;
     void SetCompactRows(bool compact);
 
+    /** @brief Whether the toolbar with the controls of a stream shows while a stream runs. */
+    [[nodiscard]] bool ShowStreamToolbar() const;
+    void SetShowStreamToolbar(bool show);
+
     [[nodiscard]] bool ShowOverviewRail() const;
     void SetShowOverviewRail(bool show);
 
@@ -155,6 +159,7 @@ signals:
     void logFontChanged(const LogFontChoice &choice);
     void tableZoomChanged(int percent);
     void compactRowsChanged(bool compact);
+    void showStreamToolbarChanged(bool show);
     void showOverviewRailChanged(bool show);
     void overviewRailWidthChanged(OverviewRailWidthMode width);
     void histogramCountsOnlyShownRowsChanged(bool onlyShown);

@@ -210,7 +210,7 @@ HighlightRulesEditor::HighlightRulesEditor(
     }
     mStringNeedleEdit = new QLineEdit(this);
     mStringNeedleEdit->setAccessibleName(tr("Text to match"));
-    mStringNeedleEdit->setPlaceholderText(tr("Pattern or literal"));
+    mStringNeedleEdit->setPlaceholderText(tr("Text to find"));
     connect(mStringMatchCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
         OnFieldEdited();
     });

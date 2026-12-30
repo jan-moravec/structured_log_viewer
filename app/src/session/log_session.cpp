@@ -598,7 +598,7 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
     }
     else if (hasOp(SessionOperationState::Ingesting))
     {
-        snapshot.statusSummary = tr("Ingesting");
+        snapshot.statusSummary = tr("Live");
     }
     else if (hasOp(SessionOperationState::Decompressing))
     {

@@ -246,9 +246,9 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
 
     mRegexHeaderAnchor = new QLineEdit(mRegexGroup);
     mRegexHeaderAnchor->setPlaceholderText(tr("Pattern of the first line of a record; empty uses the pattern above"));
-    mRegexHeaderAnchor->setAccessibleName(tr("Regex header anchor"));
+    mRegexHeaderAnchor->setAccessibleName(tr("Regex: record starts with"));
     mRegexHeaderAnchor->setObjectName(QStringLiteral("networkRegexHeaderAnchor"));
-    regexLayout->addRow(tr("Header &anchor:"), mRegexHeaderAnchor);
+    regexLayout->addRow(tr("Record st&arts with:"), mRegexHeaderAnchor);
     connect(mRegexContinuation, &QComboBox::currentIndexChanged, this, [this] {
         mRegexHeaderAnchor->setEnabled(
             !mRegexPattern->isReadOnly() &&

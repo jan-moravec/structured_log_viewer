@@ -899,7 +899,7 @@ private slots:
             QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
             QVERIFY((live.operations & static_cast<std::uint32_t>(SessionOperationState::Ingesting)) != 0U);
             QVERIFY((live.operations & static_cast<std::uint32_t>(SessionOperationState::Parsing)) == 0U);
-            QCOMPARE(live.statusSummary, QStringLiteral("Ingesting"));
+            QCOMPARE(live.statusSummary, QStringLiteral("Live"));
         }
         session.SetFirstStreamingBatchSeen(true);
 

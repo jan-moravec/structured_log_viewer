@@ -69,6 +69,7 @@
 #include <QTableWidgetItem>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QToolBar>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QUrl>
@@ -723,6 +724,54 @@ private slots:
         emit mWindow->activeSessionView()->findChild<OverviewRailWidget *>()->hideRequested();
         QVERIFY(!toggle->isChecked());
         QVERIFY(!TestSettings().ShowOverviewRail());
+    }
+
+    void TestAHiddenStreamToolbarStaysHidden()
+    {
+        QAction *const toggle = mWindow->Action("actionToggleStreamToolbar");
+        const auto *const toolbar = mWindow->findChild<QToolBar *>(QStringLiteral("streamToolbar"));
+        QVERIFY(toolbar != nullptr);
+        QVERIFY(!toggle->isEnabled());
+        QVERIFY(logapp::DisabledReason(toggle) == QStringLiteral("This tab has no running stream."));
+        QVERIFY(Follow(LINES));
+        QVERIFY(!toolbar->isHidden());
+        QVERIFY(toggle->isEnabled());
+        toggle->trigger();
+        QVERIFY(toolbar->isHidden());
+
+        // Each of these changes the session, after which the controls take its state again.
+        mWindow->Trigger("actionPauseStream");
+        QVERIFY(toolbar->isHidden());
+        mWindow->Trigger("actionPauseStream");
+        mWindow->Trigger("actionNewTab");
+        mWindow->Trigger("actionPreviousTab");
+        QVERIFY(mWindow->activeSession()->IsLiveTailSession());
+        QVERIFY(toolbar->isHidden());
+        QVERIFY(!TestSettings().ShowStreamToolbar());
+
+        toggle->trigger();
+        QVERIFY(!toolbar->isHidden());
+        // The program hides the toolbar here, which must not count as a choice.
+        mWindow->Trigger("actionStopStream");
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->IsSessionActive(), TIMEOUT_MS);
+        QVERIFY(toolbar->isHidden());
+        QVERIFY(TestSettings().ShowStreamToolbar());
+    }
+
+    void TestTheMenuOfTheToolbarHasTheOrderOfView()
+    {
+        const std::unique_ptr<QMenu> popup(mWindow->createPopupMenu());
+        const auto *const view = mWindow->findChild<QMenu *>(QStringLiteral("menuView"));
+        QVERIFY(view != nullptr);
+        QList<QAction *> popupActions = popup->actions();
+        popupActions.removeIf([](const QAction *action) { return action->isSeparator(); });
+        QList<QAction *> viewActions = view->actions();
+        viewActions.removeIf([&popupActions](QAction *action) { return !popupActions.contains(action); });
+        QCOMPARE(popupActions, viewActions);
+        for (const QAction *const action : view->actions())
+        {
+            QVERIFY2(!action->isCheckable() || !action->isIconVisibleInMenu(), qPrintable(action->text()));
+        }
     }
 
     void TestTheMenuOfATabHasItsCommands()

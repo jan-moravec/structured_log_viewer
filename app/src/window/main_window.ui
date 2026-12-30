@@ -511,7 +511,7 @@
     <string>&amp;Pause</string>
    </property>
    <property name="toolTip">
-    <string>Pause / resume stream ingestion (Ctrl+Shift+P)</string>
+    <string>Pause or resume the stream (Ctrl+Shift+P)</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+P</string>

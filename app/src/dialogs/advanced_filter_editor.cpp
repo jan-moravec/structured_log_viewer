@@ -175,7 +175,7 @@ void AdvancedFilterEditor::SetupLayout()
     // translation. Two-column table keeps the italic gloss
     // vertically aligned regardless of example width.
     mHelpLabel = new QLabel(
-        tr("Combine <b>leaves</b> (column, operator, value &mdash; see below) with "
+        tr("Combine <b>conditions</b> (column, operator, value &mdash; see below) with "
            "<b>AND</b> / <b>OR</b> / <b>NOT</b> / <b>IN</b> (case-insensitive) and parentheses. "
            "Leave empty to match every row."
            "<table cellspacing='0' cellpadding='2'>"
