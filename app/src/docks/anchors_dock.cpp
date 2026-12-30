@@ -367,7 +367,7 @@ void AnchorsDock::InstallSessionSubscriptions()
     }
 
     // Theme switch repaints all swatches.
-    mSessionConnections += connect(mTheme, &ThemeControl::themeChanged, this, [this]() { Refresh(); });
+    mSessionConnections += connect(mTheme, &ThemeControl::themeChanged, this, [this] { Refresh(); });
 }
 
 void AnchorsDock::CloseInPlaceEditors()

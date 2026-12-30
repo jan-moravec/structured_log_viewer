@@ -52,7 +52,7 @@ public:
         /** @brief Tells whether the desktop is light or dark. */
         std::unique_ptr<SystemColorScheme> colorScheme = SystemColorScheme::OfDesktop();
         /** @brief The zone in which the windows show times. */
-        loglib::TimeZoneContext timeZone = {};
+        loglib::TimeZoneContext timeZone;
         DiagnosticsLoggers loggers = {};
         /** @brief False for an instance that runs beside the first one. It does not touch the saved windows. */
         bool isPrimary = true;

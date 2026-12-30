@@ -76,6 +76,8 @@ void ApplicationAppearance::ApplyStyle()
             QApplication::setStyle(style);
         }
     }
+    // QApplication takes a new style over, which the analyzer cannot see.
+    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
 }
 
 void ApplicationAppearance::ApplyFont()

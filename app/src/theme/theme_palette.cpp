@@ -51,7 +51,7 @@ QPalette ThemePalette(const loglib::Theme &theme, const QPalette &base)
     // never draws the text of the desktop on a surface of the theme.
     const bool dark = (theme.kind == loglib::ThemeKind::Dark);
 
-    auto hexOr = [](const std::optional<std::string> &hex, const QColor &fallback) {
+    const auto hexOr = [](const std::optional<std::string> &hex, const QColor &fallback) {
         if (!hex.has_value() || hex->empty())
         {
             return fallback;
@@ -120,25 +120,33 @@ QPalette ThemePalette(const loglib::Theme &theme, const QPalette &base)
         float mix{0.0F};
     };
     const std::array<DisabledOverride, 9> textOverrides = {
-        {{.role = QPalette::Text, .foreground = text, .background = baseColor, .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::WindowText, .foreground = windowText, .background = window, .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::ButtonText, .foreground = buttonText, .background = button, .mix = DISABLED_TEXT_MIX},
-         // A tooltip has a surface of its own.
-         {.role = QPalette::ToolTipText,
-          .foreground = toolTipText,
-          .background = toolTipBase,
-          .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::PlaceholderText,
-          .foreground = placeholder,
-          .background = baseColor,
-          .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::Link, .foreground = link, .background = baseColor, .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::LinkVisited, .foreground = link, .background = baseColor, .mix = DISABLED_TEXT_MIX},
-         {.role = QPalette::Highlight, .foreground = highlight, .background = window, .mix = DISABLED_HIGHLIGHT_MIX},
-         {.role = QPalette::HighlightedText,
-          .foreground = highlightedText,
-          .background = disabledHighlight,
-          .mix = DISABLED_TEXT_MIX}}
+        {
+            {.role = QPalette::Text, .foreground = text, .background = baseColor, .mix = DISABLED_TEXT_MIX},
+            {.role = QPalette::WindowText, .foreground = windowText, .background = window, .mix = DISABLED_TEXT_MIX},
+            {.role = QPalette::ButtonText, .foreground = buttonText, .background = button, .mix = DISABLED_TEXT_MIX},
+            // A tooltip has a surface of its own.
+            {
+                .role = QPalette::ToolTipText,
+                .foreground = toolTipText,
+                .background = toolTipBase,
+                .mix = DISABLED_TEXT_MIX,
+            },
+            {
+                .role = QPalette::PlaceholderText,
+                .foreground = placeholder,
+                .background = baseColor,
+                .mix = DISABLED_TEXT_MIX,
+            },
+            {.role = QPalette::Link, .foreground = link, .background = baseColor, .mix = DISABLED_TEXT_MIX},
+            {.role = QPalette::LinkVisited, .foreground = link, .background = baseColor, .mix = DISABLED_TEXT_MIX},
+            {.role = QPalette::Highlight, .foreground = highlight, .background = window, .mix = DISABLED_HIGHLIGHT_MIX},
+            {
+                .role = QPalette::HighlightedText,
+                .foreground = highlightedText,
+                .background = disabledHighlight,
+                .mix = DISABLED_TEXT_MIX,
+            },
+        },
     };
     for (const DisabledOverride &entry : textOverrides)
     {

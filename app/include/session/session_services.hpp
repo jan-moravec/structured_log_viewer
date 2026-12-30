@@ -31,7 +31,7 @@ struct SessionServices
     // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
     /** @brief The zone in which the sessions show times. */
-    loglib::TimeZoneContext timeZone = {};
+    loglib::TimeZoneContext timeZone;
 
     /** @brief A window logs its own events with app, and its sessions add their identity to both. */
     DiagnosticsLoggers loggers = {};

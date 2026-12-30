@@ -17,10 +17,10 @@ namespace
 /** Windows reserves these names, with or without an extension. Opening one gives a device instead of a file. */
 bool IsReservedWindowsName(const QString &name)
 {
-    static constexpr std::array<const char *, 22> RESERVED = {"CON",  "PRN",  "AUX",  "NUL",  "COM1", "COM2",
-                                                              "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-                                                              "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5",
-                                                              "LPT6", "LPT7", "LPT8", "LPT9"};
+    static constexpr std::array<const char *, 22> RESERVED = {
+        "CON",  "PRN",  "AUX",  "NUL",  "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+        "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
     const QString upper = name.toUpper();
     return std::ranges::any_of(RESERVED, [&upper](const char *reserved) {
         return upper == QString::fromLatin1(reserved);
@@ -88,7 +88,7 @@ std::optional<std::string> logapp::ReadWholeFile(const QString &path)
     return std::string(bytes.constData(), static_cast<std::size_t>(bytes.size()));
 }
 
-void logapp::ReplaceFile(const QString &path, std::string_view content, const QString &kind)
+void logapp::ReplaceFile(const QString &path, const std::string &content, const QString &kind)
 {
     const auto fail = [&](const char *step, const QString &reason) {
         throw std::runtime_error(

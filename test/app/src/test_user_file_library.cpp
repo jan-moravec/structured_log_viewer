@@ -131,9 +131,10 @@ private slots:
     void TestANameThatIsNoFileNameIsRefused_data()
     {
         QTest::addColumn<QString>("name");
-        for (const char *name :
-             {"",    "..",  ".",   "../up", "a..b", "sub/dir", "a\\b",      "a:b", "a<b", "a>b", "a\"b",
-              "a|b", "a?b", "a*b", " a",    "a ",   "a.",      "new\nline", "CON", "nul", "Lpt1"})
+        for (const char *name : {
+                 "",    "..",  ".",   "../up", "a..b", "sub/dir", "a\\b",      "a:b", "a<b", "a>b",  "a\"b",
+                 "a|b", "a?b", "a*b", " a",    "a ",   "a.",      "new\nline", "CON", "nul", "Lpt1",
+             })
         {
             QTest::addRow("%s", QByteArray(name).toPercentEncoding().constData()) << QString::fromLatin1(name);
         }

@@ -31,8 +31,8 @@ logapp::UserFileLibrary<loglib::RegexTemplate>::Format TemplateFormat()
 
 } // namespace
 
-RegexTemplateRegistry::RegexTemplateRegistry(QDir folder, QObject *parent)
-    : QObject(parent), mTemplates(std::move(folder), BuiltinTemplates(), TemplateFormat())
+RegexTemplateRegistry::RegexTemplateRegistry(const QDir &folder, QObject *parent)
+    : QObject(parent), mTemplates(folder, BuiltinTemplates(), TemplateFormat())
 {
     RebuildCatalog();
 }

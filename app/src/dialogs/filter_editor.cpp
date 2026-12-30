@@ -275,7 +275,7 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, const ThemeC
     // On theme flip, drop the warning styles -- they were tuned
     // for the previous palette. Re-clicking Ok with the same
     // invalid input re-stamps them in the new theme's colour.
-    connect(&theme, &ThemeControl::themeChanged, this, [this]() { ClearWarningStyles(); });
+    connect(&theme, &ThemeControl::themeChanged, this, [this] { ClearWarningStyles(); });
 
     UpdateSelectedColumn(0);
     // Most filters show their matches, so the user starts with the column.

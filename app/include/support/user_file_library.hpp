@@ -47,7 +47,7 @@ namespace logapp
  * @param kind What the file has, such as theme, for the message.
  * @throws std::runtime_error If the file cannot be written.
  */
-void ReplaceFile(const QString &path, std::string_view content, const QString &kind);
+void ReplaceFile(const QString &path, const std::string &content, const QString &kind);
 
 /** @brief Creates the folder if it is missing and shows it in the file manager. Returns false if that failed. */
 [[nodiscard]] bool RevealFolder(const QDir &folder);
@@ -87,7 +87,7 @@ public:
      * @param folder The files of the user. It is created when it is first needed.
      * @param builtins The entries that the program brings.
      */
-    UserFileLibrary(QDir folder, std::vector<Item> builtins, Format format);
+    UserFileLibrary(const QDir &folder, std::vector<Item> builtins, Format format);
 
     /** @brief Reads the files of the folder again. */
     void Reload();
@@ -142,8 +142,8 @@ private:
 };
 
 template <class Entry>
-UserFileLibrary<Entry>::UserFileLibrary(QDir folder, std::vector<Item> builtins, Format format)
-    : mFolder(std::move(folder)), mBuiltins(std::move(builtins)), mFormat(std::move(format))
+UserFileLibrary<Entry>::UserFileLibrary(const QDir &folder, std::vector<Item> builtins, Format format)
+    : mFolder(folder), mBuiltins(std::move(builtins)), mFormat(std::move(format))
 {
     Reload();
 }
@@ -215,8 +215,7 @@ template <class Entry> void UserFileLibrary<Entry>::Read(const QString &path)
     mItems[name] = Item{.entry = std::move(entry), .fromUser = true, .sourceDir = QFileInfo(path).absolutePath()};
 }
 
-template <class Entry>
-const typename UserFileLibrary<Entry>::Item *UserFileLibrary<Entry>::Find(const QString &name) const
+template <class Entry> auto UserFileLibrary<Entry>::Find(const QString &name) const -> const Item *
 {
     const auto found = mItems.find(name);
     return found != mItems.end() ? &found->second : nullptr;

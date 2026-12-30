@@ -315,10 +315,12 @@ private:
                     return std::make_unique<RecordDetailWindow>(BuildRecordDetailContent(*model, 0), TestRemembered());
                 },
             },
-            {"network stream",
-             [] {
-                 return std::make_unique<NetworkStreamDialog>(TestPrompts(), TestRemembered(), Services().templates);
-             }},
+            {
+                "network stream",
+                [] {
+                    return std::make_unique<NetworkStreamDialog>(TestPrompts(), TestRemembered(), Services().templates);
+                },
+            },
             {
                 "network stream with every field",
                 [] {
@@ -334,8 +336,10 @@ private:
                     return dialog;
                 },
             },
-            {"regex templates",
-             [this] { return std::make_unique<RegexTemplatesEditor>(Services().templates, TestPrompts()); }},
+            {
+                "regex templates",
+                [this] { return std::make_unique<RegexTemplatesEditor>(Services().templates, TestPrompts()); },
+            },
             {
                 "session bundle",
                 [] {

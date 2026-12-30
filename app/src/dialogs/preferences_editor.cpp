@@ -166,7 +166,7 @@ PreferencesEditor::PreferencesEditor(
 
     // Keep combo + preview fresh on external theme changes (OS
     // flip while the dialog is open, etc.).
-    connect(mTheme, &ThemeControl::themeChanged, this, [this]() {
+    connect(mTheme, &ThemeControl::themeChanged, this, [this] {
         RepopulateThemeCombo();
         RefreshThemePreview();
         RefreshLevelIconsCheckboxAvailability();

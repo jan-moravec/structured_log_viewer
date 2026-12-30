@@ -31,7 +31,7 @@ constexpr std::array<LogLevel, loglib::CANONICAL_LEVEL_COUNT + 1> ALL_LEVELS = {
     LogLevel::Info,
     LogLevel::Warn,
     LogLevel::Error,
-    LogLevel::Fatal
+    LogLevel::Fatal,
 };
 
 /**

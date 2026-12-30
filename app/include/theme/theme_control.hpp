@@ -52,8 +52,8 @@ public:
      */
     ThemeControl(
         const AppSettings &settings,
-        QDir themesFolder,
-        const QFont &desktopFont,
+        const QDir &themesFolder,
+        QFont desktopFont,
         std::unique_ptr<SystemColorScheme> systemColorScheme = SystemColorScheme::OfDesktop(),
         QObject *parent = nullptr
     );

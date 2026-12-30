@@ -451,7 +451,7 @@ HighlightRulesEditor::HighlightRulesEditor(
     // captures close over the new brushes), reload the form so
     // the current swatch button repaints, and refresh every list
     // row's icon.
-    connect(mTheme, &ThemeControl::themeChanged, this, [this]() {
+    connect(mTheme, &ThemeControl::themeChanged, this, [this] {
         if (mForegroundButton != nullptr)
         {
             RebuildSwatchMenu(mForegroundButton, /*isForeground=*/true);
@@ -524,7 +524,7 @@ void HighlightRulesEditor::RebuildSwatchMenu(QToolButton *button, bool isForegro
         const QBrush fg = mTheme->Style().HighlightBrushFor(slot, Qt::ForegroundRole);
         QAction *act = menu->addAction(RenderSwatchIcon(bg, fg, SwatchIconSizePx(), true), tr("Slot %1").arg(slot));
         act->setData(slot);
-        connect(act, &QAction::triggered, this, [this, button, slot, bg, fg, isForeground]() {
+        connect(act, &QAction::triggered, this, [this, button, slot, bg, fg, isForeground] {
             if (isForeground)
             {
                 mSelectedForegroundIndex = slot;

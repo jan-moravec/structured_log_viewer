@@ -292,7 +292,7 @@ HistogramWidget::HistogramWidget(HistogramModel *model, const ThemeControl &them
     // Theme flip: bar palette and details-strip palette both
     // change. Drop the hover cache so the next mouse move
     // re-derives the readout under the new palette.
-    connect(mTheme, &ThemeControl::themeChanged, this, [this]() {
+    connect(mTheme, &ThemeControl::themeChanged, this, [this] {
         mLastHoverBucket = -1;
         update();
     });

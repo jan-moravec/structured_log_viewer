@@ -26,26 +26,20 @@ bool NamesFontFamily(const loglib::Theme &theme)
     return !log_font::FamilyOf(theme).isEmpty();
 }
 
-/** A size that cannot be used counts as none. */
-bool NamesFontSize(const loglib::Theme &theme)
-{
-    return theme.app.fontSize.value_or(0) > 0;
-}
-
 } // namespace
 
 ThemeControl::ThemeControl(
     const AppSettings &settings,
-    QDir themesFolder,
-    const QFont &desktopFont,
+    const QDir &themesFolder,
+    QFont desktopFont,
     std::unique_ptr<SystemColorScheme> systemColorScheme,
     QObject *parent
 )
     : QObject(parent),
       mSettings(settings),
-      mThemes(std::move(themesFolder)),
+      mThemes(themesFolder),
       mHighContrast(settings.HighContrastLevels()),
-      mDesktopFont(desktopFont),
+      mDesktopFont(std::move(desktopFont)),
       mSystemColorScheme(std::move(systemColorScheme))
 {
     mActiveSelection = mSettings.Theme();
@@ -102,9 +96,10 @@ QFont ThemeControl::ApplicationFont() const
     {
         font.setFamily(log_font::FamilyOf(mActive));
     }
-    if (NamesFontSize(mActive))
+    // A size that cannot be used counts as none.
+    if (const int size = mActive.app.fontSize.value_or(0); size > 0)
     {
-        font.setPointSize(*mActive.app.fontSize);
+        font.setPointSize(size);
     }
     return font;
 }

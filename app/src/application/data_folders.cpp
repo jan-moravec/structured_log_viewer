@@ -14,7 +14,7 @@ namespace
 [[nodiscard]] QDir FolderIn(const QString &base, const QString &name)
 {
     const QString parent = base.isEmpty() ? QDir::tempPath() + QStringLiteral("/StructuredLogViewer") : base;
-    return QDir(QDir(parent).filePath(name));
+    return {QDir(parent).filePath(name)};
 }
 
 } // namespace

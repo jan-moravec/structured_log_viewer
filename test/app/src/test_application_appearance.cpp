@@ -108,17 +108,18 @@ private slots:
     /** A desktop sends several events to every widget for one change. */
     void TestADesktopChangeAppliesTheThemeOnce()
     {
-        const TestWindow first(&*mTheme);
-        const TestWindow second(&*mTheme);
+        TestWindow first(&*mTheme);
+        TestWindow second(&*mTheme);
         QCoreApplication::processEvents();
         const QSignalSpy themes(&*mTheme, &ThemeControl::themeChanged);
         const QSignalSpy logFonts(&*mTheme, &ThemeControl::logFontChanged);
 
         mDesktop.scheme = Qt::ColorScheme::Dark;
-        for (QObject *const receiver :
-             {static_cast<QObject *>(qApp),
-              static_cast<QObject *>(const_cast<TestWindow *>(&first)),
-              static_cast<QObject *>(const_cast<TestWindow *>(&second))})
+        for (QObject *const receiver : {
+                 static_cast<QObject *>(qApp),
+                 static_cast<QObject *>(&first),
+                 static_cast<QObject *>(&second),
+             })
         {
             QEvent change(QEvent::ThemeChange);
             QCoreApplication::sendEvent(receiver, &change);

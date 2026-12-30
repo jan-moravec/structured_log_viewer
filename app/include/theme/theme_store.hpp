@@ -33,7 +33,7 @@ public:
     };
 
     /** @brief Reads the built-in themes and those of the user from folder. */
-    explicit ThemeStore(QDir folder);
+    explicit ThemeStore(const QDir &folder);
 
     /** @brief Reads the files of the user again. */
     void Reload();

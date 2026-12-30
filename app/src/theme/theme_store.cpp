@@ -43,7 +43,7 @@ constexpr std::array<LogLevel, loglib::CANONICAL_LEVEL_COUNT + 1> ALL_LEVELS = {
     LogLevel::Info,
     LogLevel::Warn,
     LogLevel::Error,
-    LogLevel::Fatal
+    LogLevel::Fatal,
 };
 
 bool IsCanonicalLevelKey(const std::string &key) noexcept
@@ -107,7 +107,7 @@ void WarnOnUnknownLevelKeys(const QString &source, const loglib::Theme &theme)
  */
 void WarnOnUnparsableHex(const QString &source, const loglib::Theme &theme)
 {
-    auto check = [&](const std::string &fieldPath, const std::optional<std::string> &hex) {
+    const auto check = [&](const std::string &fieldPath, const std::optional<std::string> &hex) {
         if (!hex.has_value() || hex->empty())
         {
             return;
@@ -239,8 +239,8 @@ logapp::UserFileLibrary<loglib::Theme>::Format ThemeFormat()
 
 } // namespace
 
-ThemeStore::ThemeStore(QDir folder)
-    : mThemes(std::move(folder), BuiltinThemes(), ThemeFormat())
+ThemeStore::ThemeStore(const QDir &folder)
+    : mThemes(folder, BuiltinThemes(), ThemeFormat())
 {
 }
 

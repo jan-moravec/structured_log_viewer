@@ -31,7 +31,7 @@ class RegexTemplateRegistry : public QObject
 
 public:
     /** @brief Reads the templates of the user from folder. */
-    explicit RegexTemplateRegistry(QDir folder, QObject *parent = nullptr);
+    explicit RegexTemplateRegistry(const QDir &folder, QObject *parent = nullptr);
 
     /** @brief What a list of templates shows about one of them. */
     struct Listing
