@@ -21,6 +21,7 @@
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
+#include "views/record_detail_widget.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -30,9 +31,11 @@
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFont>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -43,6 +46,7 @@
 #include <QRect>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QTableWidget>
 #include <QTest>
 #include <QTextEdit>
 #include <QToolTip>
@@ -372,6 +376,64 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(anchors->width(), WIDTH);
         QSettings().remove(QStringLiteral("ui/mainWindow"));
+    }
+
+    void TestALongFieldNameLeavesRoomForTheValue()
+    {
+        RecordDetailWidget widget;
+        RecordDetailContent content;
+        content.valid = true;
+        const QString longName(80, QLatin1Char('n'));
+        content.fields.append({longName, QStringLiteral("a value")});
+        content.fields.append({QStringLiteral("short"), QStringLiteral("another value")});
+        widget.SetContent(content);
+        widget.resize(400, 500);
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        auto *const table = widget.findChild<QTableWidget *>(QStringLiteral("fieldsTable"));
+        QVERIFY(table != nullptr);
+        const int width = table->viewport()->width();
+        QVERIFY2(table->columnWidth(1) >= width / 2, qPrintable(QString::number(table->columnWidth(1))));
+        // The cut name is whole in its tooltip.
+        QVERIFY(table->item(0, 0)->toolTip().contains(longName));
+        QVERIFY(table->item(1, 0)->toolTip().isEmpty());
+        // A name does not wrap.
+        QCOMPARE(table->rowHeight(0), table->rowHeight(1));
+
+        // A dragged width stays for other records and other tables.
+        constexpr int DRAGGED = 250;
+        table->horizontalHeader()->resizeSection(0, DRAGGED);
+        widget.SetContent(content);
+        QCOMPARE(table->columnWidth(0), DRAGGED);
+        RecordDetailWidget other;
+        other.SetContent(content);
+        other.resize(600, 500);
+        other.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&other));
+        QCOMPARE(other.findChild<QTableWidget *>(QStringLiteral("fieldsTable"))->columnWidth(0), DRAGGED);
+        // It never pushes the values out of a narrow table.
+        widget.resize(widget.minimumSizeHint().width(), 500);
+        QTRY_VERIFY(table->columnWidth(1) > 0);
+    }
+
+    static void TestTheRawJsonShowsOnlyWhileItsBoxIsChecked()
+    {
+        RecordDetailWidget widget;
+        RecordDetailContent content;
+        content.valid = true;
+        content.rawJson = QStringLiteral("{}");
+        content.formattedJson = content.rawJson;
+        widget.SetContent(content);
+        auto *const box = widget.findChild<QCheckBox *>(QStringLiteral("showRawJsonCheckBox"));
+        const auto *const edit = widget.findChild<QPlainTextEdit *>(QStringLiteral("rawJsonEdit"));
+        QVERIFY(box != nullptr && edit != nullptr);
+        QVERIFY(!edit->isVisibleTo(&widget));
+        box->click();
+        QVERIFY(edit->isVisibleTo(&widget));
+        widget.SetContent(RecordDetailContent{});
+        QVERIFY(!edit->isVisibleTo(&widget));
+        widget.SetContent(content);
+        QVERIFY(edit->isVisibleTo(&widget));
     }
 
     void TestHelpTextsNameNoInternalKeys()

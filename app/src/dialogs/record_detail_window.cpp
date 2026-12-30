@@ -33,6 +33,7 @@ RecordDetailWindow::RecordDetailWindow(const RecordDetailContent &content, QWidg
     // Already in a new window -- another tear-off button would just
     // multiply identical snapshots.
     mWidget->SetOpenInNewWindowVisible(false);
+    mWidget->UseAccessKeys();
     layout->addWidget(mWidget);
 }
 

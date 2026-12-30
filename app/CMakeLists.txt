@@ -119,6 +119,8 @@ set(PROJECT_SOURCES
     include/docks/session_bind_context.hpp
     src/views/column_width_scaler.cpp
     include/views/column_width_scaler.hpp
+    src/views/field_name_column.cpp
+    include/views/field_name_column.hpp
     src/views/find_bar.cpp
     include/views/find_bar.hpp
     src/views/find_record_widget.cpp

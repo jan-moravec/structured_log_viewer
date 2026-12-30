@@ -3,6 +3,7 @@
 #include "models/log_model.hpp"
 #include "support/keyboard_menu.hpp"
 #include "support/wrapping_layout.hpp"
+#include "views/field_name_column.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/line_source.hpp>
@@ -12,10 +13,10 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QDebug>
 #include <QFont>
-#include <QGroupBox>
 #include <QHeaderView>
 #include <QJsonDocument>
 #include <QJsonParseError>
@@ -347,49 +348,46 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
         hHeader->setFont(headerFont);
         hHeader->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         hHeader->setHighlightSections(false);
-        hHeader->setSectionResizeMode(FIELDS_KEY_COLUMN, QHeaderView::ResizeToContents);
         hHeader->setSectionResizeMode(FIELDS_VALUE_COLUMN, QHeaderView::Stretch);
         hHeader->setStretchLastSection(true);
     }
+    mFieldsTable->setAccessibleName(tr("Fields of the record"));
+    mNameColumn = new FieldNameColumn(mFieldsTable);
     layout->addWidget(mFieldsTable, 1);
 
-    mRawGroup = new QGroupBox(tr("Raw JSON"), this);
-    mRawGroup->setObjectName(QStringLiteral("rawJsonGroup"));
-    mRawGroup->setCheckable(true);
-    mRawGroup->setChecked(false);
-    auto *rawLayout = new QVBoxLayout(mRawGroup);
-    rawLayout->setContentsMargins(SECTION_SPACING, SECTION_SPACING, SECTION_SPACING, SECTION_SPACING);
-    mRawEdit = new QPlainTextEdit(mRawGroup);
+    mRawCheckBox = new QCheckBox(this);
+    mRawCheckBox->setObjectName(QStringLiteral("showRawJsonCheckBox"));
+    layout->addWidget(mRawCheckBox);
+    mRawEdit = new QPlainTextEdit(this);
     mRawEdit->setObjectName(QStringLiteral("rawJsonEdit"));
+    mRawEdit->setAccessibleName(tr("Raw JSON"));
     mRawEdit->setReadOnly(true);
     // Wrap at widget width; the `RAW_MAX_HEIGHT` cap keeps long
     // payloads from pushing the buttons row off-screen.
     mRawEdit->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     mRawEdit->setMinimumHeight(RAW_MIN_HEIGHT);
     mRawEdit->setMaximumHeight(RAW_MAX_HEIGHT);
-    rawLayout->addWidget(mRawEdit);
-    // Show/hide the edit with the group box's checked state.
-    connect(mRawGroup, &QGroupBox::toggled, mRawEdit, &QWidget::setVisible);
-    // Record the user's expand intent so a follow-up no-raw record
-    // (force-collapsed below) doesn't overwrite it. Programmatic
+    layout->addWidget(mRawEdit);
+    connect(mRawCheckBox, &QCheckBox::toggled, mRawEdit, &QWidget::setVisible);
+    // Record the user's choice so a follow-up no-raw record
+    // (force-unchecked below) doesn't overwrite it. Programmatic
     // toggles set `mSuppressRawToggleHandler` to skip this.
-    connect(mRawGroup, &QGroupBox::toggled, this, [this](bool on) {
+    connect(mRawCheckBox, &QCheckBox::toggled, this, [this](bool on) {
         if (!mSuppressRawToggleHandler)
         {
             mUserPrefersRawExpanded = on;
         }
     });
     mRawEdit->setVisible(false);
-    layout->addWidget(mRawGroup);
 
     // The buttons wrap, so that the panel can be narrow.
     auto *buttonRow = new logapp::WrappingLayout();
     buttonRow->setSpacing(SECTION_SPACING);
-    mCopyJsonButton = new QPushButton(tr("Copy Raw JSON"), this);
+    mCopyJsonButton = new QPushButton(this);
     mCopyJsonButton->setObjectName(QStringLiteral("copyJsonButton"));
-    mCopyKvButton = new QPushButton(tr("Copy as Key/Value"), this);
+    mCopyKvButton = new QPushButton(this);
     mCopyKvButton->setObjectName(QStringLiteral("copyKeyValueButton"));
-    mOpenInNewWindowButton = new QPushButton(tr("Open in New Window"), this);
+    mOpenInNewWindowButton = new QPushButton(this);
     mOpenInNewWindowButton->setObjectName(QStringLiteral("openInNewWindowButton"));
     buttonRow->addWidget(mCopyJsonButton);
     buttonRow->addWidget(mCopyKvButton);
@@ -421,7 +419,36 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
         }
     });
 
+    // A dragged border changes how the values wrap.
+    connect(mNameColumn, &FieldNameColumn::widthChanged, mResizeReflowTimer, qOverload<>(&QTimer::start));
+
     PopulateUi();
+}
+
+void RecordDetailWidget::UseAccessKeys()
+{
+    mHasAccessKeys = true;
+    UpdateTexts();
+}
+
+void RecordDetailWidget::UpdateTexts()
+{
+    const bool unavailable = mContent.valid && mContent.rawJson.isEmpty();
+    QString showRaw = unavailable ? tr("Show &Raw JSON (unavailable)") : tr("Show &Raw JSON");
+    QString copyJson = tr("Copy Raw &JSON");
+    QString copyKeyValue = tr("Copy as &Key/Value");
+    QString openWindow = tr("Open in &New Window");
+    if (!mHasAccessKeys)
+    {
+        for (QString *const text : {&showRaw, &copyJson, &copyKeyValue, &openWindow})
+        {
+            text->remove(QLatin1Char('&'));
+        }
+    }
+    mRawCheckBox->setText(showRaw);
+    mCopyJsonButton->setText(copyJson);
+    mCopyKvButton->setText(copyKeyValue);
+    mOpenInNewWindowButton->setText(openWindow);
 }
 
 void RecordDetailWidget::ShowFieldMenu(const QPoint &position)
@@ -459,7 +486,8 @@ void RecordDetailWidget::PopulateUi()
     const bool hasContent = mContent.valid;
     mSummaryLabel->setVisible(hasContent);
     mFieldsTable->setVisible(hasContent);
-    mRawGroup->setVisible(hasContent);
+    mRawCheckBox->setVisible(hasContent);
+    UpdateTexts();
     // Gate on having raw bytes too: an evicted line can produce a
     // valid content with empty `rawJson`, where a click would no-op.
     mCopyJsonButton->setEnabled(hasContent && !mContent.rawJson.isEmpty());
@@ -496,6 +524,7 @@ void RecordDetailWidget::PopulateUi()
         );
         mFieldsTable->setRowCount(0);
         mRawEdit->clear();
+        mRawEdit->hide();
         mSummaryLabel->clear();
         return;
     }
@@ -534,35 +563,28 @@ void RecordDetailWidget::PopulateUi()
         }
         ConfigureValueItem(valueItem, pair.second, tablePalette, mLogFont);
     }
+    mNameColumn->Update();
     // Wraps + explicit newlines drive row height; rerun on resize so
     // a column-width change reflows.
     mFieldsTable->resizeRowsToContents();
 
     mRawEdit->setPlainText(mContent.formattedJson);
     // No raw bytes (eviction, line source threw, truncated file, ...)
-    // -> disable + retitle the group so the empty state is visible,
-    // not silently hidden behind a collapsed toggle. The user's
-    // expansion preference is held in `mUserPrefersRawExpanded` and
+    // -> disable and retitle the check box so the empty state is visible.
+    // The user's choice is held in `mUserPrefersRawExpanded` and
     // restored on the next record with raw bytes.
     const bool hasRaw = !mContent.rawJson.isEmpty();
     const bool desiredChecked = hasRaw && mUserPrefersRawExpanded;
-    if (mRawGroup->isChecked() != desiredChecked)
-    {
-        // Suppress the user-preference recorder during this
-        // programmatic flip; the visibility hook still runs.
-        mSuppressRawToggleHandler = true;
-        mRawGroup->setChecked(desiredChecked);
-        mSuppressRawToggleHandler = false;
-    }
-    else
-    {
-        // State unchanged, so `toggled` didn't fire; sync explicitly
-        // (covers the initial-render path).
-        mRawEdit->setVisible(desiredChecked);
-    }
-    mRawGroup->setEnabled(hasRaw);
-    mRawGroup->setTitle(hasRaw ? tr("Raw JSON") : tr("Raw JSON (unavailable)"));
-    mRawGroup->setToolTip(hasRaw ? QString() : tr("The original line bytes are no longer available for this record."));
+    // Suppress the user-preference recorder during this programmatic flip.
+    mSuppressRawToggleHandler = true;
+    mRawCheckBox->setChecked(desiredChecked);
+    mSuppressRawToggleHandler = false;
+    // An unchanged state sends no signal, and a placeholder hides the edit.
+    mRawEdit->setVisible(desiredChecked);
+    mRawCheckBox->setEnabled(hasRaw);
+    mRawCheckBox->setToolTip(
+        hasRaw ? QString() : tr("The original line bytes are no longer available for this record.")
+    );
 }
 
 void RecordDetailWidget::resizeEvent(QResizeEvent *event)

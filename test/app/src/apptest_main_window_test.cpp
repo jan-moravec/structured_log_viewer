@@ -87,7 +87,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
-#include <QGroupBox>
 #include <QHeaderView>
 #include <QIcon>
 #include <QImage>
@@ -4454,7 +4453,7 @@ private slots:
     }
 
     // "Copy Raw JSON" stays disabled when `rawJson` is empty (e.g.
-    // pinned-but-evicted line). Raw group also disables and retitles.
+    // pinned-but-evicted line). The check box for the raw JSON also disables and retitles.
     void TestRecordDetailWidgetCopyRawJsonDisabledForEmptyRaw()
     {
         RecordDetailWidget widget;
@@ -4475,17 +4474,12 @@ private slots:
         QVERIFY2(!rawButton->isEnabled(), "Copy Raw JSON must be disabled when there's no raw text");
         QVERIFY2(kvButton->isEnabled(), "Copy as key/value stays enabled -- it reads from the fields, not raw bytes");
 
-        // Raw group is disabled + retitled when there are no bytes;
+        // The check box is disabled and retitled when there are no bytes;
         // a follow-up `SetContent` with bytes must restore both.
-        const auto *rawGroup = widget.findChild<QGroupBox *>();
-        QVERIFY(rawGroup != nullptr);
-        QVERIFY2(!rawGroup->isEnabled(), "Raw JSON group must be disabled when no raw bytes are available");
-        QVERIFY2(
-            rawGroup->title().contains(QStringLiteral("unavailable")),
-            qPrintable(
-                QStringLiteral("Raw JSON group title must explain why it's empty; got '%1'").arg(rawGroup->title())
-            )
-        );
+        const auto *showRaw = widget.findChild<QCheckBox *>(QStringLiteral("showRawJsonCheckBox"));
+        QVERIFY(showRaw != nullptr);
+        QVERIFY2(!showRaw->isEnabled(), "Show Raw JSON must be disabled when no raw bytes are available");
+        QVERIFY2(showRaw->text().contains(QStringLiteral("unavailable")), qPrintable(showRaw->text()));
 
         RecordDetailContent withRaw;
         withRaw.valid = true;
@@ -4494,14 +4488,8 @@ private slots:
         withRaw.rawJson = QStringLiteral(R"({"k": "v"})");
         withRaw.formattedJson = QStringLiteral("{\n  \"k\": \"v\"\n}");
         widget.SetContent(withRaw);
-        QVERIFY2(rawGroup->isEnabled(), "Raw JSON group must re-enable when raw bytes arrive");
-        QVERIFY2(
-            !rawGroup->title().contains(QStringLiteral("unavailable")),
-            qPrintable(
-                QStringLiteral("Raw JSON group title must drop the 'unavailable' suffix when bytes arrive; got '%1'")
-                    .arg(rawGroup->title())
-            )
-        );
+        QVERIFY2(showRaw->isEnabled(), "Show Raw JSON must re-enable when raw bytes arrive");
+        QVERIFY2(!showRaw->text().contains(QStringLiteral("unavailable")), qPrintable(showRaw->text()));
     }
 
     // "Copy as key/value" escapes embedded newlines / tabs / backslashes
