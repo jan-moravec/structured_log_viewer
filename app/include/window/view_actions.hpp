@@ -1,8 +1,9 @@
 /**
- * @brief The zoom of the log tables and the full screen mode of a window.
+ * @brief The zoom and the row height of the log tables, and the full screen mode of a window.
  *
- * ViewActions handles these entries of the View menu. The zoom is a preference, so it changes the tables of all tabs
- * and windows and is kept for the next start. ThemeControl works out the font from it.
+ * ViewActions handles these entries of the View menu. The zoom and the row height are preferences, so they change the
+ * tables of all tabs and windows and are kept for the next start. ThemeControl works out the font from the zoom, and
+ * each table its row height.
  */
 #pragma once
 
@@ -13,7 +14,7 @@ class QAction;
 class QEvent;
 class QWidget;
 
-/** @brief Handles the zoom and full screen actions of one window. */
+/** @brief Handles the zoom, row height and full screen actions of one window. */
 class ViewActions : public QObject
 {
     Q_OBJECT
@@ -25,6 +26,7 @@ public:
         QAction *zoomIn = nullptr;
         QAction *zoomOut = nullptr;
         QAction *resetZoom = nullptr;
+        QAction *compactRows = nullptr;
         QAction *fullScreen = nullptr;
     };
 

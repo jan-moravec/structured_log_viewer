@@ -283,6 +283,11 @@ void LogSessionView::ConnectAppearance(const ThemeControl *theme)
     }
 
     const AppSettings &settings = mSession->Settings();
+    const auto setCompactRows = [this](bool compact) {
+        mTableView->SetCompactRows(compact, mSession->IsLiveTailSession() && mSession->FollowsNewest());
+    };
+    connect(&settings, &AppSettings::compactRowsChanged, this, setCompactRows);
+    setCompactRows(settings.CompactRows());
     connect(&settings, &AppSettings::showLevelIconsChanged, this, &LogSessionView::UpdateLevelColumn);
     UpdateLevelColumn();
 

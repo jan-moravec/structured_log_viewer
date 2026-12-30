@@ -50,6 +50,7 @@ constexpr int PILL_VIEWPORT_MARGIN_PX = 12;
 
 /** The space above and below the text of a row together. */
 constexpr int ROW_PADDING_PX = 8;
+constexpr int COMPACT_ROW_PADDING_PX = 4;
 
 /** Returns how wide a letter of the font is. The letters of some fonts differ, so it is the mean of common ones. */
 qreal LetterWidth(const QFont &font)
@@ -448,16 +449,40 @@ void LogTableView::SetCellFont(const QFont &cellFont, bool followsTail, qreal zo
     {
         return;
     }
+    KeepingPlace(followsTail, [this, &cellFont, zoom] {
+        mColumnWidths.Scale(LetterWidth(mCellFont.value_or(font())), LetterWidth(cellFont));
+        mCellFont = cellFont;
+        mZoom = zoom;
+        UpdateRowHeight();
+    });
+}
+
+void LogTableView::SetCompactRows(bool compact, bool followsTail)
+{
+    if (mCompactRows == compact)
+    {
+        return;
+    }
+    KeepingPlace(followsTail, [this, compact] {
+        mCompactRows = compact;
+        UpdateRowHeight();
+    });
+}
+
+bool LogTableView::CompactRows() const noexcept
+{
+    return mCompactRows;
+}
+
+void LogTableView::KeepingPlace(bool followsTail, const std::function<void()> &change)
+{
     // Higher rows would otherwise move other rows into view, and a live tail away from its newest row.
     // If all rows fit, the table is at both edges, which says nothing about what the user wants to see.
     const bool canScroll = verticalScrollBar()->maximum() > verticalScrollBar()->minimum();
     const bool staysAtTail = mAtTailEdge && (canScroll || followsTail);
     const QPersistentModelIndex top = indexAt(QPoint(0, 0));
 
-    mColumnWidths.Scale(LetterWidth(mCellFont.value_or(font())), LetterWidth(cellFont));
-    mCellFont = cellFont;
-    mZoom = zoom;
-    UpdateRowHeight();
+    change();
     updateGeometries();
 
     if (staysAtTail)
@@ -496,15 +521,29 @@ QModelIndex LogTableView::FirstShownCell(int row) const
 
 void LogTableView::UpdateRowHeight()
 {
-    if (!mCellFont.has_value())
+    QHeaderView *const rows = verticalHeader();
+    if (!mCellFont.has_value() && !mCompactRows)
     {
+        rows->setMinimumSectionSize(-1);
+        rows->resetDefaultSectionSize();
         return;
     }
-    QHeaderView *const rows = verticalHeader();
-    const int usual = style()->pixelMetric(QStyle::PM_HeaderDefaultSectionSizeVertical, nullptr, rows);
-    const int needed = QFontMetrics(*mCellFont).height() + ROW_PADDING_PX;
+    const int letters = QFontMetrics(mCellFont.value_or(font())).height();
+    int height = 0;
+    if (mCompactRows)
+    {
+        // The row numbers in the header have their own font, which a small zoom leaves larger than that of the cells.
+        height = std::max(letters + COMPACT_ROW_PADDING_PX, rows->fontMetrics().height());
+    }
+    else
+    {
+        const int usual = style()->pixelMetric(QStyle::PM_HeaderDefaultSectionSizeVertical, nullptr, rows);
+        height = std::max(qRound(usual * mZoom), letters + ROW_PADDING_PX);
+    }
+    // The header has a lowest height of its own, which can be more than that of a compact row.
+    rows->setMinimumSectionSize(height);
     // From now on Qt keeps this height, even if the style changes. So changeEvent calls this again.
-    rows->setDefaultSectionSize(std::max(qRound(usual * mZoom), needed));
+    rows->setDefaultSectionSize(height);
 }
 
 void LogTableView::initViewItemOption(QStyleOptionViewItem *option) const
@@ -960,7 +999,7 @@ bool LogTableView::viewportEvent(QEvent *event)
 void LogTableView::changeEvent(QEvent *event)
 {
     QTableView::changeEvent(event);
-    if (event != nullptr && event->type() == QEvent::StyleChange)
+    if (event != nullptr && (event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange))
     {
         UpdateRowHeight();
     }

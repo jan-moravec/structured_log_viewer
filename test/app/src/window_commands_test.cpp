@@ -321,6 +321,33 @@ private slots:
         QCOMPARE(Table()->verticalHeader()->defaultSectionSize(), rowHeight);
     }
 
+    void TestCompactRowsChangesEveryTabOfEveryWindow()
+    {
+        QVERIFY(Open(LINES));
+        const LogTableView *const first = Table();
+        mWindow->Trigger("actionNewTab");
+        QVERIFY(Open(LINES, QStringLiteral("other.jsonl")));
+        TestWindow other(&*mTheme);
+        const QList<const LogTableView *> tables{first, Table(), other.activeSessionView()->TableView()};
+        QVERIFY(mWindow->Action("actionCompactRows")->isChecked());
+        const int compact = first->verticalHeader()->defaultSectionSize();
+
+        mWindow->Trigger("actionCompactRows");
+        QVERIFY(!TestSettings().CompactRows());
+        QVERIFY(!other.Action("actionCompactRows")->isChecked());
+        for (const LogTableView *const table : tables)
+        {
+            QVERIFY(table->verticalHeader()->defaultSectionSize() > compact);
+        }
+
+        other.Trigger("actionCompactRows");
+        QVERIFY(mWindow->Action("actionCompactRows")->isChecked());
+        for (const LogTableView *const table : tables)
+        {
+            QCOMPARE(table->verticalHeader()->defaultSectionSize(), compact);
+        }
+    }
+
     void TestFullScreenReturnsToTheMaximizedWindow()
     {
         mWindow->showMaximized();

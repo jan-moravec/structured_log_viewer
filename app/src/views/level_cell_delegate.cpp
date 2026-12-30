@@ -2,6 +2,7 @@
 
 #include "models/log_model.hpp"
 #include "theme/theme_control.hpp"
+#include "views/log_table_view.hpp"
 
 #include <loglib/core/log_level.hpp>
 
@@ -29,13 +30,22 @@
 namespace
 {
 
-/// Inset between cell edge and pill edge.
-constexpr int PILL_PADDING_PX = 4;
+/** The space around the icon of a level, on each side. */
+struct PillMargins
+{
+    /** Between the edge of the cell and the pill. */
+    int padding = 0;
+    /** Between the edge of the pill and the icon. */
+    int inset = 0;
+};
 
-/// Inset between pill edge and icon glyph. Kept independent of
-/// `PILL_PADDING_PX` so shrinking the cell doesn't squeeze the
-/// icon faster than the pill.
-constexpr int ICON_INSET_INSIDE_PILL_PX = 2;
+/** A compact row has little height, so the margins are small. The icon would be too small to read otherwise. */
+PillMargins MarginsFor(const QWidget *widget)
+{
+    const auto *const table = qobject_cast<const LogTableView *>(widget);
+    return table != nullptr && table->CompactRows() ? PillMargins{.padding = 1, .inset = 1}
+                                                    : PillMargins{.padding = 4, .inset = 2};
+}
 
 /// Pill corner radius (squircle, matches the rest of the chrome).
 constexpr qreal PILL_CORNER_RADIUS_PX = 6.0;
@@ -168,10 +178,10 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     // width; manual resizes can still go narrower.
     painter->setClipRect(option.rect);
 
-    // Pill rect: cell inset by `PILL_PADDING_PX`, clamped to at
-    // least one diameter so degenerate columns don't draw a dot.
-    const QRect cellRect = option.rect;
-    QRectF pillRect = QRectF(cellRect).adjusted(PILL_PADDING_PX, PILL_PADDING_PX, -PILL_PADDING_PX, -PILL_PADDING_PX);
+    // The pill is the cell without its padding, and at least one diameter so that a narrow column does not draw a dot.
+    const PillMargins margins = MarginsFor(option.widget);
+    QRectF pillRect =
+        QRectF(option.rect).adjusted(margins.padding, margins.padding, -margins.padding, -margins.padding);
     if (pillRect.width() < PILL_CORNER_RADIUS_PX * TWO)
     {
         const qreal centerX = pillRect.center().x();
@@ -202,8 +212,8 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     if (!icon.isNull())
     {
         const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * ZoomOf(mTheme));
-        const qreal availableWidth = pillRect.width() - (TWO * ICON_INSET_INSIDE_PILL_PX);
-        const qreal availableHeight = pillRect.height() - (TWO * ICON_INSET_INSIDE_PILL_PX);
+        const qreal availableWidth = pillRect.width() - (TWO * margins.inset);
+        const qreal availableHeight = pillRect.height() - (TWO * margins.inset);
         const qreal iconEdge =
             std::max<qreal>(1.0, std::min<qreal>({static_cast<qreal>(smallIcon), availableWidth, availableHeight}));
         const QRectF iconRect = QRectF(
@@ -244,8 +254,9 @@ QSize LevelCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QMod
     // Returning a narrow width lets `resizeColumnsToContents()`
     // shrink the column to the icon -- the headline visual change
     // of icon mode.
-    const int iconWidth = smallIcon + (2 * ICON_INSET_INSIDE_PILL_PX) + (2 * PILL_PADDING_PX);
+    const PillMargins margins = MarginsFor(widget);
+    const int iconWidth = smallIcon + (2 * margins.inset) + (2 * margins.padding);
     const int width = iconWidth + std::max(0, headerMark);
-    const int height = std::max(baseHint.height(), smallIcon + (2 * PILL_PADDING_PX));
+    const int height = std::max(baseHint.height(), smallIcon + (2 * margins.padding));
     return {width, height};
 }

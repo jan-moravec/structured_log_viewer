@@ -111,6 +111,10 @@ public:
     [[nodiscard]] int TableZoom() const;
     void SetTableZoom(int percent);
 
+    /** @brief Whether the log tables have low rows, so that more of them fit on the screen. */
+    [[nodiscard]] bool CompactRows() const;
+    void SetCompactRows(bool compact);
+
     [[nodiscard]] bool ShowOverviewRail() const;
     void SetShowOverviewRail(bool show);
 
@@ -150,6 +154,7 @@ signals:
     void highContrastLevelsChanged(bool highContrast);
     void logFontChanged(const LogFontChoice &choice);
     void tableZoomChanged(int percent);
+    void compactRowsChanged(bool compact);
     void showOverviewRailChanged(bool show);
     void overviewRailWidthChanged(OverviewRailWidthMode width);
     void histogramCountsOnlyShownRowsChanged(bool onlyShown);

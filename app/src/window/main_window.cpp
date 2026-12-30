@@ -295,6 +295,7 @@ void MainWindow::ConnectOtherMenus()
             .zoomIn = mUi->actionZoomIn,
             .zoomOut = mUi->actionZoomOut,
             .resetZoom = mUi->actionResetZoom,
+            .compactRows = mUi->actionCompactRows,
             .fullScreen = mUi->actionFullScreen,
         },
         mServices.settings,
@@ -626,6 +627,7 @@ void MainWindow::FillViewMenu()
     menu->addAction(mToggleToolbar);
     menu->addSeparator();
     menu->addAction(mUi->actionManageColumns);
+    menu->addAction(mUi->actionCompactRows);
     menu->addSeparator();
     menu->addActions({mUi->actionZoomIn, mUi->actionZoomOut, mUi->actionResetZoom});
     menu->addSeparator();

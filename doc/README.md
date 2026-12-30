@@ -415,6 +415,7 @@ You can persist a customized column layout and filter set via [configurations](#
   - The status bar shows a **Clear Sort** indicator while a sort is active.
 - **Column resizing**: drag the column header dividers. The last column stretches automatically to fill remaining space.
 - **Zoom**: **View → Zoom In** (`Ctrl++`) and **View → Zoom Out** (`Ctrl+-`) change the size of the text in the table, in every tab and window. **View → Reset Zoom** (`Ctrl+0`) goes back to the size from the [Preferences](#preferences).
+- **Compact Rows**: **View → Compact Rows** is on at first and makes the rows just high enough for the text, so that more of them fit. Uncheck it for higher rows with more space. It applies to every tab and window.
 - **Full screen**: **View → Full Screen** (`F11`).
 - **Smooth scrolling** is enabled by default (per-pixel) both vertically and horizontally.
 - **Alternating row colors** improve readability on dense logs. The table respects the application's light/dark palette.

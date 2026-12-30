@@ -15,6 +15,8 @@
 #include <QApplication>
 #include <QBrush>
 #include <QColor>
+#include <QDir>
+#include <QFile>
 #include <QFont>
 #include <QHeaderView>
 #include <QIcon>
@@ -460,6 +462,55 @@ private slots:
         QVERIFY(Model()->MoveColumn(before, before == 0 ? 1 : 0));
         QCOMPARE(Model()->LevelColumnInfo().Index(), Column("level"));
         QVERIFY(Model()->LevelColumnInfo().Index() != before);
+    }
+
+    void TestTheLevelIconOfACompactRowIsLargeEnoughToRead()
+    {
+        // An icon that fills its square, so that what is painted shows how large the delegate drew it.
+        const QDir themes = ThemeControl::UserThemesDir();
+        QFile icon(themes.filePath(QStringLiteral("square.svg")));
+        QVERIFY(icon.open(QIODevice::WriteOnly));
+        // Not a raw string, because moc takes the two slashes of the address for a comment.
+        icon.write(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'>"
+            "<rect width='16' height='16'/></svg>"
+        );
+        icon.close();
+        QFile theme(themes.filePath(QStringLiteral("square.json")));
+        QVERIFY(theme.open(QIODevice::WriteOnly));
+        theme.write(
+            "{ \"name\": \"Square\", \"kind\": \"light\", \"levelColumnOverride\": { \"levels\": {"
+            "\"Error\": { \"icon\": \"square.svg\", \"pillForeground\": \"#00FF00\" } } } }"
+        );
+        theme.close();
+        const QScopeGuard removeTheme([&] {
+            theme.remove();
+            icon.remove();
+        });
+        mTheme->ReloadAll();
+        TestSettings().SetTheme(QStringLiteral("Square"));
+        TestSettings().SetCompactRows(true);
+
+        LogTableView *const table = mTab->Table();
+        mTab->view.resize(600, 300);
+        mTab->view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&mTab->view));
+        const QRect cell = table->visualRect(table->model()->index(ERROR_ROW, Column("level")));
+        const QImage image = table->viewport()->grab(cell).toImage();
+        int painted = 0;
+        for (int y = 0; y < image.height(); ++y)
+        {
+            for (int x = 0; x < image.width(); ++x)
+            {
+                if (image.pixelColor(x, y) == QColor(0, 0xFF, 0))
+                {
+                    ++painted;
+                    break;
+                }
+            }
+        }
+        constexpr int LEAST_ICON_HEIGHT = 14;
+        QVERIFY2(painted / image.devicePixelRatio() >= LEAST_ICON_HEIGHT, qPrintable(QString::number(painted)));
     }
 };
 
