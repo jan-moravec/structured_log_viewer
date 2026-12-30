@@ -511,6 +511,14 @@ private slots:
         }
         constexpr int LEAST_ICON_HEIGHT = 14;
         QVERIFY2(painted / image.devicePixelRatio() >= LEAST_ICON_HEIGHT, qPrintable(QString::number(painted)));
+
+        // The theme has no pill, so the icon is on the color of the selection and takes that of selected text.
+        table->selectRow(ERROR_ROW);
+        const QImage selected = table->viewport()->grab(cell).toImage();
+        QCOMPARE(
+            selected.pixelColor(selected.rect().center()).name(),
+            table->palette().color(QPalette::HighlightedText).name()
+        );
     }
 };
 

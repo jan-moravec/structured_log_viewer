@@ -10,8 +10,10 @@
 #include <QAbstractProxyModel>
 #include <QApplication>
 #include <QBrush>
+#include <QColor>
 #include <QIcon>
 #include <QModelIndex>
+#include <QPaintDevice>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -45,6 +47,16 @@ PillMargins MarginsFor(const QWidget *widget)
     const auto *const table = qobject_cast<const LogTableView *>(widget);
     return table != nullptr && table->CompactRows() ? PillMargins{.padding = 1, .inset = 1}
                                                     : PillMargins{.padding = 4, .inset = 2};
+}
+
+/** Returns an icon in one color. Its shape stays the same. */
+QPixmap Tinted(const QIcon &icon, const QSize &size, const QPainter *target, const QColor &color)
+{
+    QPixmap pixmap = icon.pixmap(size, target->device()->devicePixelRatio());
+    QPainter painter(&pixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(pixmap.rect(), color);
+    return pixmap;
 }
 
 /// Pill corner radius (squircle, matches the rest of the chrome).
@@ -219,12 +231,19 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
         const QRectF iconRect = QRectF(
             pillRect.center().x() - (iconEdge / TWO), pillRect.center().y() - (iconEdge / TWO), iconEdge, iconEdge
         );
-        // Force `QIcon::Normal`: the cached pixmap is already
-        // tinted to `pillForeground`. `QIcon::Selected` would
-        // route through `generatedIconPixmap` and overlay the
-        // highlight palette, clobbering the tint. The selection
-        // overlay was already drawn behind the pill above.
-        icon.paint(painter, iconRect.toRect(), Qt::AlignCenter, QIcon::Normal);
+        const bool isOnSelection =
+            pillBackground.style() == Qt::NoBrush && option.state.testFlag(QStyle::State_Selected);
+        if (isOnSelection)
+        {
+            // The icon has the color for its level on a plain row, which can be hard to see on the selection.
+            const QColor color = fillOption.palette.color(QPalette::HighlightedText);
+            painter->drawPixmap(iconRect.toRect(), Tinted(icon, iconRect.size().toSize(), painter, color));
+        }
+        else
+        {
+            // The mode for a selected icon would mix the color of the selection into that of the level.
+            icon.paint(painter, iconRect.toRect(), Qt::AlignCenter, QIcon::Normal);
+        }
     }
 
     painter->restore();

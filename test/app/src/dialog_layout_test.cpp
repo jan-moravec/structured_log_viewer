@@ -53,6 +53,7 @@
 #include <QRect>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QStackedWidget>
 #include <QTableWidget>
 #include <QTest>
 #include <QTextEdit>
@@ -62,6 +63,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 using namespace apptest_support;
@@ -609,7 +611,18 @@ private slots:
             const std::unique_ptr<QWidget> dialog = create();
             dialog->show();
             QVERIFY(QTest::qWaitForWindowExposed(dialog.get()));
-            for (const QString &problem : ControlsWithoutNames(dialog.get()) + RepeatedAccessKeys(dialog.get()))
+            QStringList found = ControlsWithoutNames(dialog.get()) + RepeatedAccessKeys(dialog.get());
+            // The keys of a page can meet those around it, so each page has to be shown once.
+            for (QStackedWidget *const stack : dialog->findChildren<QStackedWidget *>())
+            {
+                for (int page = 0; page < stack->count(); ++page)
+                {
+                    stack->setCurrentIndex(page);
+                    found += RepeatedAccessKeys(dialog.get());
+                }
+            }
+            found.removeDuplicates();
+            for (const QString &problem : std::as_const(found))
             {
                 problems.append(QString::fromUtf8(name) + QStringLiteral(": ") + problem);
             }

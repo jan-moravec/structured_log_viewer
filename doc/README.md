@@ -735,11 +735,11 @@ Multiple simple-mode filters combine with **AND** — a row shows only if every 
 
 - Every keystroke re-parses. The status label beneath the field shows either **Valid query.** (or **Valid query. It is saved as: …** when the pretty-printer normalises the input, e.g. lower-cases `in` to `IN` or trims whitespace), or **Parse error at position N: …** with a caret offset into the text.
 - If the log has no column with a name in the query, the label says so and suggests a similar name. You can still click **OK**, because the column may come with later lines. Until then its condition has no effect.
-- **OK** is enabled only when the query parses. On accept the expression replaces the current filter tree wholesale. Top-level leaves the simple editor can represent (a per-column rule, or `NOT` with a single one) reappear as individual entries in the Filters menu, so Edit / Remove still work on them; any other structure, such as an `OR`, is listed as **Advanced Condition…** and roundtrips through save/load.
+- **OK** is enabled only when the query parses. On accept the expression replaces the current filter tree wholesale. Top-level conditions the simple editor can represent (a per-column rule, or `NOT` with a single one) reappear as individual entries in the Filters menu, so Edit / Remove still work on them; any other structure, such as an `OR`, is listed as **Advanced Condition…** and roundtrips through save/load.
 - Leave the field empty to match every row (equivalent to **Filters → Clear All Filters**).
 - The same syntax drives `slp --filter` on the command line (see [Companion CLI](#companion-cli)).
 
-**Leaves** — the atoms of a query — pair a column with an operator and a value:
+**Conditions** — the atoms of a query — pair a column with an operator and a value:
 
 | Operator        | Meaning                                     | Example                                                                      |
 | --------------- | ------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -762,7 +762,7 @@ A wildcard matches the whole value. `*` is any sequence and `?` is one character
 
 Value lists and ranges must carry a payload: `col IN []` and `col IN [..]` are parse errors rather than silently matching everything, as is an inverted range like `latency IN [100..10]`.
 
-**Combining leaves.** Use `AND`, `OR`, `NOT`, `IN` (all case-insensitive) or the symbolic aliases `&&`, `||`, `!` for the connectives. Parentheses group. Adjacent leaves without an explicit operator combine as implicit **AND** — so `service:auth level:error` is shorthand for `service:auth AND level:error`, matching simple-mode behaviour. Precedence is the usual `NOT` > `AND` > `OR`, so `a AND b OR c` parses as `(a AND b) OR c`. The pretty printer canonicalises all four keywords to uppercase in its output.
+**Combining conditions.** Use `AND`, `OR`, `NOT`, `IN` (all case-insensitive) or the symbolic aliases `&&`, `||`, `!` for the connectives. Parentheses group. Adjacent conditions without an explicit operator combine as implicit **AND** — so `service:auth level:error` is shorthand for `service:auth AND level:error`, matching simple-mode behaviour. Precedence is the usual `NOT` > `AND` > `OR`, so `a AND b OR c` parses as `(a AND b) OR c`. The pretty printer canonicalises all four keywords to uppercase in its output.
 
 **Examples.**
 

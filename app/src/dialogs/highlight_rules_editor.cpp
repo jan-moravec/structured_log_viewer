@@ -306,7 +306,6 @@ HighlightRulesEditor::HighlightRulesEditor(
     {
         auto *layout = new QHBoxLayout(boolPane);
         layout->setContentsMargins(0, 0, 0, 0);
-        layout->addWidget(new QLabel(tr("Match:"), this));
         layout->addWidget(mBoolIncludeTrue);
         layout->addWidget(mBoolIncludeFalse);
         layout->addStretch();
@@ -343,14 +342,24 @@ HighlightRulesEditor::HighlightRulesEditor(
     mMatchStack->insertWidget(2, enumReadOnlyPane);
     mMatchStack->insertWidget(3, numberPane);
     mMatchStack->insertWidget(4, boolPane);
+    auto *const matchLabel = new QLabel(tr("Matc&h:"), this); // codespell:ignore
     // The stack is as high as its highest page, unless the pages that do not show say that they need nothing.
-    const auto fitToPage = [this](int shown) {
+    const auto fitToPage = [this, matchLabel](int shown) {
         for (int index = 0; index < mMatchStack->count(); ++index)
         {
             const QSizePolicy::Policy policy = index == shown ? QSizePolicy::Preferred : QSizePolicy::Ignored;
             mMatchStack->widget(index)->setSizePolicy(policy, policy);
         }
         mMatchStack->updateGeometry();
+        // The access key of the label leads to the first field of the page. A page without fields has none.
+        const std::array<QWidget *, TYPE_LABELS.size()> firstFields = {
+            mStringMatchCombo,
+            nullptr,
+            nullptr,
+            mNumberMinEnabled,
+            mBoolIncludeTrue,
+        };
+        matchLabel->setBuddy(shown >= 0 ? firstFields.at(static_cast<std::size_t>(shown)) : nullptr);
     };
     connect(mMatchStack, &QStackedWidget::currentChanged, this, fitToPage);
     fitToPage(mMatchStack->currentIndex());
@@ -395,7 +404,7 @@ HighlightRulesEditor::HighlightRulesEditor(
     formGrid->addWidget(mColumnCombo, row++, 1);
     formGrid->addWidget(labelFor(mTypeCombo, tr("Match &type:")), row, 0);
     formGrid->addWidget(mTypeCombo, row++, 1);
-    formGrid->addWidget(labelFor(mStringMatchCombo, tr("Matc&h:")), row, 0); // codespell:ignore
+    formGrid->addWidget(matchLabel, row, 0);
     formGrid->addWidget(mMatchStack, row++, 1);
     formGrid->addWidget(stylePane, row++, 0, 1, 2);
     formGrid->setColumnStretch(1, 1);
@@ -898,7 +907,7 @@ QString HighlightRulesEditor::ValidateRule(const loglib::HighlightRule &rule) co
     {
         if (text->pattern.empty())
         {
-            return tr("enter a pattern or literal to match.");
+            return tr("enter the text to find.");
         }
     }
     else if (const auto *number = std::get_if<loglib::NumberCondition>(&rule.condition.test))

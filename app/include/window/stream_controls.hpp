@@ -44,6 +44,9 @@ public:
     /** @brief Controls a session and its view until the next call. */
     void Bind(LogSession *session, LogSessionView *view);
 
+    /** @brief Takes the state of the actions, the toolbar and the timer from the session. */
+    void Refresh();
+
     [[nodiscard]] QToolBar *Toolbar() const noexcept
     {
         return mToolbar;
@@ -60,9 +63,6 @@ signals:
     void ticked();
 
 private:
-    /** @brief Takes the state of the actions, the toolbar and the timer from the session. */
-    void Refresh();
-
     /** @brief Shows the newest row, unless the user reads older ones. */
     void ScrollToNewestRowIfFollowing();
 

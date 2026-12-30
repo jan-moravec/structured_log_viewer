@@ -721,6 +721,8 @@ void MainWindow::ApplyWindowChrome(const QByteArray &geometry, const QByteArray 
     {
         mDocks->ArrangeByDefault();
     }
+    // The saved state can show the stream toolbar, which depends on the tab and on a choice of the user.
+    mStreamControls->Refresh();
     if (wasVisible)
     {
         show();

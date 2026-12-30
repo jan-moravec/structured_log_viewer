@@ -761,6 +761,18 @@ private slots:
         QVERIFY(TestSettings().ShowStreamToolbar());
     }
 
+    void TestASavedLayoutDoesNotShowTheStreamToolbarWithoutAStream()
+    {
+        QVERIFY(Follow(LINES));
+        TestWindow other(&*mTheme);
+        logapp::persistence::WorkspaceWindow saved = other.CaptureWorkspaceWindow();
+        saved.dockState = mWindow->saveState();
+        other.ApplyWorkspaceWindow(saved, QString());
+        const auto *const toolbar = other.findChild<QToolBar *>(QStringLiteral("streamToolbar"));
+        QVERIFY(toolbar != nullptr);
+        QVERIFY(toolbar->isHidden());
+    }
+
     void TestTheMenuOfTheToolbarHasTheOrderOfView()
     {
         const std::unique_ptr<QMenu> popup(mWindow->createPopupMenu());
