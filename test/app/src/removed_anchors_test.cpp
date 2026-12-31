@@ -4,6 +4,7 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
+#include "session/session_loader.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
 
@@ -124,7 +125,7 @@ private slots:
     void TestANewLogDropsTheCopies()
     {
         mRemovals->RemoveAll();
-        mTab->session.ForgetRows();
+        mTab->session.Loader()->ResetForNewSource();
         QVERIFY(!mRemovals->CanUndo());
     }
 

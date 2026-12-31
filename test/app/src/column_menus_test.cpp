@@ -4,6 +4,7 @@
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
 #include "session/session_loader.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
@@ -93,7 +94,7 @@ class ColumnMenusTest : public QObject
 private:
     [[nodiscard]] int Column(const char *key) const
     {
-        return mTab->session.FindColumnIndexByKeys({key});
+        return FindColumnByKeys(*mTab->session.Model(), {key});
     }
 
     [[nodiscard]] loglib::ColumnType TypeOf(const char *key) const

@@ -8,46 +8,31 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/find_matches.hpp"
-#include "session/input_files.hpp"
+#include "session/highlight_delay.hpp"
 #include "session/removed_anchors.hpp"
 #include "session/session_description.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
-#include "session/source_label.hpp"
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
-#include "support/uuid_utils.hpp"
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
-#include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/diagnostic_fields.hpp>
-#include <loglib/core/log_value.hpp>
 
 #include <QAbstractItemModel>
 #include <QFileInfo>
 #include <QModelIndex>
 #include <QString>
 #include <QTimer>
-#include <QUuid>
 #include <Qt>
 
 #include <algorithm>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
-#include <stdexcept>
 #include <utility>
-
-SessionInstanceId SessionInstanceId::Next() noexcept
-{
-    // Zero stands for no session.
-    static std::atomic<Value> counter{0};
-    return SessionInstanceId{counter.fetch_add(1, std::memory_order_relaxed) + 1};
-}
 
 LogSession::LogSession(const SessionServices &services, QObject *parent, SessionInstanceId id)
     : QObject(parent),
@@ -73,6 +58,7 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
     mSortFilterProxyModel->setSourceModel(mRowOrderProxyModel);
     mSortFilterProxyModel->SetLogModel(mModel);
     mFindMatches = new FindMatches(*mSortFilterProxyModel, this);
+    mHighlightDelay = new HighlightDelay(*mModel, *mHighlights, mView, this);
     mFilters = new SessionFilters(*mModel, *mSortFilterProxyModel, mView, this);
     // Connected first, so that the session is up to date when others hear about new filters.
     connect(mFilters, &SessionFilters::changed, this, &LogSession::OnFiltersChanged);
@@ -84,8 +70,6 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
     connect(mExporter, &SessionExporter::runningChanged, this, &LogSession::presentationChanged);
     connect(mLoader, &SessionLoader::stateChanged, this, &LogSession::presentationChanged);
     ConnectSettings();
-    mHighlightTimer.setSingleShot(true);
-    connect(&mHighlightTimer, &QTimer::timeout, this, &LogSession::ApplyHighlightRules);
 }
 
 bool LogSession::HasViewToLose() const
@@ -201,6 +185,7 @@ LogSession::~LogSession()
     delete mFilters;
     mFilters = nullptr;
     delete mFindMatches;
+    delete mHighlightDelay;
     mFindMatches = nullptr;
     delete mAnchorRemovals;
     mAnchorRemovals = nullptr;
@@ -222,7 +207,7 @@ SessionCloseDecision LogSession::CloseDecision() const noexcept
     {
         return SessionCloseDecision::Silent;
     }
-    return CanBeSaved() && mStore.IsAvailable() ? SessionCloseDecision::Autosave : SessionCloseDecision::Prompt;
+    return Source().CanReopen() && mStore.IsAvailable() ? SessionCloseDecision::Autosave : SessionCloseDecision::Prompt;
 }
 
 bool LogSession::IsBlank() const
@@ -421,31 +406,19 @@ void LogSession::SetHighlightRules(std::vector<loglib::HighlightRule> rules)
     {
         mLoader->DismissMergedLogs();
     }
-    mHighlightTimer.start(std::max(HIGHLIGHT_PAUSE, 3 * mHighlightDuration));
+    mHighlightDelay->ApplyLater();
     MarkFiltersDirty();
     MarkUnsaved();
 }
 
 void LogSession::ApplyPendingHighlightRules()
 {
-    if (mHighlightTimer.isActive())
-    {
-        ApplyHighlightRules();
-    }
-}
-
-void LogSession::ApplyHighlightRules()
-{
-    mHighlightTimer.stop();
-    QElapsedTimer duration;
-    duration.start();
-    mHighlights->SetRules(mView.highlightRules, mModel->Layout().Columns(), &mModel->Table());
-    mHighlightDuration = std::chrono::milliseconds{duration.elapsed()};
+    mHighlightDelay->ApplyPending();
 }
 
 void LogSession::RestoreHighlightRules()
 {
-    ApplyHighlightRules();
+    mHighlightDelay->Apply();
     MarkUnsaved();
 }
 
@@ -494,12 +467,6 @@ loglib::LogConfiguration LogSession::BuildConfiguration()
     return configuration;
 }
 
-bool LogSession::SavesColumnsOnly() const noexcept
-{
-    const std::optional<loglib::SourceDescriptor> &source = Source().Descriptor();
-    return source.has_value() && source->kind == loglib::SourceDescriptor::Kind::Stdin;
-}
-
 void LogSession::SaveToFile(const QString &path, loglib::SaveScope scope)
 {
     loglib::SaveConfiguration(BuildConfiguration(), logapp::QStringToFsPath(path), scope);
@@ -511,7 +478,7 @@ void LogSession::SaveToFile(const QString &path, loglib::SaveScope scope)
 
 bool LogSession::SaveSnapshot(SessionStore::Listing listing)
 {
-    if (!CanBeSaved())
+    if (!Source().CanReopen())
     {
         mHasChangesToSave = false;
         mIsListingDue = false;
@@ -554,11 +521,6 @@ void LogSession::MarkUnsaved(SessionStore::Listing listing)
     mHasChangesToSave = true;
     mIsListingDue = mIsListingDue || listing == SessionStore::Listing::MoveToTop;
     emit savedStateChanged();
-}
-
-bool LogSession::CanBeSaved() const noexcept
-{
-    return loglib::CanReopen(Source().Descriptor());
 }
 
 void LogSession::SetSavedSession(SavedSession saved)
@@ -731,26 +693,4 @@ void LogSession::ShowFailure(const QString &title, const QString &message)
 std::size_t LogSession::NetworkDroppedBytes() const
 {
     return Source().IsNetworkStream() ? mModel->DroppedByteCount() : 0;
-}
-
-QString LogSession::NetworkDropExplanation()
-{
-    return tr("The network stream was read more slowly than the sender wrote, so the oldest bytes were dropped.");
-}
-
-int LogSession::FindColumnIndexByKeys(const std::vector<std::string> &keys) const
-{
-    if (keys.empty())
-    {
-        return -1;
-    }
-    const auto &columns = mModel->Layout().Columns();
-    for (std::size_t i = 0; i < columns.size(); ++i)
-    {
-        if (columns[i].keys == keys)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
 }

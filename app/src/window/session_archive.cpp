@@ -113,7 +113,7 @@ bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fi
             .title = tr("Load Configuration"),
             .text = tr("Load \"%1\"? It replaces %2 of this tab. The rows stay.")
                         .arg(fileName, QLocale().createSeparatedList(replaced)),
-            .explanation = session->CanBeSaved() && mServices.session.store.IsAvailable()
+            .explanation = session->Source().CanReopen() && mServices.session.store.IsAvailable()
                                ? QString()
                                : tr("They cannot be brought back. To keep them, cancel and save the session first."),
             .accept = tr("Load"),
@@ -162,7 +162,7 @@ QString SessionArchive::CloseExplanation(const LogSession &session)
     {
         return {};
     }
-    if (session.SavesColumnsOnly())
+    if (session.Source().IsStandardInput())
     {
         return tr(
             "Save writes the columns only. The filters, highlights and rows are lost, because standard input "
@@ -200,7 +200,7 @@ bool SessionArchive::AskBeforeClose(LogSession *session)
 
 bool SessionArchive::SaveSession(LogSession *session)
 {
-    const bool columnsOnly = session->SavesColumnsOnly();
+    const bool columnsOnly = session->Source().IsStandardInput();
     if (columnsOnly)
     {
         const UserPrompts::Answer answer = mServices.prompts.Ask(

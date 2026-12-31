@@ -14,6 +14,7 @@
 #include "session/log_session.hpp"
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
+#include "session_edits.hpp"
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "test_services.hpp"
@@ -513,7 +514,7 @@ private slots:
 
         const QString path = mDir->filePath(QStringLiteral("session.json"));
         loglib::SaveConfiguration(
-            mWindow->activeSession()->BuildConfiguration(), logapp::QStringToFsPath(path), loglib::SaveScope::Full
+            SavedConfigurationOf(*mWindow->activeSession()), logapp::QStringToFsPath(path), loglib::SaveScope::Full
         );
         mWindow->activeSession()->Filters().Clear();
         QCOMPARE(hidden(), 0);
@@ -867,7 +868,7 @@ private slots:
         LogSession *const notAsked = tabs->SessionAt(3);
         for (int i = 0; i < 4; ++i)
         {
-            tabs->SessionAt(i)->MarkFiltersDirty();
+            MakeUnsavedChange(*tabs->SessionAt(i));
         }
         const std::unique_ptr<QMenu> menu(mWindow->findChild<TabMenus *>()->CreateTabMenu(0));
         TestPrompts().Clear();
@@ -1225,7 +1226,7 @@ private slots:
         QVERIFY(file.open(QIODevice::Append));
         file.write("{\"level\":\"info\",\"n\":1500}\n");
         file.close();
-        const int column = mWindow->activeSession()->FindColumnIndexByKeys({"n"});
+        const int column = FindColumnByKeys(*mWindow->activeSession()->Model(), {"n"});
         QTRY_COMPARE_WITH_TIMEOUT(
             Table()->model()->index(0, column).data().toString(), QStringLiteral("1500"), TIMEOUT_MS
         );
@@ -1237,7 +1238,7 @@ private slots:
         QVERIFY(Open(LINES));
         LogModel *const model = mWindow->activeSession()->Model();
         const auto mismatch = [&](const char *column) {
-            const int index = mWindow->activeSession()->FindColumnIndexByKeys({column});
+            const int index = FindColumnByKeys(*mWindow->activeSession()->Model(), {column});
             model->Table().SetColumnType(static_cast<std::size_t>(index), loglib::ColumnType::Boolean, false);
             model->RefreshColumnHealth();
             QCoreApplication::processEvents();

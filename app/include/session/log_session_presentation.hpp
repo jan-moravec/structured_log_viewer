@@ -10,6 +10,7 @@
 
 #include <QString>
 
+#include <atomic>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -52,7 +53,12 @@ public:
     friend constexpr auto operator<=>(SessionInstanceId lhs, SessionInstanceId rhs) noexcept = default;
 
     /** @brief Gives an identity that no session had before. Safe to call from any thread. */
-    [[nodiscard]] static SessionInstanceId Next() noexcept;
+    [[nodiscard]] static SessionInstanceId Next() noexcept
+    {
+        // Zero stands for no session.
+        static std::atomic<Value> counter{0};
+        return SessionInstanceId{counter.fetch_add(1, std::memory_order_relaxed) + 1};
+    }
 
 private:
     Value mValue = 0;

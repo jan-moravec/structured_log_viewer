@@ -94,7 +94,7 @@ template <class Action>
 void ColumnMenus::OnTriggered(QAction *entry, const loglib::Column &column, const Action &action)
 {
     connect(entry, &QAction::triggered, mView.data(), [session = mSession, keys = column.keys, action] {
-        if (const int index = session->FindColumnIndexByKeys(keys); index >= 0)
+        if (const int index = FindColumnByKeys(*session->Model(), keys); index >= 0)
         {
             action(index);
         }

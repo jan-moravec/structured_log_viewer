@@ -7,6 +7,16 @@ SessionSource::SessionSource(QObject *parent)
 {
 }
 
+bool SessionSource::CanReopen() const noexcept
+{
+    return loglib::CanReopen(mDescriptor);
+}
+
+bool SessionSource::IsStandardInput() const noexcept
+{
+    return mDescriptor.has_value() && mDescriptor->kind == loglib::SourceDescriptor::Kind::Stdin;
+}
+
 bool SessionSource::IsNetworkStream() const noexcept
 {
     return mDescriptor.has_value() && mDescriptor->kind == loglib::SourceDescriptor::Kind::NetworkStream;

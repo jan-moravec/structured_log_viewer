@@ -6,6 +6,7 @@
 #include "session/live_stream.hpp"
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
+#include "session_edits.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
@@ -539,7 +540,7 @@ private slots:
         LogSession before(Services().Session());
         before.Loader()->OpenLiveTail(log);
         QTRY_COMPARE_WITH_TIMEOUT(before.Model()->rowCount(), 1, TIMEOUT_MS);
-        loglib::LogConfiguration saved = before.BuildConfiguration();
+        loglib::LogConfiguration saved = SavedConfigurationOf(before);
         saved.view.highlightRules.push_back(
             {.name = "kept", .condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
         );
@@ -552,7 +553,7 @@ private slots:
 
         LogSession session(Services().Session());
         session.Loader()->OpenSession(saved, QStringLiteral("saved.json"));
-        QVERIFY(session.BuildConfiguration().source.value().follow);
+        QVERIFY(SavedConfigurationOf(session).source.value().follow);
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 2, TIMEOUT_MS);
         QVERIFY(session.Source().IsLive());
         QCOMPARE(Numbers(session), QList<int>({1, 2}));
@@ -573,7 +574,7 @@ private slots:
         const QString log = Write(QStringLiteral("app.log"), Lines(1, 1));
         LogSession before(Services().Session());
         before.Loader()->OpenLiveTail(log);
-        loglib::LogConfiguration saved = before.BuildConfiguration();
+        loglib::LogConfiguration saved = SavedConfigurationOf(before);
         saved.view.highlightRules.push_back(
             {.name = "kept", .condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
         );
@@ -591,9 +592,9 @@ private slots:
         QCOMPARE(session.Model()->rowCount(), 0);
 
         // The next restart tries again.
-        QVERIFY(session.BuildConfiguration().source.value().follow);
+        QVERIFY(SavedConfigurationOf(session).source.value().follow);
         QCOMPARE(SourceFiles(session), QStringList{QString::fromStdString(saved.source->locators.front().path)});
-        QCOMPARE(session.BuildConfiguration().view.highlightRules, saved.view.highlightRules);
+        QCOMPARE(SavedConfigurationOf(session).view.highlightRules, saved.view.highlightRules);
     }
 
     void TestTheRetentionReachesOnlyAStream()
@@ -670,7 +671,7 @@ private slots:
         session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), lines)});
         QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
         const auto columnType = [&session](const char *key) {
-            const int column = session.FindColumnIndexByKeys({key});
+            const int column = FindColumnByKeys(*session.Model(), {key});
             return column < 0 ? loglib::ColumnType::Any
                               : session.Model()->Layout().Columns()[static_cast<std::size_t>(column)].type;
         };

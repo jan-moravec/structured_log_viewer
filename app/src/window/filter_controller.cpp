@@ -314,7 +314,7 @@ void FilterController::AppendAddEntry(QMenu *menu, const std::vector<std::string
     menu->setToolTipsVisible(true);
     // NOLINTNEXTLINE(bugprone-exception-escape): copying the keys only throws when memory runs out
     connect(add, &QAction::triggered, this, [this, columnKeys] {
-        if (const int column = mSession->FindColumnIndexByKeys(columnKeys); column >= 0)
+        if (const int column = FindColumnByKeys(*mSession->Model(), columnKeys); column >= 0)
         {
             AddFilter(column);
         }

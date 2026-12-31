@@ -7,6 +7,7 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
+#include "session/session_description.hpp"
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "support/column_labels.hpp"
@@ -261,7 +262,7 @@ void StatusPanel::RefreshSource()
         }
         if (mSession->NetworkDroppedBytes() > 0)
         {
-            toolTip = LogSession::NetworkDropExplanation();
+            toolTip = NetworkDropExplanation();
         }
     }
     mSourceLabel->setText(text);

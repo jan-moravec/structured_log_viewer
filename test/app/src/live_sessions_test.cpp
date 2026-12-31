@@ -3,11 +3,13 @@
 #include "dialogs/network_stream_dialog.hpp"
 #include "fake_source.hpp"
 #include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
 #include "models/parse_error_model.hpp"
 #include "session/live_stream.hpp"
 #include "session/session_database.hpp"
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
+#include "session_edits.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
 #include "test_session_tabs.hpp"
@@ -95,7 +97,7 @@ void ChangeView(LogSession *session)
     session->SetHighlightRules(
         {{.name = "kept", .condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 3.0}}}}
     );
-    session->FilterProxy()->sort(session->FindColumnIndexByKeys({"n"}), Qt::DescendingOrder);
+    session->FilterProxy()->sort(FindColumnByKeys(*session->Model(), {"n"}), Qt::DescendingOrder);
 }
 
 [[nodiscard]] QString Contents(const QString &path)
@@ -186,7 +188,7 @@ private slots:
         Session()->Loader()->OpenLiveTail(log);
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 6, TIMEOUT_MS);
         ChangeView(Session());
-        const loglib::SessionView view = Session()->BuildConfiguration().view;
+        const loglib::SessionView view = SavedConfigurationOf(*Session()).view;
         CloseTab();
 
         QCOMPARE(Entries().size(), 1);
@@ -254,7 +256,7 @@ private slots:
         QCOMPARE(Entries().size(), 1);
         QVERIFY(SendAndWait(Session(), config, R"({"n":4})"));
         ChangeView(Session());
-        const loglib::SessionView view = Session()->BuildConfiguration().view;
+        const loglib::SessionView view = SavedConfigurationOf(*Session()).view;
         CloseTab();
 
         QCOMPARE(Entries().size(), 1);

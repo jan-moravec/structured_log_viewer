@@ -1,6 +1,7 @@
 /** Tests for which tab a source goes to, and for what the user is told about it. */
 
 #include "models/anchor_manager.hpp"
+#include "models/log_model.hpp"
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "test_services.hpp"
@@ -354,7 +355,7 @@ private slots:
         QCOMPARE(TestPrompts().Messages().size(), 1);
         QCOMPARE(TestPrompts().Messages().first().title, QStringLiteral("Standard Input Session"));
         QCOMPARE(Session()->Model()->rowCount(), 0);
-        QVERIFY(Session()->FindColumnIndexByKeys({"n"}) >= 0);
+        QVERIFY(FindColumnByKeys(*Session()->Model(), {"n"}) >= 0);
     }
 
     /** Saves a configuration with the column of the logs and returns its path. */

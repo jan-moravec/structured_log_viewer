@@ -4,6 +4,7 @@
 #include "dialogs/highlight_rules_editor.hpp"
 #include "filter_conditions.hpp"
 #include "models/highlight_rule_set.hpp"
+#include "session_edits.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/highlight_rules_dialog.hpp"
@@ -129,7 +130,7 @@ private slots:
         Field<QComboBox>("highlightRuleColumn")->setCurrentIndex(2);
         Type(QStringLiteral("late"));
         QCOMPARE(std::get<loglib::TextCondition>(RulesOf(*mTab)[0].condition.test).pattern, std::string{"late"});
-        QCOMPARE(mTab->session.BuildConfiguration().view.highlightRules, RulesOf(*mTab));
+        QCOMPARE(SavedConfigurationOf(mTab->session).view.highlightRules, RulesOf(*mTab));
         QCOMPARE(matched.count(), 0);
         QVERIFY(mTab->session.Highlights()->Rules().empty());
 
@@ -291,7 +292,7 @@ private slots:
         Bind(other);
 
         // The configuration reaches a tab that the editor does not show at the moment.
-        loglib::LogConfiguration configuration = mTab->session.BuildConfiguration();
+        loglib::LogConfiguration configuration = SavedConfigurationOf(mTab->session);
         configuration.view.highlightRules = {AtLeastOne("loaded")};
         mTab->session.ApplyConfiguration(configuration, {}, LogSession::SortTime::Now);
         Bind(*mTab);

@@ -234,11 +234,13 @@ SessionDescription DescribeSession(const LogSession &session, bool hasFailureNot
     if (const std::size_t dropped = session.NetworkDroppedBytes(); dropped > 0)
     {
         lines << Tr(QT_TRANSLATE_NOOP("SessionDescription", "%1 bytes dropped. %2"))
-                     .arg(
-                         QLocale::system().toString(static_cast<qlonglong>(dropped)),
-                         LogSession::NetworkDropExplanation()
-                     );
+                     .arg(QLocale::system().toString(static_cast<qlonglong>(dropped)), NetworkDropExplanation());
     }
     description.tooltip = lines.join(QLatin1Char('\n'));
     return description;
+}
+
+QString NetworkDropExplanation()
+{
+    return Tr("The network stream was read more slowly than the sender wrote, so the oldest bytes were dropped.");
 }

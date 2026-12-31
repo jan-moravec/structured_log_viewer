@@ -4,6 +4,7 @@
 #include "models/highlight_rule_set.hpp"
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
+#include "session_edits.hpp"
 #include "test_services.hpp"
 #include "test_session_tabs.hpp"
 #include "window/session_archive.hpp"
@@ -30,7 +31,7 @@ private:
         FakeSource(*session).Describe(
             loglib::SourceDescriptor{.kind = loglib::SourceDescriptor::Kind::Stdin, .locators = {{.path = "stdin"}}}
         );
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
     }
 
 private slots:
@@ -67,7 +68,7 @@ private slots:
         QVERIFY(TestPrompts().Questions().isEmpty());
         QCOMPARE(mTest->sessions.Recent().size(), 1);
 
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         const SaveBlocker blocker(mTest->sessions.DatabasePath());
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         QVERIFY(!mTest->archive->PrepareClose(session));

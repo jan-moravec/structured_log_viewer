@@ -27,6 +27,7 @@
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
+#include "session_edits.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
 #include "settings/shortcut_catalog.hpp"
@@ -472,7 +473,7 @@ private slots:
 
     // Modified-window aggregation folds every hosted
     // session's dirty marker. Single-session windows resolve to the
-    // active session's `IsFiltersDirty()`.
+    // active session's `HasUnsavedChanges()`.
 
     static void TestAggregateWindowModifiedFollowsActiveSessionDirty()
     {
@@ -489,7 +490,7 @@ private slots:
         // Mark dirty on the active session; the ctor-installed
         // `filtersDirtyChanged` connection fans through
         // `AggregateWindowModified` -> `setWindowModified(true)`.
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         QVERIFY(window.isWindowModified());
 
         // Clear it and reverse-verify.
@@ -551,7 +552,7 @@ private slots:
         // pin does not leak dirt into subsequent tests within the
         // same process.
         FakeSource(*session).StartStream(QStringLiteral("dummy.log"));
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         QVERIFY(window.windowTitle().contains(QStringLiteral("dummy.log")));
         session->ClearFiltersDirty();
     }
@@ -586,7 +587,7 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 1);
         QVERIFY(!bar->isVisible());
 
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         QVERIFY(bar->isVisible());
         window.activeSession()->ClearFiltersDirty();
         QVERIFY(!bar->isVisible());
@@ -815,11 +816,11 @@ private slots:
         QVERIFY(window.isVisible());
         QCOMPARE(window.Tabs()->count(), 1);
 
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
         window.CloseTab(0);
         QVERIFY(window.isVisible());
-        QVERIFY(!window.activeSession()->IsFiltersDirty());
+        QVERIFY(!window.activeSession()->HasUnsavedChanges());
         QVERIFY(!window.Tabs()->tabBar()->isVisible());
     }
 
@@ -930,7 +931,7 @@ private slots:
     static void TestClosePromptDoesNotMentionSessionBundleExport()
     {
         LogSession session(Services().Session());
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         const QString text = SessionArchive::CloseExplanation(session);
         QVERIFY(!text.isEmpty());
         QVERIFY2(
@@ -989,7 +990,7 @@ private slots:
         {
             return;
         }
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
 
         window.Tabs()->AddTab(/*select=*/false);
@@ -1020,7 +1021,7 @@ private slots:
         }
         const QString id = session->SessionId();
         QVERIFY(!id.isEmpty());
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
 
         window.Tabs()->AddTab(/*select=*/false);
@@ -1029,7 +1030,7 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0), session);
         QCOMPARE(session->SessionId(), id);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
     }
 
     static void TestFailedAutoSaveVetoesNewSession()
@@ -1051,11 +1052,11 @@ private slots:
         {
             return;
         }
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         const SaveBlocker blocker(manager.DatabasePath());
         window.Trigger("actionNewSession");
         QCOMPARE(window.activeSession(), session);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
         QCOMPARE(window.Tabs()->count(), 1);
     }
 
@@ -1082,7 +1083,7 @@ private slots:
         }
         const QString id = session->SessionId();
         QVERIFY(!id.isEmpty());
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         const SaveBlocker blocker(manager.DatabasePath());
         window.CloseTab(0);
         QVERIFY(window.isVisible());
@@ -1101,7 +1102,7 @@ private slots:
             return;
         }
         const SessionInstanceId id = first->InstanceId();
-        first->MarkFiltersDirty();
+        MakeUnsavedChange(*first);
         QCOMPARE(first->CloseDecision(), SessionCloseDecision::Prompt);
 
         window.Tabs()->AddTab(/*select=*/false);
@@ -1110,7 +1111,7 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0), first);
         QCOMPARE(first->InstanceId(), id);
-        QVERIFY(first->IsFiltersDirty());
+        QVERIFY(first->HasUnsavedChanges());
     }
 
     static void TestCancelNewSessionLeavesCurrentSessionSelected()
@@ -1122,11 +1123,11 @@ private slots:
         {
             return;
         }
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         window.Trigger("actionNewSession");
         QCOMPARE(window.activeSession(), session);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
         QCOMPARE(window.Tabs()->count(), 1);
     }
 
@@ -1141,13 +1142,13 @@ private slots:
         {
             return;
         }
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         window.CloseTab(0);
         QVERIFY(window.isVisible());
         QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession(), session);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
     }
 
     static void TestCancelSecondPromptAbortsWholeQuit()
@@ -1161,7 +1162,7 @@ private slots:
         {
             return;
         }
-        first->MarkFiltersDirty();
+        MakeUnsavedChange(*first);
         window.Tabs()->AddTab();
         LogSession *second = window.activeSession();
         QVERIFY(second != nullptr && second != first);
@@ -1169,7 +1170,7 @@ private slots:
         {
             return;
         }
-        second->MarkFiltersDirty();
+        MakeUnsavedChange(*second);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
@@ -1178,8 +1179,8 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0), first);
         QCOMPARE(window.Tabs()->SessionAt(1), second);
-        QVERIFY(first->IsFiltersDirty());
-        QVERIFY(second->IsFiltersDirty());
+        QVERIFY(first->HasUnsavedChanges());
+        QVERIFY(second->HasUnsavedChanges());
     }
 
     static void TestDirtyBusyTabCancelLeavesWorkersRunning()
@@ -1199,14 +1200,14 @@ private slots:
             return;
         }
         QVERIFY(sessionA->Loader()->IsOpeningFile());
-        sessionA->MarkFiltersDirty();
+        MakeUnsavedChange(*sessionA);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         window.CloseTab(0);
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0), sessionA);
         QVERIFY(sessionA->Loader()->IsOpeningFile());
-        QVERIFY(sessionA->IsFiltersDirty());
+        QVERIFY(sessionA->HasUnsavedChanges());
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
     }
@@ -1228,7 +1229,7 @@ private slots:
             return;
         }
         QVERIFY(sessionA->Loader()->IsOpeningFile());
-        sessionA->MarkFiltersDirty();
+        MakeUnsavedChange(*sessionA);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
         QVERIFY(window.Archive()->PrepareClose(sessionA));
@@ -1302,7 +1303,7 @@ private slots:
         QVERIFY(!cleanLabel.contains(QStringLiteral("\u25CF"))); // bullet marker
         // Dirty the session; presentationChanged fans through the
         // ctor-installed subscription which calls RefreshTabChrome.
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(0).contains(QStringLiteral("\u25CF")), 60000);
         window.activeSession()->ClearFiltersDirty();
     }
@@ -1378,7 +1379,7 @@ private slots:
         // Dirty the BACKGROUND session; the persistent per-tab
         // `filtersDirtyChanged` connect installed in `AddNewTab`
         // must fan through `UpdateWindowTitle`.
-        background->MarkFiltersDirty();
+        MakeUnsavedChange(*background);
         QVERIFY(window.isWindowModified());
 
         background->ClearFiltersDirty();
@@ -1404,7 +1405,7 @@ private slots:
         // Dirty the background session; its own persistent
         // `presentationChanged` connect must fire `RefreshTabChrome`
         // for tab index 1 (not the currently-active tab 0).
-        background->MarkFiltersDirty();
+        MakeUnsavedChange(*background);
         QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(1).contains(QStringLiteral("\u25CF")), 60000);
         // The active tab (0) is NOT dirtied and must not gain the marker.
         QVERIFY(!window.Tabs()->tabText(0).contains(QStringLiteral("\u25CF")));
@@ -1482,7 +1483,7 @@ private slots:
         {
             return;
         }
-        tail->MarkFiltersDirty();
+        MakeUnsavedChange(*tail);
         // Give the presentationChanged fanout a chance to land.
         QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(2).contains(QStringLiteral("\u25CF")), 60000);
         const QString tailLabelBefore = window.Tabs()->tabText(2);
@@ -1643,17 +1644,19 @@ private slots:
             return;
         }
 
-        QVERIFY(!sessionA->IsFiltersDirty());
-        QVERIFY(!sessionB->IsFiltersDirty());
+        QVERIFY(!sessionA->HasUnsavedChanges());
+        QVERIFY(!sessionB->HasUnsavedChanges());
 
-        sessionA->MarkFiltersDirty();
-        QVERIFY(sessionA->IsFiltersDirty());
-        QVERIFY2(!sessionB->IsFiltersDirty(), "MarkFiltersDirty on session A must not flip session B's dirty flag.");
+        MakeUnsavedChange(*sessionA);
+        QVERIFY(sessionA->HasUnsavedChanges());
+        QVERIFY2(!sessionB->HasUnsavedChanges(), "MarkFiltersDirty on session A must not flip session B's dirty flag.");
 
-        sessionB->MarkFiltersDirty();
+        MakeUnsavedChange(*sessionB);
         sessionA->ClearFiltersDirty();
-        QVERIFY(!sessionA->IsFiltersDirty());
-        QVERIFY2(sessionB->IsFiltersDirty(), "ClearFiltersDirty on session A must not clear session B's dirty flag.");
+        QVERIFY(!sessionA->HasUnsavedChanges());
+        QVERIFY2(
+            sessionB->HasUnsavedChanges(), "ClearFiltersDirty on session A must not clear session B's dirty flag."
+        );
     }
 
     static void TestTwoStaticTabsHaveIndependentFilters()
@@ -2761,14 +2764,14 @@ private slots:
         auto *const add = editor->findChild<QPushButton *>(QStringLiteral("highlightRuleNew"));
         add->click();
         add->click();
-        QVERIFY(sessionA->IsFiltersDirty());
+        QVERIFY(sessionA->HasUnsavedChanges());
         const auto rulesA = sessionA->View().highlightRules;
         QCOMPARE(rulesA.size(), std::size_t{2});
 
         window.Tabs()->setCurrentIndex(1);
         QCOMPARE(window.findChild<HighlightRulesEditor *>(), editor);
         QVERIFY(editor->Rules().empty());
-        QVERIFY(!sessionB->IsFiltersDirty());
+        QVERIFY(!sessionB->HasUnsavedChanges());
         add->click();
         QCOMPARE(sessionB->View().highlightRules.size(), std::size_t{1});
         QCOMPARE(sessionA->View().highlightRules, rulesA);
@@ -2914,7 +2917,7 @@ private slots:
         LogSession *session = window.activeSession();
         QVERIFY(session != nullptr);
         FakeSource(*session).StartStream(QStringLiteral("C:/very/long/path/to/application.log"));
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         emit session->Model()->errorCountChanged(3);
 
         const QString tabText = window.Tabs()->tabText(0);
@@ -3470,7 +3473,7 @@ private slots:
 
         QCOMPARE(window.Tabs()->SessionAt(0)->Filters().ById().size(), std::size_t{1});
         QCOMPARE(window.Tabs()->SessionAt(0)->FilterProxy()->rowCount(), 5);
-        QVERIFY(window.Tabs()->SessionAt(0)->IsFiltersDirty());
+        QVERIFY(window.Tabs()->SessionAt(0)->HasUnsavedChanges());
         QVERIFY(window.Tabs()->SessionAt(1)->Filters().ById().empty());
         QCOMPARE(window.Tabs()->SessionAt(1)->FilterProxy()->rowCount(), 20);
         QVERIFY2(FilterMenuTitles(window).isEmpty(), "the menu lists the filters of the tab that is shown");
@@ -4021,18 +4024,18 @@ private slots:
         window.Trigger("actionNewSession");
         LogSession *session = window.activeSession();
         QCOMPARE(session->Model()->columnCount(), 0);
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         window.Opener()->LoadConfiguration(path);
         QCOMPARE(session->Model()->columnCount(), 0);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
         window.Opener()->LoadConfiguration(path);
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
         QCOMPARE(window.Tabs()->count(), 1);
-        QVERIFY(!session->IsFiltersDirty());
+        QVERIFY(!session->HasUnsavedChanges());
     }
 
     /** Opening a file on another computer signs in to it, so a session file must not do that without asking. */
@@ -4146,13 +4149,13 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         Trigger(window, "actionSaveSession");
-        QVERIFY2(window.activeSession()->IsFiltersDirty(), "nothing was saved, because no file was chosen");
+        QVERIFY2(window.activeSession()->HasUnsavedChanges(), "nothing was saved, because no file was chosen");
 
         TestPrompts().ChooseNext({session});
         Trigger(window, "actionSaveSession");
-        QVERIFY(!window.activeSession()->IsFiltersDirty());
+        QVERIFY(!window.activeSession()->HasUnsavedChanges());
         TestPrompts().ChooseNext({columns});
         Trigger(window, "actionSaveConfiguration");
         QVERIFY(loglib::LoadConfiguration(logapp::QStringToFsPath(session)).source.has_value());
@@ -4174,7 +4177,7 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         for (const char *action : {"actionSaveSession", "actionSaveConfiguration"})
         {
             TestPrompts().Clear();
@@ -4183,7 +4186,7 @@ private slots:
             QCOMPARE(TestPrompts().Messages().size(), 1);
             QCOMPARE(TestPrompts().Messages().constFirst().severity, UserPrompts::Severity::Warning);
         }
-        QVERIFY(window.activeSession()->IsFiltersDirty());
+        QVERIFY(window.activeSession()->HasUnsavedChanges());
     }
 
     /** Standard input cannot be read again, so a file that names it would be useless. */
@@ -4275,7 +4278,7 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         const LogSession *const session = window.activeSession();
-        window.activeSessionView()->SetColumnVisible(session->FindColumnIndexByKeys({"msg"}), false);
+        window.activeSessionView()->SetColumnVisible(FindColumnByKeys(*session->Model(), {"msg"}), false);
 
         for (const bool includeHidden : {false, true})
         {
@@ -4317,7 +4320,7 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         LogSession *session = window.activeSession();
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
 
         window.Opener()->LoadConfiguration(path);
         QCOMPARE(TestPrompts().Messages().size(), 1);
@@ -4325,7 +4328,7 @@ private slots:
         QVERIFY(TestPrompts().Messages().constFirst().text.contains(QStringLiteral("session.json")));
         QCOMPARE(window.activeSession(), session);
         QCOMPARE(session->Model()->rowCount(), 5);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
     }
 
     static void TestColumnsAppliedToAnOpenLogKeepItsSource()
@@ -4358,19 +4361,19 @@ private slots:
         window.activeSession()->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0, .max = 2.0}}}
         );
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
 
         window.activeSession()->SaveToFile(dir.filePath(QStringLiteral("columns.json")), loglib::SaveScope::Columns);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
         window.activeSession()->SaveToFile(dir.filePath(QStringLiteral("session.json")), loglib::SaveScope::Full);
-        QVERIFY(!session->IsFiltersDirty());
+        QVERIFY(!session->HasUnsavedChanges());
     }
 
     static void TestClosingTheChangedTabClearsTheWindowMark()
     {
         TestWindow window;
         window.Tabs()->AddTab(/*select=*/false);
-        window.Tabs()->SessionAt(1)->MarkFiltersDirty();
+        MakeUnsavedChange(*window.Tabs()->SessionAt(1));
         QVERIFY(window.isWindowModified());
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
@@ -4513,8 +4516,8 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         const LogModel &model = *window.activeSession()->Model();
-        const int textColumn = window.activeSession()->FindColumnIndexByKeys({"text"});
-        const int numberColumn = window.activeSession()->FindColumnIndexByKeys({"n"});
+        const int textColumn = FindColumnByKeys(*window.activeSession()->Model(), {"text"});
+        const int numberColumn = FindColumnByKeys(*window.activeSession()->Model(), {"n"});
 
         FilterEditor editor(model, QStringLiteral("filter"), Services().theme);
         const QSignalSpy submitted(&editor, &FilterEditor::submitted);
@@ -4559,10 +4562,10 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         const LogSession *session = window.activeSession();
-        const int time = session->FindColumnIndexByKeys({"timestamp"});
-        const int level = session->FindColumnIndexByKeys({"level"});
-        const int flag = session->FindColumnIndexByKeys({"flag"});
-        const int number = session->FindColumnIndexByKeys({"n"});
+        const int time = FindColumnByKeys(*session->Model(), {"timestamp"});
+        const int level = FindColumnByKeys(*session->Model(), {"level"});
+        const int flag = FindColumnByKeys(*session->Model(), {"flag"});
+        const int number = FindColumnByKeys(*session->Model(), {"n"});
         QCOMPARE(session->Model()->Layout().Columns()[static_cast<std::size_t>(level)].type, loglib::ColumnType::Level);
 
         FilterEditor editor(*session->Model(), QStringLiteral("filter"), Services().theme);

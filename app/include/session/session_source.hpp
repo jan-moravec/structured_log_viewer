@@ -100,6 +100,12 @@ public:
         return mState == SourceState::None || mState == SourceState::Named;
     }
 
+    /** @brief Whether the source can be opened again, so that a session with it can be saved. */
+    [[nodiscard]] bool CanReopen() const noexcept;
+
+    /** @brief Whether the source is standard input, which cannot be read again. */
+    [[nodiscard]] bool IsStandardInput() const noexcept;
+
     /** @brief Whether the source is a network address, whether or not it listens. */
     [[nodiscard]] bool IsNetworkStream() const noexcept;
 

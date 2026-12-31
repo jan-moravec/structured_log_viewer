@@ -3,6 +3,7 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
 #include "session/session_filters.hpp"
+#include "session_edits.hpp"
 #include "support/time_zones.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
@@ -256,7 +257,7 @@ private slots:
         mWindow->UseConfiguration(columns);
         QCoreApplication::processEvents();
 
-        const loglib::LogConfiguration loaded = mWindow->activeSession()->BuildConfiguration();
+        const loglib::LogConfiguration loaded = SavedConfigurationOf(*mWindow->activeSession());
         QCOMPARE(loaded.columns.size(), seed.columns.size());
         QCOMPARE(loaded.columns[0].header, std::string("msg"));
         QCOMPARE(loaded.columns[1].header, std::string("level"));
@@ -361,7 +362,7 @@ private slots:
         // Non-destructive: the filtered-out row is still loaded.
         QCOMPARE(model->rowCount(), 4);
 
-        const loglib::LogConfiguration loaded = mWindow->activeSession()->BuildConfiguration();
+        const loglib::LogConfiguration loaded = SavedConfigurationOf(*mWindow->activeSession());
         QCOMPARE(loaded.columns[0].header, std::string("msg"));
         QCOMPARE(loaded.columns[1].header, std::string("level"));
         QVERIFY(loaded.columns[0].visible);

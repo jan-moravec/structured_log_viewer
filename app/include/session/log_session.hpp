@@ -27,10 +27,8 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <QTimer>
 #include <QtGlobal>
 
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -42,6 +40,7 @@ enum class EnumColumnsChangeReason : int;
 class AnchorManager;
 class AppSettings;
 class FindMatches;
+class HighlightDelay;
 class HighlightRuleSet;
 class LogFilterModel;
 class LogModel;
@@ -148,20 +147,13 @@ public:
         return mExporter;
     }
 
-    /** @brief Whether the filters or highlight rules have unsaved changes. See also HasUnsavedChanges. */
-    [[nodiscard]] bool IsFiltersDirty() const noexcept
-    {
-        return mFiltersDirty;
-    }
-
-    /** @brief Whether closing this session would lose changes to the filters or the highlight rules. */
+    /**
+     * @brief Whether closing this session would lose changes that the user made to the filters or the highlight rules.
+     */
     [[nodiscard]] bool HasUnsavedChanges() const noexcept
     {
         return mFiltersDirty;
     }
-
-    /** @brief Records that the user changed the filters or the highlight rules, so that closing asks to save them. */
-    void MarkFiltersDirty();
 
     /** @brief Records that the filters and highlight rules are saved. */
     void ClearFiltersDirty();
@@ -184,30 +176,8 @@ public:
      */
     void ApplyConfiguration(loglib::LogConfiguration configuration, const QString &path, SortTime sortTime);
 
-    /**
-     * @brief Applies the sort of the last configuration if it still waits for the rows.
-     *
-     * If the user sorted the table in the meantime, that sort stays.
-     */
-    void ApplyWaitingSort();
-
     /** @brief Makes this session empty, as if it had just been created. Only its identity stays. */
     void Clear();
-
-    /**
-     * @brief Forgets the source and everything that belongs to its rows. The columns and the sort stay.
-     *
-     * SessionLoader calls it after it removed the rows. Use SessionLoader::ResetForNewSource instead.
-     */
-    void ForgetSource();
-
-    /**
-     * @brief Forgets everything that belongs to the rows. The source, the columns and the whole view stay, and the
-     * filters are applied to the next rows.
-     *
-     * SessionLoader calls it after it removed the rows.
-     */
-    void ForgetRows();
 
     /**
      * @brief Whether the tab has a filter, sort, anchor, highlight rule, name or column that clearing it would lose.
@@ -237,9 +207,6 @@ public:
     /** @brief Gives Highlights the rules now, if it still waits for them. */
     void ApplyPendingHighlightRules();
 
-    /** @brief Applies the highlight rules of a view that SetView installed, once the columns are in place. */
-    void RestoreHighlightRules();
-
     /**
      * @brief The filter, sort, highlight rules and anchors of this session. Everything in it refers to columns by keys.
      */
@@ -247,27 +214,6 @@ public:
     {
         return mView;
     }
-
-    /**
-     * @brief Installs the view of a loaded configuration. Nothing in it takes effect yet.
-     *
-     * Its parts need the columns of the same configuration, so load those next. Then call Filters().Restore and
-     * RestoreHighlightRules, and apply the sort and the anchors.
-     */
-    void SetView(loglib::SessionView view);
-
-    /** @brief Matches every row against the rules of the view, and ends the wait for that. */
-    void ApplyHighlightRules();
-
-    /** @brief Copies the current sort and anchors into the view, so that View matches what the user sees. */
-    void UpdateView();
-
-    /**
-     * @brief The configuration of this session as it is saved: the columns, the updated view and the source.
-     *
-     * The source also names the files that are not loaded yet.
-     */
-    [[nodiscard]] loglib::LogConfiguration BuildConfiguration();
 
     /**
      * @brief Saves this session in the SessionStore, so that it can be opened again.
@@ -303,12 +249,6 @@ public:
         return mIsListingDue ? SessionStore::Listing::MoveToTop : SessionStore::Listing::Unchanged;
     }
 
-    /** @brief Whether the source can be opened again, so that the session can be saved. */
-    [[nodiscard]] bool CanBeSaved() const noexcept;
-
-    /** @brief Whether only the columns are worth saving, because standard input cannot be read again. */
-    [[nodiscard]] bool SavesColumnsOnly() const noexcept;
-
     /**
      * @brief Saves this session or its columns to a file.
      *
@@ -329,9 +269,6 @@ public:
     {
         return mStreamingErrorCount;
     }
-
-    /** @brief Starts the counts again, for a new stream or a new log. */
-    void ResetStreamingCounters();
 
     /** @brief Sets the title for a tab without a source, such as one of a saved window that read standard input. */
     void SetFallbackTabLabel(QString label);
@@ -361,19 +298,6 @@ public:
     void SetPaused(bool paused);
 
     /**
-     * @brief Keeps the rows of a running live tail as they are until ReleaseRows. Use a StreamPauseScope for this.
-     *
-     * @return The value for ReleaseRows, or nothing if no live tail runs.
-     */
-    [[nodiscard]] std::optional<std::uint64_t> HoldRows();
-
-    /** @brief Ends a hold, so that the rows that waited reach the table. Does nothing if the stream is another one. */
-    void ReleaseRows(std::uint64_t hold);
-
-    /** @brief Whether the rows of a live tail are held for an export. */
-    [[nodiscard]] bool AreRowsHeld() const;
-
-    /**
      * @brief Ends the running stream and keeps the rows it delivered. Does nothing when there is none.
      *
      * This cancels a running export, because the last rows of the stream would change what it reads.
@@ -400,12 +324,6 @@ public:
     {
         return mSaved.Id();
     }
-
-    /** @brief Saves this session under the id of the handle from now on. */
-    void SetSavedSession(SavedSession saved);
-
-    /** @brief Leaves the saved session as it is, because this tab now shows something else. */
-    void ForgetSavedSession();
 
     /**
      * @brief Gives the handle away, so that the session stays saved after its tab is gone.
@@ -438,12 +356,6 @@ public:
 
     /** @brief Returns how much a network stream lost because it was read too slowly. It is 0 for any other source. */
     [[nodiscard]] std::size_t NetworkDroppedBytes() const;
-
-    /** @brief Tells the user why NetworkDroppedBytes is not 0. */
-    [[nodiscard]] static QString NetworkDropExplanation();
-
-    /** @brief The column with exactly these keys, or -1. */
-    [[nodiscard]] int FindColumnIndexByKeys(const std::vector<std::string> &keys) const;
 
     /** @brief Identifies this session while the program runs. The id of the saved session is SessionId. */
     [[nodiscard]] SessionInstanceId InstanceId() const noexcept
@@ -521,6 +433,76 @@ signals:
     void displayOrderApplied();
 
 private:
+    // The loader and the parts that work for one operation call what nothing else may.
+    friend class SessionExporter;
+    friend class SessionLoader;
+    friend class StreamPauseScope;
+
+    /** @brief Records that the user changed the filters or the highlight rules, so that closing asks to save them. */
+    void MarkFiltersDirty();
+
+    /** @brief Applies the highlight rules of a view that SetView installed, once the columns are in place. */
+    void RestoreHighlightRules();
+
+    /**
+     * @brief Installs the view of a loaded configuration. Nothing in it takes effect yet.
+     *
+     * Its parts need the columns of the same configuration, so load those next. Then call Filters().Restore and
+     * RestoreHighlightRules, and apply the sort and the anchors.
+     */
+    void SetView(loglib::SessionView view);
+
+    /**
+     * @brief The configuration of this session as it is saved: the columns, the updated view and the source.
+     *
+     * The source also names the files that are not loaded yet.
+     */
+    [[nodiscard]] loglib::LogConfiguration BuildConfiguration();
+
+    /** @brief Copies the current sort and anchors into the view, so that View matches what the user sees. */
+    void UpdateView();
+
+    /**
+     * @brief Applies the sort of the last configuration if it still waits for the rows.
+     *
+     * If the user sorted the table in the meantime, that sort stays.
+     */
+    void ApplyWaitingSort();
+
+    /**
+     * @brief Forgets what belongs to the source: the filters, the saved session and the name it kept. The columns and
+     * the sort stay.
+     */
+    void ForgetSource();
+
+    /**
+     * @brief Forgets everything that belongs to the rows. The source, the columns and the whole view stay, and the
+     * filters are applied to the next rows.
+     */
+    void ForgetRows();
+
+    /** @brief Starts the counts again, for a new stream or a new log. */
+    void ResetStreamingCounters();
+
+    /** @brief Saves this session under the id of the handle from now on. */
+    void SetSavedSession(SavedSession saved);
+
+    /** @brief Leaves the saved session as it is, because this tab now shows something else. */
+    void ForgetSavedSession();
+
+    /**
+     * @brief Keeps the rows of a running live tail as they are until ReleaseRows. Use a StreamPauseScope for this.
+     *
+     * @return The value for ReleaseRows, or nothing if no live tail runs.
+     */
+    [[nodiscard]] std::optional<std::uint64_t> HoldRows();
+
+    /** @brief Ends a hold, so that the rows that waited reach the table. Does nothing if the stream is another one. */
+    void ReleaseRows(std::uint64_t hold);
+
+    /** @brief Whether the rows of a live tail are held for an export. */
+    [[nodiscard]] bool AreRowsHeld() const;
+
     /** @brief Follows the model, so that the state of the session is right whether or not a tab shows it. */
     void ConnectModel();
 
@@ -574,6 +556,7 @@ private:
 
     SessionFilters *mFilters = nullptr;
     FindMatches *mFindMatches = nullptr;
+    HighlightDelay *mHighlightDelay = nullptr;
 
     qsizetype mStreamingLineCount = 0;
     qsizetype mStreamingErrorCount = 0;
@@ -587,15 +570,7 @@ private:
 
     loglib::SessionView mView;
 
-    /** @brief The pause after an edit of the highlight rules before the rows are matched again. */
-    static constexpr std::chrono::milliseconds HIGHLIGHT_PAUSE{300};
-
-    /** @brief Runs while Highlights does not have the latest rules yet. */
-    QTimer mHighlightTimer;
-
     // How long matching took the last time. A large log gets a longer pause, so that typing stays smooth.
-    std::chrono::milliseconds mHighlightDuration{0};
-
     SavedSession mSaved;
     bool mHasChangesToSave = false;
     /** @brief A save that should have moved the entry in Recent Sessions failed. */

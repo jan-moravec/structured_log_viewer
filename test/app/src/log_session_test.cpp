@@ -17,6 +17,7 @@
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
+#include "session_edits.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
@@ -245,17 +246,17 @@ private slots:
         const QSignalSpy spy(&session, &LogSession::filtersDirtyChanged);
         QVERIFY(spy.isValid());
 
-        QVERIFY(!session.IsFiltersDirty());
-        session.MarkFiltersDirty();
-        QVERIFY(session.IsFiltersDirty());
+        QVERIFY(!session.HasUnsavedChanges());
+        MakeUnsavedChange(session);
+        QVERIFY(session.HasUnsavedChanges());
         QCOMPARE(spy.count(), 1);
         QCOMPARE(spy.at(0).at(0).toBool(), true);
 
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(spy.count(), 1); // idempotent
 
         session.ClearFiltersDirty();
-        QVERIFY(!session.IsFiltersDirty());
+        QVERIFY(!session.HasUnsavedChanges());
         QCOMPARE(spy.count(), 2);
         QCOMPARE(spy.at(1).at(0).toBool(), false);
 
@@ -285,7 +286,7 @@ private slots:
         QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(edited)}));
         QCOMPARE(changed.count(), 4);
-        QVERIFY(session.IsFiltersDirty());
+        QVERIFY(session.HasUnsavedChanges());
     }
 
     static void TestEditedFilterKeepsTheAdvancedExpression()
@@ -305,7 +306,7 @@ private slots:
 
         session.Filters().Clear();
         QVERIFY(loglib::AcceptsEverything(session.View().expression));
-        QVERIFY(session.IsFiltersDirty());
+        QVERIFY(session.HasUnsavedChanges());
     }
 
     static void TestAdvancedExpressionIsSplit()
@@ -354,24 +355,18 @@ private slots:
 
         loglib::SessionView view;
         view.expression = And({loglib::MakeLeaf(fits), loglib::MakeLeaf(missing), advanced});
-        session.SetView(std::move(view));
-        session.Model()->ReplaceLayout(
-            loglib::ColumnLayout({
-                loglib::Column{
-                    .header = "Text",
-                    .keys = {"msg"},
-                    .type = loglib::ColumnType::String,
-                    .autoDetect = false,
-                },
-            })
+        // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
+        const QSignalSpy dropped(&session, &LogSession::failed);
+        session.ApplyConfiguration(
+            {.columns = {{.header = "Text", .keys = {"msg"}, .type = loglib::ColumnType::String, .autoDetect = false}},
+             .view = std::move(view)},
+            {},
+            LogSession::SortTime::Now
         );
-
-        const std::vector<FilterValidationFailure> dropped = session.Filters().Restore();
-        QCOMPARE(dropped.size(), std::size_t{1});
-        QCOMPARE(dropped.front().reason, FilterValidationReason::OutOfRangeRow);
+        QCOMPARE(dropped.count(), 1);
         QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits), advanced}));
-        QVERIFY(!session.IsFiltersDirty());
+        QVERIFY(!session.HasUnsavedChanges());
         QCOMPARE(dirty.count(), 0);
     }
 
@@ -388,27 +383,29 @@ private slots:
                 },
             })
         );
+        // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
+        const QSignalSpy dropped(&session, &LogSession::failed);
         const auto restore = [&session](loglib::FilterExpression expression) {
             loglib::SessionView view;
             view.expression = std::move(expression);
-            session.SetView(std::move(view));
-            return session.Filters().Restore();
+            ApplyView(session, std::move(view));
         };
 
         const loglib::FilterCondition fits = TextFilter("msg", "slow");
-        QVERIFY(restore(loglib::MakeLeaf(fits)).empty());
+        restore(loglib::MakeLeaf(fits));
+        QCOMPARE(dropped.count(), 0);
         QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits)}));
 
         // A condition that does not fit is gone from the view too, so the next save does not bring it back.
-        const std::vector<FilterValidationFailure> dropped = restore(loglib::MakeLeaf(TextFilter("gone", "x")));
-        QCOMPARE(dropped.size(), std::size_t{1});
-        QCOMPARE(dropped.front().reason, FilterValidationReason::OutOfRangeRow);
+        restore(loglib::MakeLeaf(TextFilter("gone", "x")));
+        QCOMPARE(dropped.count(), 1);
         QVERIFY(session.Filters().ById().empty());
         QVERIFY(loglib::AcceptsEverything(session.View().expression));
 
         const loglib::FilterExpression advanced = loglib::MakeOr({loglib::MakeLeaf(fits)});
-        QVERIFY(restore(advanced).empty());
+        restore(advanced);
+        QCOMPARE(dropped.count(), 1);
         QVERIFY(session.Filters().ById().empty());
         QCOMPARE(session.View().expression, And({advanced}));
     }
@@ -499,7 +496,7 @@ private slots:
         QVERIFY(!session.Source().IsWaiting());
     }
 
-    static void TestUpdateViewCopiesTheSort()
+    static void TestTheSavedViewHasTheSort()
     {
         LogSession session(Services().Session());
         loglib::ColumnLayout layout;
@@ -507,14 +504,13 @@ private slots:
         session.Model()->ReplaceLayout(std::move(layout));
 
         session.FilterProxy()->sort(2, Qt::DescendingOrder);
-        session.UpdateView();
 
-        const auto &sort = session.View().sort;
+        const auto sort = SavedConfigurationOf(session).view.sort;
         QCOMPARE(sort.columnKeys, session.Model()->Layout().Columns().at(2).keys);
         QCOMPARE(sort.direction, loglib::SortDirection::Descending);
     }
 
-    static void TestUpdateViewKeepsASortThatWaitsForTheRows()
+    static void TestTheSavedViewKeepsASortThatWaitsForTheRows()
     {
         LogSession session(Services().Session());
         loglib::LogConfiguration loaded;
@@ -522,26 +518,24 @@ private slots:
         session.ApplyConfiguration(loaded, QStringLiteral("view.json"), LogSession::SortTime::AfterLoading);
         QCOMPARE(session.FilterProxy()->SortColumn(), -1);
 
-        session.UpdateView();
-        QCOMPARE(session.View().sort.columnKeys, loaded.view.sort.columnKeys);
-        QCOMPARE(session.View().sort.direction, loaded.view.sort.direction);
+        const auto waiting = SavedConfigurationOf(session).view.sort;
+        QCOMPARE(waiting.columnKeys, loaded.view.sort.columnKeys);
+        QCOMPARE(waiting.direction, loaded.view.sort.direction);
 
         // No column of the loaded rows fits, so the table stays unsorted.
-        session.ApplyWaitingSort();
-        session.UpdateView();
-        QVERIFY(session.View().sort.columnKeys.empty());
+        emit session.Model()->streamingFinished(StreamingResult::Success);
+        QVERIFY(SavedConfigurationOf(session).view.sort.columnKeys.empty());
     }
 
-    static void TestUpdateViewCopiesTheAnchors()
+    static void TestTheSavedViewHasTheAnchors()
     {
         LogSession session(Services().Session());
         QVERIFY(session.Anchors()->SetAnchor({.locator = "log-a", .lineId = 42}, 3));
         // An anchor without a file only lives as long as the session.
         QVERIFY(session.Anchors()->SetAnchor({.locator = "", .lineId = 1}, 1));
 
-        session.UpdateView();
+        const auto anchors = SavedConfigurationOf(session).view.anchors;
 
-        const auto &anchors = session.View().anchors;
         QCOMPARE(anchors.size(), std::size_t{1});
         QCOMPARE(anchors.front().pathKey, std::string{"log-a"});
         QCOMPARE(anchors.front().lineId, std::uint64_t{42});
@@ -552,20 +546,15 @@ private slots:
         LogSession session(Services().Session());
         QCOMPARE(session.StreamingLineCount(), qsizetype{0});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{0});
-        QSignalSpy spy(&session, &LogSession::presentationChanged);
-        session.ResetStreamingCounters();
-        QCOMPARE(spy.count(), 0);
 
         emit session.Model()->lineCountChanged(42);
         emit session.Model()->errorCountChanged(3);
         QCOMPARE(session.StreamingLineCount(), qsizetype{42});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{3});
 
-        const qsizetype before = spy.count();
-        session.ResetStreamingCounters();
+        session.Clear();
         QCOMPARE(session.StreamingLineCount(), qsizetype{0});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{0});
-        QCOMPARE(spy.count(), before + 1);
     }
 
     static void TestDescriptionFollowsTheStateOfTheSession()
@@ -588,7 +577,7 @@ private slots:
         emit session.Model()->lineCountChanged(1234);
         emit session.Model()->errorCountChanged(5);
         FakeSource(session).Finish();
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         {
             const SessionLabels dirty = LabelsOf(session);
             QCOMPARE(ActivityOf(session), SessionActivity::Idle);
@@ -733,7 +722,7 @@ private slots:
     static void TestCloseDecisionPromptsWhenDirtyAndNotAutosaveable()
     {
         LogSession session(Services().Session());
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
 
         loglib::SourceDescriptor fileSource;
@@ -764,16 +753,16 @@ private slots:
         QVERIFY(sessionsDir.isValid());
         SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         LogSession session(Services().Session(&manager));
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
 
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
         FakeSource(session).Describe(fileSource);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
-        QVERIFY(session.CanBeSaved());
+        QVERIFY(session.Source().CanReopen());
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
-        QVERIFY(session.CanBeSaved());
+        QVERIFY(session.Source().CanReopen());
     }
 
     static void TestEditedHighlightRulesCountAsAChangeAtOnce()
@@ -791,9 +780,9 @@ private slots:
         session.SetHighlightRules({{.name = "rule"}});
         // The colors wait, but the rules are part of the session already.
         QVERIFY(session.Highlights()->Rules().empty());
-        QCOMPARE(session.BuildConfiguration().view.highlightRules.size(), std::size_t{1});
         QVERIFY(session.HasUnsavedChanges());
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
+        QCOMPARE(SavedConfigurationOf(session).view.highlightRules.size(), std::size_t{1});
 
         QTRY_COMPARE(session.Highlights()->Rules().size(), std::size_t{1});
     }
@@ -854,14 +843,14 @@ private slots:
         QVERIFY(!outdated.isEmpty());
     }
 
-    static void TestFindColumnIndexByKeysLocatesConfiguredColumns()
+    static void TestAColumnIsFoundByItsKeys()
     {
-        // `FindColumnIndexByKeys` is an exact lookup over
+        // The lookup is exact over
         // `Model()->Layout().Columns()`.
         LogSession session(Services().Session());
 
         // No columns installed yet -> every lookup returns -1.
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"ts"}}), -1);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"ts"}}), -1);
 
         loglib::LogConfiguration cfg;
         cfg.columns.push_back(
@@ -888,22 +877,22 @@ private slots:
         session.Model()->ReplaceLayout(loglib::ColumnLayout(cfg.columns));
 
         // Single-key column lookup.
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"ts"}}), 0);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"ts"}}), 0);
         // Multi-key column lookup: exact match on the full keys vector.
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"log"}, std::string{"level"}}), 1);
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"msg"}}), 2);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"log"}, std::string{"level"}}), 1);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"msg"}}), 2);
 
         // Empty keys -> -1 (documented behaviour; there is no
         // "unnamed" column to match).
-        QCOMPARE(session.FindColumnIndexByKeys({}), -1);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {}), -1);
 
         // Partial match on a multi-key column -> no match (the keys
         // vector must equal the column's keys exactly; a prefix
         // like {"log"} alone does not resolve to column 1).
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"log"}}), -1);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"log"}}), -1);
 
         // Unknown key -> -1.
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"unknown"}}), -1);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"unknown"}}), -1);
     }
 
     static void TestFindRowAtOrAfterGuardsInvalidInputs()
@@ -952,9 +941,9 @@ private slots:
         int expected = 0;
 
         // MarkFiltersDirty / ClearFiltersDirty: transition emits.
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(spy.count(), ++expected);
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(spy.count(), expected);
         session.ClearFiltersDirty();
         QCOMPARE(spy.count(), ++expected);
@@ -1022,11 +1011,11 @@ private slots:
         QVERIFY(dirtySpy.isValid());
         QVERIFY(presentationSpy.isValid());
 
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(dirtySpy.count(), 1);
         QCOMPARE(presentationSpy.count(), 1);
         // Idempotent second call: both silent.
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(dirtySpy.count(), 1);
         QCOMPARE(presentationSpy.count(), 1);
         session.ClearFiltersDirty();
@@ -1044,7 +1033,7 @@ private slots:
         emptyFile.kind = loglib::SourceDescriptor::Kind::File;
         FakeSource(session).Describe(emptyFile);
 
-        QVERIFY(!session.CanBeSaved());
+        QVERIFY(!session.Source().CanReopen());
     }
 
     static void TestTheRowsOfTheModelAreCounted()

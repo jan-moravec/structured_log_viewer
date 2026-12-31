@@ -404,7 +404,7 @@ private slots:
     {
         TestTab tab;
         QVERIFY(tab.Open("{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n{\"n\":4}\n{\"n\":5}\n"));
-        tab.Table()->sortByColumn(tab.session.FindColumnIndexByKeys({"n"}), Qt::DescendingOrder);
+        tab.Table()->sortByColumn(FindColumnByKeys(*tab.session.Model(), {"n"}), Qt::DescendingOrder);
         QCOMPARE(tab.view.SourceRows(true), std::vector<std::size_t>{});
         QCOMPARE(tab.view.SourceRows(false), (std::vector<std::size_t>{4, 3, 2, 1, 0}));
 

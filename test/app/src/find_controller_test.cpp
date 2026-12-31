@@ -2,6 +2,7 @@
 
 #include "models/find_query.hpp"
 #include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "session/find_matches.hpp"
 #include "session/session_filters.hpp"
@@ -146,7 +147,7 @@ private:
         mFirst->view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&mFirst->view));
         // Wide enough that the end of the text is not cut off.
-        mFirst->Table()->resizeColumnToContents(mFirst->session.FindColumnIndexByKeys({"msg"}));
+        mFirst->Table()->resizeColumnToContents(FindColumnByKeys(*mFirst->session.Model(), {"msg"}));
         QTRY_VERIFY(mFirst->Table()->horizontalScrollBar()->maximum() > 0);
     }
 
@@ -224,7 +225,7 @@ private slots:
     {
         ClickRow(2);
         // By text: five, four, one, three, two. The start stays on "three", which is now in row 3.
-        mFirst->Table()->sortByColumn(mFirst->session.FindColumnIndexByKeys({"msg"}), Qt::AscendingOrder);
+        mFirst->Table()->sortByColumn(FindColumnByKeys(*mFirst->session.Model(), {"msg"}), Qt::AscendingOrder);
         Type(QStringLiteral("rro"));
         QTRY_COMPARE(SelectedRow(), 4);
         ClickRow(0);

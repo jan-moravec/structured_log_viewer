@@ -197,6 +197,8 @@ set(PROJECT_SOURCES
     include/session/session_filters.hpp
     src/session/find_matches.cpp
     include/session/find_matches.hpp
+    src/session/highlight_delay.cpp
+    include/session/highlight_delay.hpp
     src/session/session_source.cpp
     include/session/session_source.hpp
     include/session/saved_window.hpp

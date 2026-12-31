@@ -73,3 +73,6 @@ struct SessionDescription
 
 /** @brief Title, tooltip and activity of a session. See ActivityOf for hasFailureNotice. */
 [[nodiscard]] SessionDescription DescribeSession(const LogSession &session, bool hasFailureNotice = false);
+
+/** @brief Tells the user why a network stream has lost bytes. */
+[[nodiscard]] QString NetworkDropExplanation();

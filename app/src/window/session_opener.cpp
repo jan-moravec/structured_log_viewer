@@ -77,7 +77,7 @@ bool SessionOpener::TakesMoreFiles(const LogSession &session)
 {
     // A saved session of standard input has only columns, so its tab can still take a file.
     return !session.Source().IsLive() && !session.Source().IsNetworkStream() &&
-           (!session.SavesColumnsOnly() || session.Source().HasNoLog());
+           (!session.Source().IsStandardInput() || session.Source().HasNoLog());
 }
 
 bool SessionOpener::TakesStream() const
@@ -438,7 +438,7 @@ void SessionOpener::OpenInEmptyTab(
     Session().Loader()->OpenSession(
         std::move(session), path, std::move(saved), SessionLoader::Listening::Start, history
     );
-    if (Session().SavesColumnsOnly())
+    if (Session().Source().IsStandardInput())
     {
         mServices.prompts.Show(
             mWindow,

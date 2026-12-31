@@ -4,7 +4,9 @@
 #include "dialogs/filter_editor.hpp"
 #include "filter_conditions.hpp"
 #include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
 #include "session/session_filters.hpp"
+#include "session_edits.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/filter_controller.hpp"
@@ -87,7 +89,7 @@ class FilterControllerTest : public QObject
 private:
     [[nodiscard]] int Column(const char *key) const
     {
-        return mTab->session.FindColumnIndexByKeys({key});
+        return FindColumnByKeys(*mTab->session.Model(), {key});
     }
 
     [[nodiscard]] FilterEditor *Editor() const
@@ -335,17 +337,17 @@ private slots:
         QCOMPARE(ShownRows(), 3);
         QVERIFY(!enabled()->isChecked());
         QVERIFY(mClearAll->isEnabled());
-        QVERIFY(mTab->session.IsFiltersDirty());
+        QVERIFY(mTab->session.HasUnsavedChanges());
 
         // The advanced editor does not show it, so it cannot remove it.
         mTab->session.Filters().SetExpression({});
         QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
 
-        const std::string saved = loglib::SerializeConfiguration(mTab->session.BuildConfiguration());
+        const std::string saved = loglib::SerializeConfiguration(SavedConfigurationOf(mTab->session));
         QVERIFY(saved.contains("disabledFilters"));
         mTab->session.Filters().Clear();
         QVERIFY(mTab->session.View().disabledFilters.empty());
-        mTab->session.SetView(loglib::ParseConfiguration(saved).view);
+        ApplyView(mTab->session, loglib::ParseConfiguration(saved).view);
         QVERIFY(mTab->session.Filters().Restore().empty());
         QCOMPARE(ShownRows(), 3);
         QVERIFY(!enabled()->isChecked());
@@ -430,9 +432,9 @@ private slots:
         mFilters->AppendValueEntries(&cell, 0, Column("msg"));
         Entry(cell, QStringLiteral("Hide \"one\""))->trigger();
         mTab->session.Filters().SetEnabled(mTab->session.Filters().Order().front(), false);
-        const std::string saved = loglib::SerializeConfiguration(mTab->session.BuildConfiguration());
+        const std::string saved = loglib::SerializeConfiguration(SavedConfigurationOf(mTab->session));
         mTab->session.Filters().Clear();
-        mTab->session.SetView(loglib::ParseConfiguration(saved).view);
+        ApplyView(mTab->session, loglib::ParseConfiguration(saved).view);
         QVERIFY(mTab->session.Filters().Restore().empty());
         QCOMPARE(ShownRows(), 3);
         QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
@@ -446,7 +448,7 @@ private slots:
     {
         loglib::SessionView view;
         view.expression = loglib::MakeAnd({loglib::MakeNot(loglib::MakeLeaf(Condition("msg", Contains("one"))))});
-        mTab->session.SetView(view);
+        ApplyView(mTab->session, view);
         QVERIFY(mTab->session.Filters().Restore().empty());
         QCOMPARE(ShownRows(), 2);
         QCOMPARE(Texts(*mFiltersMenu), (QStringList{QStringLiteral("Clear"), QStringLiteral("not one")}));
@@ -457,7 +459,7 @@ private slots:
         const loglib::FilterExpression hidden = loglib::MakeNot(loglib::MakeLeaf(Condition("gone", Contains("x"))));
         loglib::SessionView view;
         view.expression = loglib::MakeAnd({hidden});
-        mTab->session.SetView(view);
+        ApplyView(mTab->session, view);
         QVERIFY(mTab->session.Filters().Restore().empty());
         QVERIFY(mTab->session.Filters().ById().empty());
         QVERIFY(mTab->session.Filters().HasAdvancedConditions());
@@ -467,7 +469,7 @@ private slots:
         QVERIFY(mTab->session.Filters().HasAdvancedConditions());
         mTab->session.Filters().SetExpression(hidden);
         QVERIFY(mTab->session.Filters().HasAdvancedConditions());
-        QVERIFY(loglib::SerializeConfiguration(mTab->session.BuildConfiguration()).contains("gone"));
+        QVERIFY(loglib::SerializeConfiguration(SavedConfigurationOf(mTab->session)).contains("gone"));
     }
 
     void TestAnOrIsListedAsAnAdvancedCondition()
@@ -680,7 +682,7 @@ private slots:
         TestTab levels;
         QVERIFY(levels.Open("{\"level\":\"info\"}\n{\"level\":\"error\"}\n{\"level\":\"INFO\"}\n"));
         mFilters->Bind(&levels.session);
-        const int column = levels.session.FindColumnIndexByKeys({"level"});
+        const int column = FindColumnByKeys(*levels.session.Model(), {"level"});
         mFilters->AddFilter(column);
         const QPointer<FilterEditor> editor = Editor();
         QVERIFY(!editor.isNull());
