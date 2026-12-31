@@ -6,6 +6,7 @@
 #include "models/log_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/find_matches.hpp"
 #include "session/log_session.hpp"
 #include "session/session_description.hpp"
 #include "session/session_loader.hpp"
@@ -529,7 +530,7 @@ void LogSessionView::SetColumnVisible(int column, bool visible)
         mTableView->sortByColumn(-1, Qt::AscendingOrder);
     }
     // The search looks only at visible columns.
-    mSession->InvalidateFindMatches();
+    mSession->Find().Invalidate();
     mSession->MarkUnsaved();
 }
 
@@ -546,7 +547,7 @@ void LogSessionView::ApplyColumnVisibility()
     {
         header->setSectionHidden(static_cast<int>(i), !columns[i].visible);
     }
-    mSession->InvalidateFindMatches();
+    mSession->Find().Invalidate();
 }
 
 void LogSessionView::FitColumns()

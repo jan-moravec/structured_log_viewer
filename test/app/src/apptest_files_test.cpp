@@ -20,6 +20,7 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "support/qstring_path.hpp"
@@ -2518,7 +2519,7 @@ private slots:
         QCOMPARE(model->rowCount(), 0);
         QCOMPARE(model->columnCount(), 0);
         QVERIFY2(model->Layout().Columns().empty(), "New Session must clear the persisted column configuration");
-        QVERIFY2(mWindow->activeSession()->Filters().empty(), "New Session must clear the runtime filter map");
+        QVERIFY2(mWindow->activeSession()->Filters().ById().empty(), "New Session must clear the runtime filter map");
         QCOMPARE(mWindow->activeSession()->FilterProxy()->SortColumn(), -1);
 
         // SaveSession on the cleared state writes no source, empty

@@ -10,6 +10,7 @@
 #include "session/live_stream.hpp"
 #include "session/log_session.hpp"
 #include "session/session_database.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "settings/app_settings.hpp"
@@ -259,7 +260,7 @@ private slots:
         second->Opener()->Open({WriteLog(QStringLiteral("c.jsonl"), 5)});
         QVERIFY(WaitForRows(second->activeSession(), 5));
         // The session was saved when it was loaded, and this change is newer.
-        second->activeSession()->SetFilter(
+        second->activeSession()->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
         );
         const QList<QStringList> names = NamesOf(Windows());
@@ -273,7 +274,7 @@ private slots:
         QVERIFY(WaitForRows(windows[0]->Tabs()->SessionAt(0), 3));
         QVERIFY(WaitForRows(windows[0]->Tabs()->SessionAt(1), 4));
         QVERIFY(WaitForRows(windows[1]->activeSession(), 5));
-        QCOMPARE(windows[1]->activeSession()->Filters().size(), std::size_t{1});
+        QCOMPARE(windows[1]->activeSession()->Filters().ById().size(), std::size_t{1});
         QVERIFY(mPrompts->Messages().isEmpty());
         QTRY_COMPARE(Saved(QStringLiteral("SELECT restoring FROM state")).toInt(), 0);
     }
@@ -406,7 +407,9 @@ private slots:
         second->Opener()->Open({WriteLog(QStringLiteral("b.jsonl"), 4)});
         QVERIFY(WaitForRows(second->activeSession(), 4));
         LogSession *const session = second->activeSession();
-        session->SetFilter("range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}});
+        session->Filters().Set(
+            "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
         QVERIFY(session->Anchors()->SetAnchor({.locator = "b.jsonl", .lineId = 1}, 2));
         session->SetCustomTabLabel(QStringLiteral("kept"));
         QTRY_VERIFY_WITH_TIMEOUT(
@@ -419,7 +422,7 @@ private slots:
         QVERIFY(WaitForRows(Windows()[0]->activeSession(), 3));
         const LogSession *const restored = Windows()[1]->activeSession();
         QVERIFY(WaitForRows(restored, 4));
-        QCOMPARE(restored->Filters().size(), std::size_t{1});
+        QCOMPARE(restored->Filters().ById().size(), std::size_t{1});
         QCOMPARE(restored->Anchors()->Entries().size(), std::size_t{1});
         QCOMPARE(restored->CustomTabLabel(), QStringLiteral("kept"));
         QVERIFY(mPrompts->Messages().isEmpty());
@@ -524,7 +527,7 @@ private slots:
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
         QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
-        Windows().front()->activeSession()->SetFilter(
+        Windows().front()->activeSession()->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
         );
         QuitAndStartAgain();
@@ -532,7 +535,7 @@ private slots:
         QuitAndStartAgain();
 
         QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
-        QCOMPARE(Windows().front()->activeSession()->Filters().size(), std::size_t{1});
+        QCOMPARE(Windows().front()->activeSession()->Filters().ById().size(), std::size_t{1});
         QVERIFY(mPrompts->Messages().isEmpty());
     }
 
@@ -576,7 +579,7 @@ private slots:
         LogTableView *const table = window->Tabs()->ViewAt(0)->TableView();
 
         QVERIFY(changesWhat(configuration, [session] {
-            session->SetFilter(
+            session->Filters().Set(
                 "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
             );
         }));
@@ -643,7 +646,9 @@ private slots:
         QVERIFY(WaitForRows(Windows().front()->activeSession(), 4));
         const QString newest = mProgram->Sessions().Recent().front().id;
 
-        older->SetFilter("range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}});
+        older->Filters().Set(
+            "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
         QTRY_VERIFY_WITH_TIMEOUT(!older->HasChangesToSave(), TIMEOUT_MS);
         QCOMPARE(mProgram->Sessions().Recent().front().id, newest);
     }
@@ -659,7 +664,9 @@ private slots:
 
         // The session is written and then undone, because the windows of the same step cannot be.
         Execute(QStringLiteral("CREATE TRIGGER refuse BEFORE INSERT ON window BEGIN SELECT RAISE(ABORT, 'no'); END"));
-        session->SetFilter("range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}});
+        session->Filters().Set(
+            "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
         // Long enough for the timer to have fired, to show that nothing is written.
         QTest::qWait(std::chrono::milliseconds(Application::SAVE_DELAY) * 3 / 2);
         QCOMPARE(Saved(configuration), before);
@@ -701,7 +708,7 @@ private slots:
         QVERIFY(mPrompts->Messages().front().text.contains(QDir::toNativeSeparators(Database())));
         MainWindow *const window = Windows().front();
         QVERIFY(WaitForRows(window->activeSession(), 3));
-        window->activeSession()->SetFilter(
+        window->activeSession()->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
         );
         // The change cannot be saved, so it is not dropped without a question.

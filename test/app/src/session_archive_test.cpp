@@ -1,6 +1,7 @@
 /** Tests for what happens to sessions when they are closed, saved and restored. */
 
 #include "models/highlight_rule_set.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "test_services.hpp"
 #include "test_session_tabs.hpp"
@@ -110,7 +111,9 @@ private slots:
         QVERIFY(mTest->archive->PrepareConfiguration(session, name));
         QVERIFY(TestPrompts().Questions().isEmpty());
 
-        session->SetFilter("range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}});
+        session->Filters().Set(
+            "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
         session->SetHighlightRules({{.name = "rule"}, {.name = "other"}});
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         QVERIFY(!mTest->archive->PrepareConfiguration(session, name));

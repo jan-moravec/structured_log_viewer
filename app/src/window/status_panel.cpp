@@ -7,6 +7,7 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
+#include "session/session_filters.hpp"
 #include "support/column_labels.hpp"
 
 #include <loglib/query/filter_compile.hpp>
@@ -210,7 +211,7 @@ void StatusPanel::Bind(LogSession *session)
     mConnections += connect(shownRows, &QAbstractItemModel::rowsRemoved, this, &StatusPanel::RefreshRows);
     mConnections += connect(shownRows, &QAbstractItemModel::modelReset, this, refreshRowsAndSort);
     mConnections += connect(shownRows, &QAbstractItemModel::layoutChanged, this, refreshRowsAndSort);
-    mConnections += connect(session, &LogSession::filtersChanged, this, &StatusPanel::RefreshRows);
+    mConnections += connect(&session->Filters(), &SessionFilters::changed, this, &StatusPanel::RefreshRows);
     mConnections +=
         connect(session->AnchorRemovals(), &RemovedAnchors::changed, this, &StatusPanel::RefreshRemovedAnchors);
 

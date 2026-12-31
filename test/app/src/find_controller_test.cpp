@@ -3,6 +3,8 @@
 #include "models/find_query.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/overview_rail_model.hpp"
+#include "session/find_matches.hpp"
+#include "session/session_filters.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
 #include "theme/color_math.hpp"
@@ -239,12 +241,12 @@ private slots:
         loglib::FilterCondition filter;
         filter.columnKeys = {"msg"};
         filter.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "e"};
-        mFirst->session.SetFilter("id", {.condition = filter});
+        mFirst->session.Filters().Set("id", {.condition = filter});
         const QModelIndex before = mFirst->Table()->currentIndex();
         QTest::qWait(SETTLE_MS);
         QCOMPARE(mFirst->Table()->currentIndex(), before);
 
-        mFirst->session.ClearFilters();
+        mFirst->session.Filters().Clear();
         mBar->hide();
         ClickRow(4);
         mBar->RevealAndFocus();
@@ -362,34 +364,34 @@ private slots:
         Search(QStringLiteral("error"));
         QCOMPARE(SelectedRow(), -1);
         QCOMPARE(mSecond->Table()->currentIndex().row(), 1);
-        QVERIFY(!mFirst->session.FindMatchCacheState().has_value());
-        QVERIFY(mSecond->session.FindMatchCacheState().has_value());
+        QVERIFY(!mFirst->session.Find().Kept().has_value());
+        QVERIFY(mSecond->session.Find().Kept().has_value());
     }
 
     void TestMatchesAreCountedOnlyWhileTheBarIsShown()
     {
         mBar->hide();
         Count(QStringLiteral("error"));
-        QVERIFY(!mFirst->session.FindMatchCacheState().has_value());
+        QVERIFY(!mFirst->session.Find().Kept().has_value());
         mBar->show();
         Count(QStringLiteral("error"));
-        QVERIFY(mFirst->session.FindMatchCacheState().has_value());
-        QCOMPARE(mFirst->session.FindMatchCacheState()->sortedRows, (std::vector<int>{1, 3}));
+        QVERIFY(mFirst->session.Find().Kept().has_value());
+        QCOMPARE(mFirst->session.Find().Kept()->sortedRows, (std::vector<int>{1, 3}));
         Count(QString());
-        QVERIFY(!mFirst->session.FindMatchCacheState().has_value());
+        QVERIFY(!mFirst->session.Find().Kept().has_value());
     }
 
     void TestFilterForgetsTheMatches()
     {
         Count(QStringLiteral("error"));
-        QVERIFY(mFirst->session.FindMatchCacheState().has_value());
+        QVERIFY(mFirst->session.Find().Kept().has_value());
         loglib::FilterCondition filter;
         filter.columnKeys = {"msg"};
         filter.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "four"};
-        mFirst->session.SetFilter("id", {.condition = filter});
-        QTRY_VERIFY(!mFirst->session.FindMatchCacheState().has_value());
+        mFirst->session.Filters().Set("id", {.condition = filter});
+        QTRY_VERIFY(!mFirst->session.Find().Kept().has_value());
         Count(QStringLiteral("error"));
-        QCOMPARE(mFirst->session.FindMatchCacheState()->sortedRows, std::vector<int>{0});
+        QCOMPARE(mFirst->session.Find().Kept()->sortedRows, std::vector<int>{0});
     }
 
     void TestClosingTheBarRemovesTheMarksAndShowingItBringsThemBack()
@@ -399,7 +401,7 @@ private slots:
         QVERIFY(rail->HasMatchTicks());
         mFind->Close();
         QVERIFY(!rail->HasMatchTicks());
-        QVERIFY(mFirst->session.FindMatchCacheState().has_value());
+        QVERIFY(mFirst->session.Find().Kept().has_value());
         mBar->RevealAndFocus();
         QVERIFY(rail->HasMatchTicks());
     }
@@ -472,7 +474,7 @@ private slots:
         QCOMPARE(ResultColor(), ErrorColor());
         QVERIFY(!ArrowsAreEnabled());
         QVERIFY(!rail->HasMatchTicks());
-        QVERIFY(!mFirst->session.FindMatchCacheState().has_value());
+        QVERIFY(!mFirst->session.Find().Kept().has_value());
 
         QTest::keyClick(Part<QLineEdit>("findEdit"), Qt::Key_Return);
         QCOMPARE(SelectedRow(), -1);

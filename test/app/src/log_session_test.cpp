@@ -8,10 +8,12 @@
 #include "models/log_model.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/filter_validation.hpp"
+#include "session/find_matches.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
 #include "session/session_description.hpp"
 #include "session/session_exporter.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "support/diagnostics_loggers.hpp"
@@ -264,22 +266,22 @@ private slots:
     {
         LogSession session(Services().Session());
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
-        const QSignalSpy changed(&session, &LogSession::filtersChanged);
+        const QSignalSpy changed(&session.Filters(), &SessionFilters::changed);
         const loglib::FilterCondition level = TextFilter("level", "error");
         const loglib::FilterCondition message = TextFilter("message", "warn");
 
-        session.SetFilter("id-a", {.condition = level});
-        session.SetFilter("id-b", {.condition = message});
-        QCOMPARE(session.FilterOrder(), (std::vector<std::string>{"id-a", "id-b"}));
+        session.Filters().Set("id-a", {.condition = level});
+        session.Filters().Set("id-b", {.condition = message});
+        QCOMPARE(session.Filters().Order(), (std::vector<std::string>{"id-a", "id-b"}));
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(level), loglib::MakeLeaf(message)}));
 
         const loglib::FilterCondition edited = TextFilter("level", "fatal");
-        session.SetFilter("id-a", {.condition = edited});
-        QCOMPARE(session.FilterOrder(), (std::vector<std::string>{"id-b", "id-a"}));
+        session.Filters().Set("id-a", {.condition = edited});
+        QCOMPARE(session.Filters().Order(), (std::vector<std::string>{"id-b", "id-a"}));
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(message), loglib::MakeLeaf(edited)}));
 
-        session.RemoveFilter("id-b");
-        QCOMPARE(session.Filters().size(), std::size_t{1});
+        session.Filters().Remove("id-b");
+        QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(edited)}));
         QCOMPARE(changed.count(), 4);
         QVERIFY(session.IsFiltersDirty());
@@ -292,15 +294,15 @@ private slots:
         const loglib::FilterCondition simple = TextFilter("level", "warn");
 
         // The expression has no And at its root, so it becomes one part of a new one.
-        session.SetFilterExpression(advanced);
-        QVERIFY(session.Filters().empty());
-        session.SetFilter("id-a", {.condition = simple});
+        session.Filters().SetExpression(advanced);
+        QVERIFY(session.Filters().ById().empty());
+        session.Filters().Set("id-a", {.condition = simple});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(simple), advanced}));
 
-        session.RemoveFilter("id-a");
+        session.Filters().Remove("id-a");
         QCOMPARE(session.View().expression, And({advanced}));
 
-        session.ClearFilters();
+        session.Filters().Clear();
         QVERIFY(loglib::AcceptsEverything(session.View().expression));
         QVERIFY(session.IsFiltersDirty());
     }
@@ -327,16 +329,16 @@ private slots:
         const loglib::FilterCondition editable = TextFilter("message", "slow");
         // The filter editor has no text filter for a level.
         const loglib::FilterExpression textOnLevel = loglib::MakeLeaf(TextFilter("level", "err"));
-        session.SetFilterExpression(And({loglib::MakeLeaf(editable), textOnLevel}));
+        session.Filters().SetExpression(And({loglib::MakeLeaf(editable), textOnLevel}));
 
-        QCOMPARE(session.Filters().size(), std::size_t{1});
+        QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         loglib::FilterCondition withAllKeys = editable;
         withAllKeys.columnKeys = {"msg", "message"};
-        QCOMPARE(session.Filters().begin()->second, SessionFilter{.condition = withAllKeys});
+        QCOMPARE(session.Filters().ById().begin()->second, SessionFilter{.condition = withAllKeys});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(withAllKeys), And({textOnLevel})}));
 
         // An edit must not lose the condition that the menu does not list.
-        session.RemoveFilter(session.FilterOrder().front());
+        session.Filters().Remove(session.Filters().Order().front());
         QCOMPARE(session.View().expression, And({And({textOnLevel})}));
     }
 
@@ -363,10 +365,10 @@ private slots:
             })
         );
 
-        const std::vector<FilterValidationFailure> dropped = session.RestoreFilters();
+        const std::vector<FilterValidationFailure> dropped = session.Filters().Restore();
         QCOMPARE(dropped.size(), std::size_t{1});
         QCOMPARE(dropped.front().reason, FilterValidationReason::OutOfRangeRow);
-        QCOMPARE(session.Filters().size(), std::size_t{1});
+        QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits), advanced}));
         QVERIFY(!session.IsFiltersDirty());
         QCOMPARE(dirty.count(), 0);
@@ -389,24 +391,24 @@ private slots:
             loglib::SessionView view;
             view.expression = std::move(expression);
             session.SetView(std::move(view));
-            return session.RestoreFilters();
+            return session.Filters().Restore();
         };
 
         const loglib::FilterCondition fits = TextFilter("msg", "slow");
         QVERIFY(restore(loglib::MakeLeaf(fits)).empty());
-        QCOMPARE(session.Filters().size(), std::size_t{1});
+        QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits)}));
 
         // A condition that does not fit is gone from the view too, so the next save does not bring it back.
         const std::vector<FilterValidationFailure> dropped = restore(loglib::MakeLeaf(TextFilter("gone", "x")));
         QCOMPARE(dropped.size(), std::size_t{1});
         QCOMPARE(dropped.front().reason, FilterValidationReason::OutOfRangeRow);
-        QVERIFY(session.Filters().empty());
+        QVERIFY(session.Filters().ById().empty());
         QVERIFY(loglib::AcceptsEverything(session.View().expression));
 
         const loglib::FilterExpression advanced = loglib::MakeOr({loglib::MakeLeaf(fits)});
         QVERIFY(restore(advanced).empty());
-        QVERIFY(session.Filters().empty());
+        QVERIFY(session.Filters().ById().empty());
         QCOMPARE(session.View().expression, And({advanced}));
     }
 
@@ -457,7 +459,7 @@ private slots:
     static void TestFilterFollowsColumnsThatArriveAndMove()
     {
         LogSession session(Services().Session());
-        session.SetFilter("id-a", {.condition = TextFilter("b", "x")});
+        session.Filters().Set("id-a", {.condition = TextFilter("b", "x")});
         RowFeed feed(session);
         // A filter without its column hides nothing.
         feed.Append({{"a", "x"}});
@@ -1029,23 +1031,23 @@ private slots:
     static void TestFindMatchCacheRoundTripsAndResets()
     {
         LogSession session(Services().Session());
-        QVERIFY(!session.FindMatchCacheState().has_value());
+        QVERIFY(!session.Find().Kept().has_value());
 
-        session.SetFindMatchCache({
+        session.Find().Keep({
             .query = {.text = QStringLiteral("error"), .mode = FindMode::Regex},
             .sortedRows = {1, 4, 9, 16},
             .totalMatches = 4,
             .bucketCounts = {1U, 0U, 2U, 1U},
         });
-        QVERIFY(session.FindMatchCacheState().has_value());
-        const auto &cache = *session.FindMatchCacheState();
+        QVERIFY(session.Find().Kept().has_value());
+        const auto &cache = *session.Find().Kept();
         QCOMPARE(cache.query, (FindQuery{.text = QStringLiteral("error"), .mode = FindMode::Regex}));
         QCOMPARE(cache.sortedRows.size(), std::size_t{4});
         QCOMPARE(cache.totalMatches, uint32_t{4});
         QCOMPARE(cache.bucketCounts.size(), std::size_t{4});
 
-        session.ResetFindMatchCache();
-        QVERIFY(!session.FindMatchCacheState().has_value());
+        session.Find().Forget();
+        QVERIFY(!session.Find().Kept().has_value());
     }
 
     static void TestNewRowsMakeTheFindMatchesOutdated()
@@ -1053,10 +1055,10 @@ private slots:
         LogSession session(Services().Session());
         RowFeed feed(session);
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
-        const QSignalSpy outdated(&session, &LogSession::findMatchesOutdated);
-        session.SetFindMatchCache({.query = {.text = QStringLiteral("error")}, .totalMatches = 4});
+        const QSignalSpy outdated(&session.Find(), &FindMatches::outdated);
+        session.Find().Keep({.query = {.text = QStringLiteral("error")}, .totalMatches = 4});
         feed.Append({{"a", "x"}});
-        QVERIFY(!session.FindMatchCacheState().has_value());
+        QVERIFY(!session.Find().Kept().has_value());
         QVERIFY(!outdated.isEmpty());
     }
 

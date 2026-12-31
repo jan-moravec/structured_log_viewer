@@ -8,6 +8,7 @@
 
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -52,7 +53,7 @@ inline void SetFilter(LogSession *session, const QString &id, int column, Filter
     {
         values->exactValues = target.type == loglib::ColumnType::Enumeration && loglib::MayHoldLevels(target);
     }
-    session->SetFilter(id.toStdString(), {.condition = FilterOn(*session->Model(), column, std::move(test))});
+    session->Filters().Set(id.toStdString(), {.condition = FilterOn(*session->Model(), column, std::move(test))});
 }
 
 } // namespace apptest_support

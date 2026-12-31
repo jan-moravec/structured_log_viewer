@@ -10,16 +10,13 @@
  */
 #pragma once
 
-#include "models/find_query.hpp"
 #include "session/filter_validation.hpp"
 #include "session/log_session_presentation.hpp"
 #include "session/open_failure.hpp"
-#include "session/session_filter.hpp"
 #include "session/session_services.hpp"
 #include "session/session_store.hpp"
 #include "support/diagnostics_loggers.hpp"
 
-#include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_view.hpp>
 #include <loglib/core/row_batch.hpp>
@@ -39,14 +36,13 @@
 #include <exception>
 #include <optional>
 #include <string>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
 enum class EnumColumnsChangeReason : int;
 class AnchorManager;
 class AppSettings;
+class FindMatches;
 class HighlightRuleSet;
 class LogFilterModel;
 class LogModel;
@@ -54,6 +50,7 @@ class ParseErrorModel;
 class RemovedAnchors;
 class RowOrderProxyModel;
 class SessionExporter;
+class SessionFilters;
 class SessionLoader;
 class ThemeControl;
 class RegexTemplateRegistry;
@@ -273,73 +270,17 @@ public:
     /** @brief Forgets the failures, because something else is opened, the tab is cleared or the user read them. */
     void ClearOpenFailures();
 
-    /** @brief The filters of the Filters menu by their id. FilterOrder has their order. */
-    [[nodiscard]] const std::unordered_map<std::string, SessionFilter> &Filters() const noexcept
+    /** @brief The filters of the Filters menu and of the advanced editor. */
+    [[nodiscard]] SessionFilters &Filters() const noexcept
     {
-        return mFilters;
+        return *mFilters;
     }
 
-    [[nodiscard]] const std::vector<std::string> &FilterOrder() const noexcept
+    /** @brief What the find bar searched for in this tab, and what it found. */
+    [[nodiscard]] FindMatches &Find() const noexcept
     {
-        return mFilterOrder;
+        return *mFindMatches;
     }
-
-    /**
-     * @brief Adds a filter to the Filters menu, or replaces the one with the same id. A replaced filter moves to the
-     * end. The filter is switched on.
-     *
-     * Like the other functions that change the filters, it compiles and applies them, marks the session as changed and
-     * emits filtersChanged.
-     */
-    void SetFilter(const std::string &id, SessionFilter filter);
-
-    /** @brief Removes one filter of the Filters menu. An unknown id removes nothing. */
-    void RemoveFilter(const std::string &id);
-
-    /**
-     * @brief Switches one filter of the Filters menu on or off.
-     *
-     * A filter that is off stays in the menu and is saved, but it hides nothing and the advanced editor does not show
-     * it.
-     */
-    void SetFilterEnabled(const std::string &id, bool enabled);
-
-    [[nodiscard]] bool IsFilterEnabled(const std::string &id) const
-    {
-        return !mDisabledFilters.contains(id);
-    }
-
-    /**
-     * @brief Whether the expression has parts that the Filters menu cannot list, such as an Or. Only the advanced
-     * editor shows them.
-     */
-    [[nodiscard]] bool HasAdvancedConditions() const;
-
-    /** @brief Removes those parts. The filters of the Filters menu stay. */
-    void RemoveAdvancedConditions();
-
-    /** @brief Removes every filter, also the ones that only the advanced editor can show. */
-    void ClearFilters();
-
-    /** @brief Like ClearFilters, but does not count as a change by the user. */
-    void ResetFilters();
-
-    /**
-     * @brief Replaces every filter with an expression from the advanced editor.
-     *
-     * The conditions that the filter editor can show go to the Filters menu, negated ones as filters that hide their
-     * matches. The rest of the expression is kept as it is. Filters that are switched off stay, because the editor did
-     * not show them.
-     */
-    void SetFilterExpression(loglib::FilterExpression expression);
-
-    /**
-     * @brief Applies the filters of a view that SetView installed, once the columns are in place.
-     *
-     * The session counts as saved afterwards. Returns the filters that were dropped because they do not fit the
-     * columns.
-     */
-    [[nodiscard]] std::vector<FilterValidationFailure> RestoreFilters();
 
     /**
      * @brief Replaces the highlight rules because the user edited them, and marks the session as changed.
@@ -366,7 +307,7 @@ public:
     /**
      * @brief Installs the view of a loaded configuration. Nothing in it takes effect yet.
      *
-     * Its parts need the columns of the same configuration, so load those next. Then call RestoreFilters and
+     * Its parts need the columns of the same configuration, so load those next. Then call Filters().Restore and
      * RestoreHighlightRules, and apply the sort and the anchors.
      */
     void SetView(loglib::SessionView view);
@@ -630,15 +571,6 @@ public:
         return mParseErrors;
     }
 
-    /** @brief What the find bar contained when this tab was last selected. */
-    [[nodiscard]] const FindQuery &LastFindQuery() const noexcept
-    {
-        return mFindQuery;
-    }
-
-    /** @brief Stores the query of the find bar, so it returns with the tab. */
-    void SetLastFindQuery(FindQuery query) noexcept;
-
     /** @brief Whether the command line turned off following rotated siblings, whatever the preference says. */
     [[nodiscard]] bool DisableRotationHistoryOverride() const noexcept
     {
@@ -714,45 +646,6 @@ public:
     /** @brief The column with exactly these keys, or -1. */
     [[nodiscard]] int FindColumnIndexByKeys(const std::vector<std::string> &keys) const;
 
-    /** @brief How many matching rows are kept to tell the position of the current match. */
-    static constexpr int MAX_FIND_MATCH_COUNT = 10000;
-
-    /** @brief The result of one search, kept so that stepping through the matches does not search again. */
-    struct FindMatchCache
-    {
-        FindQuery query;
-        /** @brief Whether sortedRows is incomplete or the search stopped before the last row. */
-        bool overflowed = false;
-        /** @brief Rows of the source model that match, in ascending order. */
-        std::vector<int> sortedRows;
-        /** @brief The number of matches. There may be more if overflowed is set. */
-        uint32_t totalMatches = 0;
-        /** @brief The number of matches in each bucket of the overview rail. */
-        std::vector<uint32_t> bucketCounts;
-    };
-
-    [[nodiscard]] const std::optional<FindMatchCache> &FindMatchCacheState() const noexcept
-    {
-        return mFindMatchCache;
-    }
-
-    /** @brief Keeps the result of a search and returns the kept one. */
-    const FindMatchCache &SetFindMatchCache(FindMatchCache cache) noexcept;
-
-    /**
-     * @brief Drops the find matches because the rows changed, and asks for a new search.
-     *
-     * The session does this itself when its model or its filter changes. Call it after a change that neither of them
-     * reports, such as hiding a column.
-     */
-    void InvalidateFindMatches();
-
-    /** @brief Drops the find matches without asking for a new search. */
-    void ResetFindMatchCache() noexcept
-    {
-        mFindMatchCache.reset();
-    }
-
     /** @brief Forgets the counts, the status and the name of the last source, before another one opens. */
     void ResetStreamingCountersAndFileName();
 
@@ -802,12 +695,6 @@ signals:
 
     /** @brief The counters of the source started again, as for a new log. */
     void streamingProgressReset();
-
-    /** @brief The set of filters changed. A menu that lists them has to be built again. */
-    void filtersChanged();
-
-    /** @brief The rows changed since the last search, so the number of matches has to be determined again. */
-    void findMatchesOutdated();
 
     /** @brief A live stream brought its first rows, so the widths of the columns can be fitted to them. */
     void firstLiveRowsArrived();
@@ -859,23 +746,11 @@ private:
     /** @brief Takes over the number of rows, and notices the first rows of a live stream. */
     void OnLineCountChanged(qsizetype count);
 
-    /** @brief Keeps the enumeration filters and the sort in step with a dictionary that changed. */
-    void OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex);
-
-    /** @brief Adds a filter to the ones the Filters menu lists, under a new id. */
-    void AppendFilter(SessionFilter filter, bool enabled = true);
-
-    /** @brief Removes a filter from the ones the Filters menu lists. */
-    void EraseFilter(const std::string &id);
+    /** @brief Saves and announces filters that SessionFilters has just applied. */
+    void OnFiltersChanged(bool byUser);
 
     /** @brief Ends the restore if nothing loads any more. */
     void CheckRestore();
-
-    /** @brief Builds the expression of the view from the filters and the given other parts, and applies it. */
-    void InstallExpression(std::vector<loglib::FilterExpression> advanced);
-
-    /** @brief Compiles the expression of the view for the current columns and hands it to the filter model. */
-    void CompileExpression();
 
     AppSettings &mSettings;
 
@@ -907,16 +782,8 @@ private:
     // The sort of the last configuration is applied after its files are loaded.
     bool mSortWaits = false;
 
-    // The filters of the Filters menu by id, and the order in which it lists them.
-    std::unordered_map<std::string, SessionFilter> mFilters;
-    std::vector<std::string> mFilterOrder;
-    // The ones that are switched off.
-    std::unordered_set<std::string> mDisabledFilters;
-
-    // Set while the filter follows a dictionary, so that a nested signal does not see a half-updated filter.
-    bool mApplyingEnumRebuild = false;
-    // The filter was compiled while one of its columns did not exist, so it has to be compiled again for new columns.
-    bool mFilterMissesColumns = false;
+    SessionFilters *mFilters = nullptr;
+    FindMatches *mFindMatches = nullptr;
 
     Mode mMode = Mode::Idle;
     Mode mLastTerminalMode = Mode::Idle;
@@ -935,8 +802,6 @@ private:
     std::optional<loglib::SourceDescriptor> mCurrentSource;
 
     loglib::SessionView mView;
-
-    FindQuery mFindQuery;
 
     /** @brief The pause after an edit of the highlight rules before the rows are matched again. */
     static constexpr std::chrono::milliseconds HIGHLIGHT_PAUSE{300};
@@ -958,8 +823,6 @@ private:
     /** @brief A save that should have moved the entry in Recent Sessions failed. */
     bool mIsListingDue = false;
     bool mIsRestoring = false;
-
-    std::optional<FindMatchCache> mFindMatchCache;
 
     QElapsedTimer mLiveTailElapsedTimer;
 

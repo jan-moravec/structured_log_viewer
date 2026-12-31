@@ -6,6 +6,7 @@
 #include "docks/record_detail_dock.hpp"
 #include "models/histogram_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/filter_controller.hpp"
@@ -210,7 +211,7 @@ private slots:
         QVERIFY(range.has_value());
         const qint64 from = range->min.time_since_epoch().count();
         emit dock->timeRangeSelected(from, from);
-        QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
+        QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
         QTRY_COMPARE(mTab->Table()->model()->rowCount(), 1);
     }
 

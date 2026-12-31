@@ -8,6 +8,7 @@
 #include "session/filter_validation.hpp"
 #include "session/log_session.hpp"
 #include "session/session_description.hpp"
+#include "session/session_filters.hpp"
 #include "support/column_labels.hpp"
 #include "support/menu_text.hpp"
 #include "theme/theme_control.hpp"
@@ -46,7 +47,7 @@ FilterController::FilterController(QMenu *filtersMenu, QAction *clearAll, const 
     connect(clearAll, &QAction::triggered, this, [this] {
         if (!mSession.isNull())
         {
-            mSession->ClearFilters();
+            mSession->Filters().Clear();
         }
     });
 }
@@ -64,7 +65,7 @@ void FilterController::Bind(LogSession *session)
     {
         return;
     }
-    mConnections += connect(session, &LogSession::filtersChanged, this, &FilterController::ShowFilters);
+    mConnections += connect(&session->Filters(), &SessionFilters::changed, this, &FilterController::ShowFilters);
     // The model keeps the marks by index.
     const LogModel *const model = session->Model();
     mConnections += connect(model, &QAbstractItemModel::columnsMoved, this, &FilterController::MarkFilteredColumns);
@@ -84,7 +85,7 @@ void FilterController::EditFilter(const QString &id)
     {
         return;
     }
-    const auto &filters = mSession->Filters();
+    const auto &filters = mSession->Filters().ById();
     const auto found = filters.find(id.toStdString());
     if (found == filters.end())
     {
@@ -101,7 +102,7 @@ void FilterController::EditFilter(const QString &id)
         OpenEditor(id, &filter.condition, std::nullopt, filter.hidesMatches);
         return;
     }
-    mSession->RemoveFilter(id.toStdString());
+    mSession->Filters().Remove(id.toStdString());
     OpenEditor(id, nullptr, failure->row >= 0 ? std::optional(failure->row) : std::nullopt, filter.hidesMatches);
     emit statusMessage(tr("The filter \"%1\" was removed: %2.")
                            .arg(
@@ -138,7 +139,7 @@ void FilterController::OpenEditor(
         &FilterEditor::submitted,
         session,
         [session](const QString &filterId, const loglib::FilterCondition &submitted, bool hides) {
-            session->SetFilter(filterId.toStdString(), {.condition = submitted, .hidesMatches = hides});
+            session->Filters().Set(filterId.toStdString(), {.condition = submitted, .hidesMatches = hides});
         }
     );
     if (const QString label = LabelsOf(*session).shortLabel; !label.isEmpty())
@@ -179,7 +180,7 @@ void FilterController::OpenAdvancedEditor()
     }
     if (auto expression = editor.Result(); expression.has_value() && !mSession.isNull())
     {
-        mSession->SetFilterExpression(std::move(*expression));
+        mSession->Filters().SetExpression(std::move(*expression));
     }
 }
 
@@ -195,7 +196,7 @@ void FilterController::ShowTimeRange(int column, qint64 fromMicros, qint64 toMic
         return;
     }
     const auto [begin, end] = std::minmax(fromMicros, toMicros);
-    mSession->SetFilter(
+    mSession->Filters().Set(
         "histogram-time-range",
         {
             .condition = {
@@ -210,8 +211,8 @@ std::vector<FilterController::Entry> FilterController::SortedEntries() const
 {
     const LogModel &model = *mSession->Model();
     std::vector<Entry> entries;
-    entries.reserve(mSession->Filters().size());
-    for (const auto &[id, filter] : mSession->Filters())
+    entries.reserve(mSession->Filters().ById().size());
+    for (const auto &[id, filter] : mSession->Filters().ById())
     {
         entries.push_back({
             .id = QString::fromStdString(id),
@@ -233,7 +234,8 @@ std::vector<FilterController::Entry> FilterController::SortedEntries() const
 void FilterController::ShowFilters()
 {
     RebuildFiltersMenu();
-    const bool hasFilters = !loglib::AcceptsEverything(mSession->View().expression) || !mSession->FilterOrder().empty();
+    const bool hasFilters =
+        !loglib::AcceptsEverything(mSession->View().expression) || !mSession->Filters().Order().empty();
     logapp::SetDisabledReason(mClearAll, hasFilters ? QString() : tr("There are no filters."));
     MarkFilteredColumns();
 }
@@ -251,16 +253,16 @@ void FilterController::RebuildFiltersMenu()
         action->menu()->deleteLater();
     }
     mFiltersMenu->removeAction(mAdvancedEntry);
-    for (const std::string &key : mSession->FilterOrder())
+    for (const std::string &key : mSession->Filters().Order())
     {
-        const QString title = logapp::FilterTitle(mSession->Filters().at(key), mSession->Model()->TimeZone());
+        const QString title = logapp::FilterTitle(mSession->Filters().ById().at(key), mSession->Model()->TimeZone());
         const QString id = QString::fromStdString(key);
         auto *const menu = new QMenu(logapp::LiteralMenuText(title), mFiltersMenu);
         mFiltersMenu->insertMenu(mAfterFilters, menu);
         menu->menuAction()->setData(id);
         AppendFilterEntries(menu, id);
     }
-    if (mSession->HasAdvancedConditions())
+    if (mSession->Filters().HasAdvancedConditions())
     {
         mFiltersMenu->insertAction(mAfterFilters, mAdvancedEntry);
     }
@@ -272,7 +274,7 @@ void FilterController::MarkFilteredColumns()
     std::vector<QStringList> titles(static_cast<std::size_t>(model->columnCount()));
     for (const Entry &entry : SortedEntries())
     {
-        const bool enabled = mSession->IsFilterEnabled(entry.id.toStdString());
+        const bool enabled = mSession->Filters().IsEnabled(entry.id.toStdString());
         if (enabled && entry.column.has_value() && *entry.column < titles.size())
         {
             titles[*entry.column].append(entry.title);
@@ -292,15 +294,15 @@ QAction *FilterController::AppendFilterEntries(QMenu *menu, const QString &id)
     menu->setToolTipsVisible(true);
     QAction *const enabled = menu->addAction(tr("Enabled"));
     enabled->setCheckable(true);
-    enabled->setChecked(mSession->IsFilterEnabled(id.toStdString()));
+    enabled->setChecked(mSession->Filters().IsEnabled(id.toStdString()));
     connect(enabled, &QAction::triggered, this, [this, id](bool checked) {
-        mSession->SetFilterEnabled(id.toStdString(), checked);
+        mSession->Filters().SetEnabled(id.toStdString(), checked);
     });
     menu->addSeparator();
     QAction *const edit = menu->addAction(tr("Edit\u2026"));
     connect(edit, &QAction::triggered, this, [this, id] { EditFilter(id); });
     connect(menu->addAction(tr("Remove")), &QAction::triggered, this, [this, id] {
-        mSession->RemoveFilter(id.toStdString());
+        mSession->Filters().Remove(id.toStdString());
     });
     return edit;
 }
@@ -356,13 +358,15 @@ void FilterController::FillRemoveMenu(QMenu *menu)
             tr("Remove \"%1\": %2").arg(logapp::LiteralMenuText(column), logapp::LiteralMenuText(entry.title))
         );
         remove->setObjectName(entry.id);
-        connect(remove, &QAction::triggered, this, [this, id = entry.id] { mSession->RemoveFilter(id.toStdString()); });
+        connect(remove, &QAction::triggered, this, [this, id = entry.id] {
+            mSession->Filters().Remove(id.toStdString());
+        });
     }
-    if (mSession->HasAdvancedConditions())
+    if (mSession->Filters().HasAdvancedConditions())
     {
         QAction *const remove = menu->addAction(tr("Remove Advanced Conditions"));
         remove->setObjectName(QStringLiteral("removeAdvancedConditions"));
-        connect(remove, &QAction::triggered, this, [this] { mSession->RemoveAdvancedConditions(); });
+        connect(remove, &QAction::triggered, this, [this] { mSession->Filters().RemoveAdvancedConditions(); });
     }
     if (menu->isEmpty())
     {
@@ -416,11 +420,11 @@ void FilterController::AppendValueEntries(QMenu *menu, int sourceRow, int column
     menu->setToolTipsVisible(true);
     // NOLINTBEGIN(bugprone-exception-escape): copying the filter only throws when memory runs out
     QAction *const show = menu->addAction(tr("Show Only \"%1\"").arg(value), this, [this, condition = *condition] {
-        mSession->SetFilter(QUuid::createUuid().toString().toStdString(), {.condition = condition});
+        mSession->Filters().Set(QUuid::createUuid().toString().toStdString(), {.condition = condition});
     });
     show->setToolTip(tr("Hide the rows with another value in \"%1\".").arg(label));
     QAction *const hide = menu->addAction(tr("Hide \"%1\"").arg(value), this, [this, condition = *condition] {
-        mSession->SetFilter(
+        mSession->Filters().Set(
             QUuid::createUuid().toString().toStdString(), {.condition = condition, .hidesMatches = true}
         );
     });
@@ -447,7 +451,7 @@ void FilterController::AppendTimeEntries(QMenu *menu, int sourceRow)
         entry->setToolTip(tooltip);
         // NOLINTNEXTLINE(bugprone-exception-escape): copying the filter only throws when memory runs out
         connect(entry, &QAction::triggered, this, [this, condition] {
-            mSession->SetFilter(QUuid::createUuid().toString().toStdString(), {.condition = condition});
+            mSession->Filters().Set(QUuid::createUuid().toString().toStdString(), {.condition = condition});
         });
     };
     const QString label = logapp::ColumnLabel(model.Layout().Columns(), *column);

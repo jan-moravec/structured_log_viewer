@@ -12,6 +12,7 @@
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
@@ -435,7 +436,7 @@ private slots:
         mWindow->show();
         QVERIFY(QTest::qWaitForWindowActive(&*mWindow));
         const int rows = Table()->model()->rowCount();
-        mWindow->activeSession()->SetFilter(
+        mWindow->activeSession()->Filters().Set(
             "a", {.condition = {.columnKeys = {"msg"}, .test = loglib::TextCondition{.pattern = "no such text"}}}
         );
         QCOMPARE(Table()->model()->rowCount(), 0);
@@ -514,7 +515,7 @@ private slots:
         loglib::SaveConfiguration(
             mWindow->activeSession()->BuildConfiguration(), logapp::QStringToFsPath(path), loglib::SaveScope::Full
         );
-        mWindow->activeSession()->ClearFilters();
+        mWindow->activeSession()->Filters().Clear();
         QCOMPARE(hidden(), 0);
         mWindow->activeSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path

@@ -7,6 +7,7 @@
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "support/time_zones.hpp"
@@ -212,7 +213,7 @@ private slots:
         QCOMPARE(mModel->Bars().size(), std::size_t{ROWS / 10});
         QCOMPARE(SumOfBars(), std::uint64_t{ROWS / 4});
 
-        mTab->session.ClearFilters();
+        mTab->session.Filters().Clear();
         QTRY_COMPARE(ShownRows(), ROWS);
         QCOMPARE(SumOfBars(), std::uint64_t{ROWS});
     }
@@ -321,8 +322,8 @@ private slots:
         QTRY_COMPARE(mWidget->EmptyText(), QStringLiteral("No rows match the filter."));
         // The axis is still there, so a drag works.
         Drag(10, 14);
-        QTRY_COMPARE(mTab->session.Filters().size(), std::size_t{2});
-        mTab->session.ClearFilters();
+        QTRY_COMPARE(mTab->session.Filters().ById().size(), std::size_t{2});
+        mTab->session.Filters().Clear();
         QTRY_VERIFY(mWidget->EmptyText().isEmpty());
     }
 
@@ -359,7 +360,7 @@ private slots:
         QTRY_COMPARE(ShownRows(), 5);
         QCOMPARE(mModel->Bars()[10].Total(), 0U);
         QCOMPARE(mModel->Bars()[40].Total(), 1U);
-        QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
+        QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
     }
 
     void TestHistogramClickSelectsAShownRow()

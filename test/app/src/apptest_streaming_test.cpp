@@ -22,6 +22,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "row_rules.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "settings/app_settings.hpp"
@@ -3020,13 +3021,13 @@ private slots:
                 .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
             }
         );
-        mWindow->activeSession()->SetFilterExpression(bareLeaf);
+        mWindow->activeSession()->Filters().SetExpression(bareLeaf);
         QCoreApplication::processEvents();
 
         // After the commit, the leaf must be visible in the simple-mode
         // surface (Filters menu entry + `mFilters`), and the wire
         // expression must be `And{[Leaf]}` -- not match-all.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 1);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().ById().size()), 1);
         {
             const auto &current = mWindow->activeSession()->View().expression;
             const auto *asAnd = std::get_if<loglib::FilterExpression::And>(&current.node);

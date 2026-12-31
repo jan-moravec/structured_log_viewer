@@ -4,6 +4,7 @@
 #include "dialogs/filter_editor.hpp"
 #include "filter_conditions.hpp"
 #include "models/log_filter_model.hpp"
+#include "session/session_filters.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/filter_controller.hpp"
@@ -223,7 +224,7 @@ private slots:
         QCOMPARE(Texts(menu), expected);
 
         Entry(menu, QStringLiteral("Remove \"msg\": a"))->trigger();
-        QCOMPARE(mTab->session.Filters().size(), std::size_t{2});
+        QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{2});
     }
 
     void TestTimeEntriesHideTheRowsOnOneSide()
@@ -281,13 +282,13 @@ private slots:
             );
             menu.actions().at(1)->trigger();
             QCOMPARE(ShownRows(), rows);
-            QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
-            mTab->session.ClearFilters();
+            QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
+            mTab->session.Filters().Clear();
             menu.actions().at(2)->trigger();
             QCOMPARE(ShownRows(), 40 - rows);
-            QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
-            QVERIFY(mTab->session.Filters().begin()->second.hidesMatches);
-            mTab->session.ClearFilters();
+            QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
+            QVERIFY(mTab->session.Filters().ById().begin()->second.hidesMatches);
+            mTab->session.Filters().Clear();
         }
         // Newer and Older are for times.
         QMenu menu;
@@ -305,7 +306,7 @@ private slots:
         QCOMPARE(Texts(menu).front(), QStringLiteral("Show Only \"%1\u2026\"").arg(QString(39, QLatin1Char('x'))));
         Entry(menu, QStringLiteral("Show Only"))->trigger();
         QCOMPARE(ShownRows(), 1);
-        mTab->session.ClearFilters();
+        mTab->session.Filters().Clear();
 
         menu.clear();
         mFilters->AppendValueEntries(&menu, 1, Column("msg"));
@@ -322,7 +323,7 @@ private slots:
         const auto enabled = [this] -> QAction * {
             for (const QAction *const entry : mFiltersMenu->actions())
             {
-                if (mTab->session.FilterOrder().front() == entry->data().toString().toStdString())
+                if (mTab->session.Filters().Order().front() == entry->data().toString().toStdString())
                 {
                     return Entry(*entry->menu(), QStringLiteral("Enabled"));
                 }
@@ -337,15 +338,15 @@ private slots:
         QVERIFY(mTab->session.IsFiltersDirty());
 
         // The advanced editor does not show it, so it cannot remove it.
-        mTab->session.SetFilterExpression({});
-        QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
+        mTab->session.Filters().SetExpression({});
+        QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
 
         const std::string saved = loglib::SerializeConfiguration(mTab->session.BuildConfiguration());
         QVERIFY(saved.contains("disabledFilters"));
-        mTab->session.ClearFilters();
+        mTab->session.Filters().Clear();
         QVERIFY(mTab->session.View().disabledFilters.empty());
         mTab->session.SetView(loglib::ParseConfiguration(saved).view);
-        QVERIFY(mTab->session.RestoreFilters().empty());
+        QVERIFY(mTab->session.Filters().Restore().empty());
         QCOMPARE(ShownRows(), 3);
         QVERIFY(!enabled()->isChecked());
         enabled()->trigger();
@@ -361,13 +362,13 @@ private slots:
         mFilters->AppendValueEntries(&first, 0, Column("msg"));
         Entry(first, QStringLiteral("Hide \"one\""))->trigger();
         QCOMPARE(ShownRows(), 1);
-        QCOMPARE(mTab->session.Filters().size(), std::size_t{2});
+        QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{2});
         QMenu second;
         mFilters->AppendValueEntries(&second, 1, Column("msg"));
         Entry(second, QStringLiteral("Hide \"two\""))->trigger();
         QCOMPARE(ShownRows(), 0);
-        QCOMPARE(mTab->session.Filters().size(), std::size_t{3});
-        mTab->session.RemoveFilter("a");
+        QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{3});
+        mTab->session.Filters().Remove("a");
         QCOMPARE(ShownRows(), 1);
         QVERIFY(mClearAll->isEnabled());
         mClearAll->trigger();
@@ -394,7 +395,7 @@ private slots:
             FilterOn(*mTab->Model(), Column("level"), Values({QStringLiteral("Warn")}));
         const loglib::FilterCondition fatal =
             FilterOn(*mTab->Model(), Column("level"), Values({QStringLiteral("Fatal")}));
-        mTab->session.SetFilterExpression(loglib::MakeOr({loglib::MakeLeaf(warnings), loglib::MakeLeaf(fatal)}));
+        mTab->session.Filters().SetExpression(loglib::MakeOr({loglib::MakeLeaf(warnings), loglib::MakeLeaf(fatal)}));
         QCOMPARE(ShownRows(), 20);
         QVERIFY(mTab->Append(QStringLiteral("tail.jsonl"), "{\"level\":\"WARNING\"}\n"));
         QTRY_COMPARE(mTab->Model()->rowCount(), 41);
@@ -419,7 +420,7 @@ private slots:
         mFilters->FillRemoveMenu(&remove);
         QCOMPARE(Texts(remove), QStringList{QStringLiteral("Remove \"msg\": not one")});
         remove.actions().front()->trigger();
-        QVERIFY(mTab->session.Filters().empty());
+        QVERIFY(mTab->session.Filters().ById().empty());
         QCOMPARE(Texts(*mFiltersMenu), QStringList{QStringLiteral("Clear")});
     }
 
@@ -428,15 +429,15 @@ private slots:
         QMenu cell;
         mFilters->AppendValueEntries(&cell, 0, Column("msg"));
         Entry(cell, QStringLiteral("Hide \"one\""))->trigger();
-        mTab->session.SetFilterEnabled(mTab->session.FilterOrder().front(), false);
+        mTab->session.Filters().SetEnabled(mTab->session.Filters().Order().front(), false);
         const std::string saved = loglib::SerializeConfiguration(mTab->session.BuildConfiguration());
-        mTab->session.ClearFilters();
+        mTab->session.Filters().Clear();
         mTab->session.SetView(loglib::ParseConfiguration(saved).view);
-        QVERIFY(mTab->session.RestoreFilters().empty());
+        QVERIFY(mTab->session.Filters().Restore().empty());
         QCOMPARE(ShownRows(), 3);
-        QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
-        QVERIFY(mTab->session.Filters().begin()->second.hidesMatches);
-        mTab->session.SetFilterEnabled(mTab->session.FilterOrder().front(), true);
+        QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
+        QVERIFY(mTab->session.Filters().ById().begin()->second.hidesMatches);
+        mTab->session.Filters().SetEnabled(mTab->session.Filters().Order().front(), true);
         QCOMPARE(ShownRows(), 2);
     }
 
@@ -446,7 +447,7 @@ private slots:
         loglib::SessionView view;
         view.expression = loglib::MakeAnd({loglib::MakeNot(loglib::MakeLeaf(Condition("msg", Contains("one"))))});
         mTab->session.SetView(view);
-        QVERIFY(mTab->session.RestoreFilters().empty());
+        QVERIFY(mTab->session.Filters().Restore().empty());
         QCOMPARE(ShownRows(), 2);
         QCOMPARE(Texts(*mFiltersMenu), (QStringList{QStringLiteral("Clear"), QStringLiteral("not one")}));
     }
@@ -457,21 +458,21 @@ private slots:
         loglib::SessionView view;
         view.expression = loglib::MakeAnd({hidden});
         mTab->session.SetView(view);
-        QVERIFY(mTab->session.RestoreFilters().empty());
-        QVERIFY(mTab->session.Filters().empty());
-        QVERIFY(mTab->session.HasAdvancedConditions());
+        QVERIFY(mTab->session.Filters().Restore().empty());
+        QVERIFY(mTab->session.Filters().ById().empty());
+        QVERIFY(mTab->session.Filters().HasAdvancedConditions());
 
         // The advanced editor hands the expression back as it is.
-        mTab->session.SetFilterExpression(mTab->session.View().expression);
-        QVERIFY(mTab->session.HasAdvancedConditions());
-        mTab->session.SetFilterExpression(hidden);
-        QVERIFY(mTab->session.HasAdvancedConditions());
+        mTab->session.Filters().SetExpression(mTab->session.View().expression);
+        QVERIFY(mTab->session.Filters().HasAdvancedConditions());
+        mTab->session.Filters().SetExpression(hidden);
+        QVERIFY(mTab->session.Filters().HasAdvancedConditions());
         QVERIFY(loglib::SerializeConfiguration(mTab->session.BuildConfiguration()).contains("gone"));
     }
 
     void TestAnOrIsListedAsAnAdvancedCondition()
     {
-        mTab->session.SetFilterExpression(
+        mTab->session.Filters().SetExpression(
             loglib::MakeOr({
                 loglib::MakeLeaf(Condition("msg", Contains("one"))),
                 loglib::MakeLeaf(Condition("msg", Contains("two"))),
@@ -493,7 +494,7 @@ private slots:
         QMenu cell;
         mFilters->AppendValueEntries(&cell, 0, Column("msg"));
         Entry(cell, QStringLiteral("Hide \"one\""))->trigger();
-        const QString id = QString::fromStdString(mTab->session.FilterOrder().front());
+        const QString id = QString::fromStdString(mTab->session.Filters().Order().front());
         mFilters->EditFilter(id);
         FilterEditor *const editor = Editor();
         QVERIFY(editor != nullptr);
@@ -512,9 +513,9 @@ private slots:
     /** The editor of a filter that was removed starts empty, but it must not create the opposite filter. */
     void TestEditingAHideFilterThatDoesNotFitStartsWithHide()
     {
-        mTab->session.SetFilter("a", {.condition = Condition("n", Contains("1")), .hidesMatches = true});
+        mTab->session.Filters().Set("a", {.condition = Condition("n", Contains("1")), .hidesMatches = true});
         mFilters->EditFilter(QStringLiteral("a"));
-        QVERIFY(mTab->session.Filters().empty());
+        QVERIFY(mTab->session.Filters().ById().empty());
         QVERIFY(Editor() != nullptr);
         QCOMPARE(
             Editor()->findChild<QComboBox *>(QStringLiteral("filterEffectCombo"))->currentText(), QStringLiteral("Hide")
@@ -547,7 +548,7 @@ private slots:
         // The user can drag in both directions.
         mFilters->ShowTimeRange(time, micros(2), micros(1));
         QCOMPARE(ShownRows(), 2);
-        QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
+        QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
     }
 
     void TestEditorShowsAndReplacesTheFilter()
@@ -560,7 +561,7 @@ private slots:
         QCOMPARE(editor->GetNumericRangeMax(), std::optional(3.0));
         editor->Load(FilterOn(*mTab->Model(), Column("msg"), Contains("one")));
         editor->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
-        QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
+        QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(ShownRows(), 1);
     }
 
@@ -581,7 +582,7 @@ private slots:
             const QSignalSpy messages(mFilters, &FilterController::statusMessage);
             SetFilter(&mTab->session, QStringLiteral("a"), Column(key), test);
             mFilters->EditFilter(QStringLiteral("a"));
-            QVERIFY2(mTab->session.Filters().empty(), key);
+            QVERIFY2(mTab->session.Filters().ById().empty(), key);
             QCOMPARE(messages.count(), 1);
             QVERIFY(messages.at(0).at(0).toString().contains(QStringLiteral("was removed")));
             QVERIFY(Editor() != nullptr);
@@ -599,11 +600,11 @@ private slots:
         empty.Model()->Table().SetLayout(loglib::ColumnLayout({column}));
         mFilters->Bind(&empty.session);
         SetFilter(&empty.session, QStringLiteral("a"), 0, loglib::TimeCondition{.begin = 1});
-        empty.session.SetFilter("b", {.condition = {.columnKeys = {"missing"}, .test = Contains("x")}});
+        empty.session.Filters().Set("b", {.condition = {.columnKeys = {"missing"}, .test = Contains("x")}});
         const QSignalSpy messages(mFilters, &FilterController::statusMessage);
         mFilters->EditFilter(QStringLiteral("a"));
         mFilters->EditFilter(QStringLiteral("b"));
-        QCOMPARE(empty.session.Filters().size(), std::size_t{2});
+        QCOMPARE(empty.session.Filters().ById().size(), std::size_t{2});
         QVERIFY(Editor() == nullptr);
         QCOMPARE(messages.count(), 2);
         QVERIFY(messages.at(0).at(0).toString().contains(QStringLiteral("Open a log file")));
@@ -630,7 +631,7 @@ private slots:
         QVERIFY(!field->styleSheet().isEmpty());
         QTest::keyClick(field, Qt::Key_Return);
         QVERIFY(editor->isVisible());
-        QVERIFY(mTab->session.Filters().empty());
+        QVERIFY(mTab->session.Filters().ById().empty());
 
         field->setText(QStringLiteral("^t"));
         QVERIFY(field->styleSheet().isEmpty());
@@ -687,11 +688,11 @@ private slots:
         // Without a value the filter would hide every row.
         ok->click();
         QVERIFY(editor->isVisible());
-        QVERIFY(levels.session.Filters().empty());
+        QVERIFY(levels.session.Filters().ById().empty());
 
         editor->Load(FilterOn(*levels.Model(), column, Values({QStringLiteral("Info")})));
         ok->click();
-        QCOMPARE(levels.session.Filters().size(), std::size_t{1});
+        QCOMPARE(levels.session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(levels.session.FilterProxy()->rowCount(), 2);
         mFilters->Bind(nullptr);
     }

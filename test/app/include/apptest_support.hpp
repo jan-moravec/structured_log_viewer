@@ -105,8 +105,8 @@ void MarkRecordDetails(const RecordDetailDock &dock);
 /// Collect every `FilterCondition` in the tree, at any depth. Needed where
 /// `WireLeavesOf`'s top-level-only view is too shallow -- e.g. a leaf
 /// the simple editor can't represent, which
-/// `ApplyAdvancedFilterResult` nests one level down to keep it out of
-/// `mFilters`.
+/// SessionFilters::SetExpression nests one level down to keep it out of
+/// the filters of the menu.
 [[nodiscard]] inline std::vector<loglib::FilterCondition> AllLeavesOf(const loglib::FilterExpression &expression)
 {
     std::vector<loglib::FilterCondition> out;

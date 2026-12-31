@@ -1,6 +1,7 @@
 /** Tests for which tab a source goes to, and for what the user is told about it. */
 
 #include "models/anchor_manager.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "test_services.hpp"
 #include "test_session_tabs.hpp"
@@ -236,7 +237,7 @@ private slots:
         LogTableView *const table = mTest->tabs->ActiveView()->TableView();
         if (change == QStringLiteral("filter"))
         {
-            Session()->SetFilter(
+            Session()->Filters().Set(
                 "range", {.condition = {.columnKeys = {"a"}, .test = loglib::NumberCondition{.min = 0.0}}}
             );
         }
@@ -400,14 +401,14 @@ private slots:
     {
         const QString configuration = WriteConfiguration();
         QCOMPARE(mOpener->Open({configuration}), Outcome::AppliedConfiguration);
-        Session()->SetFilter(
+        Session()->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 0.0}}}
         );
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         QCOMPARE(mOpener->Open({configuration}), Outcome::Cancelled);
         QCOMPARE(TestPrompts().Questions().size(), 1);
-        QCOMPARE(Session()->Filters().size(), std::size_t{1});
+        QCOMPARE(Session()->Filters().ById().size(), std::size_t{1});
     }
 
     void TestAConfigurationAsksNothingWithoutAView()

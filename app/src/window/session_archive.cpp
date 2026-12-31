@@ -4,6 +4,7 @@
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
 #include "session/session_description.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "settings/app_settings.hpp"
@@ -82,7 +83,8 @@ bool SessionArchive::AskToCloseUnsaved(const LogSession &session) const
 
 bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fileName)
 {
-    const auto filters = static_cast<int>(session->Filters().size()) + (session->HasAdvancedConditions() ? 1 : 0);
+    const auto filters =
+        static_cast<int>(session->Filters().ById().size()) + (session->Filters().HasAdvancedConditions() ? 1 : 0);
     const auto rules = static_cast<int>(session->View().highlightRules.size());
     const auto anchors = static_cast<int>(session->Anchors()->Entries().size());
 

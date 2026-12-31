@@ -2,6 +2,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "support/time_zones.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
@@ -207,9 +208,10 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY(TestPrompts().Messages().isEmpty());
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<std::size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<std::size_t>(1));
         QCOMPARE(
-            mWindow->activeSession()->Filters().begin()->second.condition.columnKeys, (std::vector<std::string>{"msg"})
+            mWindow->activeSession()->Filters().ById().begin()->second.condition.columnKeys,
+            (std::vector<std::string>{"msg"})
         );
 
         auto *model = mWindow->activeSession()->Model();
@@ -263,7 +265,7 @@ private slots:
         QVERIFY(!loaded.columns.back().visible);
         QVERIFY(loaded.view.highlightRules.empty());
 
-        QVERIFY(mWindow->activeSession()->Filters().empty());
+        QVERIFY(mWindow->activeSession()->Filters().ById().empty());
         QVERIFY(loaded.view.sort.columnKeys.empty());
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);
@@ -369,9 +371,10 @@ private slots:
         QCOMPARE(loaded.view.highlightRules.size(), static_cast<std::size_t>(1));
         QCOMPARE(loaded.view.highlightRules[0].name, std::string("errors"));
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<std::size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<std::size_t>(1));
         QCOMPARE(
-            mWindow->activeSession()->Filters().begin()->second.condition.columnKeys, (std::vector<std::string>{"msg"})
+            mWindow->activeSession()->Filters().ById().begin()->second.condition.columnKeys,
+            (std::vector<std::string>{"msg"})
         );
 
         auto *tableView = mWindow->findChild<LogTableView *>();

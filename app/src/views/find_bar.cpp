@@ -1,5 +1,6 @@
 #include "views/find_bar.hpp"
 
+#include "session/find_matches.hpp"
 #include "session/log_session.hpp"
 #include "theme/icon_loader.hpp"
 #include "views/find_record_widget.hpp"
@@ -66,11 +67,11 @@ void FindBar::Bind(LogSession *session)
     }
     if (!mBoundSession.isNull())
     {
-        mBoundSession->SetLastFindQuery(mWidget->Query());
+        mBoundSession->Find().SetLastQuery(mWidget->Query());
     }
     mWidget->CancelPendingMatchCountRequest();
     mBoundSession = session;
-    mWidget->RestoreQuery(session != nullptr ? session->LastFindQuery() : FindQuery());
+    mWidget->RestoreQuery(session != nullptr ? session->Find().LastQuery() : FindQuery());
 }
 
 LogSession *FindBar::BoundSession() const noexcept

@@ -193,6 +193,10 @@ set(PROJECT_SOURCES
     include/session/session_exporter.hpp
     src/session/session_description.cpp
     include/session/session_description.hpp
+    src/session/session_filters.cpp
+    include/session/session_filters.hpp
+    src/session/find_matches.cpp
+    include/session/find_matches.hpp
     include/session/saved_window.hpp
     src/session/session_database.cpp
     include/session/session_database.hpp

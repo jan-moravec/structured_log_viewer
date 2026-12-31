@@ -7,10 +7,12 @@
 #include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/find_matches.hpp"
 #include "session/input_files.hpp"
 #include "session/removed_anchors.hpp"
 #include "session/session_description.hpp"
 #include "session/session_exporter.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/source_label.hpp"
 #include "settings/app_settings.hpp"
@@ -21,14 +23,11 @@
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/diagnostic_fields.hpp>
-#include <loglib/core/enum_dictionary.hpp>
 #include <loglib/core/log_value.hpp>
-#include <loglib/query/filter_compile.hpp>
 
 #include <QAbstractItemModel>
 #include <QFileInfo>
 #include <QModelIndex>
-#include <QScopeGuard>
 #include <QString>
 #include <QTimer>
 #include <QUuid>
@@ -38,154 +37,10 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <stdexcept>
-#include <unordered_set>
 #include <utility>
-#include <variant>
-
-namespace
-{
-
-/** Whether a condition of the expression names a column that does not exist. */
-// NOLINTNEXTLINE(misc-no-recursion): calls itself for the children of And, Or and Not
-[[nodiscard]] bool HasUnresolvedLeaves(
-    const loglib::FilterExpression &expression, const std::vector<loglib::Column> &columns
-)
-{
-    return std::visit(
-        // NOLINTBEGIN(misc-no-recursion): the visitor recurses back through HasUnresolvedLeaves
-        // for And/Or/Not; the recursion is structural and bounded by the parse-tree depth.
-        [&columns]<class N>(const N &node) -> bool {
-            if constexpr (std::is_same_v<N, loglib::FilterExpression::Leaf>)
-            {
-                return !loglib::FindColumnByKeys(node.condition.columnKeys, columns).has_value();
-            }
-            else if constexpr (
-                std::is_same_v<N, loglib::FilterExpression::And> || std::is_same_v<N, loglib::FilterExpression::Or>
-            )
-            {
-                return std::ranges::any_of(node.children, [&columns](const loglib::FilterExpression &child) {
-                    return HasUnresolvedLeaves(child, columns);
-                });
-            }
-            else if constexpr (std::is_same_v<N, loglib::FilterExpression::Not>)
-            {
-                if (node.child == nullptr)
-                {
-                    return false;
-                }
-                return HasUnresolvedLeaves(*node.child, columns);
-            }
-            else
-            {
-                return false;
-            }
-        },
-        // NOLINTEND(misc-no-recursion)
-        expression.node
-    );
-}
-
-/**
- * Whether the installed filter already finds every selected value in the dictionary, so that a grown dictionary cannot
- * improve it.
- */
-[[nodiscard]] bool EnumFilterFullyResolved(const LogModel &model, const loglib::FilterCondition &condition)
-{
-    const auto *selection = std::get_if<loglib::EnumerationCondition>(&condition.test);
-    if (selection == nullptr)
-    {
-        return true;
-    }
-    const auto &columns = model.Layout().Columns();
-    const std::optional<std::size_t> column = loglib::FindColumnByKeys(condition.columnKeys, columns);
-    if (!column.has_value())
-    {
-        // Without a column the filter does nothing.
-        return true;
-    }
-    const loglib::EnumDictionary *dictionary = model.Table().ResolveEnumColumn(*column).dictionary;
-    if (dictionary == nullptr)
-    {
-        return false;
-    }
-    // The name of a level selects all its spellings, and a new value may be one of them.
-    if (columns[*column].type == loglib::ColumnType::Level)
-    {
-        return false;
-    }
-    return std::ranges::all_of(selection->values, [dictionary](const std::string &value) {
-        return dictionary->Find(value) != loglib::INVALID_ENUM_VALUE_ID;
-    });
-}
-
-/** Whether any condition of an expression passes a test. */
-// NOLINTNEXTLINE(misc-no-recursion): bounded by the depth of the expression.
-template <class Test> [[nodiscard]] bool AnyCondition(const loglib::FilterExpression &expression, const Test &test)
-{
-    return std::visit(
-        // NOLINTBEGIN(misc-no-recursion): bounded by the depth of the expression.
-        [&test]<class N>(const N &node) -> bool {
-            if constexpr (std::is_same_v<N, loglib::FilterExpression::Leaf>)
-            {
-                return test(node.condition);
-            }
-            else if constexpr (std::is_same_v<N, loglib::FilterExpression::Not>)
-            {
-                return node.child != nullptr && AnyCondition(*node.child, test);
-            }
-            else
-            {
-                return std::ranges::any_of(node.children, [&test](const loglib::FilterExpression &child) {
-                    return AnyCondition(child, test);
-                });
-            }
-        },
-        // NOLINTEND(misc-no-recursion)
-        expression.node
-    );
-}
-
-/** Returns the parts that an expression combines with And. An expression of another kind is its only part. */
-[[nodiscard]] std::vector<loglib::FilterExpression> TopLevelParts(loglib::FilterExpression expression)
-{
-    if (auto *root = std::get_if<loglib::FilterExpression::And>(&expression.node); root != nullptr)
-    {
-        return std::move(root->children);
-    }
-    std::vector<loglib::FilterExpression> parts;
-    parts.push_back(std::move(expression));
-    return parts;
-}
-
-/**
- * The parts of an expression that the Filters menu cannot list, which are the top-level parts that are neither a
- * condition nor a negated one. An edit of a listed filter has to keep them.
- */
-[[nodiscard]] std::vector<loglib::FilterExpression> AdvancedParts(const loglib::FilterExpression &expression)
-{
-    std::vector<loglib::FilterExpression> parts = TopLevelParts(expression);
-    std::erase_if(parts, [](const loglib::FilterExpression &part) {
-        return logapp::ExpressionToFilter(part).has_value();
-    });
-    return parts;
-}
-
-/**
- * Wraps a part that looks like a filter but does not fit its column, so that AdvancedParts keeps it instead of taking
- * it for a filter of the menu.
- */
-[[nodiscard]] loglib::FilterExpression AsAdvancedPart(loglib::FilterExpression part)
-{
-    std::vector<loglib::FilterExpression> wrapped;
-    wrapped.push_back(std::move(part));
-    return loglib::MakeAnd(std::move(wrapped));
-}
-
-} // namespace
 
 SessionInstanceId SessionInstanceId::Next() noexcept
 {
@@ -217,6 +72,10 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
     mRowOrderProxyModel->setSourceModel(mModel);
     mSortFilterProxyModel->setSourceModel(mRowOrderProxyModel);
     mSortFilterProxyModel->SetLogModel(mModel);
+    mFindMatches = new FindMatches(*mSortFilterProxyModel, this);
+    mFilters = new SessionFilters(*mModel, *mSortFilterProxyModel, mView, this);
+    // Connected first, so that the session is up to date when others hear about new filters.
+    connect(mFilters, &SessionFilters::changed, this, &LogSession::OnFiltersChanged);
     ConnectModel();
     // After ConnectModel, so that the session is up to date when they hear from the model.
     mExporter = new SessionExporter(*this);
@@ -293,9 +152,8 @@ void LogSession::KeepOpenedMergedLogs()
 
 bool LogSession::HasViewToLose() const
 {
-    return !Filters().empty() || HasAdvancedConditions() || !mView.highlightRules.empty() ||
-           !mAnchors->Entries().empty() || mSortFilterProxyModel->SortColumn() >= 0 || !mCustomTabLabel.isEmpty() ||
-           mModel->columnCount() > 0;
+    return mFilters->HasAny() || !mView.highlightRules.empty() || !mAnchors->Entries().empty() ||
+           mSortFilterProxyModel->SortColumn() >= 0 || !mCustomTabLabel.isEmpty() || mModel->columnCount() > 0;
 }
 
 void LogSession::ConnectSettings()
@@ -351,42 +209,12 @@ void LogSession::ConnectModel()
         }
     });
 
-    // The matches are positions in the filtered and sorted rows.
-    connect(mSortFilterProxyModel, &QAbstractItemModel::rowsInserted, this, &LogSession::InvalidateFindMatches);
-    connect(mSortFilterProxyModel, &QAbstractItemModel::rowsRemoved, this, &LogSession::InvalidateFindMatches);
-    connect(mSortFilterProxyModel, &QAbstractItemModel::layoutChanged, this, &LogSession::InvalidateFindMatches);
-    connect(mSortFilterProxyModel, &QAbstractItemModel::modelReset, this, &LogSession::InvalidateFindMatches);
-    connect(mSortFilterProxyModel, &QAbstractItemModel::columnsInserted, this, &LogSession::InvalidateFindMatches);
-    connect(mSortFilterProxyModel, &QAbstractItemModel::columnsRemoved, this, &LogSession::InvalidateFindMatches);
-    connect(mSortFilterProxyModel, &QAbstractItemModel::columnsMoved, this, &LogSession::InvalidateFindMatches);
-    connect(
-        mSortFilterProxyModel,
-        &QAbstractItemModel::dataChanged,
-        this,
-        [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
-            if (!LogModel::IsStyleOnlyRoleChange(roles))
-            {
-                InvalidateFindMatches();
-            }
-        }
-    );
-
     connect(mModel, &LogModel::lineCountChanged, this, &LogSession::OnLineCountChanged);
     connect(mModel, &LogModel::errorCountChanged, this, &LogSession::SetStreamingErrorCount);
     connect(mModel, &LogModel::sourceStatusChanged, this, [this](loglib::SourceStatus status) {
         // It stays set until the source is back, so the status keeps saying that it is unavailable.
         SetSourceWaiting(status == loglib::SourceStatus::Waiting);
     });
-
-    // A compiled filter holds column positions, so it has to follow new and moved columns.
-    connect(mModel, &QAbstractItemModel::columnsInserted, this, [this] {
-        if (mFilterMissesColumns)
-        {
-            CompileExpression();
-        }
-    });
-    connect(mModel, &QAbstractItemModel::columnsMoved, this, &LogSession::CompileExpression);
-    connect(mModel, &LogModel::enumColumnsChanged, this, &LogSession::OnEnumColumnsChanged);
 
     const auto changed = [this] { MarkUnsaved(); };
     connect(mAnchors, &AnchorManager::anchorChanged, this, changed);
@@ -407,58 +235,6 @@ void LogSession::OnLineCountChanged(qsizetype count)
     }
 }
 
-void LogSession::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex)
-{
-    // What has to be done depends on the reason:
-    //   - Demoted: the cached pointer to the dictionary may dangle, or a Level column became an Enumeration. Drop the
-    //     cached ranks and compile the filter again. Without a dictionary it compares text.
-    //   - Promoted: the column got a dictionary. A filter compiled before that compares text, and compiling it again
-    //     makes it fast. An Enumeration column that became Level needs it too, because the selected values now stand
-    //     for levels.
-    //   - Grew: the filter still works. Compiling it again only helps if one of its values was not in the dictionary.
-    if (mApplyingEnumRebuild)
-    {
-        return;
-    }
-    mApplyingEnumRebuild = true;
-    const auto guard = qScopeGuard([this] { mApplyingEnumRebuild = false; });
-
-    const auto &columns = mModel->Layout().Columns();
-    // A negative index means that any column may have changed.
-    const auto isAffected = [columnIndex, &columns](const loglib::FilterCondition &condition) {
-        if (!std::holds_alternative<loglib::EnumerationCondition>(condition.test))
-        {
-            return false;
-        }
-        if (columnIndex < 0)
-        {
-            return true;
-        }
-        const std::optional<std::size_t> resolved = loglib::FindColumnByKeys(condition.columnKeys, columns);
-        return resolved.has_value() && std::cmp_equal(*resolved, columnIndex);
-    };
-
-    if (reason == EnumColumnsChangeReason::Demoted)
-    {
-        mSortFilterProxyModel->InvalidateOrdering();
-    }
-
-    // Also the conditions inside an Or or a Not, which are not listed filters.
-    const bool rebuild = AnyCondition(mView.expression, [&](const loglib::FilterCondition &condition) {
-        return isAffected(condition) &&
-               (reason != EnumColumnsChangeReason::Grew || !EnumFilterFullyResolved(*mModel, condition));
-    });
-    // The installed filter can also test the column by something else than selected values.
-    if (rebuild || (reason != EnumColumnsChangeReason::Grew && mSortFilterProxyModel->FiltersByColumn(columnIndex)))
-    {
-        CompileExpression();
-    }
-    else if (reason != EnumColumnsChangeReason::Grew)
-    {
-        mSortFilterProxyModel->ResortIfSortedBy(columnIndex);
-    }
-}
-
 LogSession::~LogSession()
 {
     // Their workers use the models.
@@ -468,6 +244,10 @@ LogSession::~LogSession()
     mExporter = nullptr;
 
     // Destroy dependents first so model back-pointers remain valid.
+    delete mFilters;
+    mFilters = nullptr;
+    delete mFindMatches;
+    mFindMatches = nullptr;
     delete mAnchorRemovals;
     mAnchorRemovals = nullptr;
     delete mSortFilterProxyModel;
@@ -613,7 +393,7 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
                 .arg(static_cast<qulonglong>(loglib::ANCHOR_PALETTE_SIZE))
         );
     }
-    const std::vector<FilterValidationFailure> dropped = RestoreFilters();
+    const std::vector<FilterValidationFailure> dropped = mFilters->Restore();
     RestoreHighlightRules();
     if (const std::size_t inactive = mHighlights->InactiveCount(); inactive > 0)
     {
@@ -662,7 +442,7 @@ void LogSession::ForgetSource()
 {
     ForgetSavedSession();
     mSortWaits = false;
-    ResetFilters();
+    mFilters->Reset();
     ResetCurrentSource();
     SetFallbackTabLabel({});
     ForgetRows();
@@ -679,201 +459,24 @@ void LogSession::ForgetRows()
     ResetMode();
     ResetStreamingCountersAndFileName();
     // The compiled filters refer to values of the rows that are gone.
-    CompileExpression();
+    mFilters->Recompile();
 }
 
-void LogSession::AppendFilter(SessionFilter filter, bool enabled)
+void LogSession::OnFiltersChanged(bool byUser)
 {
-    std::string id = QUuid::createUuid().toString().toStdString();
-    if (!enabled)
-    {
-        mDisabledFilters.insert(id);
-    }
-    mFilterOrder.push_back(id);
-    mFilters.insert_or_assign(std::move(id), std::move(filter));
-}
-
-void LogSession::EraseFilter(const std::string &id)
-{
-    mFilters.erase(id);
-    std::erase(mFilterOrder, id);
-    mDisabledFilters.erase(id);
-}
-
-void LogSession::SetFilter(const std::string &id, SessionFilter filter)
-{
-    EraseFilter(id);
-    mFilterOrder.push_back(id);
-    mFilters.insert_or_assign(id, std::move(filter));
-    InstallExpression(AdvancedParts(mView.expression));
-    MarkFiltersDirty();
-}
-
-void LogSession::RemoveFilter(const std::string &id)
-{
-    EraseFilter(id);
-    InstallExpression(AdvancedParts(mView.expression));
-    MarkFiltersDirty();
-}
-
-void LogSession::SetFilterEnabled(const std::string &id, bool enabled)
-{
-    if (!mFilters.contains(id) || enabled == IsFilterEnabled(id))
-    {
-        return;
-    }
-    if (enabled)
-    {
-        mDisabledFilters.erase(id);
-    }
-    else
-    {
-        mDisabledFilters.insert(id);
-    }
-    InstallExpression(AdvancedParts(mView.expression));
-    MarkFiltersDirty();
-}
-
-bool LogSession::HasAdvancedConditions() const
-{
-    return !AdvancedParts(mView.expression).empty();
-}
-
-void LogSession::RemoveAdvancedConditions()
-{
-    InstallExpression({});
-    MarkFiltersDirty();
-}
-
-void LogSession::ClearFilters()
-{
-    mFilters.clear();
-    mFilterOrder.clear();
-    mDisabledFilters.clear();
-    InstallExpression({});
-    MarkFiltersDirty();
-}
-
-void LogSession::ResetFilters()
-{
-    mFilters.clear();
-    mFilterOrder.clear();
-    mDisabledFilters.clear();
-    InstallExpression({});
-    ClearFiltersDirty();
-}
-
-void LogSession::SetFilterExpression(loglib::FilterExpression expression)
-{
-    // The editor did not show the ones that are switched off, so the user did not remove them.
-    std::erase_if(mFilters, [this](const auto &filter) { return IsFilterEnabled(filter.first); });
-    std::erase_if(mFilterOrder, [this](const std::string &id) { return IsFilterEnabled(id); });
-
-    const auto &columns = mModel->Layout().Columns();
-    std::vector<loglib::FilterExpression> advanced;
-    for (loglib::FilterExpression &part : TopLevelParts(std::move(expression)))
-    {
-        std::optional<SessionFilter> filter = logapp::ExpressionToFilter(part);
-        if (!filter.has_value())
-        {
-            advanced.push_back(std::move(part));
-            continue;
-        }
-        // The query language accepts conditions that the filter editor cannot show, such as a text test on an
-        // enumeration column.
-        if (ValidateFilterAgainstColumns(filter->condition, mModel->Table()).has_value())
-        {
-            advanced.push_back(AsAdvancedPart(std::move(part)));
-            continue;
-        }
-        // The query names one key of the column. Take all of them, so that the filter still finds the column after one
-        // of its keys is removed.
-        if (const auto column = loglib::FindColumnByKeys(filter->condition.columnKeys, columns); column.has_value())
-        {
-            filter->condition.columnKeys = columns[*column].keys;
-        }
-        AppendFilter(std::move(*filter));
-    }
-    InstallExpression(std::move(advanced));
-    MarkFiltersDirty();
-}
-
-std::vector<FilterValidationFailure> LogSession::RestoreFilters()
-{
-    mFilters.clear();
-    mFilterOrder.clear();
-    mDisabledFilters.clear();
-
-    std::vector<FilterValidationFailure> dropped;
-    std::vector<loglib::FilterExpression> advanced;
-    const auto restore = [&](SessionFilter filter, bool enabled) {
-        if (auto failure = ValidateFilterAgainstColumns(filter.condition, mModel->Table()); failure.has_value())
-        {
-            dropped.push_back(std::move(*failure));
-            return;
-        }
-        AppendFilter(std::move(filter), enabled);
-    };
-    for (loglib::FilterExpression &part : TopLevelParts(mView.expression))
-    {
-        std::optional<SessionFilter> filter = logapp::ExpressionToFilter(part);
-        if (!filter.has_value())
-        {
-            advanced.push_back(std::move(part));
-        }
-        // Dropping a condition that hides rows would show them again, so it stays for the advanced editor.
-        else if (filter->hidesMatches && ValidateFilterAgainstColumns(filter->condition, mModel->Table()).has_value())
-        {
-            advanced.push_back(AsAdvancedPart(std::move(part)));
-        }
-        else
-        {
-            restore(std::move(*filter), true);
-        }
-    }
-    // InstallExpression writes this list again, so go through a copy.
-    for (const loglib::FilterExpression &part : std::vector(mView.disabledFilters))
-    {
-        if (std::optional<SessionFilter> filter = logapp::ExpressionToFilter(part); filter.has_value())
-        {
-            restore(std::move(*filter), false);
-        }
-    }
-    InstallExpression(std::move(advanced));
-    ClearFiltersDirty();
-    return dropped;
-}
-
-void LogSession::InstallExpression(std::vector<loglib::FilterExpression> advanced)
-{
-    loglib::FilterExpression::And root;
-    root.children.reserve(mFilterOrder.size() + advanced.size());
-    mView.disabledFilters.clear();
-    for (const std::string &id : mFilterOrder)
-    {
-        if (!IsFilterEnabled(id))
-        {
-            mView.disabledFilters.push_back(logapp::FilterToExpression(mFilters.at(id)));
-            continue;
-        }
-        root.children.push_back(logapp::FilterToExpression(mFilters.at(id)));
-    }
-    std::ranges::move(advanced, std::back_inserter(root.children));
-    mView.expression.node = std::move(root);
-    CompileExpression();
-    if (!Filters().empty() || HasAdvancedConditions())
+    if (mFilters->HasAny())
     {
         DismissMergedLogs();
     }
-    emit filtersChanged();
     MarkUnsaved();
-}
-
-void LogSession::CompileExpression()
-{
-    loglib::CompiledFilterExpression compiled = loglib::CompileFilter(mView.expression, mModel->Table());
-    mFilterMissesColumns = HasUnresolvedLeaves(mView.expression, mModel->Layout().Columns());
-    mSortFilterProxyModel->SetFilterExpression(std::move(compiled));
+    if (byUser)
+    {
+        MarkFiltersDirty();
+    }
+    else
+    {
+        ClearFiltersDirty();
+    }
 }
 
 void LogSession::SetHighlightRules(std::vector<loglib::HighlightRule> rules)
@@ -1420,22 +1023,6 @@ void LogSession::ShowStatus(const QString &message)
 void LogSession::ShowFailure(const QString &title, const QString &message)
 {
     emit failed(title, message);
-}
-
-void LogSession::SetLastFindQuery(FindQuery query) noexcept
-{
-    mFindQuery = std::move(query);
-}
-
-const LogSession::FindMatchCache &LogSession::SetFindMatchCache(FindMatchCache cache) noexcept
-{
-    return mFindMatchCache.emplace(std::move(cache));
-}
-
-void LogSession::InvalidateFindMatches()
-{
-    mFindMatchCache.reset();
-    emit findMatchesOutdated();
 }
 
 void LogSession::SetDisableRotationHistoryOverride(bool disable)

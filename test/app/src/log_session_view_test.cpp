@@ -5,6 +5,7 @@
 #include "models/log_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
@@ -99,7 +100,7 @@ private slots:
         const auto notice = [&tab] { return tab.view.findChild<QWidget *>(QStringLiteral("noRowsNotice")); };
         QVERIFY(notice() == nullptr);
         const auto hideEveryRow = [&tab] {
-            tab.session.SetFilter(
+            tab.session.Filters().Set(
                 "a", {.condition = {.columnKeys = {"msg"}, .test = loglib::TextCondition{.pattern = "three"}}}
             );
         };
@@ -118,11 +119,11 @@ private slots:
         QCOMPARE(clear.count(), 1);
         QCOMPARE(advanced.count(), 1);
 
-        tab.session.ClearFilters();
+        tab.session.Filters().Clear();
         QVERIFY(notice()->isHidden());
         hideEveryRow();
         QVERIFY(!notice()->isHidden());
-        tab.session.RemoveFilter("a");
+        tab.session.Filters().Remove("a");
         QVERIFY(notice()->isHidden());
     }
 

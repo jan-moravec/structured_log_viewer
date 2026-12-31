@@ -2,6 +2,7 @@
 
 #include "models/log_filter_model.hpp"
 #include "models/parse_error_model.hpp"
+#include "session/session_filters.hpp"
 #include "session/stream_pause_scope.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
@@ -98,14 +99,14 @@ private slots:
         QCOMPARE(LabelText("rowsShownLabel"), QStringLiteral("2 lines"));
         QVERIFY(Button("clearFiltersStatusButton")->isHidden());
 
-        mFirst->session.SetFilter("f", {.condition = LevelIs("warn")});
+        mFirst->session.Filters().Set("f", {.condition = LevelIs("warn")});
         QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("1 of 2 shown"), TestTab::TIMEOUT_MS);
         QVERIFY(!Button("clearFiltersStatusButton")->isHidden());
 
         const QSignalSpy clicked(mPanel, &StatusPanel::clearFiltersClicked);
         Button("clearFiltersStatusButton")->click();
         QCOMPARE(clicked.count(), 1);
-        mFirst->session.ClearFilters();
+        mFirst->session.Filters().Clear();
         QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("2 lines"), TestTab::TIMEOUT_MS);
         QVERIFY(Button("clearFiltersStatusButton")->isHidden());
     }
@@ -124,10 +125,10 @@ private slots:
         QVERIFY(LabelText("rowsShownLabel").isEmpty());
 
         // Only the other label knows about a filter.
-        mFirst->session.SetFilter("f", {.condition = LevelIs("warn")});
+        mFirst->session.Filters().Set("f", {.condition = LevelIs("warn")});
         QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("1 of 2 shown"), TestTab::TIMEOUT_MS);
         QVERIFY(!Button("clearFiltersStatusButton")->isHidden());
-        mFirst->session.ClearFilters();
+        mFirst->session.Filters().Clear();
         QTRY_VERIFY_WITH_TIMEOUT(LabelText("rowsShownLabel").isEmpty(), TestTab::TIMEOUT_MS);
 
         // The count of the stream goes away with the stream.
@@ -226,7 +227,7 @@ private slots:
         mPanel->Bind(&mSecond->session);
         QCOMPARE(LabelText("rowsShownLabel"), QString());
 
-        mFirst->session.SetFilter("f", {.condition = LevelIs("warn")});
+        mFirst->session.Filters().Set("f", {.condition = LevelIs("warn")});
         QCOMPARE(mFirst->session.FilterProxy()->rowCount(), 0);
         QCOMPARE(LabelText("rowsShownLabel"), QString());
         QVERIFY(Button("clearFiltersStatusButton")->isHidden());

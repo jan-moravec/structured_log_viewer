@@ -15,6 +15,7 @@
 #include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/find_matches.hpp"
 #include "session/log_session.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
@@ -445,13 +446,13 @@ private slots:
         findBar.Bind(sessionB.get());
         QCOMPARE(findBar.BoundSession(), sessionB.get());
         QCOMPARE(bar->Query(), FindQuery());
-        QCOMPARE(sessionA->LastFindQuery(), first);
+        QCOMPARE(sessionA->Find().LastQuery(), first);
 
         bar->RestoreQuery({.text = QStringLiteral("*.log"), .mode = FindMode::Wildcard});
         findBar.Bind(sessionA.get());
         QCOMPARE(bar->Query(), first);
-        QCOMPARE(sessionB->LastFindQuery().text, QStringLiteral("*.log"));
-        QCOMPARE(sessionB->LastFindQuery().mode, FindMode::Wildcard);
+        QCOMPARE(sessionB->Find().LastQuery().text, QStringLiteral("*.log"));
+        QCOMPARE(sessionB->Find().LastQuery().mode, FindMode::Wildcard);
     }
 
     static void TestFindBarWithoutASessionSavesAndClears()
@@ -467,8 +468,8 @@ private slots:
         findBar.Bind(nullptr);
         QCOMPARE(findBar.BoundSession(), nullptr);
         QCOMPARE(bar->Query().text, QString{});
-        QCOMPARE(session->LastFindQuery().text, QStringLiteral("stack"));
-        QCOMPARE(session->LastFindQuery().mode, FindMode::Wildcard);
+        QCOMPARE(session->Find().LastQuery().text, QStringLiteral("stack"));
+        QCOMPARE(session->Find().LastQuery().mode, FindMode::Wildcard);
     }
 
     // AnchorsDock rebinding swaps signal subscriptions.
