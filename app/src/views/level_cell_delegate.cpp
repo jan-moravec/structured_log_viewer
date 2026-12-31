@@ -108,12 +108,6 @@ QModelIndex MapToLogModelSource(const QModelIndex &index, const LogModel **outLo
     return {};
 }
 
-/** Returns how much larger than usual the table is. */
-qreal ZoomOf(const ThemeControl &theme)
-{
-    return theme.TableZoom();
-}
-
 } // namespace
 
 LevelCellDelegate::LevelCellDelegate(const ThemeControl &theme, QObject *parent)
@@ -219,11 +213,12 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
 
     // Icon centred in the pill, sized to `PM_SmallIconSize` or
     // shrunk to fit when the pill is smaller. The cached icon was
-    // already rasterised at the right DPR by `BuildStyleCache`.
+    // already rasterised at the right DPR by ThemeStyle.
     const QIcon icon = mTheme->Style().IconFor(*level);
     if (!icon.isNull())
     {
-        const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * ZoomOf(*mTheme));
+        const int smallIcon =
+            qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * mTheme->TableZoom());
         const qreal availableWidth = pillRect.width() - (TWO * margins.inset);
         const qreal availableHeight = pillRect.height() - (TWO * margins.inset);
         const qreal iconEdge =
@@ -264,7 +259,7 @@ QSize LevelCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QMod
 
     const QWidget *widget = option.widget;
     const QStyle *style = (widget != nullptr) ? widget->style() : QApplication::style();
-    const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * ZoomOf(*mTheme));
+    const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * mTheme->TableZoom());
     const int headerMark = style->pixelMetric(QStyle::PM_HeaderMarkSize, &option, widget);
 
     // Width = pill (icon + 2 insets + 2 paddings) + room for the

@@ -17,7 +17,7 @@ class RecentSessionsMenu : public QObject
     Q_OBJECT
 
 public:
-    /** @brief The history is null if the program keeps none. The menu then says so. */
+    /** @brief Fills the menu from the history each time it opens. The history must outlive the menu. */
     RecentSessionsMenu(QMenu *menu, SessionHistoryManager &history);
 
 signals:

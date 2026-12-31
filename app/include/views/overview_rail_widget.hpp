@@ -36,10 +36,8 @@ class QWheelEvent;
 ///   encodes total density (log-scaled); the bar splits into
 ///   per-level segments in severity-descending order, each sized
 ///   by that level's `log2(count + 1)` share with a 1 px floor
-///   so rare severities never round away. Colours come from the
-///   theme's row background (`ThemeControl::BackgroundFor`), which
-///   also respects the "high contrast levels" preference; unstyled
-///   levels fall back to `QPalette::PlaceholderText`.
+///   so rare severities never round away. Colours come from
+///   `ThemeStyle::ChartColorFor`.
 /// - **Match overlay** has a narrow lane at the right edge while a
 ///   search is active, and the bars end before it.
 /// - **Anchor overlay** repaints the full content width of a bucket

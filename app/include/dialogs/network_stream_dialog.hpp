@@ -21,6 +21,7 @@ namespace loglib
 {
 struct RegexTemplate;
 }
+
 /// Modal dialog for `MainWindow::OpenNetworkStream`. Lets the user
 /// pick a protocol (TCP or UDP), a bind address + port, and (TCP-only,
 /// only when the binary is built with TLS support) optional TLS cert /
@@ -148,9 +149,6 @@ private:
     /// returning to TCP.
     bool mTcpTlsEnableRemembered = false;
 
-    /// Non-owning. The app's regex template registry (built-ins +
-    /// user templates), constructed once in `main()` and outliving
-    /// this dialog. Null in tests; the dialog then falls back to
-    /// the library's built-in catalog only.
+    /** @brief Not owned, and must outlive the dialog. */
     const RegexTemplateRegistry *mRegistry;
 };

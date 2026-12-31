@@ -39,7 +39,7 @@ class ThemeControl : public QObject
     Q_OBJECT
 
 public:
-    /// Value of the theme preference meaning "Auto: follow the OS scheme".
+    /** @brief The value of the theme preference that stands for Auto, which follows the desktop. */
     static constexpr const char *AUTO_TOKEN = "";
 
     /**
@@ -61,11 +61,10 @@ public:
     /** @brief Picks the light or dark theme again after the desktop may have changed. Keeps a chosen theme. */
     void Reevaluate();
 
-    /// Re-scan disk and re-resolve. Surfaced by the Preferences
-    /// "Reload themes from disk" button.
+    /** @brief Reads the theme files again and applies the active theme if it changed. */
     void ReloadAll();
 
-    /// Currently resolved theme.
+    /** @brief The theme in use, which with Auto is the light or the dark one. */
     [[nodiscard]] const loglib::Theme &Active() const;
 
     /**
@@ -93,8 +92,7 @@ public:
     /** @brief Takes over a new font of the desktop. */
     void SetDesktopFont(const QFont &font);
 
-    /// The theme that the user chose (empty = Auto). It is also
-    /// Auto if the chosen theme does not exist any more.
+    /** @brief The name of the theme that the user chose. Empty for Auto, and if the chosen theme does not exist. */
     [[nodiscard]] QString ActiveSelection() const;
 
     /** @brief The themes to choose from, and their folder. */
@@ -110,8 +108,7 @@ public:
     void SaveUserTheme(const QString &name, loglib::Theme theme);
 
 signals:
-    /// Emitted when the resolved active theme changes. Receivers
-    /// should refresh per-cell brushes and table chrome.
+    /** @brief The active theme or its style is another one now. Take the colors and icons again. */
     void themeChanged();
 
     /** @brief The font of the log text is another one now. */
@@ -121,15 +118,20 @@ signals:
     void tableFontChanged();
 
 private:
-    /// Take over the theme preference and apply it.
+    /** @brief Takes over the theme preference and applies it. */
     void SetActiveSelection(const QString &nameOrAuto);
 
-    /// Take over the high contrast preference and apply it. Rebuilds
-    /// the style cache and emits `themeChanged()` if the theme has
-    /// strong level colours.
+    /** @brief Takes over the high contrast preference. Announces a change if the theme has strong level colors. */
     void SetHighContrast(bool on);
 
+    /**
+     * @brief Finds the active theme for the choice of the user and announces it if it is another one.
+     *
+     * @param emitWhenUnchanged Also announces a theme with the same name if its content changed.
+     */
     void ResolveAndApplyActive(bool emitWhenUnchanged);
+
+    /** @brief Makes the desktop scheme match a chosen theme. With Auto, the desktop decides. */
     void ApplyColorSchemeHint(const loglib::Theme &theme);
 
     /** @brief Works out the font of the log text again, and announces another one. */
@@ -146,24 +148,22 @@ private:
 
     loglib::Theme mActive;
     QString mActiveName;
-    /// Source directory of the active theme, cached for icon-path
-    /// resolution in `BuildStyleCache`.
+    /** @brief The folder of the active theme, for icons that it names relative to it. */
     QString mActiveSourceDir;
-    /// True iff the active theme came from `UserThemesDir()`.
-    /// Gates the user-only path rules (absolute paths allowed,
-    /// parent-traversal rejected).
+    /** @brief Whether the active theme is one of the user, which has other rules for the paths of its icons. */
     bool mActiveFromUser = false;
 
     const AppSettings &mSettings;
     ThemeStore mThemes;
 
-    /// The chosen theme (empty = Auto).
+    /** @brief The name of the chosen theme, or empty for Auto. */
     QString mActiveSelection;
 
-    /// Selection in effect during the last `ApplyTheme`. Compared
-    /// against `mActiveSelection` so a Force<->Auto flip that
-    /// keeps the same resolved theme still re-runs the
-    /// colour-scheme hint.
+    /**
+     * @brief The choice when a theme was last applied.
+     *
+     * It shows a change between Auto and a chosen theme that leads to the same theme, but needs another desktop scheme.
+     */
     QString mAppliedSelection;
 
     /** @brief Whether rows use the strong level colors. */
@@ -179,8 +179,6 @@ private:
     QFont mTableFont;
     qreal mTableZoom = 1.0;
 
-    /// The Auto picker reads the scheme from here -- never from
-    /// `qApp->palette()` -- so a palette we pushed can't mislead the
-    /// next Auto resolution.
+    /** @brief Tells Auto the scheme of the desktop. The application palette cannot, because it has the theme colors. */
     std::unique_ptr<SystemColorScheme> mSystemColorScheme;
 };

@@ -35,6 +35,6 @@ private:
     /// (e.g. a test stub).
     [[nodiscard]] const class LogModel *ResolveLogModel(const QAbstractItemModel *model) const noexcept;
 
-    /// Non-owning. May be null.
+    /** @brief Not owned. */
     const ThemeControl *mTheme;
 };

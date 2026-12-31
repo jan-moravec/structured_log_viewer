@@ -981,11 +981,11 @@ private:
 
     AppSettings &mSettings;
 
-    /** @brief Saves the session. Not owned. */
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
     const ThemeControl &mTheme;
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
     const RegexTemplateRegistry &mTemplates;
+    /** @brief Saves the session. Not owned. */
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
     SessionHistoryManager &mHistoryManager;
 
