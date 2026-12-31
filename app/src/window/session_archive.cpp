@@ -55,12 +55,11 @@ bool SessionArchive::PrepareClose(LogSession *session)
     {
         return false;
     }
-    // Without a database, nothing can be done, and the user must still be able to close the tab.
+    // Without a database, the start has told the user that nothing is saved.
     const bool losesChanges = decision == SessionCloseDecision::Autosave || session->HasChangesToSave();
     if (!session->SaveSnapshot(SessionStore::Listing::MoveToTop) && losesChanges &&
-        mServices.session.store.IsAvailable())
+        mServices.session.store.IsAvailable() && !AskToCloseUnsaved(*session))
     {
-        ShowNotSaved(tr("so it was not closed"));
         return false;
     }
     // The session object may be used again for another log.
@@ -68,16 +67,23 @@ bool SessionArchive::PrepareClose(LogSession *session)
     return true;
 }
 
-void SessionArchive::ShowNotSaved(const QString &outcome) const
+bool SessionArchive::AskToCloseUnsaved(const LogSession &session) const
 {
-    mServices.prompts.Show(
+    // The user must be able to close the program even if this never works again.
+    const UserPrompts::Answer answer = mServices.prompts.Ask(
         mWindow,
-        UserPrompts::Severity::Warning,
-        tr("Could Not Save Session"),
-        tr("The session could not be saved, %1. Check that the folder of the program's data is writable, and that the "
-           "disk is not full, then try again.")
-            .arg(outcome)
+        {
+            .severity = UserPrompts::Severity::Warning,
+            .title = tr("Could Not Save Session"),
+            .text = tr("The session \"%1\" could not be saved. Close it anyway?")
+                        .arg(session.PresentationSnapshot().shortLabel),
+            .explanation =
+                tr("Its last changes will be lost. To keep them, cancel, check that the folder of the "
+                   "program's data is writable and that the disk is not full, and try again."),
+            .accept = tr("Close Anyway"),
+        }
     );
+    return answer == UserPrompts::Answer::Accept;
 }
 
 bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fileName)
@@ -129,7 +135,13 @@ bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fi
     }
     if (!session->SaveSnapshot(SessionStore::Listing::MoveToTop) && mServices.session.store.IsAvailable())
     {
-        ShowNotSaved(tr("so the configuration was not loaded"));
+        mServices.prompts.Show(
+            mWindow,
+            UserPrompts::Severity::Warning,
+            tr("Could Not Save Session"),
+            tr("The session could not be saved, so the configuration was not loaded. Check that the folder of the "
+               "program's data is writable, and that the disk is not full, then try again.")
+        );
         return false;
     }
     session->ClearHighlightEditorDraft();

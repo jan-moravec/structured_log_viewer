@@ -419,6 +419,23 @@ private slots:
         QVERIFY(mPrompts->Messages().isEmpty());
     }
 
+    void TestAFileThatIsMissingForAWhileStaysInItsSession()
+    {
+        const QString first = WriteLog(QStringLiteral("a.jsonl"), 3);
+        const QString second = WriteLog(QStringLiteral("b.jsonl"), 4);
+        Start({.files = {first, second}});
+        QVERIFY(WaitForRows(Windows().front()->activeSession(), 7));
+        const QString away = first + QStringLiteral(".away");
+        QVERIFY(QFile::rename(first, away));
+
+        QuitAndStartAgain();
+        QVERIFY(WaitForRows(Windows().front()->activeSession(), 4));
+        QVERIFY(QFile::rename(away, first));
+
+        QuitAndStartAgain();
+        QVERIFY(WaitForRows(Windows().front()->activeSession(), 7));
+    }
+
     void TestLiveSessionsComeBackAfterACrash()
     {
         Start();

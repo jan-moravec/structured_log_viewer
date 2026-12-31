@@ -143,10 +143,10 @@ public:
 
     Q_DISABLE_COPY_MOVE(SessionStore)
 
-    /** @brief False if nothing can be saved, for example because the driver is missing. */
+    /** @brief False if nothing can be saved, for example because the driver is missing or the folder is read-only. */
     [[nodiscard]] bool IsAvailable() const noexcept
     {
-        return mDatabase.IsOpen();
+        return mDatabase.IsWritable();
     }
 
     /** @brief The damaged database that was left alone at the start. Empty if there was none. */

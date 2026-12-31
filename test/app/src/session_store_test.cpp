@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -202,6 +203,34 @@ private slots:
         QCOMPARE(ListedIds(*store), QStringList{id});
     }
 
+    void TestAReadOnlyPlaceCanOnlyBeRead_data()
+    {
+        QTest::addColumn<bool>("isFolder");
+        QTest::newRow("file") << false;
+        QTest::newRow("folder") << true;
+    }
+
+    void TestAReadOnlyPlaceCanOnlyBeRead()
+    {
+        QFETCH(const bool, isFolder);
+        const QString id = Listed(*Store(), "/logs/a.json");
+        const QString place = isFolder ? mFolder->path() : Database();
+        const QFile::Permissions before = QFile::permissions(place);
+        const auto restore = qScopeGuard([&] { QFile::setPermissions(place, before); });
+        QVERIFY(QFile::setPermissions(place, QFile::ReadOwner | (isFolder ? QFile::ExeOwner : QFile::Permissions())));
+        if (QFile probe(isFolder ? mFolder->filePath(QStringLiteral("probe")) : Database());
+            probe.open(QIODevice::Append))
+        {
+            QSKIP("This system or user can write anyway.");
+        }
+
+        const auto store = Store();
+
+        QVERIFY(!store->IsAvailable());
+        QVERIFY(store->DamagedDatabase().isEmpty());
+        QCOMPARE(ListedIds(*store), QStringList{id});
+    }
+
     void TestAProgramThatEndsWhileSavingLeavesTheLastCompleteState()
     {
         QString id;
@@ -277,6 +306,36 @@ private slots:
         QVERIFY(store->Recent().isEmpty());
         QVERIFY(store->Has(inWindow));
         QVERIFY(!store->Has(other));
+    }
+
+    void TestAClearedSessionCannotBeReadInTheFile()
+    {
+        const auto store = Store();
+        static_cast<void>(Listed(*store, "/logs/private.json"));
+        QVERIFY(ContentOf(Database()).contains("private.json"));
+
+        store->ClearRecent();
+
+        QVERIFY(!ContentOf(Database()).contains("private.json"));
+    }
+
+    void TestAnOpenedSourceIsNotKeptBeyondTheLimit()
+    {
+        mSettings->SetMaxRecentSessions(1);
+        const auto store = Store();
+        SavedSession first;
+        QVERIFY(store->Save(FileSession("/logs/live.json", /*follow=*/true), first, SessionStore::Listing::MoveToTop));
+        const QString id = first.Id();
+        first = {};
+        store->Keep(id);
+
+        // The user follows the file again, which takes over its entry.
+        SavedSession second;
+        QVERIFY(store->Save(FileSession("/logs/live.json", /*follow=*/true), second, SessionStore::Listing::MoveToTop));
+        QCOMPARE(second.Id(), id);
+
+        const QString newest = Listed(*store, "/logs/newest.json");
+        QCOMPARE(ListedIds(*store), QStringList{newest});
     }
 
     void TestASecondTabCannotTakeTheSameSession()

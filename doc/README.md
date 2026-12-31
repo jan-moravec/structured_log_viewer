@@ -864,7 +864,7 @@ Changes to an open session are saved while you work, so a crash loses at most th
 | Linux   | `~/.local/share/jan-moravec/StructuredLogViewer`                |
 | macOS   | `~/Library/Application Support/jan-moravec/StructuredLogViewer` |
 
-If this file is damaged, the program says so, leaves it as it is, and starts a new one next to it, `sessions-v1-2.sqlite`. If the file cannot be opened at all, the program says so and works without saving sessions.
+If this file is damaged, the program says so, leaves it as it is, and starts a new one next to it, `sessions-v1-2.sqlite`. If the file cannot be written, for example because the folder is read-only, the program says so and works without saving sessions.
 
 ### New Window vs Clear Tab
 
@@ -906,7 +906,7 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 Close Tab, Close Window, quit, **Clear Tab**, and a destructive file replace share one decision model:
 
 - A clean tab closes or resets silently.
-- A dirty tab whose source can be opened again — files, a followed file, or a network stream — autosaves silently. The saved session is used for Recent Sessions and the next launch. If saving fails, the tab stays open and an error explains that the session could not be saved.
+- A dirty tab whose source can be opened again — files, a followed file, or a network stream — autosaves silently. The saved session is used for Recent Sessions and the next launch. If saving fails, the program asks whether to close the tab anyway.
 - Any other dirty tab — untitled, stdin, a tab with an unsaved Highlight Rules draft, or any tab while sessions cannot be saved — asks **Save** / **Discard** / **Cancel**. The prompt names the tab. **Save** writes a session JSON (columns, filters, highlights, and the source). It does not include the lines of a stream. For a stdin tab, **Save** writes the columns only. Session Bundle export stays on **File → Export Session Bundle…**; it is not a close-prompt option.
 - **Cancel** leaves workers running. On Close Window or quit, **Cancel** aborts the whole operation, including later tabs that were not prompted yet.
 - After **Save** or **Discard**, that tab's workers are cancelled and drained. Sibling tabs keep their work.
