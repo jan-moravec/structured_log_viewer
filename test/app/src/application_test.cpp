@@ -700,6 +700,12 @@ private slots:
         emit window->Tabs()->tabCloseRequested(0);
         QCOMPARE(mPrompts->Questions().size(), 1);
         QVERIFY(window->activeSession()->CurrentSource().has_value());
+
+        // The answer is enough. The start has already said that nothing is saved.
+        mPrompts->AnswerNext(RecordingPrompts::Answer::Discard);
+        emit window->Tabs()->tabCloseRequested(0);
+        QCOMPARE(mPrompts->Questions().size(), 2);
+        QVERIFY(!window->activeSession()->CurrentSource().has_value());
     }
 
     void TestAStartNamesADamagedDatabase()
