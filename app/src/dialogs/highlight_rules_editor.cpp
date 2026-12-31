@@ -274,7 +274,9 @@ HighlightRulesEditor::HighlightRulesEditor(
 
     // Number pane
     mNumberMinEnabled = new QCheckBox(tr("&Min"), this);
+    mNumberMinEnabled->setObjectName(QStringLiteral("highlightRuleMinSet"));
     mNumberMinValue = new QDoubleSpinBox(this);
+    mNumberMinValue->setObjectName(QStringLiteral("highlightRuleMin"));
     mNumberMinValue->setAccessibleName(tr("Minimum value"));
     mNumberMinValue->setRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max());
     mNumberMinValue->setDecimals(NUMBER_SPIN_DECIMALS);
@@ -282,7 +284,9 @@ HighlightRulesEditor::HighlightRulesEditor(
     // default step of 1.0 is unusable across the full double range.
     mNumberMinValue->setStepType(QDoubleSpinBox::AdaptiveDecimalStepType);
     mNumberMaxEnabled = new QCheckBox(tr("Ma&x"), this);
+    mNumberMaxEnabled->setObjectName(QStringLiteral("highlightRuleMaxSet"));
     mNumberMaxValue = new QDoubleSpinBox(this);
+    mNumberMaxValue->setObjectName(QStringLiteral("highlightRuleMax"));
     mNumberMaxValue->setAccessibleName(tr("Maximum value"));
     mNumberMaxValue->setRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max());
     mNumberMaxValue->setDecimals(NUMBER_SPIN_DECIMALS);
@@ -327,7 +331,9 @@ HighlightRulesEditor::HighlightRulesEditor(
 
     // Boolean pane
     mBoolIncludeTrue = new QCheckBox(tr("t&rue"), this);
+    mBoolIncludeTrue->setObjectName(QStringLiteral("highlightRuleTrue"));
     mBoolIncludeFalse = new QCheckBox(tr("&false"), this);
+    mBoolIncludeFalse->setObjectName(QStringLiteral("highlightRuleFalse"));
     const auto editBoolean = [this](bool loglib::BooleanCondition::*value, bool on) {
         EditRule([value, on](loglib::HighlightRule &rule) {
             if (auto *const boolean = std::get_if<loglib::BooleanCondition>(&rule.condition.test))

@@ -14,6 +14,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -193,6 +194,40 @@ private slots:
 
         rule.style.bold = true;
         QCOMPARE(RulesOf(*mTab), std::vector{rule});
+    }
+
+    void TestAnEditOfABoundLeavesTheOtherBound()
+    {
+        // The form shows fewer decimals than the lower bound has, so writing it back from the form would round it.
+        loglib::HighlightRule rule = RuleOn("n", "kept", loglib::NumberCondition{.min = 1.23456789});
+        mTab->session.SetHighlightRules({rule});
+        mDialog->Open();
+
+        Field<QCheckBox>("highlightRuleMaxSet")->click();
+        Field<QDoubleSpinBox>("highlightRuleMax")->setValue(5);
+        rule.condition.test = loglib::NumberCondition{.min = 1.23456789, .max = 5};
+        QCOMPARE(RulesOf(*mTab), std::vector{rule});
+
+        Field<QCheckBox>("highlightRuleMinSet")->click();
+        rule.condition.test = loglib::NumberCondition{.max = 5};
+        QCOMPARE(RulesOf(*mTab), std::vector{rule});
+    }
+
+    void TestAnEditOfABooleanRuleChangesOneValue()
+    {
+        loglib::HighlightRule rule =
+            RuleOn("n", "kept", loglib::BooleanCondition{.includeTrue = true, .includeFalse = true});
+        mTab->session.SetHighlightRules({rule});
+        mDialog->Open();
+
+        Field<QCheckBox>("highlightRuleTrue")->click();
+        rule.condition.test = loglib::BooleanCondition{.includeTrue = false, .includeFalse = true};
+        QCOMPARE(RulesOf(*mTab), std::vector{rule});
+
+        Field<QCheckBox>("highlightRuleFalse")->click();
+        rule.condition.test = loglib::BooleanCondition{.includeTrue = false, .includeFalse = false};
+        QCOMPARE(RulesOf(*mTab), std::vector{rule});
+        QVERIFY(!Field<QLabel>("highlightRuleStatus")->text().isEmpty());
     }
 
     void TestAColumnThatIsNotInTheLogIsNamed()
