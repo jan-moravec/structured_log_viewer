@@ -36,7 +36,7 @@ public:
      *
      * A session that can be opened again also moves to the top of Recent Sessions.
      *
-     * @return Whether the session may go. It stays if the user cancelled, or if its changes could not be saved.
+     * @return Whether the session may go. It stays if the user cancelled.
      */
     [[nodiscard]] bool PrepareClose(LogSession *session);
 
@@ -80,8 +80,8 @@ private:
     /** @brief Opens the saved session of a tab. Returns why that failed, or an empty text. */
     [[nodiscard]] QString RestoreTab(LogSession &session, const QString &id) const;
 
-    /** @brief Tells the user that a session stays because it could not be saved. */
-    void ShowNotSaved(const QString &outcome) const;
+    /** @brief Asks whether to close a session that could not be saved. */
+    [[nodiscard]] bool AskToCloseUnsaved(const LogSession &session) const;
 
     SessionTabs *mTabs;
     const HighlightRulesDialog *mHighlightRules;

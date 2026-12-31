@@ -29,6 +29,9 @@ public:
     /** @brief Whether the file is damaged or is no database, and not only busy or unreadable at the moment. */
     [[nodiscard]] bool IsDamage() const noexcept;
 
+    /** @brief Whether another program used the file, so that a later try can work. */
+    [[nodiscard]] bool IsBusy() const noexcept;
+
 private:
     int mCode;
 };
@@ -57,6 +60,16 @@ public:
     [[nodiscard]] bool IsOpen() const noexcept
     {
         return mIsOpen;
+    }
+
+    /**
+     * @brief False if nothing can be saved, because the file is not open, or because it or its folder is read-only.
+     *
+     * This is found out once, when the object is created. A file that is only busy counts as writable.
+     */
+    [[nodiscard]] bool IsWritable() const noexcept
+    {
+        return mIsWritable;
     }
 
     /** @brief The path of the file that is used. */
@@ -106,8 +119,11 @@ private:
     QString mPath;
     QString mDamagedFile;
     bool mIsOpen = false;
+    bool mIsWritable = false;
     bool mHasTables = false;
     bool mIsInTransaction = false;
     /** @brief A part of the running transaction failed, so it must not be committed. */
     bool mHasFailed = false;
+    /** @brief The last transaction failed only because another program used the file. */
+    bool mWasBusy = false;
 };

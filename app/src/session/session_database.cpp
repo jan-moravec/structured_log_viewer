@@ -17,7 +17,8 @@ namespace
 
 constexpr auto DRIVER = "QSQLITE";
 
-/** The result codes of SQLite for a damaged file. */
+/** The result codes of SQLite for a file that another program uses, and for a damaged one. */
+constexpr int SQLITE_BUSY_CODE = 5;
 constexpr int SQLITE_CORRUPT_CODE = 11;
 constexpr int SQLITE_NOTADB_CODE = 26;
 
@@ -56,6 +57,11 @@ constexpr int SQLITE_NOTADB_CODE = 26;
 bool SessionDatabaseError::IsDamage() const noexcept
 {
     return mCode == SQLITE_CORRUPT_CODE || mCode == SQLITE_NOTADB_CODE;
+}
+
+bool SessionDatabaseError::IsBusy() const noexcept
+{
+    return mCode == SQLITE_BUSY_CODE;
 }
 
 SessionDatabase::SessionDatabase(const QString &path)
@@ -104,8 +110,13 @@ SessionDatabase::SessionDatabase(const QString &path)
             return;
         }
     }
-    // Creates the tables now. A busy file gets them with the first change.
-    (void)Transaction(LONG_WAIT, [] { return true; });
+    // Creates the tables now. A busy file gets them with the first change. Nothing reads the version. Setting it
+    // makes SQLite write, also if it is the same, which shows whether that is possible.
+    const bool isWritten = Transaction(LONG_WAIT, [this] {
+        Run(QStringLiteral("PRAGMA user_version = 1"));
+        return true;
+    });
+    mIsWritable = isWritten || mWasBusy;
 }
 
 SessionDatabase::~SessionDatabase()
@@ -126,8 +137,10 @@ bool SessionDatabase::Open()
     mIsOpen = database.open();
     if (mIsOpen)
     {
-        // SQLite leaves this off. It does not read the file, so it also works for a damaged one.
+        // SQLite leaves these off. They do not read the file, so they also work for a damaged one.
         QSqlQuery(database).exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+        // Otherwise, the paths and filters of a session that the user removed could still be read in the file.
+        QSqlQuery(database).exec(QStringLiteral("PRAGMA secure_delete = ON"));
     }
     else
     {
@@ -166,10 +179,16 @@ void SessionDatabase::SetWait(std::chrono::milliseconds wait) const
 
 bool SessionDatabase::Transaction(std::chrono::milliseconds wait, const std::function<bool()> &work)
 {
-    const auto attempt = [&work] {
+    const auto attempt = [this, &work] {
         try
         {
             return work();
+        }
+        catch (const SessionDatabaseError &error)
+        {
+            mWasBusy = error.IsBusy();
+            logapp::LogWarning() << "Saving to the session database failed:" << error.what();
+            return false;
         }
         catch (const std::exception &error)
         {
@@ -184,6 +203,7 @@ bool SessionDatabase::Transaction(std::chrono::milliseconds wait, const std::fun
         return done;
     }
 
+    mWasBusy = false;
     try
     {
         SetWait(wait);
@@ -192,6 +212,7 @@ bool SessionDatabase::Transaction(std::chrono::milliseconds wait, const std::fun
     }
     catch (const SessionDatabaseError &error)
     {
+        mWasBusy = error.IsBusy();
         logapp::LogWarning() << "The session database is not available:" << error.what();
         return false;
     }
@@ -212,6 +233,7 @@ bool SessionDatabase::Transaction(std::chrono::milliseconds wait, const std::fun
     }
     catch (const SessionDatabaseError &error)
     {
+        mWasBusy = error.IsBusy();
         logapp::LogWarning() << "Saving to the session database failed:" << error.what();
     }
     mIsInTransaction = false;

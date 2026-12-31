@@ -174,7 +174,7 @@ void Application::ReportStoreProblems(MainWindow &window, bool lastRestoreFailed
     {
         show(
             tr("Sessions Cannot Be Saved"),
-            tr("Recent Sessions and your windows are not saved, because this file cannot be opened:\n%1")
+            tr("Recent Sessions and your windows are not saved, because this file cannot be written:\n%1")
                 .arg(QDir::toNativeSeparators(mSessions.DatabasePath()))
         );
     }

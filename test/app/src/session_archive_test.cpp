@@ -66,9 +66,14 @@ private slots:
 
         session->MarkFiltersDirty();
         const SaveBlocker blocker(mTest->sessions.DatabasePath());
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         QVERIFY(!mTest->archive->PrepareClose(session));
-        QCOMPARE(TestPrompts().Messages().size(), 1);
-        QCOMPARE(TestPrompts().Messages().first().title, QStringLiteral("Could Not Save Session"));
+        QCOMPARE(TestPrompts().Questions().size(), 1);
+        QCOMPARE(TestPrompts().Questions().first().title, QStringLiteral("Could Not Save Session"));
+
+        // Otherwise, a full disk would keep the program open.
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        QVERIFY(mTest->archive->PrepareClose(session));
     }
 
     void TestTheAnswerDecidesWhetherASessionCloses()

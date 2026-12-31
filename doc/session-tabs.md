@@ -140,8 +140,9 @@ or a configuration with logs into a tab without rows:
 1. Classify with `LogSession::CloseDecision()` (`Silent`, `Autosave`, or
    `Prompt`).
 1. `Silent` proceeds. `Autosave` saves that session without activating it;
-   failure vetoes close. `Prompt` offers Save / Discard / Cancel
-   (no Session Bundle export). Cancel leaves workers running.
+   if that fails, the user decides whether to close it anyway. `Prompt` offers
+   Save / Discard / Cancel (no Session Bundle export). Cancel leaves workers
+   running.
 1. After Save or Discard, `SessionTabs::RemoveTab` announces the tab with
    `tabRemoving` and takes it out. Then it cancels the workers of the session,
    waits for them and destroys the models. The other tabs are not affected.

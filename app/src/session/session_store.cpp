@@ -190,7 +190,9 @@ bool SessionStore::Save(const loglib::LogConfiguration &configuration, SavedSess
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (id) DO UPDATE SET configuration = excluded.configuration, label = excluded.label,"
                 " path = excluded.path, file_count = excluded.file_count, kind = excluded.kind,"
-                " live_key = excluded.live_key, listed_at = COALESCE(excluded.listed_at, listed_at)"
+                " live_key = excluded.live_key, listed_at = COALESCE(excluded.listed_at, listed_at),"
+                // A tab has this session, so the user has seen it.
+                " keep = CASE WHEN excluded.listed_at IS NULL THEN keep ELSE 0 END"
             ),
             {
                 id,

@@ -113,10 +113,16 @@ private:
         mProgram->Start(commandLine);
     }
 
-    void QuitAndStartAgain()
+    void Quit()
     {
         mProgram->SaveAndCloseWindows();
         DestroyClosedWindows();
+        mProgram.reset();
+    }
+
+    void QuitAndStartAgain()
+    {
+        Quit();
         Start();
     }
 
@@ -419,6 +425,26 @@ private slots:
         QVERIFY(mPrompts->Messages().isEmpty());
     }
 
+    void TestAFileThatIsMissingForAWhileStaysInItsSession()
+    {
+        const QString first = WriteLog(QStringLiteral("a.jsonl"), 3);
+        const QString second = WriteLog(QStringLiteral("b.jsonl"), 4);
+        Start({.files = {first, second}});
+        QVERIFY(WaitForRows(Windows().front()->activeSession(), 7));
+        const QString away = first + QStringLiteral(".away");
+        // Windows cannot rename a file that the program has open.
+        Quit();
+        QVERIFY(QFile::rename(first, away));
+
+        Start();
+        QVERIFY(WaitForRows(Windows().front()->activeSession(), 4));
+        Quit();
+        QVERIFY(QFile::rename(away, first));
+
+        Start();
+        QVERIFY(WaitForRows(Windows().front()->activeSession(), 7));
+    }
+
     void TestLiveSessionsComeBackAfterACrash()
     {
         Start();
@@ -683,6 +709,12 @@ private slots:
         emit window->Tabs()->tabCloseRequested(0);
         QCOMPARE(mPrompts->Questions().size(), 1);
         QVERIFY(window->activeSession()->CurrentSource().has_value());
+
+        // The answer is enough. The start has already said that nothing is saved.
+        mPrompts->AnswerNext(RecordingPrompts::Answer::Discard);
+        emit window->Tabs()->tabCloseRequested(0);
+        QCOMPARE(mPrompts->Questions().size(), 2);
+        QVERIFY(!window->activeSession()->CurrentSource().has_value());
     }
 
     void TestAStartNamesADamagedDatabase()
