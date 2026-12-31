@@ -3,10 +3,12 @@
 #include "dialogs/network_stream_dialog.hpp"
 #include "models/log_filter_model.hpp"
 #include "session/live_stream.hpp"
+#include "session/session_database.hpp"
 #include "session/session_loader.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
 #include "test_session_tabs.hpp"
+#include "test_window.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "window/session_archive.hpp"
@@ -25,6 +27,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QSqlQuery>
 #include <QTcpServer>
 #include <QTest>
 #include <QTimer>
@@ -133,9 +136,9 @@ private:
         return mTest->tabs->ActiveSession();
     }
 
-    [[nodiscard]] QList<RecentSessionEntry> Entries() const
+    [[nodiscard]] QList<RecentSession> Entries() const
     {
-        return mTest->history.List();
+        return mTest->sessions.Recent();
     }
 
     /** Closes the selected tab without a question, as the user does. An empty one takes its place. */
@@ -184,11 +187,11 @@ private slots:
         CloseTab();
 
         QCOMPARE(Entries().size(), 1);
-        const RecentSessionEntry entry = Entries().first();
-        QCOMPARE(entry.kind, RecentSessionEntry::Kind::FollowedFile);
+        const RecentSession entry = Entries().first();
+        QCOMPARE(entry.kind, RecentSession::Kind::FollowedFile);
         QCOMPARE(entry.label, QStringLiteral("app.log"));
 
-        mOpener->OpenRecent(entry.uuid);
+        mOpener->OpenRecent(entry.id);
         QCOMPARE(mTest->tabs->count(), 1);
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 6, TIMEOUT_MS);
         QTRY_VERIFY_WITH_TIMEOUT(Session()->IsLiveTailSession(), TIMEOUT_MS);
@@ -198,7 +201,7 @@ private slots:
         QVERIFY(Follow(log));
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 7, TIMEOUT_MS);
         QCOMPARE(Entries().size(), 1);
-        QCOMPARE(Entries().first().uuid, entry.uuid);
+        QCOMPARE(Entries().first().id, entry.id);
     }
 
     void TestTheSameFileHasOneEntry()
@@ -215,7 +218,7 @@ private slots:
         mOpener->Open({log});
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 4));
         QCOMPARE(Entries().size(), 2);
-        QCOMPARE(Entries().first().kind, RecentSessionEntry::Kind::Files);
+        QCOMPARE(Entries().first().kind, RecentSession::Kind::Files);
     }
 
     /** Filters that were changed after the start of a stream are saved without a question. */
@@ -224,12 +227,12 @@ private slots:
         const QString log = mTest->WriteLog(QStringLiteral("app.log"), 4);
         Session()->Loader()->OpenLiveTail(log);
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 4, TIMEOUT_MS);
-        const QString file = mTest->history.PathForUuid(Entries().first().uuid);
-        QVERIFY(loglib::LoadConfiguration(file.toStdString()).view.highlightRules.empty());
+        const QString id = Entries().first().id;
+        QVERIFY(SavedConfiguration(mTest->sessions, id).view.highlightRules.empty());
         ChangeView(Session());
         QVERIFY(Session()->HasUnsavedChanges());
         CloseTab();
-        QCOMPARE(loglib::LoadConfiguration(file.toStdString()).view.highlightRules.size(), std::size_t{1});
+        QCOMPARE(SavedConfiguration(mTest->sessions, id).view.highlightRules.size(), std::size_t{1});
     }
 
     static void TestANetworkStreamListensAgain_data()
@@ -252,10 +255,10 @@ private slots:
         CloseTab();
 
         QCOMPARE(Entries().size(), 1);
-        const RecentSessionEntry entry = Entries().first();
-        QCOMPARE(entry.kind, RecentSessionEntry::Kind::NetworkStream);
+        const RecentSession entry = Entries().first();
+        QCOMPARE(entry.kind, RecentSession::Kind::NetworkStream);
 
-        mOpener->OpenRecent(entry.uuid);
+        mOpener->OpenRecent(entry.id);
         QVERIFY(Session()->Model()->IsStreamingActive());
         QCOMPARE(Session()->Model()->rowCount(), 0);
         QCOMPARE(Session()->View().expression, view.expression);
@@ -265,7 +268,7 @@ private slots:
         QCOMPARE(Session()->FilterProxy()->rowCount(), 1);
         QCOMPARE(Session()->FilterProxy()->SortOrder(), Qt::DescendingOrder);
         QCOMPARE(Entries().size(), 1);
-        QCOMPARE(Entries().first().uuid, entry.uuid);
+        QCOMPARE(Entries().first().id, entry.id);
     }
 
     void TestTheSameAddressHasOneEntry()
@@ -273,11 +276,11 @@ private slots:
         const NetworkStreamConfig config = LocalStream(Protocol::Udp, FreePort(Protocol::Udp));
         mOpener->OpenNetworkStream(config);
         CloseTab();
-        const QString uuid = Entries().first().uuid;
+        const QString uuid = Entries().first().id;
         mOpener->OpenNetworkStream(config);
         QCOMPARE(Entries().size(), 1);
-        QCOMPARE(Entries().first().uuid, uuid);
-        QCOMPARE(Session()->AutoSaveUuid(), uuid);
+        QCOMPARE(Entries().first().id, uuid);
+        QCOMPARE(Session()->SessionId(), uuid);
     }
 
     void TestStandardInputIsNotListed()
@@ -288,7 +291,7 @@ private slots:
                 .locators = {{.path = "<stdin>", .key = "<stdin>"}},
             }
         );
-        mTest->archive->SaveOnClose();
+        QVERIFY(Session()->SaveSnapshot(SessionStore::Listing::MoveToTop));
         QVERIFY(Entries().isEmpty());
     }
 
@@ -308,11 +311,14 @@ private slots:
         config.tlsRequireClientCertificate = true;
         loglib::LogConfiguration saved;
         saved.source = DescribeListener(config);
-        const QString path = mTest->history.PathForUuid(mTest->history.WriteSnapshot(saved));
-        QVERIFY(Contents(path).contains(QStringLiteral("key.pem")));
-        QVERIFY(!Contents(path).contains(QStringLiteral("TOP-SECRET")));
+        const QString id = SaveListedSession(mTest->sessions, saved);
+        QSqlQuery row = SessionDatabase(mTest->sessions.DatabasePath())
+                            .Run(QStringLiteral("SELECT configuration FROM session WHERE id = ?"), {id});
+        QVERIFY(row.next());
+        QVERIFY(row.value(0).toString().contains(QStringLiteral("key.pem")));
+        QVERIFY(!row.value(0).toString().contains(QStringLiteral("TOP-SECRET")));
 
-        const std::optional<loglib::SourceDescriptor> source = loglib::LoadConfiguration(path.toStdString()).source;
+        const std::optional<loglib::SourceDescriptor> source = SavedConfiguration(mTest->sessions, id).source;
         QVERIFY(source.has_value());
         const std::optional<NetworkStreamConfig> loaded = ListenerConfigOf(*source);
         QVERIFY(loaded.has_value());
@@ -432,26 +438,29 @@ private slots:
         const QString log = mTest->WriteLog(QStringLiteral("app.log"), 4);
         Session()->Loader()->OpenLiveTail(log);
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 4, TIMEOUT_MS);
-        const QString first = Session()->AutoSaveUuid();
+        const QString first = Session()->SessionId();
         ChangeView(Session());
 
         // The entry opens in another tab, which must not overwrite the filters of the first one.
         mOpener->OpenRecent(first);
         QCOMPARE(mTest->tabs->count(), 2);
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 4, TIMEOUT_MS);
-        QVERIFY(!Session()->AutoSaveUuid().isEmpty());
-        QVERIFY(Session()->AutoSaveUuid() != first);
-        QCOMPARE(mTest->tabs->SessionAt(0)->AutoSaveUuid(), first);
+        QVERIFY(!Session()->SessionId().isEmpty());
+        QVERIFY(Session()->SessionId() != first);
+        QCOMPARE(mTest->tabs->SessionAt(0)->SessionId(), first);
     }
 
-    /** The user cleared the list, so closing a tab that has not changed must not fill it again. */
-    void TestAClearedEntryStaysAway()
+    /** The user cleared the list, so only closing the tab lists its session again. */
+    void TestAClearedEntryStaysAwayWhileTheTabIsOpen()
     {
         Session()->Loader()->OpenLiveTail(mTest->WriteLog(QStringLiteral("app.log"), 4));
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 4, TIMEOUT_MS);
-        mTest->history.Clear();
-        CloseTab();
+        mTest->sessions.ClearRecent();
+        ChangeView(Session());
+        QVERIFY(Session()->SaveSnapshot(SessionStore::Listing::Unchanged));
         QVERIFY(Entries().isEmpty());
+        CloseTab();
+        QCOMPARE(Entries().size(), 1);
     }
 
     /** A log is empty right after it was rotated. Its format is still known from the last time. */
@@ -467,7 +476,7 @@ private slots:
         CloseTab();
 
         QVERIFY(write(QIODevice::WriteOnly, ""));
-        mOpener->OpenRecent(Entries().first().uuid);
+        mOpener->OpenRecent(Entries().first().id);
         QVERIFY(Session()->IsLiveTailSession());
         QVERIFY(write(QIODevice::Append, "level=info n=3\n"));
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 1, TIMEOUT_MS);
@@ -509,14 +518,14 @@ private slots:
         saved.columns.push_back({.header = "number", .keys = {"n"}});
         saved.view.expression = loglib::MakeLeaf({.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}});
         saved.source = DescribeListener(config);
-        const QString uuid = mTest->history.WriteSnapshot(saved);
+        const QString uuid = SaveListedSession(mTest->sessions, saved);
 
         mOpener->OpenRecent(uuid);
         QVERIFY(!Session()->Model()->IsStreamingActive());
         QVERIFY(!Session()->ListenError().isEmpty());
         QCOMPARE(Session()->Filters().size(), std::size_t{1});
         QCOMPARE(Entries().size(), 1);
-        QCOMPARE(Session()->AutoSaveUuid(), uuid);
+        QCOMPARE(Session()->SessionId(), uuid);
     }
 
     /** The tab says what is wrong, and its button works once the port is free. */
@@ -527,7 +536,7 @@ private slots:
         QVERIFY(SendAndWait(Session(), config, R"({"n":4})"));
         ChangeView(Session());
         CloseTab();
-        const QString uuid = Entries().first().uuid;
+        const QString uuid = Entries().first().id;
 
         auto other = std::make_unique<QUdpSocket>();
         QVERIFY(other->bind(QHostAddress::LocalHost, config.port, QUdpSocket::DontShareAddress));
@@ -546,7 +555,7 @@ private slots:
         QVERIFY(Session()->ListenError().isEmpty());
         QVERIFY(view->findChild<QWidget *>(QStringLiteral("listenStrip"))->isHidden());
         QVERIFY(SendAndWait(Session(), config, R"({"n":5})"));
-        QCOMPARE(Session()->AutoSaveUuid(), uuid);
+        QCOMPARE(Session()->SessionId(), uuid);
     }
 
     /** A file from somebody else must not open a port. */
@@ -564,9 +573,9 @@ private slots:
         const auto *const strip = mTest->tabs->ActiveView()->findChild<QWidget *>(QStringLiteral("listenStrip"));
         QVERIFY(strip != nullptr && !strip->isHidden());
 
-        // Neither a restart nor the history may start it as long as the user has not.
-        mTest->archive->SaveForRestart();
-        const QString uuid = Session()->AutoSaveUuid();
+        // Neither a restart nor Recent Sessions may start it as long as the user has not.
+        QVERIFY(Session()->SaveSnapshot(SessionStore::Listing::Unchanged));
+        const QString uuid = Session()->SessionId();
         CloseTab();
         mOpener->OpenRecent(uuid);
         QVERIFY(Session()->CanStartListening());
@@ -597,8 +606,8 @@ private slots:
             SessionOpener::Outcome::AppliedConfigurationToLogs
         );
         QTRY_VERIFY_WITH_TIMEOUT(!Session()->Loader()->IsOpeningFile(), TIMEOUT_MS);
-        mTest->archive->SaveForRestart();
-        const QString uuid = Session()->AutoSaveUuid();
+        QVERIFY(Session()->SaveSnapshot(SessionStore::Listing::Unchanged));
+        const QString uuid = Session()->SessionId();
         QVERIFY(!uuid.isEmpty());
         CloseTab();
         mOpener->OpenRecent(uuid);
@@ -606,45 +615,44 @@ private slots:
         QVERIFY(Session()->CanStartListening());
     }
 
-    /** The files take the place of a source that could not be opened, but not its entry in the history. */
+    /** The files take the place of a source that could not be opened, but not its entry in Recent Sessions. */
     void TestFilesDoNotReplaceTheEntryOfALiveSource()
     {
         const QString log = mTest->WriteLog(QStringLiteral("app.log"), 4);
         Session()->Loader()->OpenLiveTail(log);
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 4, TIMEOUT_MS);
-        const QString followed = Session()->AutoSaveUuid();
+        const QString followed = Session()->SessionId();
         CloseTab();
         QVERIFY(QFile::remove(log));
         mOpener->OpenRecent(followed);
-        QCOMPARE(Session()->AutoSaveUuid(), followed);
+        QCOMPARE(Session()->SessionId(), followed);
 
         // A file that cannot be opened changes nothing.
         mOpener->Open({mTest->Path(QStringLiteral("missing.log"))});
         QTRY_VERIFY_WITH_TIMEOUT(!Session()->Loader()->IsOpeningFile(), TIMEOUT_MS);
         QVERIFY(Session()->IsFileTail());
-        QCOMPARE(Session()->AutoSaveUuid(), followed);
+        QCOMPARE(Session()->SessionId(), followed);
 
         mOpener->Open({mTest->WriteLog(QStringLiteral("other.log"), 2)});
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 2));
         QVERIFY(!Session()->IsFileTail());
-        QVERIFY(Session()->AutoSaveUuid() != followed);
+        QVERIFY(Session()->SessionId() != followed);
         QCOMPARE(Entries().size(), 2);
-        QCOMPARE(Entries().last().uuid, followed);
-        QCOMPARE(Entries().last().kind, RecentSessionEntry::Kind::FollowedFile);
+        QCOMPARE(Entries().last().id, followed);
+        QCOMPARE(Entries().last().kind, RecentSession::Kind::FollowedFile);
         CloseTab();
 
         NetworkStreamConfig config = LocalStream(Protocol::Udp, 5514);
         config.bindAddress = QStringLiteral("not an address");
         loglib::LogConfiguration saved;
         saved.source = DescribeListener(config);
-        const QString stream = mTest->history.WriteSnapshot(saved);
+        const QString stream = SaveListedSession(mTest->sessions, saved);
         mOpener->OpenRecent(stream);
         QVERIFY(!Session()->ListenError().isEmpty());
         mOpener->Open({mTest->Path(QStringLiteral("other.log"))});
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 2));
-        QVERIFY(Session()->AutoSaveUuid() != stream);
-        const loglib::LogConfiguration kept =
-            loglib::LoadConfiguration(mTest->history.PathForUuid(stream).toStdString());
+        QVERIFY(Session()->SessionId() != stream);
+        const loglib::LogConfiguration kept = SavedConfiguration(mTest->sessions, stream);
         QCOMPARE(kept.source->kind, loglib::SourceDescriptor::Kind::NetworkStream);
     }
 
@@ -654,7 +662,7 @@ private slots:
         mOpener->OpenNetworkStream(config);
         QVERIFY(SendAndWait(Session(), config, R"({"n":4})"));
         ChangeView(Session());
-        const QString uuid = Session()->AutoSaveUuid();
+        const QString uuid = Session()->SessionId();
         LogSession *const session = Session();
 
         // Cancelling the dialog or the question about the lines changes nothing.
@@ -681,7 +689,7 @@ private slots:
         QCOMPARE(session->Model()->rowCount(), 0);
         QCOMPARE(session->Filters().size(), std::size_t{1});
         QCOMPARE(session->View().highlightRules.size(), std::size_t{1});
-        QCOMPARE(session->AutoSaveUuid(), uuid);
+        QCOMPARE(session->SessionId(), uuid);
         QVERIFY(SendAndWait(session, config, R"({"n":5})"));
         QCOMPARE(session->FilterProxy()->rowCount(), 1);
 
@@ -689,7 +697,7 @@ private slots:
         const NetworkStreamConfig next = LocalStream(Protocol::Udp, FreePort(Protocol::Udp));
         QVERIFY(session->Loader()->Listen(next));
         QCOMPARE(Entries().size(), 2);
-        QVERIFY(session->AutoSaveUuid() != uuid);
+        QVERIFY(session->SessionId() != uuid);
         QCOMPARE(session->Filters().size(), std::size_t{1});
         QVERIFY(SendAndWait(session, next, R"({"n":6})"));
         QCOMPARE(mTest->tabs->count(), 1);

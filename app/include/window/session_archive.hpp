@@ -2,11 +2,11 @@
  * @brief Saves the sessions of a window: to files the user chooses, before they are closed, and for the next start.
  *
  * SessionArchive decides with the session whether closing it needs a question, and asks it. It also turns the tabs
- * into the records of WorkspacePersistence and brings them back.
+ * into the records of a saved window and brings them back.
  */
 #pragma once
 
-#include "session/workspace_persistence.hpp"
+#include "session/saved_window.hpp"
 #include "window/window_services.hpp"
 
 #include <QObject>
@@ -34,7 +34,9 @@ public:
     /**
      * @brief Saves a session before it is closed or replaced, and asks the user first if that is needed.
      *
-     * @return Whether the session may go. It stays if the user cancelled or saving failed.
+     * A session that can be opened again also moves to the top of Recent Sessions.
+     *
+     * @return Whether the session may go. It stays if the user cancelled, or if its changes could not be saved.
      */
     [[nodiscard]] bool PrepareClose(LogSession *session);
 
@@ -60,33 +62,26 @@ public:
     /** @brief Saves the columns of a session to a file that the user chooses, without its files and filters. */
     void SaveColumns(LogSession *session);
 
-    /** @brief Saves all sessions, so that the next start can bring them back. */
-    void SaveForRestart();
-
-    /** @brief Does the same when the window closes. Leaves out sessions that the user chose not to save. */
-    void SaveOnClose();
-
-    /** @brief Describes the tabs for the next start. */
-    [[nodiscard]] std::vector<logapp::persistence::WorkspaceTab> CaptureTabs() const;
+    /** @brief Describes the tabs for the saved window. */
+    [[nodiscard]] std::vector<SavedTab> CaptureTabs() const;
 
     /**
-     * @brief Brings the tabs of an earlier run back. The first one goes into the empty tab of the window.
+     * @brief Brings the tabs of a saved window back. The first one goes into the empty tab of the window.
      *
-     * @param snapshotFolder The copies of the sessions that belong to the saved workspace. A session without a copy
-     * comes from the history.
+     * A tab counts as being restored until its source is loaded, see LogSession::restoreSettled.
+     *
      * @return One text for each tab that could not be opened.
      */
-    [[nodiscard]] QStringList RestoreTabs(
-        const std::vector<logapp::persistence::WorkspaceTab> &tabs, const QString &snapshotFolder = {}
-    );
+    [[nodiscard]] QStringList RestoreTabs(const std::vector<SavedTab> &tabs);
 
 private:
     [[nodiscard]] bool AskBeforeClose(LogSession *session);
 
     /** @brief Opens the saved session of a tab. Returns why that failed, or an empty text. */
-    [[nodiscard]] QString RestoreTab(
-        const LogSession &session, const logapp::persistence::WorkspaceTab &tab, const QString &snapshotFolder
-    ) const;
+    [[nodiscard]] QString RestoreTab(LogSession &session, const QString &id) const;
+
+    /** @brief Tells the user that a session stays because it could not be saved. */
+    void ShowNotSaved(const QString &outcome) const;
 
     SessionTabs *mTabs;
     const HighlightRulesDialog *mHighlightRules;

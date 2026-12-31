@@ -518,6 +518,7 @@ void LogSessionView::SetColumnVisible(int column, bool visible)
     }
     // The search looks only at visible columns.
     mSession->InvalidateFindMatches();
+    mSession->MarkUnsaved();
 }
 
 void LogSessionView::ApplyColumnVisibility()

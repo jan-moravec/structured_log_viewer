@@ -6,7 +6,12 @@ set(CMAKE_AUTORCC ON)
 
 # Qt 6.8 is the first version that lets a program set the color scheme of the desktop and announce a change to
 # screen readers.
-find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Network Svg LinguistTools)
+find_package(
+    Qt6
+    6.8
+    REQUIRED
+    COMPONENTS Widgets Network Sql Svg LinguistTools
+)
 
 set(PROJECT_SOURCES
     src/application/application.cpp
@@ -184,12 +189,15 @@ set(PROJECT_SOURCES
     include/session/open_failure.hpp
     src/session/session_exporter.cpp
     include/session/session_exporter.hpp
-    src/session/session_history_manager.cpp
-    include/session/session_history_manager.hpp
+    include/session/saved_window.hpp
+    src/session/session_database.cpp
+    include/session/session_database.hpp
     src/session/session_loader.cpp
     include/session/session_loader.hpp
-    src/session/workspace_persistence.cpp
-    include/session/workspace_persistence.hpp
+    src/session/session_store.cpp
+    include/session/session_store.hpp
+    src/session/source_label.cpp
+    include/session/source_label.hpp
     src/models/anchor_manager.cpp
     include/models/anchor_manager.hpp
     include/models/bounded_batch_queue.hpp
@@ -292,7 +300,7 @@ target_include_directories(logapp PUBLIC ./include)
 
 target_link_libraries(
     logapp
-    PUBLIC Qt6::Widgets Qt6::Network Qt6::Svg loglib project_warnings
+    PUBLIC Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Svg loglib project_warnings
 )
 
 # The English plural forms. After a change of a text with `%n`, build the target `update_translations` and fill in the

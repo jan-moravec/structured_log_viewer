@@ -1,7 +1,7 @@
 #include "views/start_page.hpp"
 
 #include "session/recent_session_list.hpp"
-#include "session/session_history_manager.hpp"
+#include "session/session_store.hpp"
 #include "support/menu_text.hpp"
 
 #include <QAbstractButton>
@@ -117,14 +117,14 @@ public:
         setAttribute(Qt::WA_Hover);
     }
 
-    void Show(const RecentSessionEntry &entry)
+    void Show(const RecentSession &entry)
     {
-        mUuid = entry.uuid;
+        mId = entry.id;
         mName = logapp::RecentSessionName(entry);
-        mDay = FormatDay(entry.timestampMsEpoch);
+        mDay = FormatDay(entry.listedAt);
         mIsMissing = logapp::IsFileMissing(entry);
-        const bool isStream = entry.kind == RecentSessionEntry::Kind::NetworkStream;
-        mPlace = isStream ? QString() : QDir::toNativeSeparators(QFileInfo(entry.primaryLocator).path());
+        const bool isStream = entry.kind == RecentSession::Kind::NetworkStream;
+        mPlace = isStream ? QString() : QDir::toNativeSeparators(QFileInfo(entry.path).path());
         if (mIsMissing)
         {
             mPlace = StartPage::tr("File not found: %1").arg(mPlace);
@@ -132,16 +132,13 @@ public:
         // Screen readers read the text of a button.
         setText(logapp::LiteralMenuText(mName));
         setAccessibleDescription(QStringList{mDay, mPlace}.join(QStringLiteral(", ")));
-        setToolTip(
-            mIsMissing ? StartPage::tr("%1\nThe file does not exist any more.").arg(entry.primaryLocator)
-                       : entry.primaryLocator
-        );
+        setToolTip(mIsMissing ? StartPage::tr("%1\nThe file does not exist any more.").arg(entry.path) : entry.path);
         update();
     }
 
-    [[nodiscard]] QString Uuid() const
+    [[nodiscard]] QString Id() const
     {
-        return mUuid;
+        return mId;
     }
 
     [[nodiscard]] QSize sizeHint() const override
@@ -217,7 +214,7 @@ protected:
     }
 
 private:
-    QString mUuid;
+    QString mId;
     QString mName;
     QString mDay;
     QString mPlace;
@@ -226,7 +223,7 @@ private:
 
 StartPage::StartPage(const Content &content, QWidget *parent)
     : QWidget(parent),
-      mHistory(&content.history),
+      mStore(&content.store),
       mTitle(new QLabel(tr("Open a log file"), this)),
       mHint(new QLabel(tr("Drop a file here, or choose one."), this)),
       mButtons(new QWidget(this)),
@@ -268,7 +265,7 @@ StartPage::StartPage(const Content &content, QWidget *parent)
     }
     layout->addStretch(1);
 
-    connect(mHistory, &SessionHistoryManager::changed, this, [this] {
+    connect(mStore, &SessionStore::recentChanged, this, [this] {
         // The page looks for them when it is shown.
         if (isVisible())
         {
@@ -313,7 +310,7 @@ QWidget *StartPage::CreateRecentSessions(QMenu *all)
     {
         auto *const session = new RecentSessionButton(section);
         session->setObjectName(QStringLiteral("startPageSession%1").arg(index));
-        connect(session, &QAbstractButton::clicked, this, [this, session] { emit sessionChosen(session->Uuid()); });
+        connect(session, &QAbstractButton::clicked, this, [this, session] { emit sessionChosen(session->Id()); });
         layout->addWidget(session);
         mSessions.append(session);
     }
@@ -377,7 +374,7 @@ void StartPage::UpdateFonts()
 
 void StartPage::ListRecentSessions()
 {
-    const QList<RecentSessionEntry> entries = logapp::OnePerLiveSource(mHistory->List());
+    const QList<RecentSession> entries = logapp::OnePerLiveSource(mStore->Recent());
     mSessionCount = std::min(entries.size(), mSessions.size());
     for (qsizetype index = 0; index < mSessionCount; ++index)
     {

@@ -1,6 +1,7 @@
 #include "apptest_support.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_database.hpp"
 
 #include "models/qt_streaming_log_sink.hpp"
 #include "views/log_table_view.hpp"
@@ -78,7 +79,7 @@ namespace
 DataFolders FoldersIn(const QTemporaryDir &folder)
 {
     const QDir data(folder.path());
-    for (const char *const name : {"sessions", "themes", "regex_templates"})
+    for (const char *const name : {"themes", "regex_templates"})
     {
         if (!folder.isValid() || !data.mkpath(QLatin1String(name)))
         {
@@ -86,7 +87,7 @@ DataFolders FoldersIn(const QTemporaryDir &folder)
         }
     }
     return {
-        .sessions = QDir(data.filePath(QStringLiteral("sessions"))),
+        .sessionDatabase = data.filePath(QStringLiteral("sessions-v1.sqlite")),
         .themes = QDir(data.filePath(QStringLiteral("themes"))),
         .regexTemplates = QDir(data.filePath(QStringLiteral("regex_templates"))),
     };
@@ -104,24 +105,24 @@ TestServices::TestServices()
     : folders(FoldersIn(mFolder)),
       store(mFolder.filePath(QStringLiteral("settings.ini")), QSettings::IniFormat),
       theme(settings, folders.themes, QApplication::font(), std::make_unique<FakeColorScheme>(desktop)),
-      history(settings, folders.sessions, std::make_unique<InMemoryRecentsIndexStorage>()),
+      sessions(settings, folders.sessionDatabase),
       templates(folders.regexTemplates)
 {
 }
 
-SessionServices TestServices::Session(SessionHistoryManager *otherHistory)
+SessionServices TestServices::Session(SessionStore *otherStore)
 {
     return {
         .settings = settings,
         .theme = theme,
-        .history = otherHistory != nullptr ? *otherHistory : history,
+        .store = otherStore != nullptr ? *otherStore : sessions,
         .templates = templates,
         .timeZone = TestTimeZone(),
     };
 }
 
 WindowServices TestServices::Window(
-    ThemeControl *otherTheme, SessionHistoryManager *otherHistory, RegexTemplateRegistry *otherTemplates
+    ThemeControl *otherTheme, SessionStore *otherStore, RegexTemplateRegistry *otherTemplates
 )
 {
     ThemeControl &shownTheme = otherTheme != nullptr ? *otherTheme : theme;
@@ -131,7 +132,7 @@ WindowServices TestServices::Window(
             {
                 .settings = settings,
                 .theme = shownTheme,
-                .history = otherHistory != nullptr ? *otherHistory : history,
+                .store = otherStore != nullptr ? *otherStore : sessions,
                 .templates = shownTemplates,
                 .timeZone = TestTimeZone(),
             },
@@ -241,24 +242,53 @@ RecordingPrompts &TestPrompts()
     return prompts;
 }
 
-FolderBlocker::FolderBlocker(const QString &folder)
-    : mFile(folder)
+SaveBlocker::SaveBlocker(QString database)
+    : mDatabase(std::move(database))
 {
-    if (!QDir(folder).removeRecursively() || !mFile.open(QIODevice::WriteOnly))
+    SessionDatabase connection(mDatabase);
+    for (const char *const change : {"INSERT ON session", "UPDATE ON session", "INSERT ON window"})
     {
-        qFatal("The folder could not be blocked");
+        const QString name = QString::fromLatin1(change).replace(QLatin1Char(' '), QLatin1Char('_'));
+        static_cast<void>(
+            connection.Run(QStringLiteral("CREATE TRIGGER block_%1 BEFORE %2 BEGIN SELECT RAISE(ABORT, 'blocked'); END")
+                               .arg(name, QLatin1String(change)))
+        );
     }
 }
 
-FolderBlocker::~FolderBlocker()
+SaveBlocker::~SaveBlocker()
 {
-    mFile.remove();
+    SessionDatabase connection(mDatabase);
+    for (const char *const name : {"INSERT_ON_session", "UPDATE_ON_session", "INSERT_ON_window"})
+    {
+        static_cast<void>(connection.Run(QStringLiteral("DROP TRIGGER block_%1").arg(QLatin1String(name))));
+    }
+}
+
+loglib::LogConfiguration SavedConfiguration(SessionStore &store, const QString &id)
+{
+    std::optional<SessionStore::Opened> opened = store.Open(id);
+    if (!opened.has_value())
+    {
+        qFatal("There is no saved session %s", qPrintable(id));
+    }
+    return std::move(opened->configuration);
+}
+
+QString SaveListedSession(SessionStore &store, const loglib::LogConfiguration &configuration)
+{
+    SavedSession handle;
+    if (!store.Save(configuration, handle, SessionStore::Listing::MoveToTop))
+    {
+        qFatal("The session could not be saved");
+    }
+    return handle.Id();
 }
 
 TestWindow::TestWindow(
-    ThemeControl *theme, SessionHistoryManager *history, RegexTemplateRegistry *templates, ChromeRestore chromeRestore
+    ThemeControl *theme, SessionStore *store, RegexTemplateRegistry *templates, ChromeRestore chromeRestore
 )
-    : MainWindow(Services().Window(theme, history, templates), chromeRestore)
+    : MainWindow(Services().Window(theme, store, templates), chromeRestore)
 {
 }
 

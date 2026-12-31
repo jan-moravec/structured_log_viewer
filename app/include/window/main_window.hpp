@@ -10,7 +10,8 @@
  */
 #pragma once
 
-#include "session/workspace_persistence.hpp"
+#include "session/saved_window.hpp"
+#include "session/session_store.hpp"
 #include "window/window_services.hpp"
 
 #include <QByteArray>
@@ -20,6 +21,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 QT_BEGIN_NAMESPACE
 namespace Ui
@@ -64,7 +66,7 @@ public:
     enum class ChromeRestore : std::uint8_t
     {
         FromSettings,
-        /** @brief The caller does that later, with ApplyWorkspaceWindow or RestoreWindowChrome. */
+        /** @brief The caller does that later, with RestoreWindow or RestoreWindowChrome. */
         Deferred,
     };
 
@@ -100,22 +102,40 @@ public:
     /** @brief Applies the size and the docks of the window that was closed last. */
     void RestoreWindowChrome();
 
-    /** @brief Describes this window for the next start. Its identity stays the same, also after a restart. */
-    [[nodiscard]] logapp::persistence::WorkspaceWindow CaptureWorkspaceWindow() const;
+    /** @brief Describes this window and its tabs for the next start. */
+    [[nodiscard]] SavedWindow CaptureWindow() const;
 
     /**
-     * @brief Brings a window of an earlier run back. Shows a message if some of its tabs could not be opened.
+     * @brief Brings a saved window back.
      *
-     * @param snapshotFolder The copies of its sessions, see SessionArchive::RestoreTabs.
+     * @return One text for each tab that could not be opened, for ShowRestoreProblems.
      */
-    void ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, const QString &snapshotFolder = {});
+    [[nodiscard]] QStringList RestoreWindow(const SavedWindow &window);
+
+    /** @brief Tells the user which tabs could not be opened. Does nothing without any. */
+    void ShowRestoreProblems(const QStringList &problems);
+
+    /**
+     * @brief Gives away the handles of the tabs that closing the window ended, so that their sessions stay saved while
+     * the program still has to save this window.
+     */
+    [[nodiscard]] std::vector<SavedSession> TakeClosedSessions() noexcept
+    {
+        return std::move(mClosedSessions);
+    }
 
     /** @brief Creates the menu for a right click on a toolbar or on the title of a panel. */
     QMenu *createPopupMenu() override;
 
+    /** @brief Notices changes of the panels and toolbars, which are saved with the window. */
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 signals:
     /** @brief Announces that the user closed the window. The snapshot was taken before the sessions ended. */
-    void windowClosed(const logapp::persistence::WorkspaceWindow &snapshot);
+    void windowClosed(const SavedWindow &snapshot);
+
+    /** @brief Something that the program saves about this window or its sessions changed. */
+    void savedStateChanged();
 
     /** @brief The user asks for another window, which the program creates. */
     void newWindowRequested();
@@ -125,6 +145,8 @@ protected:
     void dragMoveEvent(QDragMoveEvent *event) override;
     void dropEvent(QDropEvent *event) override;
     void changeEvent(QEvent *event) override;
+    void moveEvent(QMoveEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
     /** @brief Saves the sessions, and asks about them where needed. The window stays open if one of them stays. */
     void closeEvent(QCloseEvent *event) override;
@@ -181,7 +203,7 @@ private:
 
     std::unique_ptr<Ui::MainWindow> mUi;
     WindowServices mServices;
-    QString mWorkspaceUuid;
+    std::vector<SavedSession> mClosedSessions;
 
     SessionTabs *mTabs = nullptr;
     SessionArchive *mArchive = nullptr;

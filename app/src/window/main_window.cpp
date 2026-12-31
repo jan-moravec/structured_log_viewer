@@ -62,7 +62,8 @@
 #include <QMimeData>
 #include <QStatusBar>
 #include <QStringList>
-#include <QUuid>
+#include <QTabBar>
+#include <QToolBar>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -84,10 +85,7 @@ void ShowDialog(QWidget &dialog)
 } // namespace
 
 MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWidget *parent)
-    : QMainWindow(parent),
-      mUi(std::make_unique<Ui::MainWindow>()),
-      mServices(std::move(services)),
-      mWorkspaceUuid(QUuid::createUuid().toString(QUuid::WithoutBraces))
+    : QMainWindow(parent), mUi(std::make_unique<Ui::MainWindow>()), mServices(std::move(services))
 {
     mUi->setupUi(this);
     setAcceptDrops(true);
@@ -110,6 +108,20 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     }
     ConnectSession(activeSession(), activeSessionView());
     OnActiveTabChanged();
+
+    // After the others, so that only later changes count.
+    for (auto *const dock : findChildren<QDockWidget *>())
+    {
+        dock->installEventFilter(this);
+    }
+    for (auto *const toolbar : findChildren<QToolBar *>())
+    {
+        toolbar->installEventFilter(this);
+    }
+    connect(mTabs, &SessionTabs::tabAdded, this, &MainWindow::savedStateChanged);
+    connect(mTabs, &SessionTabs::tabRemoving, this, &MainWindow::savedStateChanged);
+    connect(mTabs, &SessionTabs::activeTabChanged, this, &MainWindow::savedStateChanged);
+    connect(mTabs->tabBar(), &QTabBar::tabMoved, this, &MainWindow::savedStateChanged);
 }
 
 MainWindow::~MainWindow()
@@ -228,9 +240,8 @@ void MainWindow::ConnectFileMenu()
     connect(mUi->actionChangeAddress, &QAction::triggered, mOpener, &SessionOpener::ChangeAddress);
     connect(mUi->actionLoadConfiguration, &QAction::triggered, mOpener, &SessionOpener::ChooseConfiguration);
 
-    const auto *const recentSessions = new RecentSessionsMenu(mUi->menuRecentSessions, mServices.session.history);
+    const auto *const recentSessions = new RecentSessionsMenu(mUi->menuRecentSessions, mServices.session.store);
     connect(recentSessions, &RecentSessionsMenu::sessionChosen, mOpener, &SessionOpener::OpenRecent);
-    connect(recentSessions, &RecentSessionsMenu::cleared, this, [this] { activeSession()->DetachAutoSaveUuid(); });
 
     connect(mUi->actionSaveConfiguration, &QAction::triggered, this, [this] {
         mArchive->SaveColumns(activeSession());
@@ -376,6 +387,7 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     connect(view, &LogSessionView::hideOverviewRailRequested, mDocks, [this] {
         mDocks->ToggleOverviewRail()->setChecked(false);
     });
+    connect(session, &LogSession::savedStateChanged, this, &MainWindow::savedStateChanged);
     connect(session, &LogSession::firstLiveRowsArrived, this, &MainWindow::UpdateTitle);
     connect(session, &LogSession::configurationApplied, this, &MainWindow::UpdateTitle);
     // Its columns are something to save.
@@ -439,7 +451,7 @@ StartPage *MainWindow::CreateStartPage()
                 mUi->actionShowShortcuts,
             },
         .recentSessions = mUi->menuRecentSessions,
-        .history = mServices.session.history,
+        .store = mServices.session.store,
     });
     connect(page, &StartPage::sessionChosen, mOpener, &SessionOpener::OpenRecent);
     return page;
@@ -713,38 +725,39 @@ void MainWindow::ApplyWindowChrome(const QByteArray &geometry, const QByteArray 
     setUpdatesEnabled(true);
 }
 
-logapp::persistence::WorkspaceWindow MainWindow::CaptureWorkspaceWindow() const
+SavedWindow MainWindow::CaptureWindow() const
 {
     return {
-        .windowUuid = mWorkspaceUuid,
         .geometry = saveGeometry(),
         .dockState = saveState(),
         .tabs = mArchive->CaptureTabs(),
-        .activeTabIndex = mTabs->currentIndex(),
+        .activeTab = mTabs->currentIndex(),
     };
 }
 
-void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, const QString &snapshotFolder)
+QStringList MainWindow::RestoreWindow(const SavedWindow &window)
 {
-    if (!window.windowUuid.isEmpty())
-    {
-        mWorkspaceUuid = window.windowUuid;
-    }
-    const QStringList problems = mArchive->RestoreTabs(window.tabs, snapshotFolder);
-    mTabs->setCurrentIndex(std::clamp(window.activeTabIndex, 0, mTabs->count() - 1));
+    const QStringList problems = mArchive->RestoreTabs(window.tabs);
+    mTabs->setCurrentIndex(std::clamp(window.activeTab, 0, mTabs->count() - 1));
     if (!window.geometry.isEmpty() || !window.dockState.isEmpty())
     {
         ApplyWindowChrome(window.geometry, window.dockState);
     }
-    if (!problems.isEmpty())
+    return problems;
+}
+
+void MainWindow::ShowRestoreProblems(const QStringList &problems)
+{
+    if (problems.isEmpty())
     {
-        mServices.prompts.Show(
-            this,
-            UserPrompts::Severity::Warning,
-            tr("Could Not Restore All Tabs"),
-            tr("Some tabs from the previous session could not be reopened:\n\n%1").arg(problems.join(QLatin1Char('\n')))
-        );
+        return;
     }
+    mServices.prompts.Show(
+        this,
+        UserPrompts::Severity::Warning,
+        tr("Could Not Restore All Tabs"),
+        tr("Some tabs from the previous session could not be reopened:\n\n%1").arg(problems.join(QLatin1Char('\n')))
+    );
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent *event)
@@ -786,11 +799,42 @@ void MainWindow::dropEvent(QDropEvent *event)
     }
 }
 
+void MainWindow::moveEvent(QMoveEvent *event)
+{
+    QMainWindow::moveEvent(event);
+    emit savedStateChanged();
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    emit savedStateChanged();
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    switch (event->type())
+    {
+    case QEvent::Move:
+    case QEvent::Resize:
+    case QEvent::Show:
+    case QEvent::Hide:
+        emit savedStateChanged();
+        break;
+    default:
+        break;
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
     switch (event->type())
     {
+    case QEvent::WindowStateChange:
+        emit savedStateChanged();
+        break;
     case QEvent::PaletteChange:
     case QEvent::StyleChange:
     case QEvent::ApplicationPaletteChange:
@@ -840,11 +884,11 @@ void MainWindow::closeEvent(QCloseEvent *event)
         session->Loader()->RequestStop();
         session->Exporter()->RequestStop();
     }
-    // Take the snapshot while the sessions still have their identities, by which they are found again.
-    mArchive->SaveOnClose();
-    const logapp::persistence::WorkspaceWindow snapshot = CaptureWorkspaceWindow();
-    for (const LogSession *const session : sessions)
+    // Take the snapshot while the sessions still have their ids.
+    const SavedWindow snapshot = CaptureWindow();
+    for (LogSession *const session : sessions)
     {
+        mClosedSessions.push_back(session->TakeSavedSession());
         // This waits for the workers.
         session->Loader()->ResetForNewSource();
     }

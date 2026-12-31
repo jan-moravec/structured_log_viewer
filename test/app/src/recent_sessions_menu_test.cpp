@@ -1,14 +1,14 @@
 /** Tests for the menu of recent sessions. */
 
 #include "apptest_support.hpp"
-#include "session/session_history_manager.hpp"
+#include "session/session_database.hpp"
+#include "session/session_store.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 #include "window/recent_sessions_menu.hpp"
 
 #include <QAction>
 #include <QDateTime>
-#include <QDir>
 #include <QMenu>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -17,7 +17,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
-#include <utility>
+#include <string>
 
 using namespace apptest_support;
 
@@ -28,21 +28,35 @@ class RecentSessionsMenuTest : public QObject
 
 private:
     std::optional<QTemporaryDir> mFolder;
-    std::unique_ptr<SessionHistoryManager> mHistory;
-    InMemoryRecentsIndexStorage *mStorage = nullptr;
+    std::unique_ptr<SessionStore> mStore;
 
-    /** Puts a session with a known age into the list. */
-    void Add(const QString &uuid, std::chrono::milliseconds age, int fileCount = 1) const
+    [[nodiscard]] QString Database() const
     {
-        QList<RecentSessionEntry> entries = mStorage->Read();
-        RecentSessionEntry entry;
-        entry.uuid = uuid;
-        entry.label = QStringLiteral("a&b");
-        entry.primaryLocator = QStringLiteral("/logs/") + uuid;
-        entry.fileCount = fileCount;
-        entry.timestampMsEpoch = QDateTime::currentMSecsSinceEpoch() - age.count();
-        entries.append(entry);
-        mStorage->Write(entries);
+        return mFolder->filePath(QStringLiteral("sessions-v1.sqlite"));
+    }
+
+    /** Puts a session of files or of a live source into the list, and returns its id. */
+    [[nodiscard]] QString Add(const std::string &path, bool follow = false, int fileCount = 1) const
+    {
+        loglib::LogConfiguration configuration;
+        configuration.source = loglib::SourceDescriptor{
+            .kind = loglib::SourceDescriptor::Kind::File,
+            .locators = decltype(loglib::SourceDescriptor::locators)(
+                static_cast<std::size_t>(fileCount), {.path = path, .key = path}
+            ),
+            .follow = follow,
+        };
+        return SaveListedSession(*mStore, configuration);
+    }
+
+    /** Sets when an entry moved to the top of the list. */
+    void SetAge(const QString &id, std::chrono::milliseconds age) const
+    {
+        static_cast<void>(SessionDatabase(Database())
+                              .Run(
+                                  QStringLiteral("UPDATE session SET listed_at = ? WHERE id = ?"),
+                                  {QDateTime::currentMSecsSinceEpoch() - age.count(), id}
+                              ));
     }
 
 private slots:
@@ -55,21 +69,19 @@ private slots:
     {
         ResetServices();
         mFolder.emplace();
-        auto storage = std::make_unique<InMemoryRecentsIndexStorage>();
-        mStorage = storage.get();
-        mHistory = std::make_unique<SessionHistoryManager>(TestSettings(), QDir(mFolder->path()), std::move(storage));
+        mStore = std::make_unique<SessionStore>(TestSettings(), Database());
     }
 
     void cleanup()
     {
-        mHistory.reset();
+        mStore.reset();
         mFolder.reset();
     }
 
     void TestAnEmptyMenuSaysWhy()
     {
         QMenu menu;
-        const RecentSessionsMenu recent(&menu, *mHistory);
+        const RecentSessionsMenu recent(&menu, *mStore);
         emit menu.aboutToShow();
         QCOMPARE(menu.actions().size(), 1);
         QCOMPARE(menu.actions().first()->text(), QStringLiteral("(no recent sessions)"));
@@ -97,37 +109,40 @@ private slots:
     {
         QFETCH(const qint64, seconds);
         QFETCH(const QString, age);
-        Add(QStringLiteral("one"), std::chrono::seconds(seconds), 3);
+        SetAge(Add("/logs/a&b", /*follow=*/false, 3), std::chrono::seconds(seconds));
         QMenu menu;
-        const RecentSessionsMenu recent(&menu, *mHistory);
+        const RecentSessionsMenu recent(&menu, *mStore);
         emit menu.aboutToShow();
         const QAction *const entry = menu.actions().first();
         // A single ampersand would become the key for the entry.
-        QCOMPARE(entry->text(), QStringLiteral("a&&b"));
-        QCOMPARE(entry->toolTip(), QStringLiteral("/logs/one (+ 2 more)\n") + age);
+        QCOMPARE(entry->text(), QStringLiteral("a&&b + 2 more"));
+        QCOMPARE(entry->toolTip(), QStringLiteral("/logs/a&b (+ 2 more)\n") + age);
     }
 
     void TestALiveEntrySaysSo()
     {
-        RecentSessionEntry entry;
-        entry.uuid = QStringLiteral("tail");
-        entry.label = QStringLiteral("app.log");
-        entry.primaryLocator = QStringLiteral("/logs/app.log");
-        entry.kind = RecentSessionEntry::Kind::FollowedFile;
-        entry.liveKey = QStringLiteral("file");
-        RecentSessionEntry stream = entry;
-        stream.uuid = QStringLiteral("stream");
-        stream.label = QStringLiteral("tcp://0.0.0.0:5514");
-        stream.primaryLocator = stream.label;
-        stream.kind = RecentSessionEntry::Kind::NetworkStream;
-        stream.liveKey = QStringLiteral("tcp");
+        // The first of the list is added last.
+        loglib::LogConfiguration stream;
+        stream.source = loglib::SourceDescriptor{
+            .kind = loglib::SourceDescriptor::Kind::NetworkStream,
+            .locators = {{.path = "tcp://0.0.0.0:5514", .key = "tcp://0.0.0.0:5514"}},
+        };
+        SetAge(SaveListedSession(*mStore, stream), std::chrono::seconds(2));
         // Two tabs followed the same file.
-        RecentSessionEntry older = entry;
-        older.uuid = QStringLiteral("older");
-        mStorage->Write({entry, stream, older});
+        loglib::LogConfiguration followed;
+        followed.source = loglib::SourceDescriptor{
+            .kind = loglib::SourceDescriptor::Kind::File,
+            .locators = {{.path = "/logs/app.log", .key = "/logs/app.log"}},
+            .follow = true,
+        };
+        SavedSession older;
+        QVERIFY(mStore->Save(followed, older, SessionStore::Listing::MoveToTop));
+        SetAge(older.Id(), std::chrono::seconds(3));
+        SetAge(Add("/logs/app.log", /*follow=*/true), std::chrono::seconds(1));
+        QCOMPARE(mStore->Recent().size(), 3);
 
         QMenu menu;
-        const RecentSessionsMenu recent(&menu, *mHistory);
+        const RecentSessionsMenu recent(&menu, *mStore);
         emit menu.aboutToShow();
         // Two entries, a separator and the command to clear them.
         QCOMPARE(menu.actions().size(), 4);
@@ -139,21 +154,21 @@ private slots:
 
     void TestChoosingAndClearing()
     {
-        Add(QStringLiteral("one"), std::chrono::seconds(1));
-        Add(QStringLiteral("two"), std::chrono::seconds(2));
+        SetAge(Add("/logs/one"), std::chrono::seconds(1));
+        const QString two = Add("/logs/two");
+        SetAge(two, std::chrono::seconds(2));
         QMenu menu;
-        const RecentSessionsMenu recent(&menu, *mHistory);
+        const RecentSessionsMenu recent(&menu, *mStore);
         QSignalSpy chosen(&recent, &RecentSessionsMenu::sessionChosen);
-        const QSignalSpy cleared(&recent, &RecentSessionsMenu::cleared);
         emit menu.aboutToShow();
         // Two entries, a separator and the command to clear them.
         QCOMPARE(menu.actions().size(), 4);
         menu.actions().at(1)->trigger();
         QCOMPARE(chosen.size(), 1);
-        QCOMPARE(chosen.first().first().toString(), QStringLiteral("two"));
+        QCOMPARE(chosen.first().first().toString(), two);
 
         menu.actions().last()->trigger();
-        QCOMPARE(cleared.size(), 1);
+        QVERIFY(mStore->Recent().isEmpty());
         emit menu.aboutToShow();
         QCOMPARE(menu.actions().size(), 1);
     }

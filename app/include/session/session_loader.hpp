@@ -12,6 +12,7 @@
 
 #include "session/live_stream.hpp"
 #include "session/open_failure.hpp"
+#include "session/session_store.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/row_batch.hpp>
@@ -107,13 +108,14 @@ public:
      * If the source cannot be opened, the error is reported, and the session keeps its view and its source. Saving it
      * and opening it later then tries again.
      *
-     * @param path Where the session is saved, for messages.
-     * @param uuid The id of the session in the history. The session is saved under it again. Empty if it has none.
+     * @param path The file of the session that the user opened, for messages. Empty for a session from the store.
+     * @param saved The handle from the SessionStore, so that the session is saved under its id again. Empty if the
+     * session is not from the store, or if another tab has it.
      */
     void OpenSession(
         loglib::LogConfiguration configuration,
         const QString &path,
-        const QString &uuid = {},
+        SavedSession saved = {},
         Listening listening = Listening::Start
     );
 
@@ -258,8 +260,14 @@ private:
     /** @brief Follows the file of the saved session that was just applied. */
     void ContinueLiveTail();
 
-    /** @brief Resets the session and gives it a configuration. */
-    void StartWithConfiguration(loglib::LogConfiguration configuration, const QString &path, bool rowsFollow);
+    /**
+     * @brief Resets the session and gives it a configuration.
+     *
+     * @param path Where the configuration is saved, for messages. Empty for a session from the store.
+     */
+    void StartWithConfiguration(
+        loglib::LogConfiguration configuration, const QString &path, bool rowsFollow, SavedSession saved = {}
+    );
 
     /**
      * @brief Follows a file in a session without rows.

@@ -87,16 +87,16 @@ private slots:
         mUndo->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 3, TestSessionTabs::TIMEOUT_MS);
         QVERIFY(session->IsLiveTailSession());
-        QCOMPARE(mTest->history.List().size(), 1);
-        QCOMPARE(mTest->history.List().front().kind, RecentSessionEntry::Kind::FollowedFile);
-        const QString uuid = mTest->history.List().front().uuid;
+        QCOMPARE(mTest->sessions.Recent().size(), 1);
+        QCOMPARE(mTest->sessions.Recent().front().kind, RecentSession::Kind::FollowedFile);
+        const QString uuid = mTest->sessions.Recent().front().id;
 
         // The entry also stays the same when the tab leaves the tail while its rotated files still load.
         session->Loader()->OpenLiveTail(log);
         session->Loader()->OpenLiveTail(mTest->WriteLog(QStringLiteral("other.log"), 2));
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 2, TestSessionTabs::TIMEOUT_MS);
-        QCOMPARE(mTest->history.List().size(), 2);
-        QCOMPARE(mTest->history.List().back().uuid, uuid);
+        QCOMPARE(mTest->sessions.Recent().size(), 2);
+        QCOMPARE(mTest->sessions.Recent().back().id, uuid);
     }
 };
 

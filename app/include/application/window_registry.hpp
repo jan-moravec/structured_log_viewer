@@ -6,11 +6,12 @@
  * is before the application saves its state, so WindowRegistry keeps the state a window had when it closed. It drops
  * that state again if the application goes on, because the user then closed only that window.
  *
- * Application uses it. It must be destroyed before the theme and the session history that the windows use.
+ * Application uses it. It must be destroyed before the theme that the windows use.
  */
 #pragma once
 
-#include "session/workspace_persistence.hpp"
+#include "session/saved_window.hpp"
+#include "session/session_store.hpp"
 
 #include <QObject>
 #include <QPointer>
@@ -49,7 +50,11 @@ public:
      *
      * These are the open windows and those that the quit closed. Call it while the application quits.
      */
-    [[nodiscard]] std::vector<logapp::persistence::WorkspaceWindow> WindowsToRestore() const;
+    [[nodiscard]] std::vector<SavedWindow> WindowsToRestore() const;
+
+signals:
+    /** @brief A closed window is not to be restored any more. */
+    void closedWindowDropped();
 
 private:
     struct Entry
@@ -57,10 +62,12 @@ private:
         QPointer<MainWindow> window;
         bool isClosed = false;
         /** @brief The state when the window closed. Unused while it is open. */
-        logapp::persistence::WorkspaceWindow snapshot;
+        SavedWindow snapshot;
+        /** @brief Keeps the sessions of the snapshot saved. */
+        std::vector<SavedSession> sessions;
     };
 
-    void OnWindowClosed(const MainWindow *window, const logapp::persistence::WorkspaceWindow &snapshot);
+    void OnWindowClosed(MainWindow *window, const SavedWindow &snapshot);
     void OnWindowDestroyed();
 
     std::vector<Entry> mEntries;

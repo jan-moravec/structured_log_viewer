@@ -23,7 +23,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
-#include "session/session_history_manager.hpp"
+#include "session/session_store.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"

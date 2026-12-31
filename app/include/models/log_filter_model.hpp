@@ -124,6 +124,10 @@ public:
     [[nodiscard]] QModelIndex mapFromSource(const QModelIndex &sourceIndex) const override;
     void sort(int column, Qt::SortOrder order = Qt::AscendingOrder) override;
 
+signals:
+    /** @brief The sort column or its direction changed. */
+    void sortChanged();
+
 private:
     /**
      * @brief Converts between source rows and LogTable rows by arithmetic.

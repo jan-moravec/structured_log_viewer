@@ -3,8 +3,8 @@
 #include "apptest_support.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
-#include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "session/session_store.hpp"
 #include "test_appearance.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
@@ -77,7 +77,7 @@ private:
         return written ? file.fileName() : QString();
     }
 
-    /** Puts a session with one file into the history. */
+    /** Puts a session with one file into the list of recent sessions. */
     [[nodiscard]] QString Remember(const QString &path) const
     {
         loglib::LogConfiguration configuration;
@@ -85,7 +85,7 @@ private:
             .kind = loglib::SourceDescriptor::Kind::File,
             .locators = {{.path = path.toStdString(), .key = path.toStdString()}},
         };
-        return mHistory->WriteSnapshot(configuration);
+        return SaveListedSession(*mHistory, configuration);
     }
 
     [[nodiscard]] bool WaitForRows() const
@@ -130,7 +130,7 @@ private:
     }
 
     std::optional<QTemporaryDir> mDir;
-    std::unique_ptr<SessionHistoryManager> mHistory;
+    std::unique_ptr<SessionStore> mHistory;
     std::optional<TestWindow> mWindow;
 
 private slots:
@@ -144,12 +144,7 @@ private slots:
         ResetServices();
         TestPrompts().Clear();
         mDir.emplace();
-        QVERIFY(QDir(mDir->path()).mkdir(QStringLiteral("sessions")));
-        mHistory = std::make_unique<SessionHistoryManager>(
-            TestSettings(),
-            QDir(mDir->filePath(QStringLiteral("sessions"))),
-            std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        mHistory = std::make_unique<SessionStore>(TestSettings(), mDir->filePath(QStringLiteral("sessions-v1.sqlite")));
         mWindow.emplace(nullptr, mHistory.get());
         mWindow->resize(1000, 700);
         mWindow->show();
@@ -236,7 +231,7 @@ private slots:
     {
         QFETCH(const bool, withKeyboard);
         QVERIFY(!Remember(WriteLog()).isEmpty());
-        // The page follows the history while it is visible.
+        // The page follows the list of recent sessions while it is visible.
         QAbstractButton *const session = Button("startPageSession0");
         QVERIFY(session->isVisible());
         QCOMPARE(session->text(), QStringLiteral("a.jsonl"));

@@ -765,9 +765,9 @@ private slots:
     {
         QVERIFY(Follow(LINES));
         TestWindow other(&*mTheme);
-        logapp::persistence::WorkspaceWindow saved = other.CaptureWorkspaceWindow();
+        SavedWindow saved = other.CaptureWindow();
         saved.dockState = mWindow->saveState();
-        other.ApplyWorkspaceWindow(saved, QString());
+        QVERIFY(other.RestoreWindow(saved).isEmpty());
         const auto *const toolbar = other.findChild<QToolBar *>(QStringLiteral("streamToolbar"));
         QVERIFY(toolbar != nullptr);
         QVERIFY(toolbar->isHidden());

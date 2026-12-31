@@ -15,7 +15,8 @@
 #include "window/main_window.hpp"
 #include "window/session_opener.hpp"
 
-#include <QFile>
+#include <loglib/config/log_configuration.hpp>
+
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -23,7 +24,7 @@
 class QAction;
 class QSettings;
 class RegexTemplateRegistry;
-class SessionHistoryManager;
+class SessionStore;
 class ThemeControl;
 
 namespace apptest_support
@@ -102,21 +103,27 @@ private:
 /** @brief The prompts of all test windows. Clear them before each test. */
 [[nodiscard]] RecordingPrompts &TestPrompts();
 
-/** @brief Puts a file in the place of a folder, so that nothing can be saved there. Deletes what the folder had. */
-class FolderBlocker
+/** @brief Makes every save into a session database fail until this object is gone. Reading works. */
+class SaveBlocker
 {
 public:
-    explicit FolderBlocker(const QString &folder);
-    ~FolderBlocker();
+    explicit SaveBlocker(QString database);
+    ~SaveBlocker();
 
-    FolderBlocker(const FolderBlocker &) = delete;
-    FolderBlocker &operator=(const FolderBlocker &) = delete;
-    FolderBlocker(FolderBlocker &&) = delete;
-    FolderBlocker &operator=(FolderBlocker &&) = delete;
+    SaveBlocker(const SaveBlocker &) = delete;
+    SaveBlocker &operator=(const SaveBlocker &) = delete;
+    SaveBlocker(SaveBlocker &&) = delete;
+    SaveBlocker &operator=(SaveBlocker &&) = delete;
 
 private:
-    QFile mFile;
+    QString mDatabase;
 };
+
+/** @brief The saved session with this id. The test fails if there is none. Opening it moves it to the top. */
+[[nodiscard]] loglib::LogConfiguration SavedConfiguration(SessionStore &store, const QString &id);
+
+/** @brief Saves a configuration as a new entry of Recent Sessions that no tab has, and returns its id. */
+[[nodiscard]] QString SaveListedSession(SessionStore &store, const loglib::LogConfiguration &configuration);
 
 /** @brief A main window on the shared objects of the running test. */
 class TestWindow : public MainWindow
@@ -125,7 +132,7 @@ public:
     /** @brief Each object that is not given is the one of the test. */
     explicit TestWindow(
         ThemeControl *theme = nullptr,
-        SessionHistoryManager *history = nullptr,
+        SessionStore *store = nullptr,
         RegexTemplateRegistry *templates = nullptr,
         ChromeRestore chromeRestore = ChromeRestore::FromSettings
     );

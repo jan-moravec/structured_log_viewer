@@ -30,7 +30,6 @@ private slots:
     {
         const LogSession session(Services().Session());
         const SessionPresentationSnapshot snapshot = session.PresentationSnapshot();
-        QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
         QCOMPARE(snapshot.operations, 0U);
         QCOMPARE(snapshot.rowCount, static_cast<qsizetype>(0));
         QCOMPARE(snapshot.errorCount, static_cast<qsizetype>(0));

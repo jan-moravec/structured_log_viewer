@@ -552,7 +552,7 @@ private slots:
 
         LogSession session(Services().Session());
         session.Loader()->OpenSession(saved, QStringLiteral("saved.json"));
-        QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
+        QVERIFY(session.BuildConfiguration().source.value().follow);
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 2, TIMEOUT_MS);
         QVERIFY(session.IsLiveTailSession());
         QCOMPARE(Numbers(session), QList<int>({1, 2}));
@@ -591,7 +591,7 @@ private slots:
         QCOMPARE(session.Model()->rowCount(), 0);
 
         // The next restart tries again.
-        QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
+        QVERIFY(session.BuildConfiguration().source.value().follow);
         QCOMPARE(SourceFiles(session), QStringList{QString::fromStdString(saved.source->locators.front().path)});
         QCOMPARE(session.BuildConfiguration().view.highlightRules, saved.view.highlightRules);
     }

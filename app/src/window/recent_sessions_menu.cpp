@@ -1,7 +1,7 @@
 #include "window/recent_sessions_menu.hpp"
 
 #include "session/recent_session_list.hpp"
-#include "session/session_history_manager.hpp"
+#include "session/session_store.hpp"
 #include "support/menu_text.hpp"
 #include "theme/icon_loader.hpp"
 
@@ -53,10 +53,10 @@ QString FormatAge(qint64 millisecondsSinceEpoch)
     return time.toString(QStringLiteral("yyyy-MM-dd"));
 }
 
-QString ToolTip(const RecentSessionEntry &entry)
+QString ToolTip(const RecentSession &entry)
 {
     QStringList lines;
-    QString source = entry.primaryLocator;
+    QString source = entry.path;
     if (entry.fileCount > 1)
     {
         source += RecentSessionsMenu::tr(" (+ %1 more)").arg(entry.fileCount - 1);
@@ -64,32 +64,32 @@ QString ToolTip(const RecentSessionEntry &entry)
     lines << source;
     switch (entry.kind)
     {
-    case RecentSessionEntry::Kind::FollowedFile:
+    case RecentSession::Kind::FollowedFile:
         lines << RecentSessionsMenu::tr("Reads the file as it is now and follows it.");
         break;
-    case RecentSessionEntry::Kind::NetworkStream:
+    case RecentSession::Kind::NetworkStream:
         lines << RecentSessionsMenu::tr(
             "Listens on the address again. The table starts empty. To keep lines, use Export Session Bundle."
         );
         break;
-    case RecentSessionEntry::Kind::Files:
+    case RecentSession::Kind::Files:
         break;
     }
-    lines << FormatAge(entry.timestampMsEpoch);
+    lines << FormatAge(entry.listedAt);
     lines.removeAll(QString());
     return lines.join(QLatin1Char('\n'));
 }
 
 /** The icon of the action that opens such a source. A session of files has none. */
-QIcon Icon(RecentSessionEntry::Kind kind, const QWidget *menu)
+QIcon Icon(RecentSession::Kind kind, const QWidget *menu)
 {
     switch (kind)
     {
-    case RecentSessionEntry::Kind::FollowedFile:
+    case RecentSession::Kind::FollowedFile:
         return icon_loader::MakeThemedIcon(QStringLiteral(":/icons/scroll-text.svg"), menu);
-    case RecentSessionEntry::Kind::NetworkStream:
+    case RecentSession::Kind::NetworkStream:
         return icon_loader::MakeThemedIcon(QStringLiteral(":/icons/radio-tower.svg"), menu);
-    case RecentSessionEntry::Kind::Files:
+    case RecentSession::Kind::Files:
         break;
     }
     return {};
@@ -97,8 +97,8 @@ QIcon Icon(RecentSessionEntry::Kind kind, const QWidget *menu)
 
 } // namespace
 
-RecentSessionsMenu::RecentSessionsMenu(QMenu *menu, SessionHistoryManager &history)
-    : QObject(menu), mMenu(menu), mHistory(&history)
+RecentSessionsMenu::RecentSessionsMenu(QMenu *menu, SessionStore &store)
+    : QObject(menu), mMenu(menu), mStore(&store)
 {
     mMenu->setToolTipsVisible(true);
     connect(mMenu, &QMenu::aboutToShow, this, &RecentSessionsMenu::Fill);
@@ -107,13 +107,13 @@ RecentSessionsMenu::RecentSessionsMenu(QMenu *menu, SessionHistoryManager &histo
 void RecentSessionsMenu::Fill()
 {
     mMenu->clear();
-    const QList<RecentSessionEntry> entries = logapp::OnePerLiveSource(mHistory->List());
+    const QList<RecentSession> entries = logapp::OnePerLiveSource(mStore->Recent());
     if (entries.isEmpty())
     {
         AddNote(tr("(no recent sessions)"));
         return;
     }
-    for (const RecentSessionEntry &entry : entries)
+    for (const RecentSession &entry : entries)
     {
         QAction *const action =
             mMenu->addAction(Icon(entry.kind, mMenu), logapp::LiteralMenuText(logapp::RecentSessionName(entry)));
@@ -121,12 +121,11 @@ void RecentSessionsMenu::Fill()
         {
             action->setToolTip(toolTip);
         }
-        connect(action, &QAction::triggered, this, [this, uuid = entry.uuid] { emit sessionChosen(uuid); });
+        connect(action, &QAction::triggered, this, [this, id = entry.id] { emit sessionChosen(id); });
     }
     mMenu->addSeparator();
     connect(mMenu->addAction(tr("Clear Recent Sessions")), &QAction::triggered, this, [this] {
-        mHistory->Clear();
-        emit cleared();
+        mStore->ClearRecent();
     });
 }
 

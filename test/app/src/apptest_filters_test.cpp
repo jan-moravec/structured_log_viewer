@@ -23,8 +23,8 @@
 #include "models/row_order_proxy_model.hpp"
 #include "row_rules.hpp"
 #include "session/log_session.hpp"
-#include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "session/session_store.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -4613,81 +4613,6 @@ private slots:
         QVERIFY2(!editor.GetNumericRangeMax().has_value(), "NaN max must coerce to unbounded");
 
         model->EndStreaming(false);
-    }
-
-    // `RestorableActiveSessionUuid` returns empty for sessions that
-    // can't be fan-restored (standard input, no source). The plain
-    // `ActiveSessionUuid` still returns the pin so Touch / AutoSave
-    // bookkeeping stays consistent.
-    void TestRestorableActiveSessionUuidFiltersNonRestorableSessions()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        // Case A: standard input. The uuid is pinned, but the other
-        // end of the pipe is gone, so fan-restore must skip it.
-        {
-            const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            const QString jsonPath = manager.PathForUuid(uuid);
-            QDir().mkpath(QFileInfo(jsonPath).absolutePath());
-
-            loglib::LogConfiguration builder;
-            {
-                loglib::ColumnLayout builderLayout;
-                builderLayout.AppendKeys({"msg"});
-                builder.columns = builderLayout.Columns();
-            }
-            builder.source = (loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::Stdin,
-                .locators = {{.path = "<stdin>", .key = "<stdin>"}},
-            });
-            loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
-
-            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
-            wired->Opener()->OpenLastSession(jsonPath);
-            QCoreApplication::processEvents();
-
-            QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
-            QVERIFY2(
-                wired->activeSession()->RestorableSessionUuid().isEmpty(),
-                "fan-restore must skip the sessions of standard input"
-            );
-        }
-
-        // Case B: source-less config. Restorable -- the user
-        // pinned a layout and wants it back.
-        {
-            const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            const QString jsonPath = manager.PathForUuid(uuid);
-            QDir().mkpath(QFileInfo(jsonPath).absolutePath());
-
-            loglib::LogConfiguration builder;
-            {
-                loglib::ColumnLayout builderLayout;
-                builderLayout.AppendKeys({"msg"});
-                builder.columns = builderLayout.Columns();
-            }
-            // Intentionally no `SetSource`.
-            loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
-
-            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
-            wired->Opener()->OpenLastSession(jsonPath);
-            QCoreApplication::processEvents();
-
-            QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuid);
-            QCOMPARE(wired->activeSession()->RestorableSessionUuid(), uuid);
-        }
-
-        // Case C: no session pinned -- trivially empty.
-        {
-            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
-            QVERIFY(wired->activeSession()->AutoSaveUuid().isEmpty());
-            QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
-        }
     }
 };
 

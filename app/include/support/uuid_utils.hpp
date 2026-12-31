@@ -1,8 +1,8 @@
 /**
- * @brief Checks and keys for session ids and file paths.
+ * @brief Forms of a file path, for showing it and for comparing it.
  *
- * Sessions are saved in files named after their id, and files are compared by the path key of loglib. Use these
- * functions for ids and paths that come from outside, so that they are treated the same way everywhere.
+ * Files are compared by the path key of loglib. Use these functions for paths that come from outside, so that they are
+ * treated the same way everywhere.
  */
 #pragma once
 
@@ -13,7 +13,6 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QString>
-#include <QUuid>
 
 #include <string>
 
@@ -23,17 +22,6 @@
 
 namespace logapp
 {
-
-/**
- * @brief Whether the text is a UUID.
- *
- * Check this before an id becomes part of a file name. An id from a damaged profile could otherwise point outside the
- * sessions folder.
- */
-[[nodiscard]] inline bool LooksLikeUuid(const QString &candidate) noexcept
-{
-    return !QUuid::fromString(candidate).isNull();
-}
 
 /**
  * @brief Returns the absolute path of a file as the user sees it.

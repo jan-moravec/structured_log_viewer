@@ -3,11 +3,10 @@
 #include "models/anchor_manager.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
-#include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "session/session_store.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
-#include "support/qstring_path.hpp"
 #include "support/user_prompts.hpp"
 #include "window/highlight_rules_dialog.hpp"
 #include "window/session_tabs.hpp"
@@ -15,34 +14,27 @@
 #include <loglib/config/log_configuration.hpp>
 
 #include <QDir>
-#include <QFileInfo>
 #include <QLocale>
 #include <QWidget>
 
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <optional>
 #include <utility>
 
 namespace
 {
 
-/** Whether something was saved about the session of a tab. */
-bool WasSaved(const logapp::persistence::WorkspaceTab &tab)
+void RestoreNames(LogSession &session, const SavedTab &tab)
 {
-    const bool hasSource = tab.sourceMode != SessionSourceMode::Empty && tab.sourceMode != SessionSourceMode::Stdin;
-    return tab.restorePolicy != logapp::persistence::RestorePolicy::Skip && !tab.sessionUuid.isEmpty() && hasSource;
-}
-
-void RestoreNames(LogSession &session, const logapp::persistence::WorkspaceTab &tab)
-{
-    if (!tab.customLabel.isEmpty())
+    if (!tab.customTitle.isEmpty())
     {
-        session.SetCustomTabLabel(tab.customLabel);
+        session.SetCustomTabLabel(tab.customTitle);
     }
-    else if (!tab.label.isEmpty())
+    else if (!tab.title.isEmpty())
     {
-        session.SetFallbackTabLabel(tab.label);
+        session.SetFallbackTabLabel(tab.title);
     }
 }
 
@@ -58,39 +50,34 @@ SessionArchive::SessionArchive(
 bool SessionArchive::PrepareClose(LogSession *session)
 {
     mHighlightRules->StoreEdits(session);
-    bool mayClose = true;
-    switch (session->CloseDecision())
+    const SessionCloseDecision decision = session->CloseDecision();
+    if (decision == SessionCloseDecision::Prompt && !AskBeforeClose(session))
     {
-    case SessionCloseDecision::Silent:
-        if (session->HasLiveEntryToUpdate())
-        {
-            // The user changed nothing, so it does not matter much if this fails.
-            static_cast<void>(session->SaveSnapshot(/*publishOpenWindow=*/false));
-        }
-        break;
-    case SessionCloseDecision::Autosave:
-        mayClose = session->SaveSnapshot(/*publishOpenWindow=*/false);
-        if (!mayClose)
-        {
-            mServices.prompts.Show(
-                mWindow,
-                UserPrompts::Severity::Warning,
-                tr("Could Not Save Session"),
-                tr("The session could not be saved, so it was not closed. "
-                   "Check that the sessions folder is writable and try again.")
-            );
-        }
-        break;
-    case SessionCloseDecision::Prompt:
-        mayClose = AskBeforeClose(session);
-        break;
+        return false;
     }
-    if (mayClose)
+    // Without a database, nothing can be done, and the user must still be able to close the tab.
+    const bool losesChanges = decision == SessionCloseDecision::Autosave || session->HasChangesToSave();
+    if (!session->SaveSnapshot(SessionStore::Listing::MoveToTop) && losesChanges &&
+        mServices.session.store.IsAvailable())
     {
-        // The session object may be used again for another log.
-        session->ClearHighlightEditorDraft();
+        ShowNotSaved(tr("so it was not closed"));
+        return false;
     }
-    return mayClose;
+    // The session object may be used again for another log.
+    session->ClearHighlightEditorDraft();
+    return true;
+}
+
+void SessionArchive::ShowNotSaved(const QString &outcome) const
+{
+    mServices.prompts.Show(
+        mWindow,
+        UserPrompts::Severity::Warning,
+        tr("Could Not Save Session"),
+        tr("The session could not be saved, %1. Check that the folder of the program's data is writable, and that the "
+           "disk is not full, then try again.")
+            .arg(outcome)
+    );
 }
 
 bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fileName)
@@ -130,7 +117,7 @@ bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fi
             .title = tr("Load Configuration"),
             .text = tr("Load \"%1\"? It replaces %2 of this tab. The rows stay.")
                         .arg(fileName, QLocale().createSeparatedList(replaced)),
-            .explanation = session->CanPersistRestorableSnapshot()
+            .explanation = session->CanBeSaved() && mServices.session.store.IsAvailable()
                                ? QString()
                                : tr("They cannot be brought back. To keep them, cancel and save the session first."),
             .accept = tr("Load"),
@@ -140,15 +127,9 @@ bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fi
     {
         return false;
     }
-    if (!session->SaveSnapshot(/*publishOpenWindow=*/false))
+    if (!session->SaveSnapshot(SessionStore::Listing::MoveToTop) && mServices.session.store.IsAvailable())
     {
-        mServices.prompts.Show(
-            mWindow,
-            UserPrompts::Severity::Warning,
-            tr("Could Not Save Session"),
-            tr("The session could not be saved, so the configuration was not loaded. "
-               "Check that the sessions folder is writable and try again.")
-        );
+        ShowNotSaved(tr("so the configuration was not loaded"));
         return false;
     }
     session->ClearHighlightEditorDraft();
@@ -298,43 +279,21 @@ void SessionArchive::SaveColumns(LogSession *session)
     }
 }
 
-void SessionArchive::SaveForRestart()
+std::vector<SavedTab> SessionArchive::CaptureTabs() const
 {
-    for (LogSession *const session : mTabs->Sessions())
-    {
-        static_cast<void>(session->SaveSnapshot(/*publishOpenWindow=*/false));
-    }
-}
-
-void SessionArchive::SaveOnClose()
-{
-    for (LogSession *const session : mTabs->Sessions())
-    {
-        if (loglib::CanReopen(session->CurrentSource()))
-        {
-            static_cast<void>(session->SaveSnapshot(/*publishOpenWindow=*/false));
-        }
-    }
-}
-
-std::vector<logapp::persistence::WorkspaceTab> SessionArchive::CaptureTabs() const
-{
-    std::vector<logapp::persistence::WorkspaceTab> tabs;
+    std::vector<SavedTab> tabs;
     for (const LogSession *const session : mTabs->Sessions())
     {
         tabs.push_back({
-            .sessionUuid = session->RestorableSessionUuid(),
-            .label = session->PresentationSnapshot().shortLabel,
-            .customLabel = session->CustomTabLabel(),
-            .sourceMode = session->SourceMode(),
+            .session = session->SessionId(),
+            .title = session->PresentationSnapshot().shortLabel,
+            .customTitle = session->CustomTabLabel(),
         });
     }
     return tabs;
 }
 
-QStringList SessionArchive::RestoreTabs(
-    const std::vector<logapp::persistence::WorkspaceTab> &tabs, const QString &snapshotFolder
-)
+QStringList SessionArchive::RestoreTabs(const std::vector<SavedTab> &tabs)
 {
     QStringList problems;
     for (std::size_t i = 0; i < tabs.size(); ++i)
@@ -342,11 +301,11 @@ QStringList SessionArchive::RestoreTabs(
         LogSession *const session = i == 0 ? mTabs->SessionAt(0) : mTabs->AddTab(/*select=*/false);
         // Without a source the tab stays empty, but it keeps its name.
         RestoreNames(*session, tabs[i]);
-        if (!WasSaved(tabs[i]))
+        if (tabs[i].session.isEmpty())
         {
             continue;
         }
-        if (const QString problem = RestoreTab(*session, tabs[i], snapshotFolder); !problem.isEmpty())
+        if (const QString problem = RestoreTab(*session, tabs[i].session); !problem.isEmpty())
         {
             problems.append(tr("Tab %1: %2").arg(i + 1).arg(problem));
         }
@@ -356,37 +315,31 @@ QStringList SessionArchive::RestoreTabs(
     return problems;
 }
 
-QString SessionArchive::RestoreTab(
-    const LogSession &session, const logapp::persistence::WorkspaceTab &tab, const QString &snapshotFolder
-) const
+QString SessionArchive::RestoreTab(LogSession &session, const QString &id) const
 {
-    QString path = logapp::persistence::WorkspacePersistence::SessionSnapshotPath(snapshotFolder, tab.sessionUuid);
-    if (!QFileInfo::exists(path))
-    {
-        path = mServices.session.history.PathForUuid(tab.sessionUuid);
-    }
-    if (!QFileInfo::exists(path))
-    {
-        return tr("saved session %1 was not found.").arg(tab.sessionUuid);
-    }
+    SessionStore &store = mServices.session.store;
     try
     {
-        loglib::LogConfiguration saved = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
-        if (tab.sourceMode == SessionSourceMode::LiveTailFile && saved.source.has_value())
+        std::optional<SessionStore::Opened> opened = store.Open(id);
+        if (!opened.has_value())
         {
-            // Saved windows can know this although the session does not say it.
-            saved.source->follow = true;
+            return tr("its saved session was not found.");
         }
+        session.BeginRestore();
         session.Loader()->OpenSession(
-            std::move(saved),
-            path,
-            tab.sessionUuid,
+            std::move(opened->configuration),
+            {},
+            std::move(opened->handle),
             mServices.session.settings.ListenAgainAtStart() ? SessionLoader::Listening::Start
                                                             : SessionLoader::Listening::Wait
         );
+        session.AwaitRestore();
     }
     catch (const std::exception &error)
     {
+        session.EndRestore();
+        // The next save leaves this tab without its session, which must not go with that.
+        store.Keep(id);
         return QString::fromUtf8(error.what());
     }
     return {};
