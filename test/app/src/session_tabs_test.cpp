@@ -324,14 +324,6 @@ void AddContainsFilter(MainWindow &window, const QString &token)
     window.activeSession()->SetFilter(QUuid::createUuid().toString().toStdString(), {.condition = rule});
 }
 
-/** Leaves a change in the editor of the highlight rules. It is not saved without a question. */
-void AddHighlightDraft(LogSession &session)
-{
-    HighlightRulesEditorDraft draft;
-    draft.localRules.push_back({.name = "draft"});
-    session.SetHighlightEditorDraft(draft);
-}
-
 [[nodiscard]] QStringList FilterStrings(const LogSession &session)
 {
     QStringList values;
@@ -385,23 +377,13 @@ void AddHighlightDraft(LogSession &session)
     return visit(expression, visit);
 }
 
-[[nodiscard]] loglib::HighlightRule MakeDraftHighlightRule()
+[[nodiscard]] loglib::HighlightRule MakeHighlightRule()
 {
     loglib::HighlightRule rule;
-    rule.name = "draft-rule";
+    rule.name = "needle-rule";
     rule.condition.columnKeys = {"n"};
-    rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "draft-needle"};
+    rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "needle"};
     return rule;
-}
-
-[[nodiscard]] HighlightRulesEditorDraft MakeDirtyHighlightDraft(const std::vector<loglib::HighlightRule> &committed)
-{
-    HighlightRulesEditorDraft draft;
-    draft.baseline = committed;
-    draft.localRules = committed;
-    draft.localRules.push_back(MakeDraftHighlightRule());
-    draft.currentRow = static_cast<int>(draft.localRules.size()) - 1;
-    return draft;
 }
 
 [[nodiscard]] std::vector<bool> ColumnVisibility(const LogSession &session)
@@ -2753,7 +2735,7 @@ private slots:
         QVERIFY(sessionB->PendingPresentation().isEmpty());
     }
 
-    static void TestHighlightEditorDraftSurvivesTabSwitchWithoutCommitting()
+    static void TestHighlightEditorShowsAndChangesTheSelectedTab()
     {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
@@ -2771,75 +2753,30 @@ private slots:
         LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionB != nullptr);
         window.Tabs()->setCurrentIndex(0);
-        QCOMPARE(window.activeSession(), sessionA);
         sessionA->ClearFiltersDirty();
         sessionB->ClearFiltersDirty();
 
         window.findChild<HighlightRulesDialog *>()->Open();
         HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
         QVERIFY(editor != nullptr);
-
-        const auto committedA = sessionA->Highlights()->Rules();
-        const auto committedB = sessionB->Highlights()->Rules();
-        const HighlightRulesEditorDraft dirty = MakeDirtyHighlightDraft(committedA);
-        editor->RestoreDraft(dirty);
-        QVERIFY(editor->IsDirty());
-        QVERIFY(!sessionA->IsFiltersDirty());
-        QVERIFY(!sessionA->HasDirtyHighlightEditorDraft());
+        auto *const add = editor->findChild<QPushButton *>(QStringLiteral("highlightRuleNew"));
+        add->click();
+        add->click();
+        QVERIFY(sessionA->IsFiltersDirty());
+        const auto rulesA = sessionA->View().highlightRules;
+        QCOMPARE(rulesA.size(), std::size_t{2});
 
         window.Tabs()->setCurrentIndex(1);
-        QCOMPARE(window.activeSession(), sessionB);
-        QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.findChild<HighlightRulesEditor *>(), editor);
-        QVERIFY(sessionA->HasDirtyHighlightEditorDraft());
-        QVERIFY(!sessionA->IsFiltersDirty());
-        QCOMPARE(sessionA->CloseDecision(), SessionCloseDecision::Prompt);
-        QCOMPARE(sessionA->Highlights()->Rules(), committedA);
-        QCOMPARE(sessionA->View().highlightRules, committedA);
-        QCOMPARE(sessionB->Highlights()->Rules(), committedB);
-        QCOMPARE(sessionB->View().highlightRules, committedB);
-        QVERIFY(!editor->IsDirty());
-        QCOMPARE(editor->CaptureDraft().localRules, committedB);
+        QVERIFY(editor->Rules().empty());
+        QVERIFY(!sessionB->IsFiltersDirty());
+        add->click();
+        QCOMPARE(sessionB->View().highlightRules.size(), std::size_t{1});
+        QCOMPARE(sessionA->View().highlightRules, rulesA);
 
         window.Tabs()->setCurrentIndex(0);
-        QCOMPARE(window.activeSession(), sessionA);
-        QCOMPARE(window.findChild<HighlightRulesEditor *>(), editor);
-        QVERIFY(editor->IsDirty());
-        const HighlightRulesEditorDraft restored = editor->CaptureDraft();
-        QCOMPARE(restored.localRules, dirty.localRules);
-        QCOMPARE(restored.baseline, dirty.baseline);
-        QCOMPARE(sessionA->Highlights()->Rules(), committedA);
-        QCOMPARE(sessionB->Highlights()->Rules(), committedB);
-    }
-
-    static void TestDirtyHighlightEditorPromptsOnCloseWithoutTabSwitch()
-    {
-        QTemporaryDir temp;
-        QVERIFY(temp.isValid());
-        const QString pathA = WriteJsonlFixture(temp.filePath(QStringLiteral("a.jsonl")), 8);
-        QVERIFY(!pathA.isEmpty());
-
-        TestWindow window;
-        LoadFileIntoActiveTab(window, pathA);
-        window.Tabs()->AddTab(/*select=*/false);
-        LogSession *sessionA = window.Tabs()->SessionAt(0);
-        QVERIFY(sessionA != nullptr);
-        window.Tabs()->setCurrentIndex(0);
-        sessionA->ClearFiltersDirty();
-
-        window.findChild<HighlightRulesDialog *>()->Open();
-        HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
-        QVERIFY(editor != nullptr);
-        editor->RestoreDraft(MakeDirtyHighlightDraft(sessionA->Highlights()->Rules()));
-        QVERIFY(editor->IsDirty());
-        QVERIFY(!sessionA->HasDirtyHighlightEditorDraft());
-
-        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        window.CloseTab(0);
-        QCOMPARE(window.Tabs()->count(), 2);
-        QCOMPARE(window.Tabs()->SessionAt(0), sessionA);
-        QVERIFY(sessionA->HasDirtyHighlightEditorDraft());
-        QCOMPARE(sessionA->CloseDecision(), SessionCloseDecision::Prompt);
+        QCOMPARE(editor->Rules(), rulesA);
+        QVERIFY(editor->findChild<QPushButton *>(QStringLiteral("highlightRulesUndo"))->isEnabled());
     }
 
     static void TestColumnsManagerAndDiagnosticsCloseOnTabSwitch()
@@ -3693,7 +3630,7 @@ private slots:
         rule.columnKeys = {"first"};
         window.activeSession()->SetFilter("id", {.condition = rule});
         QCOMPARE(session->FilterProxy()->rowCount(), 2);
-        loglib::HighlightRule highlight = MakeDraftHighlightRule();
+        loglib::HighlightRule highlight = MakeHighlightRule();
         highlight.condition = rule;
         session->Highlights()->SetRules({highlight}, session->Model()->Layout().Columns(), &session->Model()->Table());
 
@@ -3913,8 +3850,6 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
         window.activeSession()->SaveToFile(configuration, loglib::SaveScope::Full);
         AddContainsFilter(window, QStringLiteral("1"));
-        AddHighlightDraft(*session);
-        QCOMPARE(session->CloseDecision(), SessionCloseDecision::Prompt);
 
         // The log goes into a tab of its own, so there is nothing to ask and the tail goes on.
         QCOMPARE(window.Opener()->Open({configuration, log}), SessionOpener::Outcome::AppliedConfigurationToLogs);
@@ -3936,18 +3871,20 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         LogSession *session = window.activeSession();
-        loglib::HighlightRule rule = MakeDraftHighlightRule();
+        loglib::HighlightRule rule = MakeHighlightRule();
         rule.condition.test = loglib::NumberCondition{.min = 3.0, .max = 3.0};
         loglib::HighlightRule inactive = rule;
         inactive.condition.columnKeys = {"missing"};
         session->SetHighlightRules({rule, inactive});
+        session->ApplyPendingHighlightRules();
         window.activeSession()->SaveToFile(configuration, loglib::SaveScope::Full);
         session->SetHighlightRules({});
+        session->ApplyPendingHighlightRules();
         QVERIFY(session->Highlights()->Rules().empty());
         window.findChild<HighlightRulesDialog *>()->Open();
         HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
         QVERIFY(editor != nullptr);
-        QVERIFY(editor->CaptureDraft().localRules.empty());
+        QVERIFY(editor->Rules().empty());
 
         QCOMPARE(
             window.Opener()->Open({configuration}, SessionOpener::Mode::AddToTab),
@@ -3957,9 +3894,7 @@ private slots:
         QCOMPARE(session->Highlights()->InactiveCount(), std::size_t{1});
         QVERIFY(session->Highlights()->LastMatchFor(3).has_value());
         QVERIFY(!session->Highlights()->LastMatchFor(4).has_value());
-        QVERIFY2(
-            editor->CaptureDraft().localRules.size() == 2, "saving the open editor must not remove the loaded rules"
-        );
+        QVERIFY2(editor->Rules().size() == 2, "the open editor must show the loaded rules");
     }
 
     /** The parser of a running stream was set up for the current columns, so they cannot be replaced under it. */
@@ -4686,23 +4621,16 @@ private slots:
         HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
         QVERIFY(editor != nullptr);
 
-        HighlightRulesEditorDraft draft = MakeDirtyHighlightDraft({});
-        const loglib::HighlightRule valid = draft.localRules.front();
-        draft.localRules.front().condition.test =
-            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = ""};
-        editor->RestoreDraft(draft);
-        const QList<QLabel *> labels = editor->findChildren<QLabel *>();
-        const auto status = std::ranges::find_if(labels, [](const QLabel *label) {
-            return label->text().startsWith(QStringLiteral("Rule 1:"));
-        });
-        QVERIFY(status != labels.end());
+        // A window without a log has no columns, so the new rule says what it lacks.
+        editor->findChild<QPushButton *>(QStringLiteral("highlightRuleNew"))->click();
+        const auto *status = editor->findChild<QLabel *>(QStringLiteral("highlightRuleStatus"));
+        QVERIFY(!status->text().isEmpty());
         const QString color = logapp::ErrorTextColorHex(editor->palette().color(QPalette::Window));
-        QVERIFY2((*status)->styleSheet().contains(color), qPrintable((*status)->styleSheet()));
+        QVERIFY2(status->styleSheet().contains(color), qPrintable(status->styleSheet()));
 
-        draft.localRules.front() = valid;
-        editor->RestoreDraft(draft);
-        QCOMPARE((*status)->text(), QString());
-        QCOMPARE((*status)->styleSheet(), QString());
+        editor->findChild<QPushButton *>(QStringLiteral("highlightRuleDelete"))->click();
+        QCOMPARE(status->text(), QString());
+        QCOMPARE(status->styleSheet(), QString());
     }
 
     static void TestFilterEditorLinesUpTheTimeFields()

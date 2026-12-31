@@ -65,16 +65,6 @@
     </message>
 </context>
 <context>
-    <name>HighlightRulesDialog</name>
-    <message numerus="yes">
-        <source>%n highlight rules inactive against current columns.</source>
-        <translation>
-            <numerusform>%n highlight rule inactive against current columns.</numerusform>
-            <numerusform>%n highlight rules inactive against current columns.</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
     <name>JumpToTailPill</name>
     <message numerus="yes">
         <source>%n new lines</source>

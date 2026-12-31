@@ -149,8 +149,8 @@ void MainWindow::CreateParts()
     auto *const layout = new QVBoxLayout(mUi->centralWidget);
     layout->addWidget(mTabs, 1);
 
-    mHighlightRules = new HighlightRulesDialog(mServices.prompts, mServices.theme, this);
-    mArchive = new SessionArchive(mTabs, mHighlightRules, mServices, this);
+    mHighlightRules = new HighlightRulesDialog(mServices.theme, this);
+    mArchive = new SessionArchive(mTabs, mServices, this);
     mOpener = new SessionOpener(mTabs, mArchive, mServices, this);
     mProgress = new ProgressPresenter(this);
     mIcons = new ThemedIcons(this);
@@ -520,7 +520,7 @@ void MainWindow::BindParts(LogSession *session, LogSessionView *view)
     mRowActions->Bind(session, view);
     mRotationActions->Bind(session);
     mExportActions->Bind(session, view);
-    mHighlightRules->Bind(session);
+    mHighlightRules->Bind(session, view);
     mProgress->SetActiveSession(session);
 }
 

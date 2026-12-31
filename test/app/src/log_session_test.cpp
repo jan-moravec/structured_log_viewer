@@ -1113,43 +1113,27 @@ private slots:
         QVERIFY(session.CanBeSaved());
     }
 
-    static void TestCloseDecisionPromptsWhenOnlyHighlightEditorDraftIsDirty()
+    static void TestEditedHighlightRulesCountAsAChangeAtOnce()
     {
-        LogSession session(Services().Session());
-        QVERIFY(!session.HasUnsavedChanges());
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
-
-        HighlightRulesEditorDraft clean;
-        session.SetHighlightEditorDraft(clean);
-        QVERIFY(!session.HasDirtyHighlightEditorDraft());
-        QVERIFY(!session.HasUnsavedChanges());
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
-
-        HighlightRulesEditorDraft dirty;
-        loglib::HighlightRule rule;
-        rule.name = "draft";
-        dirty.localRules.push_back(rule);
-        session.SetHighlightEditorDraft(dirty);
-        QVERIFY(!session.IsFiltersDirty());
-        QVERIFY(session.HasDirtyHighlightEditorDraft());
-        QVERIFY(session.HasUnsavedChanges());
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
-
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
         SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
-        LogSession autosaveable(Services().Session(&manager));
+        LogSession session(Services().Session(&manager));
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        autosaveable.SetCurrentSource(fileSource);
-        autosaveable.SetMode(LogSession::Mode::Static);
-        autosaveable.SetHighlightEditorDraft(dirty);
-        QCOMPARE(autosaveable.CloseDecision(), SessionCloseDecision::Prompt);
+        session.SetCurrentSource(fileSource);
+        session.SetMode(LogSession::Mode::Static);
+        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
 
-        autosaveable.ClearHighlightEditorDraft();
-        autosaveable.MarkFiltersDirty();
-        QCOMPARE(autosaveable.CloseDecision(), SessionCloseDecision::Autosave);
+        session.SetHighlightRules({{.name = "rule"}});
+        // The colors wait, but the rules are part of the session already.
+        QVERIFY(session.Highlights()->Rules().empty());
+        QCOMPARE(session.BuildConfiguration().view.highlightRules.size(), std::size_t{1});
+        QVERIFY(session.HasUnsavedChanges());
+        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
+
+        QTRY_COMPARE(session.Highlights()->Rules().size(), std::size_t{1});
     }
 
     static void TestEffectiveAutoDetectRotationHistoryFolds()

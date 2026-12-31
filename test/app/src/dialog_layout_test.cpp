@@ -301,11 +301,7 @@ private:
             },
             {
                 "highlight rules",
-                [this, model] {
-                    return std::make_unique<HighlightRulesEditor>(
-                        std::vector<loglib::HighlightRule>{}, model->Layout().Columns(), TestPrompts(), *mTheme
-                    );
-                },
+                [this, model] { return std::make_unique<HighlightRulesEditor>(model->Layout().Columns(), *mTheme); },
             },
             {"go to line", [] { return goto_dialogs::ForLine(100, QString()); }},
             {"go to timestamp", [] { return goto_dialogs::ForTimestamp(QString()); }},

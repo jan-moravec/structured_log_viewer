@@ -101,6 +101,16 @@ LogSessionView::LogSessionView(LogSession *session, QWidget *parent)
 {
     Q_ASSERT_X(mSession != nullptr, "LogSessionView", "session must not be null");
     Initialise();
+
+    // Another configuration brings its own rules, and those are what Undo Changes goes back to from then on.
+    const auto takeRules = [this] {
+        if (mUiState.rulesBeforeEditing.has_value())
+        {
+            mUiState.rulesBeforeEditing = mSession->View().highlightRules;
+        }
+    };
+    connect(mSession, &LogSession::configurationApplied, this, takeRules);
+    connect(mSession, &LogSession::cleared, this, takeRules);
 }
 
 LogSessionView::~LogSessionView() = default;

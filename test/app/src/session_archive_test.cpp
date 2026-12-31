@@ -1,5 +1,6 @@
 /** Tests for what happens to sessions when they are closed, saved and restored. */
 
+#include "models/highlight_rule_set.hpp"
 #include "session/session_loader.hpp"
 #include "test_services.hpp"
 #include "test_session_tabs.hpp"
@@ -110,13 +111,7 @@ private slots:
         QVERIFY(TestPrompts().Questions().isEmpty());
 
         session->SetFilter("range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}});
-        session->SetHighlightRules({{.name = "rule"}});
-        session->SetHighlightEditorDraft(
-            HighlightRulesEditorDraft{
-                .localRules = {{.name = "rule"}, {.name = "draft"}},
-                .baseline = {{.name = "rule"}},
-            }
-        );
+        session->SetHighlightRules({{.name = "rule"}, {.name = "other"}});
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         QVERIFY(!mTest->archive->PrepareConfiguration(session, name));
         const QString question = TestPrompts().Questions().last().text;
@@ -128,11 +123,27 @@ private slots:
             TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
             QVERIFY(!mTest->archive->PrepareConfiguration(session, name));
             QCOMPARE(TestPrompts().Messages().last().title, QStringLiteral("Could Not Save Session"));
-            QVERIFY(session->HasDirtyHighlightEditorDraft());
+            QCOMPARE(session->View().highlightRules.size(), std::size_t{2});
         }
         TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
         QVERIFY(mTest->archive->PrepareConfiguration(session, name));
-        QVERIFY(!session->HasDirtyHighlightEditorDraft());
+    }
+
+    void TestAHighlightRuleIsSavedWithoutWaitingForItsColors()
+    {
+        LogSession *const session = mTest->tabs->ActiveSession();
+        session->Loader()->OpenFiles({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
+        QVERIFY(TestSessionTabs::WaitForRows(session, 3));
+        QTRY_VERIFY(!session->IsSessionActive());
+
+        session->SetHighlightRules({{.name = "rule"}});
+        QVERIFY(session->Highlights()->Rules().empty());
+        QVERIFY(mTest->archive->PrepareClose(session));
+
+        QVERIFY(TestPrompts().Questions().isEmpty());
+        const std::optional<SessionStore::Opened> saved = mTest->sessions.Open(session->SessionId());
+        QVERIFY(saved.has_value());
+        QCOMPARE(saved->configuration.view.highlightRules.size(), std::size_t{1});
     }
 
     void TestCancellingKeepsAllTabs()
@@ -174,7 +185,7 @@ private slots:
 
         QWidget window;
         auto *const tabs = new SessionTabs(mTest->services, &window);
-        SessionArchive archive(tabs, mTest->highlightRules, mTest->services, &window);
+        SessionArchive archive(tabs, mTest->services, &window);
         const QStringList problems = archive.RestoreTabs(saved);
         QCOMPARE(problems.size(), 1);
         QVERIFY(problems.first().startsWith(QStringLiteral("Tab 4:")));

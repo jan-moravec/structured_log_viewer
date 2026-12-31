@@ -15,7 +15,6 @@
 
 #include <vector>
 
-class HighlightRulesDialog;
 class LogSession;
 class QWidget;
 class SessionTabs;
@@ -27,9 +26,7 @@ class SessionArchive : public QObject
 
 public:
     /** @brief The rules dialog can hold edits of the session that is closed, and they count as changes. */
-    SessionArchive(
-        SessionTabs *tabs, const HighlightRulesDialog *highlightRules, WindowServices services, QWidget *window
-    );
+    SessionArchive(SessionTabs *tabs, WindowServices services, QWidget *window);
 
     /**
      * @brief Saves a session before it is closed or replaced, and asks the user first if that is needed.
@@ -84,7 +81,6 @@ private:
     [[nodiscard]] bool AskToCloseUnsaved(const LogSession &session) const;
 
     SessionTabs *mTabs;
-    const HighlightRulesDialog *mHighlightRules;
     WindowServices mServices;
     QWidget *mWindow;
 };

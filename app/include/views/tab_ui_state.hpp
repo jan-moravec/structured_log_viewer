@@ -8,9 +8,11 @@
 
 #include "models/anchor_manager.hpp"
 
+#include <loglib/config/highlight_rule.hpp>
 #include <loglib/query/time_histogram.hpp>
 
 #include <optional>
+#include <vector>
 
 /** @brief The choices of the user in the panels, for one tab. */
 struct TabUiState
@@ -23,4 +25,10 @@ struct TabUiState
 
     /** @brief The record that the Record Details panel shows. Its row may be gone by now. */
     std::optional<AnchorManager::Key> record;
+
+    /** @brief The highlight rule that the editor showed last. */
+    int highlightRule = 0;
+
+    /** @brief The highlight rules that Undo Changes goes back to. Set only while the editor is open. */
+    std::optional<std::vector<loglib::HighlightRule>> rulesBeforeEditing;
 };

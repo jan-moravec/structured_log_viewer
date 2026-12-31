@@ -223,6 +223,8 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
     connect(mExporter, &SessionExporter::runningChanged, this, &LogSession::presentationChanged);
     connect(mLoader, &SessionLoader::stateChanged, this, &LogSession::presentationChanged);
     ConnectSettings();
+    mHighlightTimer.setSingleShot(true);
+    connect(&mHighlightTimer, &QTimer::timeout, this, &LogSession::ApplyHighlightRules);
     ConnectMergedLogs();
 }
 
@@ -291,8 +293,8 @@ void LogSession::KeepOpenedMergedLogs()
 bool LogSession::HasViewToLose() const
 {
     return !Filters().empty() || HasAdvancedConditions() || !mView.highlightRules.empty() ||
-           HasDirtyHighlightEditorDraft() || !mAnchors->Entries().empty() || mSortFilterProxyModel->SortColumn() >= 0 ||
-           !mCustomTabLabel.isEmpty() || mModel->columnCount() > 0;
+           !mAnchors->Entries().empty() || mSortFilterProxyModel->SortColumn() >= 0 || !mCustomTabLabel.isEmpty() ||
+           mModel->columnCount() > 0;
 }
 
 void LogSession::ConnectSettings()
@@ -491,10 +493,6 @@ SessionCloseDecision LogSession::CloseDecision() const noexcept
     if (!HasUnsavedChanges())
     {
         return SessionCloseDecision::Silent;
-    }
-    if (HasDirtyHighlightEditorDraft())
-    {
-        return SessionCloseDecision::Prompt;
     }
     return CanBeSaved() && mStore.IsAvailable() ? SessionCloseDecision::Autosave : SessionCloseDecision::Prompt;
 }
@@ -710,23 +708,6 @@ LogFilterModel *LogSession::FilterProxy() const noexcept
     return mSortFilterProxyModel;
 }
 
-void LogSession::SetHighlightEditorDraft(std::optional<HighlightRulesEditorDraft> draft)
-{
-    const bool wasUnsaved = HasUnsavedChanges();
-    mHighlightEditorDraft = std::move(draft);
-    if (wasUnsaved == HasUnsavedChanges())
-    {
-        return;
-    }
-    emit filtersDirtyChanged(HasUnsavedChanges());
-    emit presentationChanged();
-}
-
-void LogSession::ClearHighlightEditorDraft()
-{
-    SetHighlightEditorDraft(std::nullopt);
-}
-
 void LogSession::MarkFiltersDirty()
 {
     if (mFiltersDirty)
@@ -788,7 +769,6 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
     {
         ShowStatus(tr("%n highlight rules inactive against the loaded columns.", nullptr, static_cast<int>(inactive)));
     }
-    ClearHighlightEditorDraft();
     DismissMergedLogs();
     emit configurationApplied();
     if (!dropped.empty())
@@ -1053,13 +1033,31 @@ void LogSession::SetHighlightRules(std::vector<loglib::HighlightRule> rules)
     {
         DismissMergedLogs();
     }
-    RestoreHighlightRules();
+    mHighlightTimer.start(std::max(HIGHLIGHT_PAUSE, 3 * mHighlightDuration));
     MarkFiltersDirty();
+    MarkUnsaved();
+}
+
+void LogSession::ApplyPendingHighlightRules()
+{
+    if (mHighlightTimer.isActive())
+    {
+        ApplyHighlightRules();
+    }
+}
+
+void LogSession::ApplyHighlightRules()
+{
+    mHighlightTimer.stop();
+    QElapsedTimer duration;
+    duration.start();
+    mHighlights->SetRules(mView.highlightRules, mModel->Layout().Columns(), &mModel->Table());
+    mHighlightDuration = std::chrono::milliseconds{duration.elapsed()};
 }
 
 void LogSession::RestoreHighlightRules()
 {
-    mHighlights->SetRules(mView.highlightRules, mModel->Layout().Columns(), &mModel->Table());
+    ApplyHighlightRules();
     MarkUnsaved();
 }
 

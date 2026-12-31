@@ -8,7 +8,6 @@
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
-#include "window/highlight_rules_dialog.hpp"
 #include "window/session_tabs.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -40,16 +39,13 @@ void RestoreNames(LogSession &session, const SavedTab &tab)
 
 } // namespace
 
-SessionArchive::SessionArchive(
-    SessionTabs *tabs, const HighlightRulesDialog *highlightRules, WindowServices services, QWidget *window
-)
-    : QObject(window), mTabs(tabs), mHighlightRules(highlightRules), mServices(std::move(services)), mWindow(window)
+SessionArchive::SessionArchive(SessionTabs *tabs, WindowServices services, QWidget *window)
+    : QObject(window), mTabs(tabs), mServices(std::move(services)), mWindow(window)
 {
 }
 
 bool SessionArchive::PrepareClose(LogSession *session)
 {
-    mHighlightRules->StoreEdits(session);
     const SessionCloseDecision decision = session->CloseDecision();
     if (decision == SessionCloseDecision::Prompt && !AskBeforeClose(session))
     {
@@ -62,8 +58,6 @@ bool SessionArchive::PrepareClose(LogSession *session)
     {
         return false;
     }
-    // The session object may be used again for another log.
-    session->ClearHighlightEditorDraft();
     return true;
 }
 
@@ -88,14 +82,8 @@ bool SessionArchive::AskToCloseUnsaved(const LogSession &session) const
 
 bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fileName)
 {
-    mHighlightRules->StoreEdits(session);
-
     const auto filters = static_cast<int>(session->Filters().size()) + (session->HasAdvancedConditions() ? 1 : 0);
-    auto rules = static_cast<int>(session->View().highlightRules.size());
-    if (const auto &draft = session->HighlightEditorDraft(); draft.has_value() && draft->isDirty())
-    {
-        rules = std::max(rules, static_cast<int>(draft->localRules.size()));
-    }
+    const auto rules = static_cast<int>(session->View().highlightRules.size());
     const auto anchors = static_cast<int>(session->Anchors()->Entries().size());
 
     QStringList replaced;
@@ -144,7 +132,6 @@ bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fi
         );
         return false;
     }
-    session->ClearHighlightEditorDraft();
     return true;
 }
 

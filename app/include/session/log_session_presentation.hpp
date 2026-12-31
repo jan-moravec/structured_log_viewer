@@ -91,27 +91,6 @@ enum class SessionCloseDecision : std::uint8_t
     Prompt,
 };
 
-/**
- * @brief The rules in the highlight rules editor that were not applied yet.
- *
- * All tabs share one editor. When another tab is selected, its content is kept here, so that nothing is lost or applied
- * by accident.
- */
-struct HighlightRulesEditorDraft
-{
-    /** @brief The rules as the user edited them. */
-    std::vector<loglib::HighlightRule> localRules;
-    /** @brief The rules when the editor last applied or loaded them. */
-    std::vector<loglib::HighlightRule> baseline;
-    /** @brief The selected rule, or -1. */
-    int currentRow = -1;
-
-    [[nodiscard]] bool isDirty() const
-    {
-        return localRules != baseline;
-    }
-};
-
 /** @brief Wraps plain messages as errors without a line, for failures that do not belong to a parsed line. */
 [[nodiscard]] inline std::vector<loglib::ParseError> MessagesAsParseErrors(const std::vector<std::string> &messages)
 {

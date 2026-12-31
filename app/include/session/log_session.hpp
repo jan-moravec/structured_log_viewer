@@ -30,8 +30,10 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QtGlobal>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -188,30 +190,10 @@ public:
         return mFiltersDirty;
     }
 
-    /** @brief Whether the highlight rules editor holds changes that were not applied yet. */
-    [[nodiscard]] bool HasDirtyHighlightEditorDraft() const noexcept
-    {
-        return mHighlightEditorDraft.has_value() && mHighlightEditorDraft->isDirty();
-    }
-
     /** @brief Whether closing this session would lose changes to the filters or the highlight rules. */
     [[nodiscard]] bool HasUnsavedChanges() const noexcept
     {
-        return mFiltersDirty || HasDirtyHighlightEditorDraft();
-    }
-
-    /**
-     * @brief Keeps the content of the highlight rules editor while another tab is selected.
-     *
-     * A draft with changes counts as an unsaved change. Pass nullopt when the editor closes.
-     */
-    void SetHighlightEditorDraft(std::optional<HighlightRulesEditorDraft> draft);
-
-    void ClearHighlightEditorDraft();
-
-    [[nodiscard]] const std::optional<HighlightRulesEditorDraft> &HighlightEditorDraft() const noexcept
-    {
-        return mHighlightEditorDraft;
+        return mFiltersDirty;
     }
 
     /** @brief Records that the user changed the filters or the highlight rules, so that closing asks to save them. */
@@ -368,10 +350,15 @@ public:
     [[nodiscard]] std::vector<FilterValidationFailure> RestoreFilters();
 
     /**
-     * @brief Replaces the highlight rules because the user edited them, and marks the session as changed. Highlights
-     * tells how many of them match no column.
+     * @brief Replaces the highlight rules because the user edited them, and marks the session as changed.
+     *
+     * View has the new rules at once. Highlights gets them after a pause, because matching every row again takes long
+     * in a large log and the user may still be typing.
      */
     void SetHighlightRules(std::vector<loglib::HighlightRule> rules);
+
+    /** @brief Gives Highlights the rules now, if it still waits for them. */
+    void ApplyPendingHighlightRules();
 
     /** @brief Applies the highlight rules of a view that SetView installed, once the columns are in place. */
     void RestoreHighlightRules();
@@ -391,6 +378,9 @@ public:
      * RestoreHighlightRules, and apply the sort and the anchors.
      */
     void SetView(loglib::SessionView view);
+
+    /** @brief Matches every row against the rules of the view, and ends the wait for that. */
+    void ApplyHighlightRules();
 
     /** @brief Copies the current sort and anchors into the view, so that View matches what the user sees. */
     void UpdateView();
@@ -1034,7 +1024,15 @@ private:
 
     SessionPendingPresentation mPendingPresentation;
     FindQuery mFindQuery;
-    std::optional<HighlightRulesEditorDraft> mHighlightEditorDraft;
+
+    /** @brief The pause after an edit of the highlight rules before the rows are matched again. */
+    static constexpr std::chrono::milliseconds HIGHLIGHT_PAUSE{300};
+
+    /** @brief Runs while Highlights does not have the latest rules yet. */
+    QTimer mHighlightTimer;
+
+    // How long matching took the last time. A large log gets a longer pause, so that typing stays smooth.
+    std::chrono::milliseconds mHighlightDuration{0};
 
     bool mDisableRotationHistoryOverride = false;
 

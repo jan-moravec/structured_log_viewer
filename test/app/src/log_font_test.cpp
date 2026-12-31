@@ -261,6 +261,7 @@ private slots:
         rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "marked"};
         rule.style = {.bold = true, .italic = true};
         mTab->session.SetHighlightRules({rule});
+        mTab->session.ApplyPendingHighlightRules();
 
         Table()->setStyle(&mRecorder);
         Table()->viewport()->grab();

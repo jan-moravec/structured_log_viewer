@@ -13,7 +13,6 @@
 #include "session/session_store.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
-#include "window/highlight_rules_dialog.hpp"
 #include "window/session_archive.hpp"
 #include "window/session_tabs.hpp"
 #include "window/window_services.hpp"
@@ -44,8 +43,7 @@ public:
     WindowServices services = Services().Window();
     QWidget window;
     SessionTabs *tabs = new SessionTabs(services, &window);
-    HighlightRulesDialog *highlightRules = new HighlightRulesDialog(TestPrompts(), Services().theme, &window);
-    SessionArchive *archive = new SessionArchive(tabs, highlightRules, services, &window);
+    SessionArchive *archive = new SessionArchive(tabs, services, &window);
 
     /** @brief The path of a file in the folder for logs. */
     [[nodiscard]] QString Path(const QString &name) const
