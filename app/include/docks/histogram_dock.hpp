@@ -9,6 +9,7 @@
 
 class HistogramWidget;
 class LogSession;
+class LogSessionView;
 class ThemeControl;
 class QCloseEvent;
 class QShowEvent;
@@ -41,15 +42,15 @@ public:
      * @brief Binds the histogram to a session context.
      * @param context Incoming session, models, and anchor sources.
      *
-     * A changed binding saves the outgoing bucket-size pin, cancels
-     * pending coalesced notification, swaps sources, and restores the
-     * incoming pin. Rebuild is deferred while hidden and completed on
-     * the next show. An identical non-null binding is a no-op. No
+     * A changed binding cancels pending coalesced notification, swaps
+     * sources, and applies the bucket size that the view of the tab
+     * remembers. Rebuild is deferred while hidden and completed on the
+     * next show. An identical non-null binding is a no-op. No
      * ownership is transferred.
      */
     void Bind(const SessionBindContext &context);
 
-    /** @brief Saves current state and releases all borrowed session sources. */
+    /** @brief Releases all borrowed session sources. */
     void Unbind();
 
     /**
@@ -94,20 +95,17 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
-    /** @brief Saves the active bucket-size pin into the bound session. */
-    void SaveStateIntoBoundSession();
-
-    /**
-     * @brief Restores a session's pinned bucket size.
-     * @param session Session whose presentation state should be applied.
-     */
-    void RestoreStateFromSession(LogSession *session);
+    /** @brief Writes the bucket size that the user chose into the view of the tab. */
+    void RememberBucketSize();
 
     QPointer<HistogramModel> mModel;
     HistogramWidget *mWidget = nullptr;
 
-    // Session whose histogram state is currently mirrored.
+    // The session that the sources belong to.
     QPointer<LogSession> mBoundSession;
+
+    // The view that keeps the choices of the user for that session.
+    QPointer<LogSessionView> mView;
 
     // Defers a full rebuild until a hidden dock becomes visible.
     bool mDeferredRebuildOnShow = false;

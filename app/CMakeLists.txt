@@ -161,6 +161,7 @@ set(PROJECT_SOURCES
     include/views/record_detail_widget.hpp
     src/views/start_page.cpp
     include/views/start_page.hpp
+    include/views/tab_ui_state.hpp
     src/session/filter_title.cpp
     include/session/filter_title.hpp
     src/session/cell_filter.cpp

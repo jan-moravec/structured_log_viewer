@@ -8,6 +8,7 @@
 
 class LogModel;
 class LogSession;
+class LogSessionView;
 class ThemeControl;
 class QCloseEvent;
 class QTreeWidget;
@@ -36,10 +37,10 @@ public:
      * @brief Binds the dock to a session context.
      * @param context Borrowed session, model and anchor manager aliases.
      *
-     * A changed binding saves the outgoing current anchor, closes
-     * editors, disconnects subscriptions, clears the tree, installs
-     * the new aliases, and restores the incoming current anchor when
-     * the tree is populated. An identical non-null binding is a no-op.
+     * A changed binding closes editors, disconnects subscriptions,
+     * clears the tree and installs the new aliases. The list then
+     * makes the anchor current that the view of the tab remembers,
+     * once it is filled. An identical non-null binding is a no-op.
      * An unbound context produces the same visible state as `Unbind()`.
      * No ownership is transferred.
      */
@@ -104,6 +105,9 @@ private:
     /** @brief Opens the editor in the list for the note of an anchor, if the list still has it. */
     void EditNoteOf(const AnchorManager::Key &key);
 
+    /** @brief Writes which anchor the user made current into the view of the tab. */
+    void RememberCurrent(const QTreeWidgetItem *current);
+
     /** @brief Removes the selected anchors and selects the next one. */
     void RemoveSelected();
 
@@ -137,6 +141,9 @@ private:
 
     // Currently bound session, or null while unbound.
     QPointer<LogSession> mBoundSession;
+
+    // The view that keeps the choices of the user for that session.
+    QPointer<LogSessionView> mView;
 
     /** @brief Installs subscriptions for the current source aliases. */
     void InstallSessionSubscriptions();

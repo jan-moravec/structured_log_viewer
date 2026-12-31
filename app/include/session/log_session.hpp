@@ -714,30 +714,6 @@ public:
     /** @brief Stores the query of the find bar, so it returns with the tab. */
     void SetLastFindQuery(FindQuery query) noexcept;
 
-    [[nodiscard]] const SessionHistogramState &HistogramState() const noexcept
-    {
-        return mHistogramState;
-    }
-
-    /** @brief Stores the bucket size the user chose, so it returns with the tab. */
-    void SetHistogramState(SessionHistogramState state) noexcept;
-
-    [[nodiscard]] const SessionRecordDetailPin &RecordDetailPin() const noexcept
-    {
-        return mRecordDetailPin;
-    }
-
-    /** @brief Stores the record the detail dock shows, so it returns with the tab. */
-    void SetRecordDetailPin(SessionRecordDetailPin pin) noexcept;
-
-    [[nodiscard]] const SessionAnchorsSelection &AnchorsSelection() const noexcept
-    {
-        return mAnchorsSelection;
-    }
-
-    /** @brief Stores the anchor selected in the anchors dock, so it returns with the tab. */
-    void SetAnchorsSelection(SessionAnchorsSelection selection) noexcept;
-
     /** @brief Whether the command line turned off following rotated siblings, whatever the preference says. */
     [[nodiscard]] bool DisableRotationHistoryOverride() const noexcept
     {
@@ -1059,9 +1035,6 @@ private:
     SessionPendingPresentation mPendingPresentation;
     FindQuery mFindQuery;
     std::optional<HighlightRulesEditorDraft> mHighlightEditorDraft;
-    SessionHistogramState mHistogramState;
-    SessionRecordDetailPin mRecordDetailPin;
-    SessionAnchorsSelection mAnchorsSelection;
 
     bool mDisableRotationHistoryOverride = false;
 

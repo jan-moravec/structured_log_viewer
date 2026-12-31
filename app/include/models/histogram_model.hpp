@@ -186,6 +186,9 @@ public:
     [[nodiscard]] int FirstAnchoredRowInBucketRange(std::size_t bucketBegin, std::size_t bucketEnd) const;
 
 signals:
+    /** @brief Emitted by SetBucketSize and ResetBucketSizeToAuto, which carry out a choice of the user. */
+    void bucketSizeChosen();
+
     /** @brief The buckets changed. It is held back for a moment, so many changes give one signal. */
     void bucketsChanged();
 

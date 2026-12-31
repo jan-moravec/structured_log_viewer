@@ -1610,21 +1610,6 @@ void LogSession::InvalidateFindMatches()
     emit findMatchesOutdated();
 }
 
-void LogSession::SetHistogramState(SessionHistogramState state) noexcept
-{
-    mHistogramState = state;
-}
-
-void LogSession::SetRecordDetailPin(SessionRecordDetailPin pin) noexcept
-{
-    mRecordDetailPin = std::move(pin);
-}
-
-void LogSession::SetAnchorsSelection(SessionAnchorsSelection selection) noexcept
-{
-    mAnchorsSelection = std::move(selection);
-}
-
 void LogSession::SetDisableRotationHistoryOverride(bool disable)
 {
     mDisableRotationHistoryOverride = disable;

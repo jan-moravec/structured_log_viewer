@@ -1,5 +1,7 @@
 #pragma once
 
+#include "views/tab_ui_state.hpp"
+
 #include <QPointer>
 #include <QString>
 #include <QWidget>
@@ -57,6 +59,12 @@ public:
      * @return The borrowed session, or `nullptr` after it is destroyed.
      */
     [[nodiscard]] LogSession *Session() const noexcept;
+
+    /** @brief What the panels of the window remember for this tab. */
+    [[nodiscard]] TabUiState &UiState() noexcept
+    {
+        return mUiState;
+    }
 
     /**
      * @brief Returns the owned log table view.
@@ -376,6 +384,7 @@ private:
     void ResetHeaderOrder();
 
     QPointer<LogSession> mSession;
+    TabUiState mUiState;
     LogTableView *mTableView = nullptr;
     OverviewRailModel *mOverviewRailModel = nullptr;
     OverviewRailWidget *mOverviewRailWidget = nullptr;

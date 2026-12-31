@@ -36,6 +36,7 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTreeWidget>
 
 #include <cstdint>
 #include <fstream>
@@ -539,10 +540,9 @@ private slots:
     //   * subsequent `modelReset` on the OUTGOING session's model
     //     does NOT reach the histogram (the swap dropped the
     //     subscription bag);
-    //   * `Bind` snapshots the outgoing session's pinned bucket
-    //     size into `SessionHistogramState` and reapplies the
-    //     incoming session's stored pin so an auto-picker rebuild
-    //     cannot silently override it;
+    //   * a size that the user chooses is written into the view of
+    //     the tab at once, and `Bind` applies it again, so an
+    //     auto-picker rebuild cannot silently override it;
     //   * `Bind` on a hidden dock defers the visible rebuild (the
     //     dock exposes the deferral through the same test seam
     //     used for `mBoundSession`).
@@ -591,29 +591,22 @@ private slots:
         HistogramDock dock(Services().theme);
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
 
-        // Pin a non-default rung on session A.
+        // The choice is kept as soon as it is made.
         dock.Model()->SetBucketSize(loglib::HistogramBucketSize::TenMinutes);
+        QCOMPARE(viewA->UiState().bucketSize, std::optional(loglib::HistogramBucketSize::TenMinutes));
 
-        // Rebind to session B: A's pin must save; B's (empty)
-        // state loads so the model falls back to auto-pick.
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
-        QVERIFY(sessionA->HistogramState().bucketSizePinned);
-        QVERIFY(sessionA->HistogramState().bucketSize.has_value());
-        QCOMPARE(
-            static_cast<loglib::HistogramBucketSize>(sessionA->HistogramState().bucketSize.value()),
-            loglib::HistogramBucketSize::TenMinutes
-        );
+        QVERIFY(!dock.Model()->IsBucketSizePinned());
+        QVERIFY(!viewB->UiState().bucketSize.has_value());
 
-        // Pin a different rung on B, then rebind back to A: A's
-        // stored pin re-applies via SetBucketSize.
         dock.Model()->SetBucketSize(loglib::HistogramBucketSize::OneHour);
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
         QCOMPARE(dock.Model()->Index().BucketSize(), loglib::HistogramBucketSize::TenMinutes);
-        QVERIFY(sessionB->HistogramState().bucketSizePinned);
-        QCOMPARE(
-            static_cast<loglib::HistogramBucketSize>(sessionB->HistogramState().bucketSize.value()),
-            loglib::HistogramBucketSize::OneHour
-        );
+        QCOMPARE(viewB->UiState().bucketSize, std::optional(loglib::HistogramBucketSize::OneHour));
+
+        // Going back to the automatic size is a choice too.
+        dock.Model()->ResetBucketSizeToAuto();
+        QVERIFY(!viewA->UiState().bucketSize.has_value());
     }
 
     static void TestHistogramDockUnbindDetachesFromEverySource()
@@ -659,71 +652,61 @@ private slots:
     //   * `Bind` clears the `QPersistentModelIndex` BEFORE the
     //     model swap and reinstalls subscriptions against the
     //     new source pair;
-    //   * the outgoing session's pin is saved into
-    //     `SessionRecordDetailPin` and the incoming session's
-    //     pin is restored (or the default placeholder is shown
-    //     when nothing is stored);
+    //   * a record that the user chooses is written into the view
+    //     of the tab at once, and `Bind` shows it again (or the
+    //     default placeholder when nothing is remembered);
     //   * `Unbind` detaches from every session-owned source and
     //     leaves the dock in a safe, unbound state.
     // An evicted-row pin is observable without a populated model:
     // session A's state survives a cross-session bind and does not
     // leak into session B.
+    /** A record that no log holds, as one that was dropped since the user chose it. */
+    static AnchorManager::Key GoneRecord()
+    {
+        return {.locator = "/tmp/foo.jsonl", .lineId = 12345};
+    }
+
     static void TestRecordDetailDockBindResetsPinnedIndexOnCrossSessionSwap()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
         auto viewA = std::make_unique<LogSessionView>(sessionA.get());
         auto sessionB = std::make_unique<LogSession>(Services().Session());
         auto viewB = std::make_unique<LogSessionView>(sessionB.get());
-        // Seed session A's pin as if a row had been pinned and
-        // subsequently evicted (`everPinned=true, pinned=-1`) so
-        // the restore path takes the `EvictedPlaceholder` branch,
-        // which sets `mEverPinned=true` on the dock without
-        // requiring a populated model.
-        sessionA->SetRecordDetailPin({.pinnedSourceRow = -1, .everPinned = true});
+        viewA->UiState().record = GoneRecord();
 
         RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
         QCOMPARE(dock.BoundSession(), sessionA.get());
 
-        // Rebind to session B; session B has default pin state
-        // (everPinned=false, pinnedSourceRow=-1). The Bind sequence
-        // must reset the persistent index + the everPinned latch
-        // BEFORE swapping the model pointer, else session B could
-        // observe leaked state from session A.
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
         QCOMPARE(dock.BoundSession(), sessionB.get());
-        // Post-swap: dock is bound to session B whose pin is
-        // empty. `CurrentSourceRow()` MUST be -1 (persistent index
-        // reset). Session A's saved pin should still carry the
-        // "evicted" latch (round-trip round-tripped).
         QCOMPARE(dock.CurrentSourceRow(), -1);
-        QVERIFY(sessionA->RecordDetailPin().everPinned);
-        QCOMPARE(sessionA->RecordDetailPin().pinnedSourceRow, -1);
-        // Session B stays at its empty defaults; A's state did
-        // not leak into B's storage.
-        QVERIFY(!sessionB->RecordDetailPin().everPinned);
-        QCOMPARE(sessionB->RecordDetailPin().pinnedSourceRow, -1);
+        // Nothing of one tab reaches the other.
+        QVERIFY(viewA->UiState().record.has_value());
+        QVERIFY(!viewB->UiState().record.has_value());
     }
 
-    static void TestRecordDetailDockBindRestoresPinFromSession()
+    static void TestRecordDetailDockShowsTheChosenRecordOfATabAgain()
     {
-        auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
-
-        // Pre-seed the pin state so the Bind restores it without
-        // needing rows in the model (the dock's `ShowSourceRow`
-        // clamps to `rowCount()`, so a stored non-negative row
-        // with an empty model degrades to the "no row picked"
-        // placeholder -- pin the `everPinned` latch instead).
-        session->SetRecordDetailPin({.pinnedSourceRow = -1, .everPinned = true});
+        auto sessionA = std::make_unique<LogSession>(Services().Session());
+        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto sessionB = std::make_unique<LogSession>(Services().Session());
+        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        JsonRowsFixture fixture;
+        fixture.PopulateModel(*sessionA->Model(), 5);
 
         RecordDetailDock dock(TestRemembered());
-        dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
+        dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
+        dock.ShowSourceRow(3);
+        QVERIFY(viewA->UiState().record.has_value());
 
-        // `everPinned=true` + `pinnedSourceRow=-1` restores as the
-        // "evicted" placeholder path; CurrentSourceRow stays -1.
-        QCOMPARE(dock.BoundSession(), session.get());
+        dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
         QCOMPARE(dock.CurrentSourceRow(), -1);
+        dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
+        QCOMPARE(dock.CurrentSourceRow(), 3);
+
+        dock.Clear();
+        QVERIFY(!viewA->UiState().record.has_value());
     }
 
     static void TestRecordDetailDockUnbindDetachesEverything()
@@ -820,33 +803,13 @@ private slots:
     {
         auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
-        // Seed session's stored pin with the "evicted row" latch
-        // (`everPinned=true, pinned=-1`) so the restore path takes
-        // an observable branch (SetEvictedPlaceholder) that flips
-        // `mEverPinned` on the dock. Same-session Bind must NOT
-        // re-run that restore; the second Bind therefore MUST NOT
-        // rewrite the widget content. We observe this indirectly:
-        // the second Bind must not raise the widget's summary
-        // label text (Clear/Restore both call `PopulateUi` -> the
-        // summary label would be updated). Instead we assert the
-        // boundSession pointer is preserved (proxy for "we didn't
-        // tear down and rebind").
-        session->SetRecordDetailPin({.pinnedSourceRow = -1, .everPinned = true});
+        view->UiState().record = GoneRecord();
 
         RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         QCOMPARE(dock.BoundSession(), session.get());
 
-        // Second Bind is a same-session no-op. If the short-circuit
-        // were absent, the second Bind would call
-        // SaveStateIntoBoundSession -> reset persistent index ->
-        // RestoreStateFromSession; observable via mBoundSession
-        // being swapped through null on the way (there is no way
-        // to observe that transient state without a spy, so this
-        // test's real coverage is that the second Bind does not
-        // change any exposed accessor: boundSession stays session,
-        // CurrentSourceRow stays -1 (no populated model needed for
-        // this branch).
+        // A second bind to the same session changes nothing that can be seen.
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         QCOMPARE(dock.BoundSession(), session.get());
         QCOMPARE(dock.CurrentSourceRow(), -1);
@@ -876,12 +839,8 @@ private slots:
         // because the user did not call `SetBucketSize`.
         QVERIFY(!model->IsBucketSizePinned());
 
-        // Switch to session B. SaveStateIntoBoundSession must NOT
-        // pin session A's auto-picked rung; the round-trip should
-        // leave `bucketSizePinned = false`.
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
-        QVERIFY(!sessionA->HistogramState().bucketSizePinned);
-        QVERIFY(!sessionA->HistogramState().bucketSize.has_value());
+        QVERIFY(!viewA->UiState().bucketSize.has_value());
     }
 
     // Binding a hidden histogram defers rebuilding until
@@ -937,39 +896,19 @@ private slots:
         QCOMPARE(model->Index().Buckets().size(), bucketCount);
     }
 
-    // A background tab that lost leading rows to eviction while
-    // inactive must restore the pinned record via the persisted
-    // `AnchorManager::Key`, not via its stale row number.
-    // We simulate the scenario without populating a real model by
-    // seeding the pin's key fields to values the empty-model
-    // resolver cannot find; the fallback row-number branch then
-    // takes over and lands on `Clear` (row -1 in a 0-row model).
-
-    static void TestRecordDetailPinPersistsStableKeyAlongsideRow()
+    static void TestRecordDetailDockKeepsAChoiceWhoseRecordIsGone()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(session.get());
-        // Seed the pin's stable key; empty model means the key
-        // does not resolve on Restore, but the round-trip of
-        // Save-Restore should preserve the stored fields.
-        session->SetRecordDetailPin(
-            {.pinnedSourceRow = -1, .everPinned = true, .keyLocator = "/tmp/foo.jsonl", .keyLineId = 12345}
-        );
+        view->UiState().record = GoneRecord();
 
         RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-
-        // Rebind (unbind) forces SaveStateIntoBoundSession.
+        QCOMPARE(dock.CurrentSourceRow(), -1);
         dock.Bind(SessionBindContext::MakeUnbound());
-        // The dock's SaveStateIntoBoundSession runs against the
-        // now-outgoing session (session). Because the pin had a
-        // -1 row (evicted latch), the dock cannot compute a key
-        // from the row -> the key fields are reset. This is the
-        // deliberate contract: keys are only preserved for LIVE
-        // pins (row >= 0). Verify.
-        QCOMPARE(session->RecordDetailPin().keyLocator, std::string{});
-        QCOMPARE(session->RecordDetailPin().keyLineId, std::uint64_t{0});
-        QVERIFY(session->RecordDetailPin().everPinned);
+
+        QVERIFY(view->UiState().record.has_value());
+        QCOMPARE(view->UiState().record->lineId, GoneRecord().lineId);
     }
 
     // The find bar and ParseErrorsDock must not treat two null session
@@ -1012,25 +951,45 @@ private slots:
         QCOMPARE(dock.windowTitle(), QStringLiteral("Parse Errors"));
     }
 
-    // `SessionAnchorsSelection` preserves and resets its stable key.
-
-    static void TestAnchorsSelectionRoundTripsThroughSession()
+    static void TestAnchorsDockMakesTheChosenAnchorOfATabCurrentAgain()
     {
-        auto session = std::make_unique<LogSession>(Services().Session());
-        // Seed a selection state directly (no live tree populated
-        // in this fixture; the anchors dock save-side write on
-        // Bind out is the invariant we're pinning).
-        session->SetAnchorsSelection({.keyLocator = "/var/log/app.log", .keyLineId = 42});
+        auto sessionA = std::make_unique<LogSession>(Services().Session());
+        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto sessionB = std::make_unique<LogSession>(Services().Session());
+        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        JsonRowsFixture fixture;
+        fixture.PopulateModel(*sessionA->Model(), 5);
+        const auto first = sessionA->Model()->Anchors().KeyOf(1);
+        const auto second = sessionA->Model()->Anchors().KeyOf(3);
+        QVERIFY(first.has_value() && second.has_value());
+        QVERIFY(sessionA->Anchors()->SetAnchors(std::vector{*first, *second}, 2));
 
-        // Round-trip via a copy.
-        const auto snapshot = session->AnchorsSelection();
-        QCOMPARE(snapshot.keyLocator, std::string{"/var/log/app.log"});
-        QCOMPARE(snapshot.keyLineId, std::uint64_t{42});
+        AnchorsDock dock(Services().theme);
+        dock.show();
+        dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
+        auto *const list = dock.findChild<QTreeWidget *>(QStringLiteral("anchorsList"));
+        QCOMPARE(list->topLevelItemCount(), 2);
+        // Filling the list is no choice of the user.
+        QVERIFY(!viewA->UiState().anchor.has_value());
 
-        // Mutate + reset -> defaults.
-        session->SetAnchorsSelection({});
-        QVERIFY(session->AnchorsSelection().keyLocator.empty());
-        QCOMPARE(session->AnchorsSelection().keyLineId, std::uint64_t{0});
+        list->setCurrentItem(list->topLevelItem(1));
+        QVERIFY(viewA->UiState().anchor.has_value());
+        QCOMPARE(viewA->UiState().anchor->lineId, second->lineId);
+
+        dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
+        QCOMPARE(list->topLevelItemCount(), 0);
+        QVERIFY(!viewB->UiState().anchor.has_value());
+        dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
+        QCOMPARE(list->currentItem(), list->topLevelItem(1));
+        QCOMPARE(list->selectedItems().size(), 1);
+
+        // A panel that was hidden while the tab changed fills its list when it is shown.
+        dock.hide();
+        dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
+        dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
+        dock.show();
+        QTRY_COMPARE(list->topLevelItemCount(), 2);
+        QCOMPARE(list->currentItem(), list->topLevelItem(1));
     }
 };
 

@@ -1,8 +1,7 @@
 /**
  * @brief Small types that describe a session to the rest of the app.
  *
- * They are plain values without Qt widgets or models. Most of them keep the content of a dock for a tab that is not
- * selected. LogSession stores them, and the docks and the window read and write them.
+ * They are plain values without Qt widgets or models. LogSession stores them, and the window reads them.
  */
 #pragma once
 
@@ -124,39 +123,6 @@ struct HighlightRulesEditorDraft
     }
     return errors;
 }
-
-/** @brief The bucket size that the user chose in the histogram. */
-struct SessionHistogramState
-{
-    /** @brief False if the histogram picks the size on its own. */
-    bool bucketSizePinned = false;
-
-    /** @brief A HistogramBucketSize as a number, so that this header does not need the histogram. */
-    std::optional<std::uint8_t> bucketSize;
-};
-
-/** @brief The anchor that is selected in the anchors dock. No locator and line 0 mean none. */
-struct SessionAnchorsSelection
-{
-    std::string keyLocator;
-    std::uint64_t keyLineId = 0;
-};
-
-/**
- * @brief The record that the detail dock shows.
- *
- * The key finds it again after rows were removed. A row of -1 means that there is none, and everPinned then tells
- * whether the record is gone or was never chosen.
- */
-struct SessionRecordDetailPin
-{
-    /** @brief The row in the source model, for a record without a key. */
-    int pinnedSourceRow = -1;
-    bool everPinned = false;
-
-    std::string keyLocator;
-    std::uint64_t keyLineId = 0;
-};
 
 /** @brief What a tab shows about its session. LogSession puts it together on request. */
 struct SessionPresentationSnapshot
