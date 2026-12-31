@@ -113,10 +113,16 @@ private:
         mProgram->Start(commandLine);
     }
 
-    void QuitAndStartAgain()
+    void Quit()
     {
         mProgram->SaveAndCloseWindows();
         DestroyClosedWindows();
+        mProgram.reset();
+    }
+
+    void QuitAndStartAgain()
+    {
+        Quit();
         Start();
     }
 
@@ -426,13 +432,16 @@ private slots:
         Start({.files = {first, second}});
         QVERIFY(WaitForRows(Windows().front()->activeSession(), 7));
         const QString away = first + QStringLiteral(".away");
+        // Windows cannot rename a file that the program has open.
+        Quit();
         QVERIFY(QFile::rename(first, away));
 
-        QuitAndStartAgain();
+        Start();
         QVERIFY(WaitForRows(Windows().front()->activeSession(), 4));
+        Quit();
         QVERIFY(QFile::rename(away, first));
 
-        QuitAndStartAgain();
+        Start();
         QVERIFY(WaitForRows(Windows().front()->activeSession(), 7));
     }
 
