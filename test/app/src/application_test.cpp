@@ -168,6 +168,12 @@ private:
         return query.next() ? query.value(0) : QVariant();
     }
 
+    /** Changes the database behind the back of the program. */
+    void Execute(const QString &sql) const
+    {
+        static_cast<void>(SessionDatabase(Database()).Run(sql));
+    }
+
     [[nodiscard]] int SavedWindowCount() const
     {
         return Saved(QStringLiteral("SELECT COUNT(*) FROM window")).toInt();
@@ -614,6 +620,84 @@ private slots:
         older->SetFilter("range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}});
         QTRY_VERIFY_WITH_TIMEOUT(!older->HasChangesToSave(), TIMEOUT_MS);
         QCOMPARE(mProgram->Sessions().Recent().front().id, newest);
+    }
+
+    void TestASaveThatFailsIsTriedAgain()
+    {
+        Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
+        LogSession *const session = Windows().front()->activeSession();
+        QVERIFY(WaitForRows(session, 3));
+        QTRY_COMPARE_WITH_TIMEOUT(SavedWindowCount(), 1, TIMEOUT_MS);
+        const QString configuration = QStringLiteral("SELECT configuration FROM session");
+        const QVariant before = Saved(configuration);
+
+        // The session is written and then undone, because the windows of the same step cannot be.
+        Execute(QStringLiteral("CREATE TRIGGER refuse BEFORE INSERT ON window BEGIN SELECT RAISE(ABORT, 'no'); END"));
+        session->SetFilter("range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}});
+        // Long enough for the timer to have fired, to show that nothing is written.
+        QTest::qWait(std::chrono::milliseconds(Application::SAVE_DELAY) * 3 / 2);
+        QCOMPARE(Saved(configuration), before);
+        QVERIFY(session->HasChangesToSave());
+
+        Execute(QStringLiteral("DROP TRIGGER refuse"));
+        QTRY_VERIFY_WITH_TIMEOUT(Saved(configuration) != before, TIMEOUT_MS);
+    }
+
+    void TestTheEndOfARestoreIsRecordedLaterIfItFails()
+    {
+        Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
+        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
+        mProgram->SaveAndCloseWindows();
+        DestroyClosedWindows();
+        const QString restoring = QStringLiteral("SELECT restoring FROM state");
+
+        Start();
+        Execute(QStringLiteral(
+            "CREATE TRIGGER refuse BEFORE UPDATE ON state WHEN NEW.restoring = 0"
+            " BEGIN SELECT RAISE(ABORT, 'no'); END"
+        ));
+        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
+        QCOMPARE(Saved(restoring).toInt(), 1);
+
+        Execute(QStringLiteral("DROP TRIGGER refuse"));
+        QTRY_COMPARE_WITH_TIMEOUT(Saved(restoring).toInt(), 0, TIMEOUT_MS);
+    }
+
+    void TestTheProgramGoesOnWhenSessionsCannotBeSaved()
+    {
+        // A folder where the database belongs cannot be opened as one.
+        QVERIFY(QDir().mkpath(Database()));
+
+        Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
+
+        QCOMPARE(mPrompts->Messages().size(), 1);
+        QCOMPARE(mPrompts->Messages().front().title, QStringLiteral("Sessions Cannot Be Saved"));
+        QVERIFY(mPrompts->Messages().front().text.contains(QDir::toNativeSeparators(Database())));
+        MainWindow *const window = Windows().front();
+        QVERIFY(WaitForRows(window->activeSession(), 3));
+        window->activeSession()->SetFilter(
+            "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
+        // The change cannot be saved, so it is not dropped without a question.
+        mPrompts->AnswerNext(RecordingPrompts::Answer::Cancel);
+        emit window->Tabs()->tabCloseRequested(0);
+        QCOMPARE(mPrompts->Questions().size(), 1);
+        QVERIFY(window->activeSession()->CurrentSource().has_value());
+    }
+
+    void TestAStartNamesADamagedDatabase()
+    {
+        {
+            QFile file(Database());
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("This is not a database.\n");
+        }
+
+        Start();
+
+        QCOMPARE(mPrompts->Messages().size(), 1);
+        QCOMPARE(mPrompts->Messages().front().title, QStringLiteral("Saved Sessions Are Damaged"));
+        QVERIFY(mPrompts->Messages().front().text.contains(QDir::toNativeSeparators(Database())));
     }
 
     void TestFilesOfAnotherLaunchKeepTheOpenTab()
