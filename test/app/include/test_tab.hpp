@@ -90,7 +90,7 @@ private:
         return {
             .settings = services.settings,
             .theme = theme != nullptr ? *theme : services.theme,
-            .history = services.history,
+            .store = services.store,
             .templates = services.templates,
             .timeZone = services.timeZone,
         };

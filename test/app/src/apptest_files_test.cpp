@@ -20,8 +20,8 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
-#include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "session/session_store.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
@@ -2633,9 +2633,7 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // Stage 1: open a static session and let it auto-save.
@@ -2646,11 +2644,11 @@ private slots:
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        QCOMPARE(manager.List().size(), 1);
-        const QString staticUuid = wired->activeSession()->AutoSaveUuid();
+        QCOMPARE(manager.Recent().size(), 1);
+        const QString staticUuid = wired->activeSession()->SessionId();
         QVERIFY(!staticUuid.isEmpty());
 
-        const QSignalSpy changedSpy(&manager, &SessionHistoryManager::changed);
+        const QSignalSpy changedSpy(&manager, &SessionStore::recentChanged);
         QVERIFY(changedSpy.isValid());
 
         // Stage 2: switch to live-tail. The fix calls
@@ -2667,11 +2665,11 @@ private slots:
         // The static entry survives, and the followed file has an
         // entry of its own, so a follow-up flush does not silently
         // rewrite the static one.
-        const QString streamUuid = wired->activeSession()->AutoSaveUuid();
+        const QString streamUuid = wired->activeSession()->SessionId();
         QVERIFY(!streamUuid.isEmpty());
-        QCOMPARE(manager.List().size(), 2);
-        QCOMPARE(manager.List().front().uuid, streamUuid);
-        QCOMPARE(manager.List().back().uuid, staticUuid);
+        QCOMPARE(manager.Recent().size(), 2);
+        QCOMPARE(manager.Recent().front().id, streamUuid);
+        QCOMPARE(manager.Recent().back().id, staticUuid);
     }
 };
 

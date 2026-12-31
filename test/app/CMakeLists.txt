@@ -7,7 +7,12 @@ cmake_minimum_required(VERSION 3.31)
 # walks transitive dependencies and warns on missing targets
 # otherwise; pulling the find_package up here keeps the warning
 # silent without bloating the tests' own dependency surface.
-find_package(Qt6 6.8 REQUIRED COMPONENTS Test Widgets Network Svg)
+find_package(
+    Qt6
+    6.8
+    REQUIRED
+    COMPONENTS Test Widgets Network Sql Svg
+)
 
 set(CMAKE_AUTOMOC ON)
 
@@ -36,7 +41,6 @@ foreach(
     filters
     sessions
     recents
-    recents_locks
     main_window
 )
     set(TARGET_NAME apptest_${AREA})
@@ -225,20 +229,8 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_scoped_connections>
 )
 
-qt_add_executable(apptest_session_history_lock src/test_session_history_lock.cpp)
-
-target_link_libraries(apptest_session_history_lock PRIVATE Qt6::Test logapp apptest_support)
-
-target_include_directories(apptest_session_history_lock PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
-
-add_test(
-    NAME apptest_session_history_lock
-    COMMAND apptest_session_history_lock
-    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_session_history_lock>
-)
-
 # Focused characterization + direct `LogSession` / `LogSessionView`
-# / `SessionBindContext` / tab / workspace-persistence test targets
+# / `SessionBindContext` / tab test targets
 # for the MainWindow-architecture / multi-source-tabs feature (see
 # `tasks/tasks-main-window-session-tabs.md` §1.9). Phase 1 seeds a
 # minimal test per binary; later phases grow each file into the
@@ -261,8 +253,8 @@ target_link_libraries(
 target_include_directories(apptest_log_session PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 add_test(NAME apptest_log_session COMMAND apptest_log_session WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_session>)
 
-# The loading and the export of a session, without a window.
-foreach(AREA input_files session_loader session_exporter)
+# The loading, the export and the saving of a session, without a window.
+foreach(AREA input_files session_loader session_exporter session_store)
     qt_add_executable(apptest_${AREA} src/${AREA}_test.cpp)
     target_link_libraries(
         apptest_${AREA}
@@ -487,15 +479,6 @@ if(SLV_BUILD_CLI)
     # Console subsystem so CTest captures QtTest output on Windows.
     set_target_properties(apptest_cli_session_roundtrip PROPERTIES WIN32_EXECUTABLE FALSE)
 endif()
-
-qt_add_executable(apptest_workspace_persistence src/workspace_persistence_test.cpp)
-target_link_libraries(apptest_workspace_persistence PRIVATE Qt6::Test Qt6::Widgets logapp)
-target_include_directories(apptest_workspace_persistence PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
-add_test(
-    NAME apptest_workspace_persistence
-    COMMAND apptest_workspace_persistence
-    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_workspace_persistence>
-)
 
 # The bundled zlib and similar libraries must stay private to the program, or Qt uses them in place of those of the
 # system. This fails also in a build without LTO, where it does not crash.

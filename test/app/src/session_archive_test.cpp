@@ -12,7 +12,6 @@
 #include <vector>
 
 using namespace apptest_support;
-using logapp::persistence::WorkspaceTab;
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class SessionArchiveTest : public QObject
@@ -53,7 +52,7 @@ private slots:
     {
         QVERIFY(mTest->archive->PrepareCloseAll());
         QVERIFY(TestPrompts().Questions().isEmpty());
-        QVERIFY(mTest->history.List().isEmpty());
+        QVERIFY(mTest->sessions.Recent().isEmpty());
     }
 
     void TestALogIsSavedBeforeItCloses()
@@ -63,10 +62,10 @@ private slots:
         QVERIFY(TestSessionTabs::WaitForRows(session, 3));
         QVERIFY(mTest->archive->PrepareClose(session));
         QVERIFY(TestPrompts().Questions().isEmpty());
-        QCOMPARE(mTest->history.List().size(), 1);
+        QCOMPARE(mTest->sessions.Recent().size(), 1);
 
         session->MarkFiltersDirty();
-        const FolderBlocker blocker(mTest->SessionsFolder());
+        const SaveBlocker blocker(mTest->sessions.DatabasePath());
         QVERIFY(!mTest->archive->PrepareClose(session));
         QCOMPARE(TestPrompts().Messages().size(), 1);
         QCOMPARE(TestPrompts().Messages().first().title, QStringLiteral("Could Not Save Session"));
@@ -120,7 +119,7 @@ private slots:
         QVERIFY2(question.contains(QStringLiteral("2 highlight rule")), qPrintable(question));
 
         {
-            const FolderBlocker blocker(mTest->SessionsFolder());
+            const SaveBlocker blocker(mTest->sessions.DatabasePath());
             TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
             QVERIFY(!mTest->archive->PrepareConfiguration(session, name));
             QCOMPARE(TestPrompts().Messages().last().title, QStringLiteral("Could Not Save Session"));
@@ -164,10 +163,9 @@ private slots:
         QVERIFY(TestSessionTabs::WaitForRows(second, 5));
         second->SetCustomTabLabel(QStringLiteral("Second"));
         mTest->tabs->AddTab(/*select=*/false)->SetCustomTabLabel(QStringLiteral("Empty"));
-        mTest->archive->SaveForRestart();
-        std::vector<WorkspaceTab> saved = mTest->archive->CaptureTabs();
+        std::vector<SavedTab> saved = mTest->archive->CaptureTabs();
         QCOMPARE(saved.size(), std::size_t{3});
-        saved.push_back({.sessionUuid = QStringLiteral("gone"), .sourceMode = SessionSourceMode::File});
+        saved.push_back({.session = QStringLiteral("gone"), .title = QStringLiteral("gone.jsonl"), .customTitle = {}});
 
         QWidget window;
         auto *const tabs = new SessionTabs(mTest->services, &window);

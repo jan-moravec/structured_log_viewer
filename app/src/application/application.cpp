@@ -6,32 +6,27 @@
 #include "support/user_prompts.hpp"
 #include "window/session_archive.hpp"
 #include "window/session_opener.hpp"
+#include "window/session_tabs.hpp"
 #include "window/window_services.hpp"
 
 #include <QApplication>
 #include <QCoreApplication>
-#include <QFileInfo>
+#include <QDir>
 #include <QStatusBar>
 #include <QString>
 #include <QtGlobal>
 
+#include <algorithm>
 #include <cstddef>
-#include <exception>
+#include <optional>
 #include <utility>
 #include <vector>
-
-using logapp::persistence::Workspace;
-using logapp::persistence::WorkspacePersistence;
-using logapp::persistence::WorkspaceWindow;
 
 namespace
 {
 
 /** Longer than for other messages, because these appear together with a new window. */
 constexpr int STATUS_TIMEOUT_MS = 8000;
-
-/** Keeps a start with an unusual number of windows from taking very long. */
-constexpr std::size_t MAX_RESTORED_WINDOWS = WorkspacePersistence::DEFAULT_RESTORE_CAP;
 
 } // namespace
 
@@ -43,13 +38,15 @@ Application::Application(Environment environment)
       mTheme(mSettings, environment.folders.themes, QApplication::font(), std::move(environment.colorScheme)),
       mAppearance(mTheme),
       mTemplates(environment.folders.regexTemplates),
-      mHistory(mSettings, environment.folders.sessions, std::make_unique<QSettingsRecentsIndexStorage>(*mStore)),
-      mWorkspace(environment.folders.sessions),
+      mSessions(mSettings, environment.folders.sessionDatabase),
       mTimeZone(std::move(environment.timeZone)),
       mLoggers(std::move(environment.loggers)),
       mIsPrimary(environment.isPrimary)
 {
-    mHistory.SetPublishingEnabled(mIsPrimary);
+    mSaveTimer.setSingleShot(true);
+    mSaveTimer.setInterval(SAVE_DELAY);
+    connect(&mSaveTimer, &QTimer::timeout, this, &Application::SaveChanges);
+    connect(&mWindows, &WindowRegistry::closedWindowDropped, this, &Application::ScheduleSave);
     // The operating system can also end the program, without closing the windows first.
     connect(qApp, &QCoreApplication::aboutToQuit, this, &Application::SaveAndCloseWindows);
 }
@@ -58,121 +55,144 @@ Application::~Application() = default;
 
 void Application::Start(const logapp::ParsedCli &commandLine)
 {
-    const SessionHistoryManager::CleanupReport cleanup = mHistory.CleanupOrphanFiles();
-
+    mIsStarting = true;
     MainWindow &first = *CreateWindow(MainWindow::ChromeRestore::Deferred);
     first.activeSession()->SetDisableRotationHistoryOverride(commandLine.disableRotationHistory);
-    if (!commandLine.files.isEmpty())
-    {
-        first.Opener()->OpenFromOutside(commandLine.files);
-    }
-    // Standard input can be read only now, so it replaces the files.
-    if (commandLine.readStdin)
-    {
-        first.Opener()->OpenStandardInput();
-    }
 
     const bool opensNothing = commandLine.files.isEmpty() && !commandLine.readStdin;
-    const bool restores = opensNothing && mIsPrimary && mSettings.RestoreLastSession();
-    if (!restores || !RestoreWorkspace(first))
+    // Before anything opens, because opening can show a dialog, during which the timer runs.
+    const SessionStore::Restore restore = TakeSavedWindows(opensNothing && mSettings.RestoreLastSession());
+    std::vector<std::pair<MainWindow *, QStringList>> problems;
+    if (restore.windows.empty())
     {
-        first.RestoreWindowChrome();
-        if (restores)
+        if (!commandLine.files.isEmpty())
         {
-            RestoreOpenSessions(first);
+            first.Opener()->OpenFromOutside(commandLine.files);
         }
+        // Standard input can be read only now, so it replaces the files.
+        if (commandLine.readStdin)
+        {
+            first.Opener()->OpenStandardInput();
+        }
+        first.RestoreWindowChrome();
     }
+    else
+    {
+        problems = RestoreWindows(first, restore.windows);
+    }
+    mIsStarting = false;
+    // The first window is shown last, so that it is in front.
     first.show();
 
-    if (cleanup.capped)
+    for (const auto &[window, windowProblems] : problems)
     {
-        first.statusBar()->showMessage(
-            tr("Cleaned up %1 orphan session files; more will be removed on the next launch.")
-                .arg(cleanup.deletedCount),
-            STATUS_TIMEOUT_MS
-        );
+        window->ShowRestoreProblems(windowProblems);
     }
+    ReportStoreProblems(first, restore.lastRestoreFailed);
+    CheckRestore();
 }
 
-bool Application::RestoreWorkspace(MainWindow &first)
+SessionStore::Restore Application::TakeSavedWindows(bool restores)
 {
-    WorkspacePersistence::RestorePlan plan = WorkspacePersistence::PlanRestore(mWorkspace.Read(), MAX_RESTORED_WINDOWS);
-    mDeferredWindows = std::move(plan.deferred);
-    if (!mDeferredWindows.windows.empty())
+    if (!mIsPrimary)
     {
-        logapp::LogWarning() << "Restoring" << plan.toRestore.windows.size() << "windows. Another"
-                             << mDeferredWindows.windows.size() << "stay saved for a later start.";
+        return {};
     }
-
-    const QString snapshotFolder = mWorkspace.GenerationDirPath(plan.toRestore.generation);
-    MainWindow *window = &first;
-    for (const WorkspaceWindow &saved : plan.toRestore.windows)
+    // Windows that cannot be taken over are not replaced, so that a later start can.
+    if (!restores)
     {
-        if (window == nullptr)
-        {
-            window = CreateWindow(MainWindow::ChromeRestore::Deferred);
-        }
-        try
-        {
-            window->ApplyWorkspaceWindow(saved, snapshotFolder);
-        }
-        catch (const std::exception &error)
-        {
-            // Without this, the program could not start again until the user deletes the saved windows.
-            mPrompts->Show(
-                window,
-                UserPrompts::Severity::Warning,
-                tr("Could Not Restore Session"),
-                tr("The previous window could not be restored:\n%1").arg(QString::fromUtf8(error.what()))
-            );
-        }
+        mSavesWindows = mSessions.DropWindows();
+        return {};
+    }
+    std::optional<SessionStore::Restore> restore = mSessions.StartRestore();
+    if (!restore.has_value())
+    {
+        return {};
+    }
+    mSavesWindows = true;
+    mIsRestoreUnfinished = !restore->windows.empty();
+    return std::move(*restore);
+}
+
+std::vector<std::pair<MainWindow *, QStringList>> Application::RestoreWindows(
+    MainWindow &first, const std::vector<SavedWindow> &windows
+)
+{
+    std::vector<std::pair<MainWindow *, QStringList>> problems;
+    for (const SavedWindow &saved : windows)
+    {
+        MainWindow *const window = problems.empty() ? &first : CreateWindow(MainWindow::ChromeRestore::Deferred);
+        problems.emplace_back(window, window->RestoreWindow(saved));
         if (saved.geometry.isEmpty() && saved.dockState.isEmpty())
         {
             window->RestoreWindowChrome();
         }
-        // The first window is shown last, so that it is in front.
         if (window != &first)
         {
             window->show();
         }
-        window = nullptr;
+        for (LogSession *const session : window->Tabs()->Sessions())
+        {
+            if (session->IsRestoring())
+            {
+                mRestoring.emplace_back(session);
+                connect(session, &LogSession::restoreSettled, this, &Application::CheckRestore);
+                // A tab that is closed counts as done. Queued, so that the tab is gone when it is counted.
+                connect(session, &QObject::destroyed, this, &Application::CheckRestore, Qt::QueuedConnection);
+            }
+        }
     }
-    return !plan.toRestore.windows.empty();
+    return problems;
 }
 
-void Application::RestoreOpenSessions(MainWindow &first)
+void Application::CheckRestore()
 {
-    QStringList files;
-    // Taking the marks first keeps a session that ends the program from being restored again at every start.
-    for (const QString &uuid : mHistory.TakeOpenSessions())
+    if (!mIsRestoreUnfinished || mIsStarting)
     {
-        const QString file = mHistory.PathForUuid(uuid);
-        if (!QFileInfo::exists(file))
-        {
-            mHistory.Remove(uuid);
-        }
-        else
-        {
-            files.append(file);
-        }
+        return;
     }
-    if (std::cmp_greater(files.size(), MAX_RESTORED_WINDOWS))
+    std::erase_if(mRestoring, [](const QPointer<LogSession> &session) {
+        return session.isNull() || !session->IsRestoring();
+    });
+    if (!mRestoring.empty())
     {
-        logapp::LogWarning() << "Restoring only" << MAX_RESTORED_WINDOWS << "of" << files.size()
-                             << "sessions. The others are still in the recent sessions.";
-        files.resize(static_cast<qsizetype>(MAX_RESTORED_WINDOWS));
+        return;
     }
-    if (files.isEmpty())
+    mIsRestoreUnfinished = !mSessions.FinishRestore();
+    if (mIsRestoreUnfinished)
     {
-        files.append(mHistory.LastSessionPath().value_or(QString()));
+        ScheduleSave();
     }
+}
 
-    first.Opener()->OpenLastSession(files.takeFirst());
-    for (const QString &file : std::as_const(files))
+void Application::ReportStoreProblems(MainWindow &window, bool lastRestoreFailed)
+{
+    const auto show = [this, &window](const QString &title, const QString &message) {
+        mPrompts->Show(&window, UserPrompts::Severity::Warning, title, message);
+    };
+    if (!mSessions.IsAvailable())
     {
-        MainWindow *const window = CreateWindow(MainWindow::ChromeRestore::FromSettings);
-        window->Opener()->OpenLastSession(file);
-        window->show();
+        show(
+            tr("Sessions Cannot Be Saved"),
+            tr("Recent Sessions and your windows are not saved, because this file cannot be opened:\n%1")
+                .arg(QDir::toNativeSeparators(mSessions.DatabasePath()))
+        );
+    }
+    if (!mSessions.DamagedDatabase().isEmpty())
+    {
+        show(
+            tr("Saved Sessions Are Damaged"),
+            tr("This file is damaged, so Recent Sessions and your windows start empty. The file is left as it is.\n%1")
+                .arg(QDir::toNativeSeparators(mSessions.DamagedDatabase()))
+        );
+    }
+    if (lastRestoreFailed)
+    {
+        show(
+            tr("Windows Not Restored"),
+            tr("The program ended while it restored your windows, so it started without them. Their sessions are in "
+               "File \u25b8 Recent Sessions.")
+        );
     }
 }
 
@@ -207,39 +227,86 @@ void Application::OpenFiles(const OpenRequest &request)
     }
 }
 
+void Application::ScheduleSave()
+{
+    if (!mHasQuit && mSessions.IsAvailable() && !mSaveTimer.isActive())
+    {
+        mSaveTimer.start();
+    }
+}
+
+void Application::SaveChanges()
+{
+    if (mIsStarting)
+    {
+        ScheduleSave();
+        return;
+    }
+    CheckRestore();
+    // A short wait, because the window must stay responsive and the next try is soon.
+    if (!Save(SessionStore::Listing::Unchanged, SessionStore::Patience::Short, /*endsRestore=*/false))
+    {
+        ScheduleSave();
+    }
+}
+
+bool Application::Save(SessionStore::Listing listing, SessionStore::Patience patience, bool endsRestore)
+{
+    const std::vector<LogSession *> sessions = OpenSessions();
+    std::vector<SessionStore::Listing> due;
+    due.reserve(sessions.size());
+    for (const LogSession *const session : sessions)
+    {
+        due.push_back(listing == SessionStore::Listing::MoveToTop ? listing : session->DueListing());
+    }
+    const bool done = mSessions.InOneStep(
+        [&] {
+            const bool sessionsSaved =
+                std::ranges::all_of(sessions, [listing](LogSession *session) { return session->SaveChanges(listing); });
+            // While windows are still created, the saved ones are more complete than the open ones.
+            return sessionsSaved &&
+                   (!mSavesWindows || mIsStarting || mSessions.SaveWindows(mWindows.WindowsToRestore())) &&
+                   (!endsRestore || mSessions.FinishRestore());
+        },
+        patience
+    );
+    if (!done)
+    {
+        // The sessions that were written count as saved, but the step was undone.
+        for (std::size_t i = 0; i < sessions.size(); ++i)
+        {
+            sessions[i]->MarkUnsaved(due[i]);
+        }
+    }
+    return done;
+}
+
+std::vector<LogSession *> Application::OpenSessions() const
+{
+    std::vector<LogSession *> sessions;
+    for (const MainWindow *const window : mWindows.OpenWindows())
+    {
+        const std::vector<LogSession *> tabs = window->Tabs()->Sessions();
+        sessions.insert(sessions.end(), tabs.begin(), tabs.end());
+    }
+    return sessions;
+}
+
 void Application::SaveAndCloseWindows()
 {
     if (std::exchange(mHasQuit, true))
     {
         return;
     }
+    mSaveTimer.stop();
     const std::vector<MainWindow *> openWindows = mWindows.OpenWindows();
-    QStringList openSessions;
-    for (const MainWindow *const window : openWindows)
+    if (mSessions.IsAvailable())
     {
-        window->Archive()->SaveForRestart();
-        openSessions.append(window->activeSession()->RestorableSessionUuid());
+        static_cast<void>(Save(SessionStore::Listing::MoveToTop, SessionStore::Patience::Long, mIsRestoreUnfinished));
     }
-    Workspace workspace;
-    workspace.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
-    workspace.windows = mWindows.WindowsToRestore();
-    for (const WorkspaceWindow &window : workspace.windows)
-    {
-        // The order of the windows stands in for the order in which they were used, which is not tracked.
-        workspace.mruOrder.append(window.windowUuid);
-    }
-
-    // Closing a window removes its sessions from those that are open, so add them after that.
     for (MainWindow *const window : openWindows)
     {
         window->close();
-    }
-    mHistory.AddOpenSessions(openSessions);
-    if (mIsPrimary)
-    {
-        (void)mWorkspace.Publish(
-            WorkspacePersistence::MergeCapturedWithDeferred(std::move(workspace), mDeferredWindows)
-        );
     }
 }
 
@@ -251,7 +318,7 @@ MainWindow *Application::CreateWindow(MainWindow::ChromeRestore chromeRestore)
                 {
                     .settings = mSettings,
                     .theme = mTheme,
-                    .history = mHistory,
+                    .store = mSessions,
                     .templates = mTemplates,
                     .timeZone = mTimeZone,
                     .loggers = mLoggers,
@@ -265,6 +332,8 @@ MainWindow *Application::CreateWindow(MainWindow::ChromeRestore chromeRestore)
     );
     mWindows.Add(window);
     connect(window, &MainWindow::newWindowRequested, this, &Application::ShowNewWindow);
+    connect(window, &MainWindow::savedStateChanged, this, &Application::ScheduleSave);
+    ScheduleSave();
     return window;
 }
 

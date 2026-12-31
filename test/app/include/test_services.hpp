@@ -1,19 +1,18 @@
 /**
  * @brief The shared objects of the program, made new for each test.
  *
- * The program creates its settings, theme, history and templates once and passes them to its windows. A test gets a set
- * of its own here, on files in a temporary folder, so that no test sees what another one saved. TestTab, TestWindow and
- * TestSessionTabs use it.
+ * The program creates its settings, theme, session store and templates once and passes them to its windows. A test gets
+ * a set of its own here, on files in a temporary folder, so that no test sees what another one saved. TestTab,
+ * TestWindow and TestSessionTabs use it.
  */
 #pragma once
 
 #include "application/data_folders.hpp"
-#include "session/session_history_manager.hpp"
+#include "session/session_store.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "settings/remembered_state.hpp"
 #include "test_color_scheme.hpp"
-#include "test_recent_sessions.hpp"
 #include "theme/theme_control.hpp"
 #include "window/window_services.hpp"
 
@@ -46,16 +45,16 @@ public:
     /** @brief The desktop that the theme sees. It is light until a test changes it. */
     DesktopState desktop;
     ThemeControl theme;
-    SessionHistoryManager history;
+    SessionStore sessions;
     RegexTemplateRegistry templates;
 
-    /** @brief What a session needs. A test that reads a history of its own passes it here. */
-    [[nodiscard]] SessionServices Session(SessionHistoryManager *otherHistory = nullptr);
+    /** @brief What a session needs. A test that reads a store of its own passes it here. */
+    [[nodiscard]] SessionServices Session(SessionStore *otherStore = nullptr);
 
     /** @brief What a window needs. Each object that is not given is the one of this set. */
     [[nodiscard]] WindowServices Window(
         ThemeControl *otherTheme = nullptr,
-        SessionHistoryManager *otherHistory = nullptr,
+        SessionStore *otherStore = nullptr,
         RegexTemplateRegistry *otherTemplates = nullptr
     );
 };

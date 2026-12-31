@@ -21,8 +21,8 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/input_files.hpp"
 #include "session/log_session.hpp"
-#include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "session/session_store.hpp"
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -90,7 +90,6 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QLocalSocket>
-#include <QLockFile>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPainter>
@@ -159,492 +158,14 @@ class RecentsTest : public apptest_support::AppTestBase
 
 private slots:
 
-    // ---------------------------------------------------------------
-    // SessionHistoryManager
-    // ---------------------------------------------------------------
-
-    // Round-trip a snapshot: write a configuration, read the list, and
-    // re-load the on-disk JSON. Asserts the per-uuid file lands under
-    // the supplied sessions dir and that the metadata in the index is
-    // populated from the configuration's source descriptor.
-    void TestSessionHistoryWriteSnapshotRoundTrips()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        loglib::LogConfiguration cfg;
-        cfg.columns.push_back(
-            loglib::Column{.header = "category", .keys = {"category"}, .type = loglib::ColumnType::Enumeration}
-        );
-        cfg.columns.push_back(loglib::Column{.header = "msg", .keys = {"msg"}, .type = loglib::ColumnType::String});
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {
-                {.path = "C:/logs/first.json", .key = "C:/logs/first.json"},
-                {.path = "C:/logs/second.json", .key = "C:/logs/second.json"},
-            },
-        };
-
-        const QSignalSpy changedSpy(&manager, &SessionHistoryManager::changed);
-        const QString uuid = manager.WriteSnapshot(cfg);
-
-        QVERIFY(!uuid.isEmpty());
-        QCOMPARE(changedSpy.count(), 1);
-
-        const QList<RecentSessionEntry> list = manager.List();
-        QCOMPARE(list.size(), 1);
-        QCOMPARE(list.front().uuid, uuid);
-        QCOMPARE(list.front().fileCount, 2);
-        QCOMPARE(list.front().label, QStringLiteral("first.json + 1 more"));
-        QCOMPARE(list.front().primaryLocator, QStringLiteral("C:/logs/first.json"));
-
-        const QString jsonPath = manager.PathForUuid(uuid);
-        QVERIFY(QFileInfo::exists(jsonPath));
-
-        // Round-trip through the library loader.
-        const loglib::LogConfiguration probe = loglib::LoadConfiguration(jsonPath.toStdString());
-        QVERIFY(probe.source.has_value());
-        QCOMPARE(probe.source->locators.size(), static_cast<std::size_t>(2));
-        QCOMPARE(probe.columns.size(), static_cast<std::size_t>(2));
-    }
-
-    // Recents label for a `NetworkStream` source round-trips the
-    // URI verbatim (no `QFileInfo::fileName()` collapse).
-    void TestSessionHistoryLabelKeepsNetworkStreamLocatorIntact()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        loglib::LogConfiguration cfg;
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::NetworkStream,
-            .locators = {{.path = "TCP 127.0.0.1:5170", .key = "TCP 127.0.0.1:5170"}},
-        };
-        const QString uuid = manager.WriteSnapshot(cfg);
-        QVERIFY(!uuid.isEmpty());
-
-        const QList<RecentSessionEntry> list = manager.List();
-        QCOMPARE(list.size(), 1);
-        QCOMPARE(list.front().label, QStringLiteral("TCP 127.0.0.1:5170"));
-    }
-
-    // Capacity eviction trims the index to DEFAULT_MAX_RECENT_SESSIONS and deletes the
-    // matching per-uuid JSON file.
-    void TestSessionHistoryEvictsOldestPastCapacity()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        const int capacityPlus = AppSettings::DEFAULT_MAX_RECENT_SESSIONS + 3;
-        QStringList writtenUuids;
-        for (int i = 0; i < capacityPlus; ++i)
-        {
-            loglib::LogConfiguration cfg;
-            cfg.source = loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::File,
-                .locators = {
-                    {
-                        .path = QStringLiteral("C:/logs/file-%1.json").arg(i).toStdString(),
-                        .key = QStringLiteral("C:/logs/file-%1.json").arg(i).toStdString(),
-                    },
-                },
-            };
-            const QString uuid = manager.WriteSnapshot(cfg);
-            QVERIFY(!uuid.isEmpty());
-            writtenUuids.append(uuid);
-        }
-
-        const QList<RecentSessionEntry> list = manager.List();
-        QCOMPARE(list.size(), AppSettings::DEFAULT_MAX_RECENT_SESSIONS);
-
-        // The newest writes survive (writtenUuids are in chronological
-        // order; the last DEFAULT_MAX_RECENT_SESSIONS uuids should be in the list).
-        for (int i = capacityPlus - AppSettings::DEFAULT_MAX_RECENT_SESSIONS; i < capacityPlus; ++i)
-        {
-            QVERIFY2(
-                std::any_of(
-                    list.begin(), list.end(), [&](const RecentSessionEntry &e) { return e.uuid == writtenUuids[i]; }
-                ),
-                qPrintable(QStringLiteral("uuid index %1 must still be in the recents list").arg(i))
-            );
-        }
-
-        // The evicted uuids must not be on disk anymore.
-        for (int i = 0; i < capacityPlus - AppSettings::DEFAULT_MAX_RECENT_SESSIONS; ++i)
-        {
-            QVERIFY2(
-                !QFileInfo::exists(manager.PathForUuid(writtenUuids[i])),
-                qPrintable(QStringLiteral("evicted uuid %1 must be deleted from disk").arg(i))
-            );
-        }
-    }
-
-    // `LastSessionPath` returns the most recent snapshot. After a
-    // `Touch` on an older entry, that entry becomes the head.
-    void TestSessionHistoryTouchPromotesEntry()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        loglib::LogConfiguration cfgA;
-        cfgA.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {{.path = "C:/logs/a.json", .key = "C:/logs/a.json"}},
-        };
-        const QString uuidA = manager.WriteSnapshot(cfgA);
-
-        loglib::LogConfiguration cfgB;
-        cfgB.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {{.path = "C:/logs/b.json", .key = "C:/logs/b.json"}},
-        };
-        const QString uuidB = manager.WriteSnapshot(cfgB);
-
-        // Newest (B) is the head; LastSessionPath points at B.
-        const auto lastPath = manager.LastSessionPath();
-        QVERIFY(lastPath.has_value());
-        QCOMPARE(*lastPath, manager.PathForUuid(uuidB));
-
-        // Touch A -> A becomes the head.
-        QVERIFY(manager.Touch(uuidA));
-        const auto afterTouch = manager.LastSessionPath();
-        QVERIFY(afterTouch.has_value());
-        QCOMPARE(*afterTouch, manager.PathForUuid(uuidA));
-        QCOMPARE(manager.List().front().uuid, uuidA);
-    }
-
-    // `Remove` drops the entry + its on-disk JSON and resets
-    // `LastSessionPath` to the new head (or `nullopt` when the index
-    // empties out).
-    void TestSessionHistoryRemoveClearsLastWhenLastRemoved()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        loglib::LogConfiguration cfg;
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {{.path = "C:/logs/only.json", .key = "C:/logs/only.json"}},
-        };
-        const QString uuid = manager.WriteSnapshot(cfg);
-        QVERIFY(QFileInfo::exists(manager.PathForUuid(uuid)));
-
-        manager.Remove(uuid);
-        QCOMPARE(manager.List().size(), 0);
-        QVERIFY2(
-            !manager.LastSessionPath().has_value(), "LastSessionPath must be nullopt after the last entry is removed"
-        );
-        QVERIFY(!QFileInfo::exists(manager.PathForUuid(uuid)));
-    }
-
-    // `Clear` empties the index, deletes every per-uuid JSON, and
-    // resets the last-session pointer.
-    void TestSessionHistoryClearWipesEverything()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        QStringList uuids;
-        for (int i = 0; i < 3; ++i)
-        {
-            loglib::LogConfiguration cfg;
-            cfg.source = loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::File,
-                .locators = {
-                    {
-                        .path = QStringLiteral("C:/logs/cleared-%1.json").arg(i).toStdString(),
-                        .key = QStringLiteral("C:/logs/cleared-%1.json").arg(i).toStdString(),
-                    },
-                },
-            };
-            uuids.append(manager.WriteSnapshot(cfg));
-        }
-        QCOMPARE(manager.List().size(), 3);
-
-        manager.Clear();
-        QCOMPARE(manager.List().size(), 0);
-        QVERIFY(!manager.LastSessionPath().has_value());
-        for (const QString &uuid : uuids)
-        {
-            QVERIFY(!QFileInfo::exists(manager.PathForUuid(uuid)));
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Recents hardening: defence-in-depth uuid validation across
-    // the storage boundary, `PathForUuid`, and
-    // `RemoveUuidFileLocked` so a hostile profile cannot escape
-    // the sessions directory.
-    // -------------------------------------------------------------------------
-
-    void TestRecentsRejectsMaliciousUuid()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-        const QTemporaryDir outsideDir;
-        QVERIFY(outsideDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        // Canary file outside the sessions dir; must survive every
-        // hostile-uuid recents call.
-        const QString canaryPath = outsideDir.filePath(QStringLiteral("canary.json"));
-        {
-            QFile canary(canaryPath);
-            QVERIFY(canary.open(QIODevice::WriteOnly));
-            canary.write("DO NOT DELETE");
-        }
-        QVERIFY(QFileInfo::exists(canaryPath));
-
-        // `PathForUuid` returns empty for a non-uuid stem so every
-        // downstream sink becomes a no-op.
-        for (const QString &hostile : {
-                 QStringLiteral("../canary"),
-                 QStringLiteral("..\\..\\..\\canary"),
-                 QStringLiteral("/etc/passwd"),
-                 QStringLiteral(""),
-                 QStringLiteral("not-a-uuid"),
-             })
-        {
-            QCOMPARE(manager.PathForUuid(hostile), QString());
-            manager.Remove(hostile);
-            QVERIFY(!manager.Touch(hostile));
-        }
-
-        // Canary survives: no hostile uuid composed into a path
-        // that reached it.
-        QVERIFY2(QFileInfo::exists(canaryPath), "canary file must survive every hostile-uuid call");
-    }
-
-    void TestRecentsCorruptSizeIsCapped()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        // Plant a bogus `size` value and assert `Read` clamps to
-        // the cap instead of allocating gigabytes.
-        QSettings &settings = TestStore();
-        const QStringList previousAll = settings.allKeys();
-        // Snapshot/restore so we don't poison sibling tests.
-        QHash<QString, QVariant> snapshot;
-        for (const QString &key : previousAll)
-        {
-            snapshot.insert(key, settings.value(key));
-        }
-        auto restoreGuard = qScopeGuard([&] {
-            settings.clear();
-            for (auto it = snapshot.constBegin(); it != snapshot.constEnd(); ++it)
-            {
-                settings.setValue(it.key(), it.value());
-            }
-            settings.sync();
-        });
-
-        settings.clear();
-        settings.setValue(QStringLiteral("recentSessions/size"), std::numeric_limits<int>::max());
-        settings.sync();
-
-        const QSettingsRecentsIndexStorage storage(TestStore());
-        // No entries written; the cap bounds the read loop.
-        const QList<RecentSessionEntry> entries = storage.Read();
-        QVERIFY(entries.isEmpty());
-    }
-
-    void TestRecentsStorageDropsMalformedUuidSlots()
-    {
-        QSettings &settings = TestStore();
-        const QStringList previousAll = settings.allKeys();
-        QHash<QString, QVariant> snapshot;
-        for (const QString &key : previousAll)
-        {
-            snapshot.insert(key, settings.value(key));
-        }
-        auto restoreGuard = qScopeGuard([&] {
-            settings.clear();
-            for (auto it = snapshot.constBegin(); it != snapshot.constEnd(); ++it)
-            {
-                settings.setValue(it.key(), it.value());
-            }
-            settings.sync();
-        });
-
-        settings.clear();
-        // Three slots: real uuid + hostile path + empty string.
-        // Read must surface only the real entry.
-        const QString realUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        settings.setValue(QStringLiteral("recentSessions/size"), 3);
-        settings.setValue(QStringLiteral("recentSessions/entries/0/uuid"), realUuid);
-        settings.setValue(QStringLiteral("recentSessions/entries/0/label"), QStringLiteral("real"));
-        settings.setValue(QStringLiteral("recentSessions/entries/1/uuid"), QStringLiteral("../bad"));
-        settings.setValue(QStringLiteral("recentSessions/entries/2/uuid"), QString());
-        settings.sync();
-
-        const QSettingsRecentsIndexStorage storage(TestStore());
-        const QList<RecentSessionEntry> entries = storage.Read();
-        QCOMPARE(entries.size(), 1);
-        QCOMPARE(entries.front().uuid, realUuid);
-    }
-
-    void TestRecentsVersionKeyWrittenOnFirstSnapshot()
-    {
-        QSettings &settings = TestStore();
-        const QStringList previousAll = settings.allKeys();
-        QHash<QString, QVariant> snapshot;
-        for (const QString &key : previousAll)
-        {
-            snapshot.insert(key, settings.value(key));
-        }
-        auto restoreGuard = qScopeGuard([&] {
-            settings.clear();
-            for (auto it = snapshot.constBegin(); it != snapshot.constEnd(); ++it)
-            {
-                settings.setValue(it.key(), it.value());
-            }
-            settings.sync();
-        });
-
-        settings.clear();
-        QVERIFY(!settings.contains(QStringLiteral("recentSessions/version")));
-
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
-        );
-
-        loglib::LogConfiguration cfg;
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {{.path = "C:/logs/versioned.json", .key = "C:/logs/versioned.json"}},
-        };
-        QVERIFY(!manager.WriteSnapshot(cfg).isEmpty());
-
-        const QSettings &probe = TestStore();
-        QCOMPARE(probe.value(QStringLiteral("recentSessions/version")).toInt(), 1);
-    }
-
-    void TestRecentsCleanupSkipsNonUuidFiles()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-        const QDir dir(sessionsDir.path());
-
-        SessionHistoryManager manager(TestSettings(), dir, std::make_unique<InMemoryRecentsIndexStorage>());
-
-        // The orphan sweeper must leave non-uuid files alone.
-        const QString notesPath = dir.filePath(QStringLiteral("notes.json"));
-        {
-            QFile notes(notesPath);
-            QVERIFY(notes.open(QIODevice::WriteOnly));
-            notes.write("hand-written notes");
-        }
-
-        (void)manager.CleanupOrphanFiles();
-
-        QVERIFY2(QFileInfo::exists(notesPath), "non-uuid file in the sessions directory must survive cleanup");
-    }
-
-    void TestRecentsCleanupRemovesOrphanedUuidJson()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-        const QDir dir(sessionsDir.path());
-
-        SessionHistoryManager manager(TestSettings(), dir, std::make_unique<InMemoryRecentsIndexStorage>());
-
-        // Plant a uuid-shaped file that the index does not reference.
-        const QString orphanUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        const QString orphanPath = dir.filePath(orphanUuid + QStringLiteral(".json"));
-        {
-            QFile orphan(orphanPath);
-            QVERIFY(orphan.open(QIODevice::WriteOnly));
-            orphan.write("{}");
-        }
-        QVERIFY(QFileInfo::exists(orphanPath));
-
-        (void)manager.CleanupOrphanFiles();
-        QVERIFY2(!QFileInfo::exists(orphanPath), "orphan uuid JSON must be deleted by CleanupOrphanFiles");
-    }
-
-    // Lock order: cross-process first, `mMutex` second. A writer
-    // blocked on the file lock no longer holds `mMutex`, so
-    // concurrent `List()` readers stay responsive.
-    void TestRecentsListReadsAreNotBlockedByCrossProcessLock()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-        QVERIFY(QDir(sessionsDir.path()).mkpath(QStringLiteral(".")));
-
-        const SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        // Hold the cross-process lock from a sibling thread so the
-        // manager's own mutators can't acquire it. The thread waits
-        // a beat before unlocking, simulating a slow sibling writer.
-        std::atomic<bool> startSignal{false};
-        std::atomic<bool> stopSignal{false};
-        std::thread holder([&] {
-            QLockFile holderLock(QDir(sessionsDir.path()).filePath(QStringLiteral("recents.lock")));
-            QVERIFY(holderLock.tryLock(2000));
-            startSignal.store(true, std::memory_order_release);
-            static_cast<void>(test_common::WaitUntil([&] { return stopSignal.load(std::memory_order_acquire); }));
-            holderLock.unlock();
-        });
-        QVERIFY(test_common::WaitUntil([&] { return startSignal.load(std::memory_order_acquire); }));
-
-        // `List()` skips the cross-process lock by contract and
-        // must return promptly even with the lock file held.
-        QElapsedTimer timer;
-        timer.start();
-        const QList<RecentSessionEntry> result = manager.List();
-        QVERIFY2(
-            timer.elapsed() < 200,
-            qPrintable(QStringLiteral("List() must not stall on cross-process lock; took %1ms").arg(timer.elapsed()))
-        );
-        Q_UNUSED(result);
-
-        stopSignal.store(true, std::memory_order_release);
-        holder.join();
-    }
-
-    // Regression: `New Session` must detach the window from the
-    // previous uuid so opening another file mints a fresh entry
-    // instead of rewriting uuidA's JSON in place.
+    // Regression: after `New Session`, opening another file must
+    // create a new entry instead of writing over the first one.
     void TestNewSessionDoesNotOverwritePreviousRecentsEntry()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
@@ -656,13 +177,11 @@ private slots:
         wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
-        QCOMPARE(manager.List().size(), 1);
-        const QString uuidA = manager.List().front().uuid;
-        const QString pathA = manager.PathForUuid(uuidA);
-        QVERIFY(QFileInfo::exists(pathA));
+        QCOMPARE(manager.Recent().size(), 1);
+        const QString idA = manager.Recent().front().id;
 
         // Discard the active session. After this, opening a new file
-        // must NOT reuse uuidA.
+        // must NOT reuse idA.
         wired->findChild<QAction *>(QStringLiteral("actionNewSession"))->trigger();
         QCoreApplication::processEvents();
 
@@ -671,15 +190,14 @@ private slots:
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const QList<RecentSessionEntry> entries = manager.List();
+        const QList<RecentSession> entries = manager.Recent();
         QCOMPARE(entries.size(), 2);
-        const bool uuidAStillPresent = (entries.front().uuid == uuidA) || (entries.back().uuid == uuidA);
-        QVERIFY2(uuidAStillPresent, "uuidA must still be in the recents index");
-        QVERIFY2(entries.front().uuid != entries.back().uuid, "the two sessions must have distinct uuids");
+        const bool firstStillPresent = (entries.front().id == idA) || (entries.back().id == idA);
+        QVERIFY2(firstStillPresent, "idA must still be in the recent sessions");
+        QVERIFY2(entries.front().id != entries.back().id, "the two sessions must have distinct ids");
 
-        // Both JSON files exist on disk and decode independently.
-        QVERIFY(QFileInfo::exists(pathA));
-        const loglib::LogConfiguration probeA = loglib::LoadConfiguration(pathA.toStdString());
+        // The first session is as it was.
+        const loglib::LogConfiguration probeA = SavedConfiguration(manager, idA);
         QVERIFY(probeA.source.has_value());
         QCOMPARE(probeA.source->locators.size(), static_cast<std::size_t>(1));
         QCOMPARE(
@@ -687,16 +205,14 @@ private slots:
         );
     }
 
-    // `LoadConfiguration` must detach the previous recents pin so
-    // the next AutoSave doesn't rewrite the prior session in place.
+    // `LoadConfiguration` must end the tab's hold on its entry, so
+    // the next save does not write over the earlier session.
     void TestLoadConfigurationDetachesPreviousRecentsEntry()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
@@ -709,10 +225,8 @@ private slots:
         wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
-        QCOMPARE(manager.List().size(), 1);
-        const QString uuidA = manager.List().front().uuid;
-        const QString pathA = manager.PathForUuid(uuidA);
-        QVERIFY(QFileInfo::exists(pathA));
+        QCOMPARE(manager.Recent().size(), 1);
+        const QString idA = manager.Recent().front().id;
 
         // The menu `LoadConfiguration` path does not pre-detach via
         // `NewSession`; the pin only clears if `DoLoadConfiguration`
@@ -724,10 +238,10 @@ private slots:
         wired->UseConfiguration(configPath);
         QCoreApplication::processEvents();
 
-        // No pinned uuid after the load so the next AutoSave forks
-        // rather than overwriting session A.
+        // The tab holds no entry after the load, so the next save
+        // creates one rather than overwriting session A.
         QVERIFY2(
-            wired->activeSession()->AutoSaveUuid().isEmpty(), "LoadConfiguration must detach the previous recents pin"
+            wired->activeSession()->SessionId().isEmpty(), "LoadConfiguration must end the hold on the earlier entry"
         );
 
         finishedSpy.clear();
@@ -735,16 +249,15 @@ private slots:
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const QList<RecentSessionEntry> entries = manager.List();
+        const QList<RecentSession> entries = manager.Recent();
         QCOMPARE(entries.size(), 2);
         QVERIFY2(
-            entries.front().uuid != entries.back().uuid,
-            "loading a configuration and opening new files must yield distinct uuids"
+            entries.front().id != entries.back().id,
+            "loading a configuration and opening new files must yield distinct ids"
         );
 
-        // Session A's JSON is untouched.
-        QVERIFY(QFileInfo::exists(pathA));
-        const loglib::LogConfiguration probeA = loglib::LoadConfiguration(pathA.toStdString());
+        // The first session is as it was.
+        const loglib::LogConfiguration probeA = SavedConfiguration(manager, idA);
         QVERIFY(probeA.source.has_value());
         QCOMPARE(probeA.source->locators.size(), static_cast<std::size_t>(1));
         QCOMPARE(
@@ -753,9 +266,9 @@ private slots:
     }
 
     // Single-file probe path: `TryLoadAsConfiguration` succeeding
-    // is a session boundary and must detach the previous recents
-    // pin -- otherwise a follow-up AutoSave would rewrite the
-    // prior session's JSON under the stale uuid.
+    // is a session boundary and must end the tab's hold on its
+    // entry. Otherwise the next save would write over the earlier
+    // session.
     //
     // Uses a `SaveScope::Full` session JSON (real-world repro:
     // dropping a recent session JSON onto an active window); a
@@ -766,9 +279,7 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
@@ -777,15 +288,13 @@ private slots:
         QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        // Establish session A and pin its uuid into the window.
+        // Establish session A, which the tab then holds.
         wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
-        QCOMPARE(manager.List().size(), 1);
-        const QString uuidA = manager.List().front().uuid;
-        QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuidA);
-        const QString pathA = manager.PathForUuid(uuidA);
-        QVERIFY(QFileInfo::exists(pathA));
+        QCOMPARE(manager.Recent().size(), 1);
+        const QString idA = manager.Recent().front().id;
+        QCOMPARE(wired->activeSession()->SessionId(), idA);
 
         // Drive the `DispatchMixedOpenInput` lone-config probe with
         // a Full-scope snapshot of session A's own state (the
@@ -800,31 +309,29 @@ private slots:
         );
         QCoreApplication::processEvents();
 
-        // No pinned uuid after a successful probe.
+        // The tab holds no entry after a successful probe.
         QVERIFY2(
-            wired->activeSession()->AutoSaveUuid().isEmpty(),
-            "TryLoadAsConfiguration must detach the previous recents pin on a successful load"
+            wired->activeSession()->SessionId().isEmpty(),
+            "TryLoadAsConfiguration must end the hold on a successful load"
         );
 
-        // Append fires AutoSave; with the detach, a brand-new uuid
-        // is minted instead of clobbering session A.
+        // The append saves the tab, which creates a new entry
+        // instead of overwriting session A.
         finishedSpy.clear();
         wired->Opener()->Open({fixtureB.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
 
-        const QList<RecentSessionEntry> entries = manager.List();
+        const QList<RecentSession> entries = manager.Recent();
         QCOMPARE(entries.size(), 2);
         QVERIFY2(
-            entries.front().uuid != entries.back().uuid,
-            "loading a session JSON via the probe path and appending new files must yield distinct uuids"
+            entries.front().id != entries.back().id,
+            "loading a session JSON via the probe path and appending new files must yield distinct ids"
         );
-        QVERIFY2(wired->activeSession()->AutoSaveUuid() != uuidA, "follow-up AutoSave must not reuse the prior pin");
+        QVERIFY2(wired->activeSession()->SessionId() != idA, "the next save must not reuse the earlier entry");
 
-        // Session A's JSON is untouched: single-locator File
-        // source still points at fixtureA.
-        QVERIFY(QFileInfo::exists(pathA));
-        const loglib::LogConfiguration probeA = loglib::LoadConfiguration(pathA.toStdString());
+        // The first session is as it was.
+        const loglib::LogConfiguration probeA = SavedConfiguration(manager, idA);
         QVERIFY(probeA.source.has_value());
         QCOMPARE(probeA.source->locators.size(), static_cast<std::size_t>(1));
         QCOMPARE(
@@ -842,9 +349,7 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // One matching + one non-matching row so the proxy row
@@ -857,9 +362,9 @@ private slots:
         wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
         QVERIFY(finishedSpy.wait(60000));
         QCoreApplication::processEvents();
-        QCOMPARE(manager.List().size(), 1);
-        const QString uuidA = manager.List().front().uuid;
-        QCOMPARE(wired->activeSession()->AutoSaveUuid(), uuidA);
+        QCOMPARE(manager.Recent().size(), 1);
+        const QString idA = manager.Recent().front().id;
+        QCOMPARE(wired->activeSession()->SessionId(), idA);
 
         auto *model = wired->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
@@ -900,8 +405,8 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            wired->activeSession()->AutoSaveUuid() == uuidA,
-            "failed probe must preserve the prior recents pin so an Append open extends the same entry"
+            wired->activeSession()->SessionId() == idA,
+            "a failed probe must keep the entry, so that an appending open extends it"
         );
 
         // Filters and sort survive the failed probe.
@@ -911,111 +416,6 @@ private slots:
         QCOMPARE(filterModel->SortOrder(), Qt::DescendingOrder);
     }
 
-    // `CleanupOrphanFiles` deletes per-uuid JSONs that are not in the
-    // index. Index-referenced files survive; the lock file is left
-    // alone.
-    void TestCleanupOrphanFilesRemovesStaleJsons()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        // Seed one valid entry.
-        loglib::LogConfiguration cfg;
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {{.path = "C:/logs/kept.json", .key = "C:/logs/kept.json"}},
-        };
-        const QString keptUuid = manager.WriteSnapshot(cfg);
-        QVERIFY(!keptUuid.isEmpty());
-        const QString keptPath = manager.PathForUuid(keptUuid);
-        QVERIFY(QFileInfo::exists(keptPath));
-
-        // Orphan JSON (simulates a crash between file-write and
-        // index-update). Stem must be uuid-shaped -- the sweeper
-        // gates deletion on a strict uuid check.
-        const QString orphanPath =
-            QDir(sessionsDir.path())
-                .filePath(QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".json"));
-        {
-            QFile orphan(orphanPath);
-            QVERIFY(orphan.open(QIODevice::WriteOnly));
-            orphan.write("{\"columns\": []}\n");
-        }
-        QVERIFY(QFileInfo::exists(orphanPath));
-
-        // Leftover `.json.<unique>.tmp` (atomic-write crash). Same uuid-
-        // stem requirement applies to `*.json.<unique>.tmp` as to `*.json`.
-        const QString staleTempPath = QDir(sessionsDir.path())
-                                          .filePath(
-                                              QUuid::createUuid().toString(QUuid::WithoutBraces) +
-                                              QStringLiteral(".json.0123456789abcdef0123456789abcdef00000000.tmp")
-                                          );
-        {
-            QFile staleTemp(staleTempPath);
-            QVERIFY(staleTemp.open(QIODevice::WriteOnly));
-            staleTemp.write("{\"columns\": [");
-        }
-        QVERIFY(QFileInfo::exists(staleTempPath));
-
-        (void)manager.CleanupOrphanFiles();
-
-        QVERIFY2(QFileInfo::exists(keptPath), "indexed entries must survive cleanup");
-        QVERIFY2(!QFileInfo::exists(orphanPath), "orphan JSON must be removed");
-        QVERIFY2(!QFileInfo::exists(staleTempPath), "stale .json.<unique>.tmp must be removed");
-    }
-
-    // The orphan sweeper must NOT delete files whose stem isn't a
-    // QUuid -- silently wiping a user's `notes.json` would be a
-    // foot-gun.
-    void TestCleanupOrphanFilesPreservesNonUuidStems()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        // Seed an entry to mkpath the directory.
-        loglib::LogConfiguration cfg;
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {{.path = "C:/logs/seed.json", .key = "C:/logs/seed.json"}},
-        };
-        const QString seedUuid = manager.WriteSnapshot(cfg);
-        QVERIFY(!seedUuid.isEmpty());
-
-        // Plant a foreign file with a non-uuid stem.
-        const QString foreignPath = QDir(sessionsDir.path()).filePath(QStringLiteral("notes.json"));
-        {
-            QFile foreign(foreignPath);
-            QVERIFY(foreign.open(QIODevice::WriteOnly));
-            foreign.write("user notes -- not ours");
-        }
-        QVERIFY(QFileInfo::exists(foreignPath));
-
-        // Symmetric check for `.json.<unique>.tmp` stems.
-        const QString foreignTempPath =
-            QDir(sessionsDir.path())
-                .filePath(QStringLiteral("scratch.json.0123456789abcdef0123456789abcdef00000000.tmp"));
-        {
-            QFile foreignTemp(foreignTempPath);
-            QVERIFY(foreignTemp.open(QIODevice::WriteOnly));
-            foreignTemp.write("scratch space");
-        }
-        QVERIFY(QFileInfo::exists(foreignTempPath));
-
-        (void)manager.CleanupOrphanFiles();
-
-        QVERIFY2(QFileInfo::exists(foreignPath), "non-uuid `notes.json` must survive cleanup");
-        QVERIFY2(QFileInfo::exists(foreignTempPath), "non-uuid `scratch.json.<unique>.tmp` must survive cleanup");
-        QVERIFY2(QFileInfo::exists(manager.PathForUuid(seedUuid)), "indexed entry must still be present");
-    }
-
     // A stream that has ended leaves the session idle, but the
     // session still follows its file.
     void TestClosingAfterAFinishedLiveTailKeepsItsEntry()
@@ -1023,9 +423,7 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
+        SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         wired->activeSession()->SetCurrentSource(
@@ -1051,8 +449,8 @@ private slots:
         wired->close();
         QCoreApplication::processEvents();
 
-        QCOMPARE(manager.List().size(), 1);
-        QCOMPARE(manager.List().front().kind, RecentSessionEntry::Kind::FollowedFile);
+        QCOMPARE(manager.Recent().size(), 1);
+        QCOMPARE(manager.Recent().front().kind, RecentSession::Kind::FollowedFile);
     }
 
     void TestLoadFromStringParsesValidConfiguration()
@@ -1093,56 +491,6 @@ private slots:
             threw = true;
         }
         QVERIFY2(threw, "LoadFromString must throw on garbage input");
-    }
-
-    // `EvictLocked` writes the index before unlinking so a crash
-    // between the two leaves an orphan JSON (recovered by
-    // `CleanupOrphanFiles`) rather than a dangling index entry.
-    // Steady-state observable invariant is unchanged.
-    void TestEvictionKeepsIndexConsistentWithDisk()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        const int capacityPlus = AppSettings::DEFAULT_MAX_RECENT_SESSIONS + 1;
-        QStringList writtenUuids;
-        for (int i = 0; i < capacityPlus; ++i)
-        {
-            loglib::LogConfiguration cfg;
-            cfg.source = loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::File,
-                .locators = {
-                    {
-                        .path = QStringLiteral("C:/logs/evict-%1.json").arg(i).toStdString(),
-                        .key = QStringLiteral("C:/logs/evict-%1.json").arg(i).toStdString(),
-                    },
-                },
-            };
-            const QString uuid = manager.WriteSnapshot(cfg);
-            QVERIFY(!uuid.isEmpty());
-            writtenUuids.append(uuid);
-        }
-
-        // Every indexed entry has its JSON on disk.
-        const QList<RecentSessionEntry> list = manager.List();
-        QCOMPARE(list.size(), AppSettings::DEFAULT_MAX_RECENT_SESSIONS);
-        for (const RecentSessionEntry &e : list)
-        {
-            QVERIFY2(
-                QFileInfo::exists(manager.PathForUuid(e.uuid)),
-                qPrintable(QStringLiteral("indexed entry %1 must have backing JSON on disk").arg(e.uuid))
-            );
-        }
-
-        // The evicted (oldest) uuid has no backing file.
-        QVERIFY2(
-            !QFileInfo::exists(manager.PathForUuid(writtenUuids.first())),
-            "evicted entry's JSON must be removed from disk"
-        );
     }
 
     // Atomic temp+rename: any temp-file failure must throw and
@@ -1256,245 +604,6 @@ private slots:
 
         TestSettings().SetMaxRecentSessions(-1);
         QCOMPARE(TestSettings().MaxRecentSessions(), AppSettings::LOWEST_MAX_RECENT_SESSIONS);
-    }
-
-    // The runtime cap drives `EvictLocked`: a Preferences edit
-    // takes effect on the next `WriteSnapshot`.
-    void TestMaxEntriesPreferenceDrivesEviction()
-    {
-        const QSettings &settings = TestStore();
-        const QVariant previous = settings.value(QStringLiteral("recentSessions/maxEntries"));
-        auto restoreGuard = qScopeGuard([&] {
-            QSettings &restore = TestStore();
-            if (previous.isValid())
-            {
-                restore.setValue(QStringLiteral("recentSessions/maxEntries"), previous);
-            }
-            else
-            {
-                restore.remove(QStringLiteral("recentSessions/maxEntries"));
-            }
-            restore.sync();
-        });
-
-        TestSettings().SetMaxRecentSessions(3);
-
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        for (int i = 0; i < 6; ++i)
-        {
-            loglib::LogConfiguration cfg;
-            cfg.source = loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::File,
-                .locators = {
-                    {
-                        .path = QStringLiteral("C:/logs/file-%1.json").arg(i).toStdString(),
-                        .key = QStringLiteral("C:/logs/file-%1.json").arg(i).toStdString(),
-                    },
-                },
-            };
-            QVERIFY(!manager.WriteSnapshot(cfg).isEmpty());
-        }
-
-        const auto entries = manager.List();
-        QCOMPARE(entries.size(), 3);
-    }
-
-    // `WriteSnapshotAndPublish(true)` performs the JSON write and
-    // `openWindowsAtQuit` publish under one cross-process lock.
-    void TestWriteSnapshotAndPublishUpdatesOpenWindowsAtomically()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        loglib::LogConfiguration cfg;
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {{.path = "C:/logs/atomic.json", .key = "C:/logs/atomic.json"}},
-        };
-
-        const QString uuid = manager.WriteSnapshotAndPublish(cfg, QString(), /*publishOpenWindow=*/true);
-        QVERIFY(!uuid.isEmpty());
-
-        // uuid visible in both the recents index and the open set.
-        const auto entries = manager.List();
-        QCOMPARE(entries.size(), 1);
-        QCOMPARE(entries.front().uuid, uuid);
-
-        const QStringList open = manager.OpenSessions();
-        QVERIFY2(
-            open.contains(uuid),
-            qPrintable(QStringLiteral("openWindowsAtQuit must contain %1, got: %2").arg(uuid, open.join(", ")))
-        );
-    }
-
-    // `WriteSnapshotAndPublish(false)` matches plain `WriteSnapshot`:
-    // JSON written, open-windows list untouched.
-    void TestWriteSnapshotAndPublishSkipsPublishWhenFlagFalse()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        loglib::LogConfiguration cfg;
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {{.path = "C:/logs/noopen.json", .key = "C:/logs/noopen.json"}},
-        };
-
-        const QString uuid = manager.WriteSnapshotAndPublish(cfg, QString(), /*publishOpenWindow=*/false);
-        QVERIFY(!uuid.isEmpty());
-
-        QCOMPARE(manager.List().size(), 1);
-        QCOMPARE(manager.OpenSessions(), QStringList{});
-    }
-
-    // Reuse-uuid fast path: re-saving with identical metadata
-    // keeps the count and head-of-list ordering stable; only the
-    // JSON on disk is rewritten.
-    void TestWriteSnapshotReuseUuidFastPathIsStable()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        loglib::LogConfiguration cfg;
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {{.path = "C:/logs/reuse.json", .key = "C:/logs/reuse.json"}},
-        };
-
-        const QString uuid = manager.WriteSnapshot(cfg);
-        QVERIFY(!uuid.isEmpty());
-        QCOMPARE(manager.List().size(), 1);
-
-        // Re-save with identical metadata; fast path triggers.
-        const QString reuse = manager.WriteSnapshot(cfg, uuid);
-        QCOMPARE(reuse, uuid);
-        const auto entries = manager.List();
-        QCOMPARE(entries.size(), 1);
-        QCOMPARE(entries.front().uuid, uuid);
-        // JSON still exists; only the entries-group rewrite is
-        // skipped.
-        QVERIFY(QFileInfo::exists(manager.PathForUuid(uuid)));
-    }
-
-    // Reuse-uuid with changed metadata takes the slow path so the
-    // menu label reflects the new label / locator / fileCount.
-    void TestWriteSnapshotReuseUuidPicksSlowPathOnMetadataChange()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        loglib::LogConfiguration cfg;
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {{.path = "C:/logs/initial.json", .key = "C:/logs/initial.json"}},
-        };
-        const QString uuid = manager.WriteSnapshot(cfg);
-        QVERIFY(!uuid.isEmpty());
-
-        // Mutate the source so `BuildLabel` differs; fast-path
-        // equality check rejects and rewrites the entry slot.
-        cfg.source = loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::File,
-            .locators = {
-                {.path = "C:/logs/initial.json", .key = "C:/logs/initial.json"},
-                {.path = "C:/logs/added.json", .key = "C:/logs/added.json"},
-            },
-        };
-        const QString reuse = manager.WriteSnapshot(cfg, uuid);
-        QCOMPARE(reuse, uuid);
-
-        const auto entries = manager.List();
-        QCOMPARE(entries.size(), 1);
-        QCOMPARE(entries.front().fileCount, 2);
-    }
-
-    // Concurrent stress: many threads through `WriteSnapshot` /
-    // `Touch` / `Remove` / `List` must not corrupt the index or
-    // deadlock. Pins the `mMutex` thread-safety contract.
-    void TestSessionHistoryConcurrentStress()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-        );
-
-        constexpr int WRITER_THREADS = 3;
-        constexpr int OPS_PER_WRITER = 25;
-        std::atomic<bool> stop{false};
-        std::atomic<int> writes{0};
-
-        auto writer = [&](int seed) {
-            for (int i = 0; i < OPS_PER_WRITER; ++i)
-            {
-                loglib::LogConfiguration cfg;
-                cfg.source = loglib::SourceDescriptor{
-                    .kind = loglib::SourceDescriptor::Kind::File,
-                    .locators = {
-                        {
-                            .path = QStringLiteral("C:/logs/stress-%1-%2.json").arg(seed).arg(i).toStdString(),
-                            .key = QStringLiteral("C:/logs/stress-%1-%2.json").arg(seed).arg(i).toStdString(),
-                        },
-                    },
-                };
-                if (!manager.WriteSnapshot(cfg).isEmpty())
-                {
-                    writes.fetch_add(1);
-                }
-            }
-        };
-
-        auto reader = [&] {
-            while (!stop.load())
-            {
-                // `List()` always returns a self-consistent snapshot.
-                const auto entries = manager.List();
-                for (const auto &e : entries)
-                {
-                    QVERIFY2(!e.uuid.isEmpty(), "List entry must never have an empty uuid under stress");
-                }
-            }
-        };
-
-        std::vector<std::thread> writers;
-        writers.reserve(WRITER_THREADS);
-        std::thread readerThread(reader);
-        for (int i = 0; i < WRITER_THREADS; ++i)
-        {
-            writers.emplace_back(writer, i);
-        }
-        for (auto &t : writers)
-        {
-            t.join();
-        }
-        stop = true;
-        readerThread.join();
-
-        // Some writes landed; eviction caps the visible count.
-        QVERIFY2(writes.load() > 0, "writer threads must produce at least one successful WriteSnapshot");
-        QVERIFY(manager.List().size() <= TestSettings().MaxRecentSessions());
     }
 };
 

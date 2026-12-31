@@ -3,14 +3,12 @@
 #include "models/log_model.hpp"
 #include "session/input_files.hpp"
 #include "session/log_session.hpp"
-#include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/log_warning.hpp"
 #include "support/qstring_path.hpp"
 #include "support/user_prompts.hpp"
-#include "support/uuid_utils.hpp"
 #include "window/session_archive.hpp"
 #include "window/session_tabs.hpp"
 
@@ -25,7 +23,6 @@
 #include <QList>
 #include <QMimeData>
 #include <QUrl>
-#include <QUuid>
 #include <QWidget>
 
 #include <algorithm>
@@ -370,74 +367,57 @@ void SessionOpener::LoadConfiguration(const QString &path)
     OpenConfigurationAlone(path);
 }
 
-void SessionOpener::OpenRecent(const QString &uuid)
+void SessionOpener::OpenRecent(const QString &id)
 {
-    if (uuid.isEmpty())
+    if (id.isEmpty())
     {
         return;
     }
-    const QString path = mServices.session.history.PathForUuid(uuid);
-    if (!QFileInfo::exists(path))
+    SessionStore &store = mServices.session.store;
+    const QString title = tr("Cannot Open Recent Session");
+    std::optional<SessionStore::Opened> opened;
+    try
     {
+        opened = store.Open(id);
+    }
+    catch (const SessionDatabaseError &error)
+    {
+        // The session is probably fine, so it stays.
         mServices.prompts.Show(
             mWindow,
             UserPrompts::Severity::Warning,
-            tr("Recent Session Unavailable"),
-            tr("The JSON for this recent session has been removed. Dropping it from the list.")
+            title,
+            tr("The saved sessions could not be read:\n%1").arg(QString::fromUtf8(error.what()))
         );
-        mServices.session.history.Remove(uuid);
         return;
-    }
-    try
-    {
-        OpenInEmptyTab(loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path, uuid);
     }
     catch (const std::exception &error)
     {
         mServices.prompts.Show(
             mWindow,
             UserPrompts::Severity::Warning,
-            tr("Cannot Open Recent Session"),
-            tr("Failed to parse '%1':\n%2\n\nDropping this entry from Recent Sessions.")
-                .arg(path, QString::fromUtf8(error.what()))
+            title,
+            tr("This session could not be read:\n%1\n\nDropping this entry from Recent Sessions.")
+                .arg(QString::fromUtf8(error.what()))
         );
-        if (logapp::LooksLikeUuid(uuid))
-        {
-            mServices.session.history.Remove(uuid);
-        }
-    }
-}
-
-void SessionOpener::OpenLastSession(const QString &path)
-{
-    if (!QFileInfo::exists(path))
-    {
+        store.Remove(id);
         return;
     }
-    std::optional<loglib::LogConfiguration> session = Read(path);
-    if (!session.has_value())
+    if (!opened.has_value())
     {
+        mServices.prompts.Show(
+            mWindow,
+            UserPrompts::Severity::Warning,
+            tr("Recent Session Unavailable"),
+            tr("This recent session no longer exists. Dropping it from the list.")
+        );
+        store.Remove(id);
         return;
     }
-    // Only a file of the history may be written again under its identity.
-    const QFileInfo file(path);
-    const QString name = file.completeBaseName();
-    const bool isFromHistory =
-        !QUuid::fromString(name).isNull() && file.absoluteDir() == QDir(mServices.session.history.SessionsDir());
-    if (!isFromHistory)
-    {
-        AskBeforeListening(*session);
-    }
-    Session().Loader()->OpenSession(
-        std::move(*session),
-        path,
-        isFromHistory ? name : QString(),
-        mServices.session.settings.ListenAgainAtStart() ? SessionLoader::Listening::Start
-                                                        : SessionLoader::Listening::Wait
-    );
+    OpenInEmptyTab(std::move(opened->configuration), {}, std::move(opened->handle));
 }
 
-void SessionOpener::OpenInEmptyTab(loglib::LogConfiguration session, const QString &path, const QString &uuid)
+void SessionOpener::OpenInEmptyTab(loglib::LogConfiguration session, const QString &path, SavedSession saved)
 {
     if (!IsTabEmpty())
     {
@@ -452,12 +432,7 @@ void SessionOpener::OpenInEmptyTab(loglib::LogConfiguration session, const QStri
     {
         return;
     }
-    OpenInThisTab(std::move(session), path, uuid);
-}
-
-void SessionOpener::OpenInThisTab(loglib::LogConfiguration session, const QString &path, const QString &uuid)
-{
-    Session().Loader()->OpenSession(std::move(session), path, uuid);
+    Session().Loader()->OpenSession(std::move(session), path, std::move(saved));
     if (Session().SavesColumnsOnly())
     {
         mServices.prompts.Show(

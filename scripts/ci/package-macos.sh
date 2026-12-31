@@ -19,6 +19,8 @@ if [ ! -f "$APP_NAME.app/Contents/Resources/THIRD_PARTY_LICENSES.txt" ]; then
     exit 1
 fi
 macdeployqt "$APP_NAME.app"
+# macdeployqt packs every SQL driver of Qt. The app uses only SQLite, and the others need client libraries.
+find "$APP_NAME.app/Contents/PlugIns/sqldrivers" -name '*.dylib' ! -name libqsqlite.dylib -delete
 
 rm -rf "$DMG_ROOT"
 mkdir -p "$DMG_ROOT"

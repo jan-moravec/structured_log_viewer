@@ -28,12 +28,10 @@ WindowRegistry::~WindowRegistry()
 void WindowRegistry::Add(MainWindow *window)
 {
     window->setAttribute(Qt::WA_DeleteOnClose);
-    mEntries.push_back({.window = window, .isClosed = false, .snapshot = {}});
-    connect(
-        window, &MainWindow::windowClosed, this, [this, window](const logapp::persistence::WorkspaceWindow &snapshot) {
-            OnWindowClosed(window, snapshot);
-        }
-    );
+    mEntries.emplace_back().window = window;
+    connect(window, &MainWindow::windowClosed, this, [this, window](const SavedWindow &snapshot) {
+        OnWindowClosed(window, snapshot);
+    });
     connect(window, &QObject::destroyed, this, &WindowRegistry::OnWindowDestroyed);
 }
 
@@ -61,9 +59,9 @@ MainWindow *WindowRegistry::WindowForFiles() const
     return windows.empty() ? nullptr : windows.front();
 }
 
-std::vector<logapp::persistence::WorkspaceWindow> WindowRegistry::WindowsToRestore() const
+std::vector<SavedWindow> WindowRegistry::WindowsToRestore() const
 {
-    std::vector<logapp::persistence::WorkspaceWindow> snapshots;
+    std::vector<SavedWindow> snapshots;
     for (const Entry &entry : mEntries)
     {
         if (entry.isClosed)
@@ -72,13 +70,13 @@ std::vector<logapp::persistence::WorkspaceWindow> WindowRegistry::WindowsToResto
         }
         else if (entry.window != nullptr)
         {
-            snapshots.push_back(entry.window->CaptureWorkspaceWindow());
+            snapshots.push_back(entry.window->CaptureWindow());
         }
     }
     return snapshots;
 }
 
-void WindowRegistry::OnWindowClosed(const MainWindow *window, const logapp::persistence::WorkspaceWindow &snapshot)
+void WindowRegistry::OnWindowClosed(MainWindow *window, const SavedWindow &snapshot)
 {
     const auto entry =
         std::ranges::find_if(mEntries, [window](const Entry &candidate) { return candidate.window == window; });
@@ -86,6 +84,7 @@ void WindowRegistry::OnWindowClosed(const MainWindow *window, const logapp::pers
     {
         entry->isClosed = true;
         entry->snapshot = snapshot;
+        entry->sessions = window->TakeClosedSessions();
     }
 }
 
@@ -93,8 +92,12 @@ void WindowRegistry::OnWindowDestroyed()
 {
     // Qt destroys a closed window only after everything that closed it has finished. A quit closes all windows by then,
     // so a window that is still open means that the user closed the others one at a time, or that the quit was refused.
-    if (!OpenWindows().empty())
+    if (OpenWindows().empty())
     {
-        std::erase_if(mEntries, [](const Entry &entry) { return entry.isClosed || entry.window == nullptr; });
+        return;
+    }
+    if (std::erase_if(mEntries, [](const Entry &entry) { return entry.isClosed || entry.window == nullptr; }) > 0)
+    {
+        emit closedWindowDropped();
     }
 }

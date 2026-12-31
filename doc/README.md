@@ -850,13 +850,21 @@ The lines that came over the network are not part of a session. To keep them, us
 - **File → Open…**, drag and drop, and the command line also reopen the files of a saved session. They keep the log of the current tab and use a new tab for the session. If the tab shows the same files already, the saved view is applied to it.
 - A session file of a network stream does not open a port on its own. The tab shows the address and waits until you press **Start Listening**.
 - A session file that names files on another computer (`\\server\share\…`) asks before it opens them.
-- **File → Recent Sessions** lists the most recently auto-saved sessions. Click an entry to re-open it. The list is bounded by **Settings → Preferences… → Sessions → Number of recent sessions** (default 20); **Clear Recent Sessions** at the bottom of the submenu drops every entry.
+- **File → Recent Sessions** lists the sessions you opened, the newest first. Click an entry to open it again. The list is bounded by **Settings → Preferences… → Sessions → Number of recent sessions** (default 25); **Clear Recent Sessions** at the bottom of the submenu empties it. A session that is open in a tab returns to the list when you close the tab or quit.
 
-Recent Sessions lists every session whose source can be opened again. Followed files and network streams have an icon and the word *(live)*, for example `app.log (live)` or `TCP 0.0.0.0:5514 (live)`. Each followed file and each address has one entry, which is updated when you open it again. The entry is written when the source opens and again when you close the tab or quit, so it has the filters that you used last.
+Recent Sessions lists every session whose source can be opened again. Followed files and network streams have an icon and the word *(live)*, for example `app.log (live)` or `TCP 0.0.0.0:5514 (live)`. Each followed file and each address has one entry, which is updated when you open it again. An entry moves to the top when its source opens and when you close the tab or quit.
 
 If the source cannot be opened, because the file is gone, the port is in use or a certificate is missing, the tab keeps its filters and says what is wrong. The entry stays in the list.
 
-A version of the program that does not know live sessions cannot read their files, and drops such an entry when you choose it.
+Changes to an open session are saved while you work, so a crash loses at most the last two seconds of them. Sessions and windows are kept in the file `sessions-v1.sqlite` in the data folder of the program:
+
+| System  | Folder                                                          |
+| ------- | --------------------------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\jan-moravec\StructuredLogViewer`                |
+| Linux   | `~/.local/share/jan-moravec/StructuredLogViewer`                |
+| macOS   | `~/Library/Application Support/jan-moravec/StructuredLogViewer` |
+
+If this file is damaged, the program says so, leaves it as it is, and starts a new one next to it, `sessions-v1-2.sqlite`. If the file cannot be opened at all, the program says so and works without saving sessions.
 
 ### New Window vs Clear Tab
 
@@ -872,7 +880,7 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 ### Opening and closing tabs
 
 - **File → New Tab** (`Ctrl+T` or `Ctrl+N`) opens an empty tab.
-- **File → Rename Tab** (`F2`, or right-click the tab) assigns a custom title. Clear the name to restore automatic naming. Custom titles persist with the workspace.
+- **File → Rename Tab** (`F2`, or right-click the tab) assigns a custom title. Clear the name to restore automatic naming. Custom titles are saved with the window.
 - **File → Close Tab** (`Ctrl+W`) closes the current tab. Closing the last tab uses the same close decision as any other tab and then leaves a blank window. Use **File → Exit** or the close button of the window to close it.
 - **File → Open…** puts a log into a new tab if the current tab has one, see [Static Mode](#static-mode-open-files). **File → Add to This Tab…** merges files into the current one.
 - A **Recent Sessions** entry opens in a foreground tab, reusing the active tab when it is empty. Files forwarded from the OS or another app instance follow the same empty-tab behavior in the most-recently-focused window.
@@ -889,7 +897,7 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 
 ### Tab labels and indicators
 
-- While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. After a launch restore, stdin placeholders keep the name they had when the workspace was saved. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles persist with the workspace. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
+- While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. A restored tab of standard input keeps the name it had. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles are saved with the window. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
 - Each tab includes a localized operation word so status is not colour-only: Idle, Live, Decompressing, Exporting, Parsing, Waiting, Paused, Listening, Disconnected, or Failed. A glyph may prefix the label (`▶`, `↻`, `⇧`, `…`, `⧖`, `⏸`, `○`, `∅`, `⚠`) but is never the only representation.
 - The label ends with `●` for unsaved session changes, including an unsaved Highlight Rules draft. A tab with parse errors has a warning icon.
 
@@ -898,8 +906,8 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 Close Tab, Close Window, quit, **Clear Tab**, and a destructive file replace share one decision model:
 
 - A clean tab closes or resets silently.
-- A dirty tab whose source can be opened again — files, a followed file, or a network stream — autosaves silently. The snapshot is used for Recent Sessions and the next launch. If that write fails, the tab stays open and an error explains that the session could not be saved.
-- Any other dirty tab — untitled, stdin, or a tab with an unsaved Highlight Rules draft — asks **Save** / **Discard** / **Cancel**. The prompt names the tab. **Save** writes a session JSON (columns, filters, highlights, and the source). It does not include the lines of a stream. For a stdin tab, **Save** writes the columns only. Session Bundle export stays on **File → Export Session Bundle…**; it is not a close-prompt option.
+- A dirty tab whose source can be opened again — files, a followed file, or a network stream — autosaves silently. The saved session is used for Recent Sessions and the next launch. If saving fails, the tab stays open and an error explains that the session could not be saved.
+- Any other dirty tab — untitled, stdin, a tab with an unsaved Highlight Rules draft, or any tab while sessions cannot be saved — asks **Save** / **Discard** / **Cancel**. The prompt names the tab. **Save** writes a session JSON (columns, filters, highlights, and the source). It does not include the lines of a stream. For a stdin tab, **Save** writes the columns only. Session Bundle export stays on **File → Export Session Bundle…**; it is not a close-prompt option.
 - **Cancel** leaves workers running. On Close Window or quit, **Cancel** aborts the whole operation, including later tabs that were not prompted yet.
 - After **Save** or **Discard**, that tab's workers are cancelled and drained. Sibling tabs keep their work.
 - A failed **Save** keeps the tab open with an actionable error.
@@ -907,7 +915,9 @@ Close Tab, Close Window, quit, **Clear Tab**, and a destructive file replace sha
 ### Multi-window and restoration
 
 - **File → New Window** (`Ctrl+Shift+N`) opens another window with its own ordered tab strip.
-- On the next launch, the application restores saved windows, tab order, and the selected tab. Up to 25 windows restore immediately; any extras stay deferred and are kept across a later normal quit so they can restore on a following launch.
+- On the next launch, the application restores the windows with their size and place, their tabs in order, and the selected tab. Windows and tabs are saved while you work, so they also come back after a crash, with the filters, sort, anchors, highlight rules and columns they had at most two seconds before. A window that you closed while others stayed open does not come back.
+- If the program ends while it restores the windows, the next launch starts without them and says so, so that a log that crashes the program cannot do it again at every launch. The sessions of those windows are in Recent Sessions. The same happens to them, without the message, when restoring is turned off or the command line names files. These entries stay, even beyond the number of recent sessions, until you open them or clear the list.
+- Every running copy of the program saves its sessions, but only the first one saves and restores windows.
 - File-backed sessions reopen from their saved session when the files are still available.
 - A tab that follows a file with **File → Open Log Stream…** follows it again, with the filters, sort and highlight rules it had, even if the tail was stopped before you quit. The file is read again as it is now: if it was rotated in between, its rotated files are loaded first, and lines that are in none of these files are gone. If the file no longer exists, the tab reports that and stays empty, and the next launch tries again.
 - A tab with a network stream listens on its address again at once, with the filters, sort and highlight rules it had. The table starts empty. If you turn off **Settings → Preferences… → Sessions → Listen again at start**, the tab waits until you press **Start Listening**. A tab whose session file you never started also waits.
@@ -995,9 +1005,9 @@ Open **Settings → Preferences…** to change application-wide settings. The li
 
 **Sessions** — applied on **OK**.
 
-- **Restore the last session at start** — when on, the most recent auto-saved [session](#sessions-and-recent-sessions) is reopened automatically on startup. Skipped for command-line files, `-` / `--stdin`, and new-instance launches.
+- **Restore the last session at start** — when on, the windows and tabs of the last run [come back](#multi-window-and-restoration) at startup. Skipped for command-line files, `-` / `--stdin`, and new-instance launches.
 - **Listen again at start** — when on, which is the default, the restored tabs of network streams listen on their addresses again at once. When off, they come back with a **Start Listening** button. Needs **Restore the last session at start**.
-- **Number of recent sessions** — cap on how many entries appear in **File → Recent Sessions**. Older entries are evicted as new sessions are saved.
+- **Number of recent sessions** — cap on how many entries appear in **File → Recent Sessions**. Older entries go as new ones are added. A session that a tab or a saved window has stays saved.
 
 Changes apply to every tab of every open window. Click **OK** to keep them (stored via `QSettings` under the organization `jan-moravec` / application `StructuredLogViewer`), or **Cancel** to return to the values from before you opened the dialog. The previous configuration is automatically restored the next time you launch the application.
 

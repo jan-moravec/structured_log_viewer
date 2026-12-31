@@ -22,8 +22,10 @@ namespace
 DataFolders DefaultDataFolders()
 {
     const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    // Not the folder that follows the user to other computers, because the database names local files.
+    const QString localData = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     return {
-        .sessions = FolderIn(appData, QStringLiteral("sessions")),
+        .sessionDatabase = FolderIn(localData, QStringLiteral("sessions-v1.sqlite")).path(),
         .themes = FolderIn(appData, QStringLiteral("themes")),
         // loglib gives the folder that slp reads.
         .regexTemplates =

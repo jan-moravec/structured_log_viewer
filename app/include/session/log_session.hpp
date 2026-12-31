@@ -6,7 +6,7 @@
  * the rows to a file. A tab shows one session, but the session works the same while another tab is selected.
  *
  * It knows nothing about widgets. The window calls its functions and follows its signals. LogSessionView in the views
- * folder is the widget for a session, and SessionHistoryManager saves sessions between runs of the program.
+ * folder is the widget for a session, and SessionStore keeps sessions between runs of the program.
  */
 #pragma once
 
@@ -16,6 +16,7 @@
 #include "session/open_failure.hpp"
 #include "session/session_filter.hpp"
 #include "session/session_services.hpp"
+#include "session/session_store.hpp"
 #include "support/diagnostics_loggers.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -50,7 +51,6 @@ class LogModel;
 class RemovedAnchors;
 class RowOrderProxyModel;
 class SessionExporter;
-class SessionHistoryManager;
 class SessionLoader;
 class ThemeControl;
 class RegexTemplateRegistry;
@@ -116,14 +116,11 @@ public:
         return mTemplates;
     }
 
-    /** @brief The kind of source, which a saved workspace needs to know what it can open again. */
-    [[nodiscard]] SessionSourceMode SourceMode() const noexcept;
-
     /**
      * @brief Collects everything that a tab title, its tooltip and the window title show about this session.
      *
      * The title of the tab is the first of these that is set: the name the user gave, the name of the opened file, the
-     * name of the stream, and the name from a restored workspace.
+     * name of the stream, and the name from a saved window.
      */
     [[nodiscard]] SessionPresentationSnapshot PresentationSnapshot() const;
 
@@ -405,12 +402,41 @@ public:
     [[nodiscard]] loglib::LogConfiguration BuildConfiguration();
 
     /**
-     * @brief Saves this session in the history, so that it can be opened again.
+     * @brief Saves this session in the SessionStore, so that it can be opened again.
      *
-     * @param publishOpenWindow Whether to restore it at the next start of the program.
-     * @return False if saving failed. True if it was saved, or if it is not a session that can be saved.
+     * A tab that is still being restored is left as it was saved, because it has less than that. A failure marks the
+     * session as not saved, so that a later try writes it.
+     *
+     * @return False if saving failed. True if it was saved, or if there is nothing to save.
      */
-    [[nodiscard]] bool SaveSnapshot(bool publishOpenWindow);
+    [[nodiscard]] bool SaveSnapshot(SessionStore::Listing listing);
+
+    /**
+     * @brief Like SaveSnapshot, but writes only if the store does not have the latest state.
+     */
+    [[nodiscard]] bool SaveChanges(SessionStore::Listing listing);
+
+    /**
+     * @brief Records that the saved session is out of date and emits savedStateChanged.
+     *
+     * @param listing MoveToTop also asks the next save to move the entry in Recent Sessions.
+     */
+    void MarkUnsaved(SessionStore::Listing listing = SessionStore::Listing::Unchanged);
+
+    /** @brief Whether something changed since the session was saved. This is not the mark for unsaved filters. */
+    [[nodiscard]] bool HasChangesToSave() const noexcept
+    {
+        return mHasChangesToSave;
+    }
+
+    /** @brief What the next save has to do with the place in Recent Sessions. */
+    [[nodiscard]] SessionStore::Listing DueListing() const noexcept
+    {
+        return mIsListingDue ? SessionStore::Listing::MoveToTop : SessionStore::Listing::Unchanged;
+    }
+
+    /** @brief Whether the source can be opened again, so that the session can be saved. */
+    [[nodiscard]] bool CanBeSaved() const noexcept;
 
     /** @brief Whether only the columns are worth saving, because standard input cannot be read again. */
     [[nodiscard]] bool SavesColumnsOnly() const noexcept;
@@ -426,16 +452,6 @@ public:
 
     /** @brief Whether this session follows a file, will do so after its rotated files, or did so until it stopped. */
     [[nodiscard]] bool IsFileTail() const noexcept;
-
-    /** @brief Whether the entry of a live source is out of date, because its columns are only known while it runs. */
-    [[nodiscard]] bool HasLiveEntryToUpdate() const;
-
-    /**
-     * @brief Saves this session under an id that the history already has, and restores it at the next start.
-     *
-     * If another session is open under the id, a live source gets an entry of its own when it is saved.
-     */
-    void ContinueAutoSave(const QString &uuid);
 
     [[nodiscard]] Mode SessionMode() const noexcept
     {
@@ -544,7 +560,7 @@ public:
 
     void ClearStreamingFileName();
 
-    /** @brief Sets the title for a tab without a source, such as one restored from a workspace whose stream is gone. */
+    /** @brief Sets the title for a tab without a source, such as one of a saved window that read standard input. */
     void SetFallbackTabLabel(QString label);
 
     /**
@@ -750,39 +766,46 @@ public:
 
     void SetDisableRotationHistoryOverride(bool disable);
 
-    /** @brief The id under which the history stores this session. Empty until it is saved for the first time. */
-    [[nodiscard]] const QString &AutoSaveUuid() const noexcept
+    /** @brief The id of the saved session of this tab. Empty until it is saved for the first time. */
+    [[nodiscard]] const QString &SessionId() const noexcept
     {
-        return mAutoSaveUuid;
+        return mSaved.Id();
     }
 
-    /** @brief Whether the id is in the list of sessions to restore at the next start, see SessionHistoryManager. */
-    [[nodiscard]] bool IsAutoSaveUuidPublished() const noexcept
+    /** @brief Saves this session under the id of the handle from now on. */
+    void SetSavedSession(SavedSession saved);
+
+    /** @brief Leaves the saved session as it is, because this tab now shows something else. */
+    void ForgetSavedSession();
+
+    /**
+     * @brief Gives the handle away, so that the session stays saved after its tab is gone.
+     */
+    [[nodiscard]] SavedSession TakeSavedSession() noexcept
     {
-        return mAutoSaveUuidPublished;
+        return std::move(mSaved);
     }
 
-    void SetAutoSaveUuid(const QString &uuid);
-
-    void SetAutoSaveUuidPublished(bool published) noexcept;
-
-    /** @brief Separates this session from its entry in the history, so that it is not restored at the next start. */
-    void DetachAutoSaveUuid();
-
-    /**
-     * @brief The id for restoring this session at the next start, or an empty string if that is not possible.
-     *
-     * Everything but standard input can be restored, also a configuration without a source.
-     */
-    [[nodiscard]] QString RestorableSessionUuid() const noexcept;
+    /** @brief Marks the tab as one of a saved window whose source is not loaded yet. */
+    void BeginRestore() noexcept
+    {
+        mIsRestoring = true;
+    }
 
     /**
-     * @brief Whether this session can be saved for a later restore.
+     * @brief Ends the restore as soon as nothing loads any more, and emits restoreSettled then.
      *
-     * That needs a history and a source that can be opened again. Without a source, the session must have been saved
-     * before.
+     * Call it after the source was opened.
      */
-    [[nodiscard]] bool CanPersistRestorableSnapshot() const noexcept;
+    void AwaitRestore();
+
+    /** @brief Ends the restore now, for a tab that has nothing to load. */
+    void EndRestore();
+
+    [[nodiscard]] bool IsRestoring() const noexcept
+    {
+        return mIsRestoring;
+    }
 
     /** @brief Whether the preference and the command line allow to look for rotated siblings of a file. */
     [[nodiscard]] bool ShouldAutoDetectRotationHistory() const;
@@ -867,7 +890,7 @@ public:
     /** @brief Resets the counts for a new stream and follows its new rows. The name of the source stays. */
     void ResetStreamingProgress();
 
-    /** @brief Identifies this session while the program runs. The id in the history is AutoSaveUuid. */
+    /** @brief Identifies this session while the program runs. The id of the saved session is SessionId. */
     [[nodiscard]] SessionInstanceId InstanceId() const noexcept
     {
         return mInstanceId;
@@ -892,6 +915,15 @@ signals:
      * It is not emitted for the number of rows, because the model reports that itself.
      */
     void presentationChanged();
+
+    /**
+     * @brief Something that the program saves changed: the view, the columns, the source or the name of the tab. New
+     * rows do not count.
+     */
+    void savedStateChanged();
+
+    /** @brief The tab of a saved window has loaded its source, or cannot. */
+    void restoreSettled();
 
     /** @brief The rows of a live tail can change again after a hold. The ones that waited are in the table. */
     void rowsReleased();
@@ -970,8 +1002,8 @@ private:
     /** @brief The source with the files that are not loaded yet. The session needs one. */
     [[nodiscard]] loglib::SourceDescriptor SourceWithWaitingFiles() const;
 
-    /** @brief Changes the id, and tells the history which one is in use. */
-    void AssignAutoSaveUuid(const QString &uuid);
+    /** @brief Ends the restore if nothing loads any more. */
+    void CheckRestore();
 
     /** @brief Builds the expression of the view from the filters and the given other parts, and applies it. */
     void InstallExpression(std::vector<loglib::FilterExpression> advanced);
@@ -987,7 +1019,7 @@ private:
     const RegexTemplateRegistry &mTemplates;
     /** @brief Saves the session. Not owned. */
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
-    SessionHistoryManager &mHistoryManager;
+    SessionStore &mStore;
 
     // The models refer to each other, so the destructor deletes them in the reverse order.
     AnchorManager *mAnchors = nullptr;
@@ -1057,8 +1089,11 @@ private:
 
     std::vector<OpenFailure> mOpenFailures;
 
-    QString mAutoSaveUuid;
-    bool mAutoSaveUuidPublished = false;
+    SavedSession mSaved;
+    bool mHasChangesToSave = false;
+    /** @brief A save that should have moved the entry in Recent Sessions failed. */
+    bool mIsListingDue = false;
+    bool mIsRestoring = false;
 
     std::optional<FindMatchCache> mFindMatchCache;
 

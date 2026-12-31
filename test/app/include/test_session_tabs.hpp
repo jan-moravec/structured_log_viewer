@@ -9,8 +9,8 @@
 #include "apptest_support.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
-#include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "session/session_store.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 #include "window/highlight_rules_dialog.hpp"
@@ -40,7 +40,7 @@ private:
     QTemporaryDir mFolder;
 
 public:
-    SessionHistoryManager &history = Services().history;
+    SessionStore &sessions = Services().sessions;
     WindowServices services = Services().Window();
     QWidget window;
     SessionTabs *tabs = new SessionTabs(services, &window);
@@ -51,11 +51,6 @@ public:
     [[nodiscard]] QString Path(const QString &name) const
     {
         return mFolder.filePath(name);
-    }
-
-    [[nodiscard]] QString SessionsFolder() const
-    {
-        return Services().folders.sessions.path();
     }
 
     /** @brief Writes a log with numbered rows and returns its path. */

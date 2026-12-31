@@ -1,7 +1,7 @@
 /**
  * @brief Fills the menu with the sessions that were opened before.
  *
- * The list belongs to the SessionHistoryManager, which all windows share, so the menu is filled each time it opens.
+ * The list belongs to the SessionStore, which all windows share, so the menu is filled each time it opens.
  */
 #pragma once
 
@@ -9,7 +9,7 @@
 #include <QString>
 
 class QMenu;
-class SessionHistoryManager;
+class SessionStore;
 
 /** @brief The Recent Sessions menu of a window. */
 class RecentSessionsMenu : public QObject
@@ -17,14 +17,11 @@ class RecentSessionsMenu : public QObject
     Q_OBJECT
 
 public:
-    /** @brief Fills the menu from the history each time it opens. The history must outlive the menu. */
-    RecentSessionsMenu(QMenu *menu, SessionHistoryManager &history);
+    /** @brief Fills the menu from the store each time it opens. The store must outlive the menu. */
+    RecentSessionsMenu(QMenu *menu, SessionStore &store);
 
 signals:
-    void sessionChosen(const QString &uuid);
-
-    /** @brief The user cleared the list. A session that is open must not be saved under its old entry any more. */
-    void cleared();
+    void sessionChosen(const QString &id);
 
 private:
     void Fill();
@@ -33,5 +30,5 @@ private:
     void AddNote(const QString &text);
 
     QMenu *mMenu;
-    SessionHistoryManager *mHistory;
+    SessionStore *mStore;
 };

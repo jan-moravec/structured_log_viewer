@@ -2,8 +2,7 @@
  * @brief Small types that describe a session to the rest of the app.
  *
  * They are plain values without Qt widgets or models. Most of them keep the content of a dock for a tab that is not
- * selected. LogSession stores them, the docks and the window read and write them, and WorkspacePersistence saves the
- * kind of source.
+ * selected. LogSession stores them, and the docks and the window read and write them.
  */
 #pragma once
 
@@ -22,7 +21,7 @@
 /**
  * @brief Tells sessions apart while the program runs.
  *
- * It is not saved. The id that finds a session again after a restart is the one of SessionHistoryManager.
+ * It is not saved. The id that finds a session again after a restart is the one that SessionStore gives it.
  */
 class SessionInstanceId
 {
@@ -58,41 +57,6 @@ public:
 
 private:
     Value mValue = 0;
-};
-
-/**
- * @brief Kind of source behind a session.
- *
- * A saved workspace stores the numbers. Keep them, and add new kinds at the end.
- */
-enum class SessionSourceMode : std::uint8_t
-{
-    /** @brief A new tab without a source. */
-    Empty = 0,
-
-    /** @brief One file that is read once. */
-    File = 1,
-
-    /** @brief Several files that are read one after another. */
-    MultiFile = 2,
-
-    /** @brief A file that is still being opened, for example unpacked. */
-    Compressed = 3,
-
-    /** @brief A session bundle that is still being opened and brings its own configuration. */
-    Bundle = 4,
-
-    /** @brief A file that is followed while it grows. */
-    LiveTailFile = 5,
-
-    /** @brief A TCP or UDP port. */
-    Network = 6,
-
-    /** @brief Standard input. */
-    Stdin = 7,
-
-    /** @brief A saved configuration without a source. */
-    ConfigOnly = 8,
 };
 
 /** @brief What a session is doing. Several of these can be true at once, so they are bits. */

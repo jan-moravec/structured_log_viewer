@@ -16,7 +16,6 @@ OBJECTS=(
     -object "$BIN_DIR/apptest_filters"
     -object "$BIN_DIR/apptest_sessions"
     -object "$BIN_DIR/apptest_recents"
-    -object "$BIN_DIR/apptest_recents_locks"
     -object "$BIN_DIR/apptest_main_window"
     -object "$BIN_DIR/apptest_queue"
     # A template is only reported for the types that a listed program uses it with.

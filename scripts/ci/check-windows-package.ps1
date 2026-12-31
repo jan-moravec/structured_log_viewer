@@ -23,6 +23,12 @@ if ($LASTEXITCODE -ne 0) {
     Write-Error "Packaged slp.exe --version exited with code $LASTEXITCODE"
     exit 1
 }
+# Without the driver the app starts, but cannot save sessions.
+$drivers = @(Get-ChildItem "$appName\sqldrivers" -Filter *.dll | ForEach-Object { $_.Name })
+if (($drivers -join ",") -ne "qsqlite.dll") {
+    Write-Error "Expected only qsqlite.dll in sqldrivers, found: $drivers"
+    exit 1
+}
 if (-not (Test-Path "$appName\THIRD_PARTY_LICENSES.txt")) {
     Write-Error "THIRD_PARTY_LICENSES.txt missing next to slp.exe"
     exit 1

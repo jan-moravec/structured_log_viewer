@@ -18,7 +18,7 @@ class QLabel;
 class QMenu;
 class QPushButton;
 class RecentSessionButton;
-class SessionHistoryManager;
+class SessionStore;
 
 /** @brief The start page of one tab. */
 class StartPage : public QWidget
@@ -40,14 +40,14 @@ public:
 
         /** @brief Lists the recent sessions. Not owned. */
         // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
-        SessionHistoryManager &history;
+        SessionStore &store;
     };
 
     explicit StartPage(const Content &content, QWidget *parent = nullptr);
 
 signals:
-    /** @brief The user wants to open a recent session, given by its id in the history. */
-    void sessionChosen(const QString &uuid);
+    /** @brief The user wants to open a recent session, given by its id. */
+    void sessionChosen(const QString &id);
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -73,7 +73,7 @@ private:
      */
     void Arrange();
 
-    QPointer<SessionHistoryManager> mHistory;
+    QPointer<SessionStore> mStore;
 
     QLabel *mTitle;
     QLabel *mHint;

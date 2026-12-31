@@ -9,8 +9,8 @@
 #include "session/input_files.hpp"
 #include "session/removed_anchors.hpp"
 #include "session/session_exporter.hpp"
-#include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "session/source_label.hpp"
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -197,7 +197,7 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
       mSettings(services.settings),
       mTheme(services.theme),
       mTemplates(services.templates),
-      mHistoryManager(services.history),
+      mStore(services.store),
       // The model needs the anchors and the highlights.
       mAnchors(new AnchorManager(this)),
       mHighlights(new HighlightRuleSet(this)),
@@ -383,6 +383,14 @@ void LogSession::ConnectModel()
     });
     connect(mModel, &QAbstractItemModel::columnsMoved, this, &LogSession::CompileExpression);
     connect(mModel, &LogModel::enumColumnsChanged, this, &LogSession::OnEnumColumnsChanged);
+
+    const auto changed = [this] { MarkUnsaved(); };
+    connect(mAnchors, &AnchorManager::anchorChanged, this, changed);
+    connect(mAnchors, &AnchorManager::anchorNoteChanged, this, changed);
+    connect(mAnchors, &AnchorManager::anchorsReset, this, changed);
+    connect(mSortFilterProxyModel, &LogFilterModel::sortChanged, this, changed);
+    connect(mModel, &LogModel::columnEdited, this, changed);
+    connect(mModel, &QAbstractItemModel::columnsMoved, this, changed);
 }
 
 void LogSession::OnLineCountChanged(qsizetype count)
@@ -449,8 +457,6 @@ void LogSession::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int column
 
 LogSession::~LogSession()
 {
-    AssignAutoSaveUuid({});
-
     // Their workers use the models.
     delete mLoader;
     mLoader = nullptr;
@@ -478,12 +484,6 @@ bool LogSession::IsFileTail() const noexcept
            mCurrentSource->follow;
 }
 
-bool LogSession::HasLiveEntryToUpdate() const
-{
-    // An entry that the user removed from the history must not come back only because its tab closes.
-    return (IsFileTail() || IsNetworkStream()) && !HasNoLog() && mHistoryManager.Contains(mAutoSaveUuid);
-}
-
 SessionCloseDecision LogSession::CloseDecision() const noexcept
 {
     if (!HasUnsavedChanges())
@@ -494,33 +494,7 @@ SessionCloseDecision LogSession::CloseDecision() const noexcept
     {
         return SessionCloseDecision::Prompt;
     }
-    return loglib::CanReopen(mCurrentSource) ? SessionCloseDecision::Autosave : SessionCloseDecision::Prompt;
-}
-
-SessionSourceMode LogSession::SourceMode() const noexcept
-{
-    if (!mCurrentSource.has_value())
-    {
-        return RestorableSessionUuid().isEmpty() ? SessionSourceMode::Empty : SessionSourceMode::ConfigOnly;
-    }
-    switch (mCurrentSource->kind)
-    {
-    case loglib::SourceDescriptor::Kind::Stdin:
-        return SessionSourceMode::Stdin;
-    case loglib::SourceDescriptor::Kind::NetworkStream:
-        return SessionSourceMode::Network;
-    case loglib::SourceDescriptor::Kind::File:
-        break;
-    }
-    if (IsFileTail())
-    {
-        return SessionSourceMode::LiveTailFile;
-    }
-    if (mLoader->IsOpeningFile())
-    {
-        return SessionSourceMode::Compressed;
-    }
-    return mCurrentSource->locators.size() > 1 ? SessionSourceMode::MultiFile : SessionSourceMode::File;
+    return CanBeSaved() && mStore.IsAvailable() ? SessionCloseDecision::Autosave : SessionCloseDecision::Prompt;
 }
 
 SessionPresentationSnapshot LogSession::PresentationSnapshot() const
@@ -623,7 +597,7 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
         loglib::LogConfiguration named;
         // The name of a followed file must not change with every rotated file that loads before it.
         named.source = mCurrentSource->follow ? SourceWithWaitingFiles() : *mCurrentSource;
-        snapshot.shortLabel = SessionHistoryManager::BuildLabel(named);
+        snapshot.shortLabel = logapp::LabelOf(named.source);
         snapshot.tooltip = QString::fromStdString(MainLocatorOf(*named.source).path);
         snapshot.sourceLabel = snapshot.tooltip;
         if (snapshot.tooltip.isEmpty() && !mStreamingFileName.isEmpty())
@@ -642,9 +616,7 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
     }
     else if (mCurrentSource.has_value() && !mCurrentSource->locators.empty())
     {
-        loglib::LogConfiguration named;
-        named.source = mCurrentSource;
-        snapshot.shortLabel = SessionHistoryManager::BuildLabel(named);
+        snapshot.shortLabel = logapp::LabelOf(mCurrentSource);
         snapshot.tooltip = snapshot.shortLabel;
         snapshot.sourceLabel = snapshot.shortLabel;
     }
@@ -789,7 +761,8 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
     SetView(std::move(configuration.view));
     mModel->ReplaceLayout(loglib::ColumnLayout(std::move(configuration.columns)));
     ReportErrors(
-        tr("Configuration warnings: %1").arg(QFileInfo(path).fileName()),
+        path.isEmpty() ? tr("Saved session warnings")
+                       : tr("Configuration warnings: %1").arg(QFileInfo(path).fileName()),
         MessagesAsParseErrors(mModel->Table().TakeLayoutWarnings())
     );
 
@@ -855,7 +828,7 @@ void LogSession::Clear()
 
 void LogSession::ForgetSource()
 {
-    DetachAutoSaveUuid();
+    ForgetSavedSession();
     mSortWaits = false;
     ResetFilters();
     ResetCurrentSource();
@@ -1061,6 +1034,7 @@ void LogSession::InstallExpression(std::vector<loglib::FilterExpression> advance
         DismissMergedLogs();
     }
     emit filtersChanged();
+    MarkUnsaved();
 }
 
 void LogSession::CompileExpression()
@@ -1084,6 +1058,7 @@ void LogSession::SetHighlightRules(std::vector<loglib::HighlightRule> rules)
 void LogSession::RestoreHighlightRules()
 {
     mHighlights->SetRules(mView.highlightRules, mModel->Layout().Columns(), &mModel->Table());
+    MarkUnsaved();
 }
 
 void LogSession::SetView(loglib::SessionView view)
@@ -1163,34 +1138,102 @@ void LogSession::SaveToFile(const QString &path, loglib::SaveScope scope)
     }
 }
 
-bool LogSession::SaveSnapshot(bool publishOpenWindow)
+bool LogSession::SaveSnapshot(SessionStore::Listing listing)
 {
-    if (!CanPersistRestorableSnapshot())
+    if (!CanBeSaved())
+    {
+        mHasChangesToSave = false;
+        mIsListingDue = false;
+        return true;
+    }
+    // Another program can have removed the saved session. Then it is written again, restored or not.
+    if (mIsRestoring && !mSaved.IsEmpty() && mStore.Has(mSaved.Id()))
     {
         return true;
     }
-    bool published = false;
-    const QString uuid =
-        mHistoryManager.WriteSnapshotAndPublish(BuildConfiguration(), mAutoSaveUuid, publishOpenWindow, &published);
-    if (uuid.isEmpty())
+    if (!mStore.Save(BuildConfiguration(), mSaved, listing))
     {
+        MarkUnsaved(listing);
         return false;
     }
-    AssignAutoSaveUuid(uuid);
-    mAutoSaveUuidPublished = mAutoSaveUuidPublished || published;
+    mHasChangesToSave = false;
+    if (listing == SessionStore::Listing::MoveToTop)
+    {
+        mIsListingDue = false;
+    }
     return true;
 }
 
-void LogSession::ContinueAutoSave(const QString &uuid)
+bool LogSession::SaveChanges(SessionStore::Listing listing)
 {
-    const bool isLive = IsFileTail() || IsNetworkStream();
-    if (isLive && uuid != mAutoSaveUuid && mHistoryManager.IsHeld(uuid))
+    if (mIsListingDue)
+    {
+        listing = SessionStore::Listing::MoveToTop;
+    }
+    if (listing == SessionStore::Listing::Unchanged && !mHasChangesToSave && !mSaved.IsEmpty() &&
+        mStore.Has(mSaved.Id()))
+    {
+        return true;
+    }
+    return SaveSnapshot(listing);
+}
+
+void LogSession::MarkUnsaved(SessionStore::Listing listing)
+{
+    mHasChangesToSave = true;
+    mIsListingDue = mIsListingDue || listing == SessionStore::Listing::MoveToTop;
+    emit savedStateChanged();
+}
+
+bool LogSession::CanBeSaved() const noexcept
+{
+    return loglib::CanReopen(mCurrentSource);
+}
+
+void LogSession::SetSavedSession(SavedSession saved)
+{
+    mSaved = std::move(saved);
+}
+
+void LogSession::ForgetSavedSession()
+{
+    mSaved = {};
+    mIsListingDue = false;
+    MarkUnsaved();
+}
+
+void LogSession::AwaitRestore()
+{
+    if (!mIsRestoring)
     {
         return;
     }
-    AssignAutoSaveUuid(uuid);
-    mAutoSaveUuidPublished =
-        mHistoryManager.Touch(uuid) && !RestorableSessionUuid().isEmpty() && mHistoryManager.AddOpenSession(uuid);
+    // Queued, because these signals also come between two steps of the loader.
+    const auto type = static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection);
+    connect(mLoader, &SessionLoader::stateChanged, this, &LogSession::CheckRestore, type);
+    connect(this, &LogSession::presentationChanged, this, &LogSession::CheckRestore, type);
+    QMetaObject::invokeMethod(this, &LogSession::CheckRestore, Qt::QueuedConnection);
+}
+
+void LogSession::CheckRestore()
+{
+    if (!mLoader->IsOpeningFile() && mLoader->FileToFollow().isEmpty() && mMode != Mode::Static)
+    {
+        EndRestore();
+    }
+}
+
+void LogSession::EndRestore()
+{
+    if (!std::exchange(mIsRestoring, false))
+    {
+        return;
+    }
+    emit restoreSettled();
+    if (mHasChangesToSave)
+    {
+        emit savedStateChanged();
+    }
 }
 
 void LogSession::SetMode(Mode mode)
@@ -1324,6 +1367,7 @@ void LogSession::SetCustomTabLabel(QString label)
         DismissMergedLogs();
     }
     emit presentationChanged();
+    emit savedStateChanged();
 }
 
 void LogSession::ResetStreamingCountersAndFileName()
@@ -1366,6 +1410,7 @@ void LogSession::SetCurrentSource(std::optional<loglib::SourceDescriptor> source
     if (hadValue || hasValue)
     {
         emit presentationChanged();
+        MarkUnsaved();
     }
 }
 
@@ -1400,6 +1445,7 @@ void LogSession::AddSourceFile(const std::string &path, const std::string &key)
     }
     loglib::AppendLocator(*mCurrentSource, path);
     emit presentationChanged();
+    MarkUnsaved();
 }
 
 void LogSession::SetFollowsFile(bool follows)
@@ -1407,6 +1453,7 @@ void LogSession::SetFollowsFile(bool follows)
     if (mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File)
     {
         mCurrentSource->follow = follows;
+        MarkUnsaved();
     }
 }
 
@@ -1416,6 +1463,7 @@ void LogSession::ApplyRotationHistoryPreference(bool enabled)
     if (mCurrentSource.has_value())
     {
         mCurrentSource->followRotationSiblings = enabled;
+        MarkUnsaved();
     }
     emit presentationChanged();
 }
@@ -1601,43 +1649,6 @@ void LogSession::SetDisableRotationHistoryOverride(bool disable)
     emit presentationChanged();
 }
 
-void LogSession::SetAutoSaveUuid(const QString &uuid)
-{
-    AssignAutoSaveUuid(uuid);
-}
-
-void LogSession::AssignAutoSaveUuid(const QString &uuid)
-{
-    mHistoryManager.Hold(uuid);
-    mHistoryManager.Release(mAutoSaveUuid);
-    mAutoSaveUuid = uuid;
-}
-
-void LogSession::SetAutoSaveUuidPublished(bool published) noexcept
-{
-    mAutoSaveUuidPublished = published;
-}
-
-void LogSession::DetachAutoSaveUuid()
-{
-    if (mAutoSaveUuid.isEmpty())
-    {
-        return;
-    }
-    // Removing the id takes a lock that all running programs share, so skip it if the id was never published.
-    if (mAutoSaveUuidPublished)
-    {
-        mHistoryManager.RemoveOpenSession(mAutoSaveUuid);
-    }
-    AssignAutoSaveUuid({});
-    mAutoSaveUuidPublished = false;
-}
-
-bool LogSession::CanPersistRestorableSnapshot() const noexcept
-{
-    return mCurrentSource.has_value() ? loglib::CanReopen(mCurrentSource) : !mAutoSaveUuid.isEmpty();
-}
-
 bool LogSession::ShouldAutoDetectRotationHistory() const
 {
     if (mDisableRotationHistoryOverride)
@@ -1654,12 +1665,6 @@ bool LogSession::EffectiveAutoDetectRotationHistory() const
         return false;
     }
     return !mCurrentSource.has_value() || mCurrentSource->followRotationSiblings;
-}
-
-QString LogSession::RestorableSessionUuid() const noexcept
-{
-    // A saved configuration without a source brings back its columns.
-    return !mCurrentSource.has_value() || loglib::CanReopen(mCurrentSource) ? mAutoSaveUuid : QString();
 }
 
 int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetMicros) const

@@ -372,7 +372,7 @@ private slots:
         mOpener->Open({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 3));
         QVERIFY(Session()->Anchors()->SetAnchor({.locator = "a", .lineId = 0}, 1));
-        const qsizetype entries = mTest->history.List().size();
+        const qsizetype entries = mTest->sessions.Recent().size();
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         QCOMPARE(mOpener->Open({configuration}), Outcome::Cancelled);
@@ -381,8 +381,8 @@ private slots:
         QVERIFY(TestPrompts().Questions().front().text.contains(QStringLiteral("1 anchor of this tab")));
         QCOMPARE(Session()->Anchors()->Entries().size(), 1);
         QCOMPARE(Session()->Model()->headerData(0, Qt::Horizontal).toString(), QStringLiteral("n"));
-        QCOMPARE(mTest->history.List().size(), entries);
-        const QString earlier = Session()->AutoSaveUuid();
+        QCOMPARE(mTest->sessions.Recent().size(), entries);
+        const QString earlier = Session()->SessionId();
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
         QCOMPARE(mOpener->Open({configuration}), Outcome::AppliedConfiguration);
@@ -390,9 +390,9 @@ private slots:
         QCOMPARE(Session()->Model()->rowCount(), 3);
         QCOMPARE(Session()->Model()->headerData(0, Qt::Horizontal).toString(), QStringLiteral("number"));
         // The earlier view is in the recent sessions, and the tab does not write over it.
-        QVERIFY(!mTest->history.List().isEmpty());
-        QVERIFY(!earlier.isEmpty() || mTest->history.List().size() > entries);
-        QVERIFY(Session()->AutoSaveUuid().isEmpty());
+        QVERIFY(!mTest->sessions.Recent().isEmpty());
+        QVERIFY(!earlier.isEmpty() || mTest->sessions.Recent().size() > entries);
+        QVERIFY(Session()->SessionId().isEmpty());
     }
 
     /** A tab without a log can have filters that were never saved. */

@@ -262,9 +262,11 @@ void LogFilterModel::sort(int column, Qt::SortOrder order)
 
         RemapPersistentIndicesForRebuild();
         emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
+        emit sortChanged();
         return;
     }
 
+    const bool changed = column != mSortColumn || order != mSortOrder;
     emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
     SnapshotPersistentIndices();
 
@@ -275,6 +277,10 @@ void LogFilterModel::sort(int column, Qt::SortOrder order)
 
     RemapPersistentIndicesForRebuild();
     emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
+    if (changed)
+    {
+        emit sortChanged();
+    }
 }
 
 void LogFilterModel::ApplySortPermutation()

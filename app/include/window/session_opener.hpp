@@ -10,6 +10,7 @@
 #include "dialogs/network_stream_dialog.hpp"
 #include "session/live_stream.hpp"
 #include "session/open_failure.hpp"
+#include "session/session_store.hpp"
 #include "window/window_services.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -136,20 +137,13 @@ public:
     );
     void OpenStandardInput();
 
-    /** @brief Opens a session from the history. One that cannot be opened is removed from the history. */
-    void OpenRecent(const QString &uuid);
-
-    /**
-     * @brief Opens the session of the last run in this tab. Does nothing if the file is gone.
-     *
-     * A network stream listens again only if the preferences allow it.
-     */
-    void OpenLastSession(const QString &path);
+    /** @brief Opens a session from Recent Sessions. One that cannot be read any more is removed from the list. */
+    void OpenRecent(const QString &id);
 
     /** @brief Adds a tab, unless the selected one is empty. */
     void SelectEmptyTab();
 
-    /** @brief Makes a session that did not come from the history wait for the user before it listens. */
+    /** @brief Makes a session that the program did not save itself wait for the user before it listens. */
     static void AskBeforeListening(loglib::LogConfiguration &session);
 
 private:
@@ -171,11 +165,14 @@ private:
     /** @brief Opens a session that names its own logs. */
     Outcome OpenSessionWithLogs(loglib::LogConfiguration session, const QString &path);
 
-    /** @brief Opens a session in the selected tab if that is empty, and in a new one otherwise. */
-    void OpenInEmptyTab(loglib::LogConfiguration session, const QString &path, const QString &uuid = {});
-
-    /** @brief Opens a session in the selected tab. Tells the user if it was standard input, which is gone. */
-    void OpenInThisTab(loglib::LogConfiguration session, const QString &path, const QString &uuid = {});
+    /**
+     * @brief Opens a session in the selected tab if that is empty, and in a new one otherwise. Tells the user if it was
+     * standard input, which is gone.
+     *
+     * @param path Where the user's file of the session is, for messages. Empty for a session from the store.
+     * @param saved The handle of a session from the store.
+     */
+    void OpenInEmptyTab(loglib::LogConfiguration session, const QString &path, SavedSession saved = {});
 
     /** @brief Asks before files of another computer are opened, because that can send the login of the user there. */
     [[nodiscard]] bool ConfirmNetworkFiles(const loglib::SourceDescriptor &source);

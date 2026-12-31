@@ -6,7 +6,7 @@
 #include "session/input_files.hpp"
 #include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
-#include "session/session_history_manager.hpp"
+#include "session/source_label.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "support/qstring_path.hpp"
@@ -219,19 +219,16 @@ void SessionLoader::ReplaceWithFiles(
 }
 
 void SessionLoader::OpenSession(
-    loglib::LogConfiguration configuration, const QString &path, const QString &uuid, Listening listening
+    loglib::LogConfiguration configuration, const QString &path, SavedSession saved, Listening listening
 )
 {
     const loglib::SourceDescriptor *source = FileSourceOf(configuration.source);
     const QStringList files = source != nullptr ? FilesOf(*source) : QStringList{};
     const bool isFollowed = source != nullptr && source->follow;
     // A stream has no end after which the rows could be sorted.
-    StartWithConfiguration(std::move(configuration), path, /*rowsFollow=*/!files.isEmpty() && !isFollowed);
-    if (!uuid.isEmpty())
-    {
-        // Before the files load, so that the session is restored even if the program ends while they do.
-        mSession.ContinueAutoSave(uuid);
-    }
+    StartWithConfiguration(
+        std::move(configuration), path, /*rowsFollow=*/!files.isEmpty() && !isFollowed, std::move(saved)
+    );
     if (isFollowed)
     {
         ContinueLiveTail();
@@ -252,9 +249,13 @@ void SessionLoader::OpenSession(
     }
 }
 
-void SessionLoader::StartWithConfiguration(loglib::LogConfiguration configuration, const QString &path, bool rowsFollow)
+void SessionLoader::StartWithConfiguration(
+    loglib::LogConfiguration configuration, const QString &path, bool rowsFollow, SavedSession saved
+)
 {
     ResetForNewSource();
+    // Before the configuration is applied, which can show a dialog, so that the session is not saved twice meanwhile.
+    mSession.SetSavedSession(std::move(saved));
     mSession.SetCurrentSource(std::exchange(configuration.source, std::nullopt));
     mSession.ApplyConfiguration(
         std::move(configuration), path, rowsFollow ? LogSession::SortTime::AfterLoading : LogSession::SortTime::Now
@@ -265,8 +266,8 @@ void SessionLoader::ApplyConfiguration(loglib::LogConfiguration configuration, c
 {
     // The export reads the columns that are replaced now.
     mSession.Exporter()->Cancel();
-    // The entry in the history belongs to the view that is replaced now.
-    mSession.DetachAutoSaveUuid();
+    // The saved session belongs to the view that is replaced now.
+    mSession.ForgetSavedSession();
     mFilesBeforeRotation.clear();
     emit stateChanged();
     // The rows stay, so the source they came from stays with them, and so do their columns.
@@ -388,8 +389,8 @@ void SessionLoader::LeaveCurrentSource(const QString &next)
     if (mSession.HasNoLog())
     {
         RemoveRows();
-        // The entry in the history belongs to the source that was named so far.
-        mSession.DetachAutoSaveUuid();
+        // The saved session belongs to the source that was named so far.
+        mSession.ForgetSavedSession();
         mSession.ResetCurrentSource();
         mSession.SetFallbackTabLabel({});
         mSession.ForgetRows();
@@ -405,7 +406,7 @@ void SessionLoader::LeaveCurrentSource(const QString &next)
         CancelOpening();
         mWaitingFiles.clear();
     }
-    (void)mSession.SaveSnapshot(/*publishOpenWindow=*/false);
+    (void)mSession.SaveSnapshot(SessionStore::Listing::MoveToTop);
     ResetForNewSource();
 }
 
@@ -414,7 +415,7 @@ bool SessionLoader::Listen(const NetworkStreamConfig &config)
     if (!mSession.HasNoLog())
     {
         // The entry of the old address gets the columns and the filters that it had last.
-        (void)mSession.SaveSnapshot(/*publishOpenWindow=*/false);
+        (void)mSession.SaveSnapshot(SessionStore::Listing::MoveToTop);
     }
     // This waits until the old listener has closed its port.
     RemoveRows();
@@ -426,10 +427,10 @@ bool SessionLoader::Listen(const NetworkStreamConfig &config)
         // The user agrees now, and only the addresses matter here.
         old->listener->askBeforeStart = false;
     }
-    if (SessionHistoryManager::LiveKeyOf(source) != SessionHistoryManager::LiveKeyOf(old))
+    if (logapp::LiveKeyOf(source) != logapp::LiveKeyOf(old))
     {
-        // Each address has an entry of its own in the history.
-        mSession.DetachAutoSaveUuid();
+        // Each address has a saved session of its own.
+        mSession.ForgetSavedSession();
         mSession.SetFallbackTabLabel({});
     }
     mSession.SetCurrentSource(source);
@@ -720,8 +721,8 @@ void SessionLoader::ParseFile(const QString &path, loglib::OpenedFile opened)
         mReportedErrors = 0;
         if (mFileToFollow.isEmpty() && (mSession.IsFileTail() || mSession.IsNetworkStream()))
         {
-            // The file replaces a live source that could not be opened. The entry in the history belongs to that one.
-            mSession.DetachAutoSaveUuid();
+            // The file replaces a live source that could not be opened. The saved session belongs to that one.
+            mSession.ForgetSavedSession();
         }
         mSession.SetFileSource(format, std::move(displayPath), std::move(key));
         mSession.SetFollowsFile(!mFileToFollow.isEmpty());
@@ -911,8 +912,8 @@ void SessionLoader::StartLiveStream(LiveStream stream)
             retention
         );
     }
-    // From now on, a crash brings the session back. A stream has no end at which it would be saved.
-    (void)mSession.SaveSnapshot(/*publishOpenWindow=*/true);
+    // A stream has no end at which it would be listed.
+    (void)mSession.SaveSnapshot(SessionStore::Listing::MoveToTop);
 }
 
 void SessionLoader::Finish(StreamingResult result)
@@ -925,14 +926,15 @@ void SessionLoader::Finish(StreamingResult result)
     // A live source can be started again.
     if (result == StreamingResult::Failed && endedMode != LogSession::Mode::LiveTail)
     {
-        // There are no rows to describe.
+        // There are no rows to describe. The saved session still names the source.
+        mSession.ForgetSavedSession();
         mSession.SetCurrentSource(std::nullopt);
     }
     mSession.KeepOpenedMergedLogs();
     mSession.ApplyWaitingSort();
     if (result == StreamingResult::Success && loglib::CanReopen(mSession.CurrentSource()))
     {
-        (void)mSession.SaveSnapshot(/*publishOpenWindow=*/true);
+        (void)mSession.SaveSnapshot(SessionStore::Listing::MoveToTop);
     }
     emit loadingFinished();
 }

@@ -93,9 +93,6 @@ a running operation shows a strip with a Cancel button and its rows are
 disabled. The selected tab also gets a dialog if the operation takes longer than
 a moment.
 
-`SessionArchive::SaveForRestart` saves all sessions of the window without
-selecting their tabs. A session that is still loading is saved with all of its files.
-
 ## Session state and shell controls
 
 `LogSession` follows its own model. It takes over the line and error counts, the
@@ -142,8 +139,8 @@ or a configuration with logs into a tab without rows:
    buffer into that session's draft.
 1. Classify with `LogSession::CloseDecision()` (`Silent`, `Autosave`, or
    `Prompt`).
-1. `Silent` proceeds. `Autosave` writes that session's snapshot without
-   activating it; failure vetoes close. `Prompt` offers Save / Discard / Cancel
+1. `Silent` proceeds. `Autosave` saves that session without activating it;
+   failure vetoes close. `Prompt` offers Save / Discard / Cancel
    (no Session Bundle export). Cancel leaves workers running.
 1. After Save or Discard, `SessionTabs::RemoveTab` announces the tab with
    `tabRemoving` and takes it out. Then it cancels the workers of the session,
@@ -151,24 +148,44 @@ or a configuration with logs into a tab without rows:
 1. Closing the last tab uses the same decision model and then resets the tab in
    place, as Clear Tab does. The window stays open.
 
+## Saved sessions
+
+`SessionStore` keeps the saved sessions, the Recent Sessions list and the windows
+in one SQLite database, which `SessionDatabase` opens. Every change is one
+transaction, so a crash leaves the last complete state. There are no other locks
+and no files to clean up.
+
+A session stays in the database while Recent Sessions lists it, a saved window has
+it, or an open tab holds its `SavedSession`. Every transaction ends by deleting
+the others. So removing an entry or clearing the list only takes sessions off the
+list, and a save writes a session again if another copy of the program removed it.
+
+A tab that opens a saved session holds it. A second tab that opens the same one
+gets an entry of its own when it is saved.
+
 ## Windows and quit
 
 `Application` creates every main window and owns what the windows share. It has
 one function for each way that a program begins or ends:
 
-- `Start` opens what the command line names, or brings the saved windows back. If
-  no windows were ever saved, for example because the first run crashed, the
-  sessions that were open come back, each in a window of its own. After a later
-  crash, the windows from the last normal quit come back.
+- `Start` opens what the command line names, or brings the saved windows back.
 - `OpenFiles` opens files from another launch or from the operating system. They
   go to the active window, or else to any open one, in an empty tab.
-- `SaveAndCloseWindows` saves all windows for the next start. An instance that
-  runs beside the first one leaves the saved windows alone.
+- `SaveAndCloseWindows` saves everything for the next start and closes the
+  windows.
 
-`WindowRegistry` keeps the open windows for it. A closed window reports its tabs
-and is then destroyed. The registry keeps the reported tabs only while no other
-window is open, so a quit that closes all windows restores all of them, and a
-window that was closed on its own does not come back.
+While the program runs, a change starts a timer of two seconds. When it fires,
+one transaction writes the changed sessions and then the windows. Further changes
+do not restart it. Only the first instance writes and restores windows.
+
+The store records that a restore runs before the first window opens, and clears
+that once no restored tab loads any more. A start that finds it still set does not
+restore, but lists the sessions of those windows.
+
+`WindowRegistry` keeps the open windows for `Application`. A closed window
+reports its tabs and is then destroyed. The registry keeps the reported tabs only
+while no other window is open, so a quit that closes all windows restores all of
+them, and a window that was closed on its own does not come back.
 
 ## Opening a session again
 
@@ -183,17 +200,16 @@ network stream. Certificates and keys are named by their paths.
 the dialog.
 
 `SessionLoader::OpenSession` applies the view first and then opens the source,
-whether the session comes from a file, the history or the last run. A source that
+whether the session comes from a file, Recent Sessions or the last run. A source that
 cannot be opened stays in the session, so opening it again tries again. For a
 network stream, `LogSession::CanStartListening` then shows a strip above the
 table with the reason. The same strip appears while `askBeforeStart` is set.
-`SessionOpener::AskBeforeListening` sets it for every session file that does not
-come from the history, because a file must not open a port on its own.
+`SessionOpener::AskBeforeListening` sets it for every session file that the user
+opens, because a file must not open a port on its own.
 
 A live source has no end at which it could be saved. `SessionLoader` saves the
-session as soon as the source is open, which also marks it as open for the start
-after a crash. `SessionHistoryManager::LiveKeyOf` identifies the source, and a new
-session of it takes over the entry that no open session holds.
+session as soon as the source is open. `logapp::LiveKeyOf` identifies the source,
+and a new session of it takes over the entry that no tab holds.
 
 ## Preferences and prompts
 

@@ -1,0 +1,11 @@
+SQLite is compiled into the SQLite driver of Qt SQL, which keeps
+the saved sessions. SQLite is in the public domain:
+
+  https://www.sqlite.org/copyright.html
+
+The author disclaims copyright to its source code. In place of a
+legal notice, the source code has this blessing:
+
+  May you do good and not evil.
+  May you find forgiveness for yourself and forgive others.
+  May you share freely, never taking more than you give.

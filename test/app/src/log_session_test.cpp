@@ -11,8 +11,8 @@
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
 #include "session/session_exporter.hpp"
-#include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "session/session_store.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
@@ -843,7 +843,6 @@ private slots:
         LogSession session(Services().Session());
         {
             const auto empty = session.PresentationSnapshot();
-            QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
             QCOMPARE(empty.operations, std::uint32_t{0});
             QVERIFY(empty.tooltip.isEmpty());
             QVERIFY(empty.sourceLabel.isEmpty());
@@ -871,7 +870,6 @@ private slots:
         session.MarkFiltersDirty();
         {
             const auto dirty = session.PresentationSnapshot();
-            QCOMPARE(session.SourceMode(), SessionSourceMode::File);
             QCOMPARE(dirty.operations, std::uint32_t{0});
             QCOMPARE(dirty.tooltip, QStringLiteral("C:/logs/app.log"));
             QCOMPARE(dirty.sourceLabel, QStringLiteral("C:/logs/app.log"));
@@ -886,7 +884,6 @@ private slots:
         session.Loader()->OpenFiles({QStringLiteral("C:/logs/missing.log.gz")});
         {
             const auto midDecomp = session.PresentationSnapshot();
-            QCOMPARE(session.SourceMode(), SessionSourceMode::Compressed);
             QVERIFY((midDecomp.operations & static_cast<std::uint32_t>(SessionOperationState::Decompressing)) != 0U);
         }
         QTRY_VERIFY_WITH_TIMEOUT(!session.Loader()->IsOpeningFile(), 60000);
@@ -902,7 +899,6 @@ private slots:
         session.SetFirstStreamingBatchSeen(false);
         {
             const auto live = session.PresentationSnapshot();
-            QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
             QVERIFY((live.operations & static_cast<std::uint32_t>(SessionOperationState::Ingesting)) != 0U);
             QVERIFY((live.operations & static_cast<std::uint32_t>(SessionOperationState::Parsing)) == 0U);
             QCOMPARE(live.statusSummary, QStringLiteral("Live"));
@@ -915,10 +911,6 @@ private slots:
         stdinSource.locators = {{.path = std::string{"<stdin>"}, .key = std::string{"<stdin>"}}};
         session.SetCurrentSource(stdinSource);
         session.SetMode(LogSession::Mode::Static);
-        {
-            const auto stdinSnap = session.PresentationSnapshot();
-            QCOMPARE(session.SourceMode(), SessionSourceMode::Stdin);
-        }
 
         // Network streams project the Network source mode.
         loglib::SourceDescriptor networkSource;
@@ -928,10 +920,6 @@ private slots:
         };
         session.SetCurrentSource(networkSource);
         session.SetMode(LogSession::Mode::LiveTail);
-        {
-            const auto netSnap = session.PresentationSnapshot();
-            QCOMPARE(session.SourceMode(), SessionSourceMode::Network);
-        }
         session.SetSourceWaiting(true);
         {
             // A waiting network source is a listener with no sender yet.
@@ -981,39 +969,6 @@ private slots:
             QVERIFY((waitingSnap.operations & static_cast<std::uint32_t>(SessionOperationState::SourceWaiting)) != 0U);
         }
         session.SetSourceWaiting(false);
-    }
-
-    static void TestKindOfTheSource()
-    {
-        LogSession session(Services().Session());
-        QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
-        session.SetAutoSaveUuid(QStringLiteral("11111111-2222-3333-4444-555555555555"));
-        QCOMPARE(session.SourceMode(), SessionSourceMode::ConfigOnly);
-
-        loglib::SourceDescriptor files;
-        files.kind = loglib::SourceDescriptor::Kind::File;
-        files.locators = {{.path = "C:/logs/app.log", .key = "C:/logs/app.log"}};
-        session.SetCurrentSource(files);
-        session.SetMode(LogSession::Mode::Static);
-        QCOMPARE(session.SourceMode(), SessionSourceMode::File);
-
-        files.locators.push_back({.path = "C:/logs/app.log.1", .key = "C:/logs/app.log.1"});
-        session.SetCurrentSource(files);
-        QCOMPARE(session.SourceMode(), SessionSourceMode::MultiFile);
-
-        // A file that is still being opened, on its own or from a bundle.
-        session.Loader()->OpenFiles({QStringLiteral("C:/logs/app.log.gz")});
-        QCOMPARE(session.SourceMode(), SessionSourceMode::Compressed);
-
-        // Following a file and the streams say more than how the file was opened.
-        session.SetFollowsFile(true);
-        QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
-        files.kind = loglib::SourceDescriptor::Kind::Stdin;
-        session.SetCurrentSource(files);
-        QCOMPARE(session.SourceMode(), SessionSourceMode::Stdin);
-        files.kind = loglib::SourceDescriptor::Kind::NetworkStream;
-        session.SetCurrentSource(files);
-        QCOMPARE(session.SourceMode(), SessionSourceMode::Network);
     }
 
     static void TestPresentationSnapshotShortLabelFallsBackWhenPathIsBare()
@@ -1108,9 +1063,6 @@ private slots:
         session.MarkFiltersDirty();
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
 
-        session.SetAutoSaveUuid(QStringLiteral("11111111-2222-3333-4444-555555555555"));
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
-
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
@@ -1139,13 +1091,11 @@ private slots:
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
     }
 
-    static void TestCloseDecisionAutosavesWhenDirtyFileBackedWithHistoryManager()
+    static void TestCloseDecisionAutosavesWhenDirtyFileBackedWithAStore()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
-        );
+        SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         LogSession session(Services().Session(&manager));
         session.MarkFiltersDirty();
 
@@ -1155,12 +1105,12 @@ private slots:
         session.SetCurrentSource(fileSource);
         session.SetMode(LogSession::Mode::Static);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
-        QVERIFY(session.CanPersistRestorableSnapshot());
+        QVERIFY(session.CanBeSaved());
 
         session.SetFollowsFile(true);
         session.SetMode(LogSession::Mode::LiveTail);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
-        QVERIFY(session.CanPersistRestorableSnapshot());
+        QVERIFY(session.CanBeSaved());
     }
 
     static void TestCloseDecisionPromptsWhenOnlyHighlightEditorDraftIsDirty()
@@ -1187,9 +1137,7 @@ private slots:
 
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-        SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
-        );
+        SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         LogSession autosaveable(Services().Session(&manager));
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
@@ -1245,88 +1193,6 @@ private slots:
         QVERIFY(!session.EffectiveAutoDetectRotationHistory());
     }
 
-    static void TestRestorableSessionUuidHonoursSourceKind()
-    {
-        // `MainWindow::RestorableActiveSessionUuid` forwards here.
-        // Verify the five gates the shell relied on:
-        //   (1) no pinned uuid                     -> empty
-        //   (2) pinned uuid, no source             -> pinned uuid
-        //                                            (columns-only)
-        //   (3) pinned uuid, file source           -> pinned uuid
-        //   (4) pinned uuid, stdin source          -> empty
-        //   (5) pinned uuid, file + empty locators -> empty
-        LogSession session(Services().Session());
-        QVERIFY(session.RestorableSessionUuid().isEmpty());
-
-        const auto pinned = QStringLiteral("11112222-3333-4444-5555-666677778888");
-        session.SetAutoSaveUuid(pinned);
-        // (2) pinned uuid + no source -> pinned uuid (columns-only).
-        QVERIFY(!session.CurrentSource().has_value());
-        QCOMPARE(session.RestorableSessionUuid(), pinned);
-
-        // (3) pinned uuid + File source -> pinned uuid.
-        loglib::SourceDescriptor fileSource;
-        fileSource.kind = loglib::SourceDescriptor::Kind::File;
-        fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
-        QCOMPARE(session.RestorableSessionUuid(), pinned);
-
-        // (4) pinned uuid + stdin source -> empty, because the other
-        // end of the pipe is gone.
-        loglib::SourceDescriptor streamSource;
-        streamSource.kind = loglib::SourceDescriptor::Kind::Stdin;
-        streamSource.locators = {{.path = std::string{"stdin"}, .key = std::string{"stdin"}}};
-        session.SetCurrentSource(streamSource);
-        QVERIFY(session.RestorableSessionUuid().isEmpty());
-
-        // A network stream can listen again.
-        streamSource.kind = loglib::SourceDescriptor::Kind::NetworkStream;
-        session.SetCurrentSource(streamSource);
-        QCOMPARE(session.RestorableSessionUuid(), pinned);
-
-        // (5) pinned uuid + File source with empty locators -> empty.
-        // A partially cancelled open can
-        // leave the descriptor in this state; the shell must fall
-        // back to the empty-window path rather than asking the
-        // loader to re-open nothing.
-        loglib::SourceDescriptor emptyFileSource;
-        emptyFileSource.kind = loglib::SourceDescriptor::Kind::File;
-        // locators intentionally empty.
-        session.SetCurrentSource(emptyFileSource);
-        QVERIFY(session.RestorableSessionUuid().isEmpty());
-
-        // (1) drop the pinned uuid -> empty even with a file source.
-        session.SetCurrentSource(fileSource);
-        session.DetachAutoSaveUuid();
-        QVERIFY(session.RestorableSessionUuid().isEmpty());
-    }
-
-    static void TestDetachAutoSaveUuidNoopsWhenEmpty()
-    {
-        // `MainWindow::DetachAutoSaveUuid` forwards here. When no
-        // uuid is pinned the call must be a straight no-op so
-        // `closeEvent` on an unnamed window does not incur a
-        // cross-process lock. The other branch (published =>
-        // `RemoveOpenSession`) is covered by the integration
-        // `apptest` suite because it needs a live
-        // `SessionHistoryManager` bound.
-        LogSession session(Services().Session());
-        QVERIFY(session.AutoSaveUuid().isEmpty());
-        QVERIFY(!session.IsAutoSaveUuidPublished());
-        session.DetachAutoSaveUuid();
-        QVERIFY(session.AutoSaveUuid().isEmpty());
-        QVERIFY(!session.IsAutoSaveUuidPublished());
-
-        session.SetAutoSaveUuid(QStringLiteral("11112222-3333-4444-5555-666677778888"));
-        QVERIFY(!session.AutoSaveUuid().isEmpty());
-        QVERIFY(!session.IsAutoSaveUuidPublished());
-        // Unpublished detach skips `RemoveOpenSession` but still
-        // clears the pinned uuid and latch.
-        session.DetachAutoSaveUuid();
-        QVERIFY(session.AutoSaveUuid().isEmpty());
-        QVERIFY(!session.IsAutoSaveUuidPublished());
-    }
-
     static void TestFindMatchCacheRoundTripsAndResets()
     {
         LogSession session(Services().Session());
@@ -1359,28 +1225,6 @@ private slots:
         feed.Append({{"a", "x"}});
         QVERIFY(!session.FindMatchCacheState().has_value());
         QVERIFY(!outdated.isEmpty());
-    }
-
-    static void TestAutoSaveUuidRoundTripsAndDetaches()
-    {
-        // `DetachAutoSaveUuid()` resets the recents-entry UUID and
-        // publish latch
-        // used by `MainWindow::DetachAutoSaveUuid` after dropping
-        // the cross-process publish.
-        LogSession session(Services().Session());
-        QVERIFY(session.AutoSaveUuid().isEmpty());
-        QVERIFY(!session.IsAutoSaveUuidPublished());
-
-        session.SetAutoSaveUuid(QStringLiteral("11112222-3333-4444-5555-666677778888"));
-        QCOMPARE(session.AutoSaveUuid(), QStringLiteral("11112222-3333-4444-5555-666677778888"));
-        QVERIFY(!session.IsAutoSaveUuidPublished());
-
-        session.SetAutoSaveUuidPublished(true);
-        QVERIFY(session.IsAutoSaveUuidPublished());
-
-        session.DetachAutoSaveUuid();
-        QVERIFY(session.AutoSaveUuid().isEmpty());
-        QVERIFY(!session.IsAutoSaveUuidPublished());
     }
 
     static void TestFindColumnIndexByKeysLocatesConfiguredColumns()
@@ -1767,17 +1611,15 @@ private slots:
         QCOMPARE(presentationSpy.count(), 2);
     }
 
-    static void TestAFileSourceWithoutAFileCannotBeRestored()
+    static void TestAFileSourceWithoutAFileCannotBeSaved()
     {
         LogSession session(Services().Session());
         loglib::SourceDescriptor emptyFile;
         emptyFile.kind = loglib::SourceDescriptor::Kind::File;
         session.SetCurrentSource(emptyFile);
         session.SetMode(LogSession::Mode::Static);
-        session.SetAutoSaveUuid(QStringLiteral("11111111-2222-3333-4444-555555555555"));
 
-        QVERIFY(session.RestorableSessionUuid().isEmpty());
-        QVERIFY(!session.CanPersistRestorableSnapshot());
+        QVERIFY(!session.CanBeSaved());
     }
 
     static void TestPresentationSnapshotCountsTheRowsOfTheModel()
