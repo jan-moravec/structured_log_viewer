@@ -7,6 +7,7 @@
 #include <loglib/support/theme.hpp>
 
 #include <QDebug>
+#include <QFileInfo>
 #include <QString>
 #include <QtGlobal>
 
@@ -254,7 +255,7 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     }
 
     loglib::Theme chosen = found->entry;
-    const QString chosenSourceDir = found->sourceDir;
+    const QString chosenSourceDir = QFileInfo(found->path).absolutePath();
     const bool chosenFromUser = found->fromUser;
     const QString newName = QString::fromStdString(chosen.name);
     const bool unchanged = (newName == mActiveName);

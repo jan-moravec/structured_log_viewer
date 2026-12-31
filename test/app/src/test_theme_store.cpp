@@ -87,7 +87,7 @@ private slots:
         QVERIFY(light.has_value());
         QVERIFY(light->fromUser);
         QCOMPARE(light->kind, loglib::ThemeKind::Dark);
-        QCOMPARE(store.Find(QStringLiteral("Light"))->sourceDir, QDir(mFolder->path()).absolutePath());
+        QCOMPARE(store.Find(QStringLiteral("Light"))->path, mFolder->filePath(QStringLiteral("mine.json")));
     }
 
     void TestASavedThemeIsListedAsOneOfTheUser() const

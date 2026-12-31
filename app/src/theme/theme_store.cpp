@@ -5,7 +5,6 @@
 
 #include <QColor>
 #include <QDebug>
-#include <QFileInfo>
 
 #include <algorithm>
 #include <array>
@@ -215,9 +214,7 @@ std::vector<ThemeStore::Entry> BuiltinThemes()
         {
             loglib::Theme theme = loglib::ParseTheme(*content);
             WarnAboutContent(theme, path);
-            themes.push_back(
-                {.entry = std::move(theme), .fromUser = false, .sourceDir = QFileInfo(path).absolutePath()}
-            );
+            themes.push_back({.entry = std::move(theme), .fromUser = false, .path = path});
         }
         catch (const std::exception &error)
         {

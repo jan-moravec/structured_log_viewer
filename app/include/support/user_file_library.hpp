@@ -65,8 +65,8 @@ public:
     {
         Entry entry;
         bool fromUser = false;
-        /** @brief The folder of the file, or of the resource, for paths that the entry names relative to it. */
-        QString sourceDir;
+        /** @brief The file or the resource with the entry. It can have another name than the entry. */
+        QString path;
     };
 
     /** @brief How to read and write an entry. */
@@ -130,6 +130,7 @@ public:
     [[nodiscard]] bool WouldReplace(const QString &name) const;
 
 private:
+    /** @brief The file that an entry of the user came from, or the one that a new entry gets. */
     [[nodiscard]] QString FileOf(const QString &name) const;
 
     /** @brief Reads one file of the user into the entries. A broken file gives only a warning. */
@@ -212,7 +213,7 @@ template <class Entry> void UserFileLibrary<Entry>::Read(const QString &path)
     {
         mFormat.check(entry, path);
     }
-    mItems[name] = Item{.entry = std::move(entry), .fromUser = true, .sourceDir = QFileInfo(path).absolutePath()};
+    mItems[name] = Item{.entry = std::move(entry), .fromUser = true, .path = path};
 }
 
 template <class Entry> auto UserFileLibrary<Entry>::Find(const QString &name) const -> const Item *
@@ -232,7 +233,9 @@ template <class Entry> QDir UserFileLibrary<Entry>::Folder() const
 
 template <class Entry> QString UserFileLibrary<Entry>::FileOf(const QString &name) const
 {
-    return Folder().filePath(name + QStringLiteral(".json"));
+    // The user can rename a file, and the name in it still counts. A second file with that name could be ignored.
+    const Item *const item = Find(name);
+    return item != nullptr && item->fromUser ? item->path : Folder().filePath(name + QStringLiteral(".json"));
 }
 
 template <class Entry> void UserFileLibrary<Entry>::Save(const QString &name, Entry entry)
@@ -257,8 +260,7 @@ template <class Entry> void UserFileLibrary<Entry>::Delete(const QString &name)
             "\". Built-ins live in the binary; create a same-named user file to shadow it instead."
         );
     }
-    // The name in a file is not checked when it is read, and it must not lead out of the folder here.
-    QFile file(FileOf(SanitiseFileName(name, mFormat.kind)));
+    QFile file(item->path);
     // Someone else may have deleted the file, and then only the entries have to follow.
     if (file.exists() && !file.remove())
     {

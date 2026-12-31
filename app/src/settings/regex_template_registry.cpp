@@ -15,7 +15,7 @@ std::vector<logapp::UserFileLibrary<loglib::RegexTemplate>::Item> BuiltinTemplat
     std::vector<logapp::UserFileLibrary<loglib::RegexTemplate>::Item> templates;
     for (const loglib::RegexTemplate &tmpl : loglib::RegexTemplateCatalog::Builtin().Builtins())
     {
-        templates.push_back({.entry = tmpl, .fromUser = false, .sourceDir = {}});
+        templates.push_back({.entry = tmpl, .fromUser = false, .path = {}});
     }
     return templates;
 }

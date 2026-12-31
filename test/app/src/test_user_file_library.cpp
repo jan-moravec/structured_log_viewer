@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -53,7 +54,7 @@ private:
     {
         return Library(
             QDir(mFolder->path()),
-            {{.entry = {.name = "Greeting", .text = "hello"}, .fromUser = false, .sourceDir = {}}},
+            {{.entry = {.name = "Greeting", .text = "hello"}, .fromUser = false, .path = {}}},
             {.kind = QStringLiteral("note"), .parse = Parse, .serialize = Serialize}
         );
     }
@@ -87,7 +88,7 @@ private slots:
         QVERIFY(library.IsFromUser(QStringLiteral("Greeting")));
         QVERIFY(library.WouldReplace(QStringLiteral("Greeting")));
         QCOMPARE(library.Find(QStringLiteral("Greeting"))->entry.text, std::string("hi"));
-        QCOMPARE(library.Find(QStringLiteral("Greeting"))->sourceDir, QDir(mFolder->path()).absolutePath());
+        QCOMPARE(library.Find(QStringLiteral("Greeting"))->path, mFolder->filePath(QStringLiteral("Greeting.json")));
 
         // The built-in entry comes back without the file.
         library.Delete(QStringLiteral("Greeting"));
@@ -104,6 +105,20 @@ private slots:
         const Library library = Open();
         QVERIFY(library.IsFromUser(QStringLiteral("Farewell")));
         QCOMPARE(library.Find(QStringLiteral("Farewell"))->entry.name, std::string("Farewell"));
+    }
+
+    void TestAnEntryStaysInItsFileIfThatHasAnotherName()
+    {
+        Write(QStringLiteral("a.json"), "Renamed|old");
+        Library library = Open();
+
+        library.Save(QStringLiteral("Renamed"), {.name = {}, .text = "new"});
+        QCOMPARE(library.Find(QStringLiteral("Renamed"))->entry.text, std::string("new"));
+        QCOMPARE(QDir(mFolder->path()).entryList(QDir::Files), QStringList{QStringLiteral("a.json")});
+
+        library.Delete(QStringLiteral("Renamed"));
+        QVERIFY(library.Find(QStringLiteral("Renamed")) == nullptr);
+        QVERIFY(QDir(mFolder->path()).isEmpty());
     }
 
     void TestTheFirstOfTwoFilesWithOneNameWins() const
