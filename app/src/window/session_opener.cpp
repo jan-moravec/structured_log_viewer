@@ -132,12 +132,12 @@ void SessionOpener::OpenDropped(const QMimeData &data, Mode mode)
     }
 }
 
-SessionOpener::Outcome SessionOpener::Open(const QStringList &files, Mode mode)
+SessionOpener::Outcome SessionOpener::Open(const QStringList &files, Mode mode, SessionLoader::RotatedHistory history)
 {
     const SortedInputFiles input = SortInputFiles(files);
     if (input.configurations.isEmpty())
     {
-        OpenLogs(input.logs, mode);
+        OpenLogs(input.logs, mode, history);
         return Outcome::OpenedLogs;
     }
     if (input.configurations.size() > 1)
@@ -158,7 +158,7 @@ SessionOpener::Outcome SessionOpener::Open(const QStringList &files, Mode mode)
     const QString &path = input.configurations.front();
     if (input.logs.isEmpty())
     {
-        return OpenConfigurationAlone(path);
+        return OpenConfigurationAlone(path, history);
     }
     std::optional<loglib::LogConfiguration> configuration = Read(path);
     if (!configuration.has_value())
@@ -177,11 +177,11 @@ SessionOpener::Outcome SessionOpener::Open(const QStringList &files, Mode mode)
     }
     // If none of the logs can be opened, the session still names its own source.
     AskBeforeListening(*configuration);
-    Session().Loader()->ReplaceWithFiles(std::move(*configuration), path, input.logs);
+    Session().Loader()->ReplaceWithFiles(std::move(*configuration), path, input.logs, history);
     return Outcome::AppliedConfigurationToLogs;
 }
 
-SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path)
+SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path, SessionLoader::RotatedHistory history)
 {
     std::optional<loglib::LogConfiguration> configuration = Read(path);
     if (!configuration.has_value())
@@ -196,12 +196,12 @@ SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path
         const bool isLiveTail = session.IsFileTail() || files->follow;
         if (!hasRows || isLiveTail || !NamesSameFiles(session.CurrentSource(), configuration->source))
         {
-            return OpenSessionWithLogs(std::move(*configuration), path);
+            return OpenSessionWithLogs(std::move(*configuration), path, history);
         }
     }
     if (configuration->source.has_value() && configuration->source->kind != loglib::SourceDescriptor::Kind::File)
     {
-        return OpenSessionWithLogs(std::move(*configuration), path);
+        return OpenSessionWithLogs(std::move(*configuration), path, history);
     }
     if (Session().IsSessionActive())
     {
@@ -221,7 +221,9 @@ SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path
     return Outcome::AppliedConfiguration;
 }
 
-SessionOpener::Outcome SessionOpener::OpenSessionWithLogs(loglib::LogConfiguration session, const QString &path)
+SessionOpener::Outcome SessionOpener::OpenSessionWithLogs(
+    loglib::LogConfiguration session, const QString &path, SessionLoader::RotatedHistory history
+)
 {
     if (const loglib::SourceDescriptor *const files = FileSourceOf(session.source);
         files != nullptr && !ConfirmNetworkFiles(*files))
@@ -229,11 +231,11 @@ SessionOpener::Outcome SessionOpener::OpenSessionWithLogs(loglib::LogConfigurati
         return Outcome::Cancelled;
     }
     AskBeforeListening(session);
-    OpenInEmptyTab(std::move(session), path);
+    OpenInEmptyTab(std::move(session), path, {}, history);
     return Outcome::OpenedSession;
 }
 
-void SessionOpener::OpenLogs(const QStringList &files, Mode mode)
+void SessionOpener::OpenLogs(const QStringList &files, Mode mode, SessionLoader::RotatedHistory history)
 {
     if (files.isEmpty())
     {
@@ -246,7 +248,7 @@ void SessionOpener::OpenLogs(const QStringList &files, Mode mode)
     }
     // Who adds files to a log asked for one table. Who had a view set up would lose it in separate tabs.
     const bool offersTabs = !joinsThisTab && !Session().HasViewToLose();
-    Session().Loader()->OpenFiles(files);
+    Session().Loader()->OpenFiles(files, history);
     if (std::vector<QStringList> logs = GroupByLog(files); offersTabs && logs.size() > 1)
     {
         Session().SetMergedLogs(std::move(logs));
@@ -281,10 +283,10 @@ void SessionOpener::OpenInSeparateTabs(LogSession *session)
     mTabs->setCurrentIndex(first);
 }
 
-void SessionOpener::OpenFromOutside(const QStringList &files)
+void SessionOpener::OpenFromOutside(const QStringList &files, SessionLoader::RotatedHistory history)
 {
     QString message;
-    switch (Open(files))
+    switch (Open(files, Mode::NewTab, history))
     {
     case Outcome::AppliedConfiguration:
         message = tr("Loaded '%1' as a configuration. Open log files (File \u25B8 Open\u2026) to populate the view.");
@@ -364,7 +366,7 @@ void SessionOpener::ChooseConfiguration()
 
 void SessionOpener::LoadConfiguration(const QString &path)
 {
-    OpenConfigurationAlone(path);
+    OpenConfigurationAlone(path, SessionLoader::RotatedHistory::Add);
 }
 
 void SessionOpener::OpenRecent(const QString &id)
@@ -417,7 +419,9 @@ void SessionOpener::OpenRecent(const QString &id)
     OpenInEmptyTab(std::move(opened->configuration), {}, std::move(opened->handle));
 }
 
-void SessionOpener::OpenInEmptyTab(loglib::LogConfiguration session, const QString &path, SavedSession saved)
+void SessionOpener::OpenInEmptyTab(
+    loglib::LogConfiguration session, const QString &path, SavedSession saved, SessionLoader::RotatedHistory history
+)
 {
     if (!IsTabEmpty())
     {
@@ -432,7 +436,9 @@ void SessionOpener::OpenInEmptyTab(loglib::LogConfiguration session, const QStri
     {
         return;
     }
-    Session().Loader()->OpenSession(std::move(session), path, std::move(saved));
+    Session().Loader()->OpenSession(
+        std::move(session), path, std::move(saved), SessionLoader::Listening::Start, history
+    );
     if (Session().SavesColumnsOnly())
     {
         mServices.prompts.Show(

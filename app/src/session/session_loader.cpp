@@ -79,6 +79,12 @@ SessionLoader::SessionLoader(LogSession &session)
     connect(&mModel, &LogModel::streamingFinished, this, &SessionLoader::OnParsed);
     connect(&mSession.Settings(), &AppSettings::retentionLinesChanged, this, &SessionLoader::ApplyRetention);
     connect(&mSession, &LogSession::rowsReleased, this, &SessionLoader::ApplyRetention);
+    connect(
+        &mSession.Settings(),
+        &AppSettings::autoDetectRotatedHistoryChanged,
+        this,
+        &SessionLoader::ApplyRotationHistoryPreference
+    );
 }
 
 void SessionLoader::ApplyRetention()
@@ -103,6 +109,11 @@ const loglib::RegexTemplateCatalog &SessionLoader::Templates() const noexcept
     return mSession.Templates().Catalog();
 }
 
+bool SessionLoader::FollowsRotatedFiles() const
+{
+    return !mRotationOff && mSession.Settings().AutoDetectRotatedHistory();
+}
+
 loglib::ParserOptions SessionLoader::MakeParserOptions() const
 {
     loglib::ParserOptions options;
@@ -111,6 +122,12 @@ loglib::ParserOptions SessionLoader::MakeParserOptions() const
     // Timestamps without an offset were written in the zone that the program shows. The model uses the same one.
     options.sourceTime.zone = mModel.TimeZone();
     return options;
+}
+
+void SessionLoader::ApplyRotationHistoryPreference(bool enabled)
+{
+    mRotationOff = false;
+    mSession.SetFollowsRotatedFiles(enabled);
 }
 
 void SessionLoader::ResetForNewSource()
@@ -132,6 +149,7 @@ void SessionLoader::RemoveRows()
     mBundleWithView.clear();
     mFileToFollow.clear();
     mFilesBeforeRotation.clear();
+    mRotationOff = false;
     {
         mResetting = true;
         const auto guard = qScopeGuard([this] { mResetting = false; });
@@ -155,6 +173,7 @@ void SessionLoader::Enqueue(const QStringList &files, RotatedHistory history)
     // The new rows would change the table while the export reads it.
     mSession.Exporter()->Cancel();
 
+    mRotationOff = mRotationOff || history == RotatedHistory::Off;
     const bool isBusy = IsOpeningFile() || mModel.IsStreamingActive();
     const auto &source = mSession.CurrentSource();
     RotatedFiles expanded{.files = files, .addedCount = 0, .primary = {}};
@@ -206,20 +225,28 @@ void SessionLoader::ReplaceWithFiles(const QStringList &files, RotatedHistory hi
     // The source of the session can turn the rotated files off, so ask before it is gone.
     const bool addRotated = history == RotatedHistory::Add && mSession.EffectiveAutoDetectRotationHistory();
     ResetForNewSource();
-    OpenFiles(files, addRotated ? RotatedHistory::Add : RotatedHistory::Leave);
+    if (history == RotatedHistory::Add && !addRotated)
+    {
+        history = RotatedHistory::Leave;
+    }
+    OpenFiles(files, history);
 }
 
 void SessionLoader::ReplaceWithFiles(
-    loglib::LogConfiguration configuration, const QString &path, const QStringList &files
+    loglib::LogConfiguration configuration, const QString &path, const QStringList &files, RotatedHistory history
 )
 {
     StartWithConfiguration(std::move(configuration), path, /*rowsFollow=*/!files.isEmpty());
     // Not OpenFiles, because a session bundle must not replace the configuration that was opened with it.
-    Enqueue(files, RotatedHistory::Add);
+    Enqueue(files, history);
 }
 
 void SessionLoader::OpenSession(
-    loglib::LogConfiguration configuration, const QString &path, SavedSession saved, Listening listening
+    loglib::LogConfiguration configuration,
+    const QString &path,
+    SavedSession saved,
+    Listening listening,
+    RotatedHistory history
 )
 {
     const loglib::SourceDescriptor *source = FileSourceOf(configuration.source);
@@ -231,12 +258,12 @@ void SessionLoader::OpenSession(
     );
     if (isFollowed)
     {
-        ContinueLiveTail();
+        ContinueLiveTail(history);
     }
     else if (!files.isEmpty())
     {
         // The session names the rotated files that it had.
-        Enqueue(files, RotatedHistory::Leave);
+        Enqueue(files, history == RotatedHistory::Off ? RotatedHistory::Off : RotatedHistory::Leave);
     }
     else if (mSession.IsNetworkStream() && listening == Listening::Start)
     {
@@ -288,10 +315,12 @@ void SessionLoader::OpenLiveTail(const QString &file, RotatedHistory history)
     // The source of the session can turn the rotated files off, so ask before it is gone.
     const bool addRotated = history == RotatedHistory::Add && mSession.EffectiveAutoDetectRotationHistory();
     LeaveCurrentSource(QFileInfo(file).fileName());
-    (void)FollowFile(file, addRotated, history == RotatedHistory::Add && mSession.ShouldAutoDetectRotationHistory());
+    (void)FollowFile(
+        file, addRotated, history == RotatedHistory::Add && mSession.Settings().AutoDetectRotatedHistory()
+    );
 }
 
-void SessionLoader::ContinueLiveTail()
+void SessionLoader::ContinueLiveTail(RotatedHistory history)
 {
     const loglib::SourceDescriptor *source = FileSourceOf(mSession.CurrentSource());
     if (source == nullptr)
@@ -300,7 +329,8 @@ void SessionLoader::ContinueLiveTail()
     }
     // The oldest file comes first, so the last one is the file that was followed.
     const QString file = FilesOf(*source).constLast();
-    const bool addRotated = source->followRotationSiblings && mSession.ShouldAutoDetectRotationHistory();
+    const bool addRotated = history == RotatedHistory::Add && source->followRotationSiblings &&
+                            mSession.Settings().AutoDetectRotatedHistory();
     // Without this check, the newest rotated file would be followed in place of a missing one.
     if (!QFileInfo::exists(file))
     {
@@ -724,7 +754,7 @@ void SessionLoader::ParseFile(const QString &path, loglib::OpenedFile opened)
             // The file replaces a live source that could not be opened. The saved session belongs to that one.
             mSession.ForgetSavedSession();
         }
-        mSession.SetFileSource(format, std::move(displayPath), std::move(key));
+        mSession.SetFileSource(format, std::move(displayPath), std::move(key), FollowsRotatedFiles());
         mSession.SetFollowsFile(!mFileToFollow.isEmpty());
         mSession.SetMode(LogSession::Mode::Static);
         mSession.ResetStreamingProgress();
@@ -849,7 +879,7 @@ void SessionLoader::FollowWaitingFile()
     }
     else
     {
-        mSession.SetFileSource(stream.source.format, locator.path, locator.key);
+        mSession.SetFileSource(stream.source.format, locator.path, locator.key, FollowsRotatedFiles());
         mSession.SetFollowsFile(true);
     }
 

@@ -10,6 +10,7 @@
 #include "dialogs/network_stream_dialog.hpp"
 #include "session/live_stream.hpp"
 #include "session/open_failure.hpp"
+#include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "window/window_services.hpp"
 
@@ -89,10 +90,16 @@ public:
      * A saved session opens its own logs, in a tab of its own if this one is in use. The session of a network stream
      * waits there until the user starts it, because a file must not open a port on its own.
      */
-    Outcome Open(const QStringList &files, Mode mode = Mode::NewTab);
+    Outcome Open(
+        const QStringList &files,
+        Mode mode = Mode::NewTab,
+        SessionLoader::RotatedHistory history = SessionLoader::RotatedHistory::Add
+    );
 
     /** @brief Opens files from the command line or another program, and says how a configuration was used. */
-    void OpenFromOutside(const QStringList &files);
+    void OpenFromOutside(
+        const QStringList &files, SessionLoader::RotatedHistory history = SessionLoader::RotatedHistory::Add
+    );
 
     /** @brief Opens files that the user chooses, in a new tab if this one has a log. */
     void ChooseFiles();
@@ -157,13 +164,15 @@ private:
 
     [[nodiscard]] QStringList AskForFiles();
 
-    void OpenLogs(const QStringList &files, Mode mode);
+    void OpenLogs(const QStringList &files, Mode mode, SessionLoader::RotatedHistory history);
 
     /** @brief Handles a configuration without logs. */
-    Outcome OpenConfigurationAlone(const QString &path);
+    Outcome OpenConfigurationAlone(const QString &path, SessionLoader::RotatedHistory history);
 
     /** @brief Opens a session that names its own logs. */
-    Outcome OpenSessionWithLogs(loglib::LogConfiguration session, const QString &path);
+    Outcome OpenSessionWithLogs(
+        loglib::LogConfiguration session, const QString &path, SessionLoader::RotatedHistory history
+    );
 
     /**
      * @brief Opens a session in the selected tab if that is empty, and in a new one otherwise. Tells the user if it was
@@ -172,7 +181,12 @@ private:
      * @param path Where the user's file of the session is, for messages. Empty for a session from the store.
      * @param saved The handle of a session from the store.
      */
-    void OpenInEmptyTab(loglib::LogConfiguration session, const QString &path, SavedSession saved = {});
+    void OpenInEmptyTab(
+        loglib::LogConfiguration session,
+        const QString &path,
+        SavedSession saved = {},
+        SessionLoader::RotatedHistory history = SessionLoader::RotatedHistory::Add
+    );
 
     /** @brief Asks before files of another computer are opened, because that can send the login of the user there. */
     [[nodiscard]] bool ConfirmNetworkFiles(const loglib::SourceDescriptor &source);

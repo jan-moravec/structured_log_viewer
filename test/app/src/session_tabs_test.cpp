@@ -496,20 +496,6 @@ private slots:
         QVERIFY(!window.isWindowModified());
     }
 
-    static void TestRotationHistoryPreferenceClearsCliOverride()
-    {
-        TestWindow window;
-        LogSession *session = window.activeSession();
-        QVERIFY(session != nullptr);
-
-        // Simulate a per-window CLI `--no-rotation-history` launch.
-        session->SetDisableRotationHistoryOverride(true);
-        QVERIFY(session->DisableRotationHistoryOverride());
-
-        TestSettings().SetAutoDetectRotatedHistory(false);
-        QVERIFY(!session->DisableRotationHistoryOverride());
-    }
-
     /** A file that is dropped on the tab later has to follow the new preference. */
     static void TestRotationHistoryPreferenceMirrorsIntoSource()
     {
@@ -3947,9 +3933,8 @@ private slots:
         TestWindow window;
         window.Tabs()->AddTab(/*select=*/false);
         LogSession *session = window.activeSession();
-        window.activeSession()->SetDisableRotationHistoryOverride(true);
         const QSignalSpy finished(session->Model(), &LogModel::streamingFinished);
-        window.Opener()->Open({path});
+        window.Opener()->Open({path}, SessionOpener::Mode::NewTab, SessionLoader::RotatedHistory::Off);
         window.Tabs()->setCurrentIndex(1);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QVERIFY(session->CurrentSource().has_value());

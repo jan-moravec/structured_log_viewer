@@ -53,9 +53,15 @@ public:
     /** @brief Whether to open the rotated files next to a log too. */
     enum class RotatedHistory
     {
-        /** @brief Yes, unless the preference, the command line or the session itself turned it off. */
+        /** @brief Yes, unless the preference or the session itself turned it off. */
         Add,
+        /** @brief Not this time, for example because the files already include them. */
         Leave,
+        /**
+         * @brief Not for these files, because the request that names them says so. The session remembers that, so they
+         * are not looked for later either.
+         */
+        Off,
     };
 
     /** @brief Whether a saved network stream starts at once. */
@@ -96,7 +102,12 @@ public:
     void ReplaceWithFiles(const QStringList &files, RotatedHistory history = RotatedHistory::Add);
 
     /** @brief Replaces everything that is open with a configuration, and opens the given files with it. */
-    void ReplaceWithFiles(loglib::LogConfiguration configuration, const QString &path, const QStringList &files);
+    void ReplaceWithFiles(
+        loglib::LogConfiguration configuration,
+        const QString &path,
+        const QStringList &files,
+        RotatedHistory history = RotatedHistory::Add
+    );
 
     /**
      * @brief Replaces everything that is open with a saved session, and opens its source the same way as before.
@@ -116,7 +127,8 @@ public:
         loglib::LogConfiguration configuration,
         const QString &path,
         SavedSession saved = {},
-        Listening listening = Listening::Start
+        Listening listening = Listening::Start,
+        RotatedHistory history = RotatedHistory::Add
     );
 
     /**
@@ -175,6 +187,13 @@ public:
     {
         return mWasLiveTailBeforeRotation;
     }
+
+    /**
+     * @brief Turns looking for rotated files on or off for the source of this session, because the user chose it now.
+     *
+     * The session follows the preference on its own. This also ends what a request to open files said.
+     */
+    void ApplyRotationHistoryPreference(bool enabled);
 
     /** @brief Opens the files of this session again, without the rotated ones that were added to them. */
     void UndoRotatedFiles();
@@ -240,6 +259,9 @@ private:
 
     [[nodiscard]] const loglib::RegexTemplateCatalog &Templates() const noexcept;
 
+    /** @brief Whether the source of a file that is opened now looks for rotated files later. */
+    [[nodiscard]] bool FollowsRotatedFiles() const;
+
     /** @brief The options for a parser that fits the columns and the time zone of the model. */
     [[nodiscard]] loglib::ParserOptions MakeParserOptions() const;
 
@@ -258,7 +280,7 @@ private:
     void RemoveRows();
 
     /** @brief Follows the file of the saved session that was just applied. */
-    void ContinueLiveTail();
+    void ContinueLiveTail(RotatedHistory history);
 
     /**
      * @brief Resets the session and gives it a configuration.
@@ -341,6 +363,9 @@ private:
 
     // The file to follow after the waiting files.
     QString mFileToFollow;
+
+    // The request that opened the current source turned rotated files off.
+    bool mRotationOff = false;
 
     QStringList mFilesBeforeRotation;
     bool mWasLiveTailBeforeRotation = false;

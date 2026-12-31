@@ -796,21 +796,18 @@ private slots:
             "\n"
         );
 
-        mWindow->activeSession()->SetDisableRotationHistoryOverride(true);
-
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        (void)mWindow->Opener()->Open({primaryPath});
+        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::NewTab, SessionLoader::RotatedHistory::Off);
         QVERIFY2(finishedSpy.wait(60000), "single-file open must finish");
         QCoreApplication::processEvents();
 
         QCOMPARE(model->rowCount(), 1);
-        mWindow->activeSession()->SetDisableRotationHistoryOverride(false);
     }
 
-    // Re-enabling rotation history clears the launch override.
-    void TestRotationHistoryMenuToggleClearsCliOverride()
+    // The option of one launch does not stay with the tab.
+    void TestTheRotationOptionEndsWithItsFiles()
     {
         auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
@@ -835,14 +832,11 @@ private slots:
             "\n"
         );
 
-        mWindow->activeSession()->SetDisableRotationHistoryOverride(true);
-        QVERIFY(mWindow->activeSession()->DisableRotationHistoryOverride());
-
-        mWindow->Trigger("actionAutoDetectRotationHistory");
-        QVERIFY2(
-            !mWindow->activeSession()->DisableRotationHistoryOverride(),
-            "menu toggle must clear the launch-time CLI override"
-        );
+        // The option ends with the files that it was given for.
+        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::NewTab, SessionLoader::RotatedHistory::Off);
+        QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->IsSessionActive(), 60000);
+        mWindow->activeSession()->Clear();
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());

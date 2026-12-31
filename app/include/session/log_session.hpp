@@ -497,13 +497,12 @@ public:
     /**
      * @brief Makes a newly opened file the source of this session.
      *
-     * Whether its rotated siblings are followed comes from the preference and from the command line, see
-     * ShouldAutoDetectRotationHistory.
      *
      * @param path Path as the user sees it.
      * @param key Path key that detects a file opened twice.
+     * @param followsRotatedFiles Whether opening the saved session looks for rotated files.
      */
-    void SetFileSource(loglib::FormatSpec format, std::string path, std::string key);
+    void SetFileSource(loglib::FormatSpec format, std::string path, std::string key, bool followsRotatedFiles);
 
     /**
      * @brief Adds one more file to the source, unless it is already part of it.
@@ -519,13 +518,8 @@ public:
      */
     void SetFollowsFile(bool follows);
 
-    /**
-     * @brief Takes over the preference to follow rotated siblings after the user changed it.
-     *
-     * This also ends the opt-out from the command line, because the user made a newer choice. The session calls it when
-     * the preference changes. Call it for a choice that does not change the preference, but differs from this session.
-     */
-    void ApplyRotationHistoryPreference(bool enabled);
+    /** @brief Records in a source whether to look for rotated files when it is opened again. */
+    void SetFollowsRotatedFiles(bool follows);
 
     /** @brief Pauses or resumes the running stream. Does nothing when there is none. */
     void SetPaused(bool paused);
@@ -571,14 +565,6 @@ public:
         return mParseErrors;
     }
 
-    /** @brief Whether the command line turned off following rotated siblings, whatever the preference says. */
-    [[nodiscard]] bool DisableRotationHistoryOverride() const noexcept
-    {
-        return mDisableRotationHistoryOverride;
-    }
-
-    void SetDisableRotationHistoryOverride(bool disable);
-
     /** @brief The id of the saved session of this tab. Empty until it is saved for the first time. */
     [[nodiscard]] const QString &SessionId() const noexcept
     {
@@ -620,10 +606,7 @@ public:
         return mIsRestoring;
     }
 
-    /** @brief Whether the preference and the command line allow to look for rotated siblings of a file. */
-    [[nodiscard]] bool ShouldAutoDetectRotationHistory() const;
-
-    /** @brief Like ShouldAutoDetectRotationHistory, but the source of this session can also turn it off. */
+    /** @brief Whether the preference allows to look for rotated files, and the source of this session does too. */
     [[nodiscard]] bool EffectiveAutoDetectRotationHistory() const;
 
     /** @brief Returns how much a network stream lost because it was read too slowly. It is 0 for any other source. */
@@ -811,8 +794,6 @@ private:
 
     // How long matching took the last time. A large log gets a longer pause, so that typing stays smooth.
     std::chrono::milliseconds mHighlightDuration{0};
-
-    bool mDisableRotationHistoryOverride = false;
 
     QString mListenError;
 

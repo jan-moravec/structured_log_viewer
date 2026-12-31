@@ -43,8 +43,8 @@ void RotationActions::Refresh()
 void RotationActions::SetAddHistory(bool add)
 {
     mSettings->SetAutoDetectRotatedHistory(add);
-    // The sessions follow the preference. This one can also have been started with another choice, which ends now.
-    mSession->ApplyRotationHistoryPreference(add);
+    // The sessions follow the preference. This source can also have another choice, which ends now.
+    mSession->Loader()->ApplyRotationHistoryPreference(add);
 }
 
 void RotationActions::Undo()

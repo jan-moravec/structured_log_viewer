@@ -684,7 +684,7 @@ private slots:
         QCOMPARE(session.CurrentSource()->locators.size(), std::size_t{1});
         QCOMPARE(session.CurrentSource()->locators.front().path, std::string{"logs/app.log"});
 
-        session.ApplyRotationHistoryPreference(true);
+        session.Loader()->ApplyRotationHistoryPreference(true);
         QVERIFY(session.CurrentSource()->followRotationSiblings);
 
         session.ResetCurrentSource();
@@ -989,22 +989,13 @@ private slots:
 
     static void TestEffectiveAutoDetectRotationHistoryFolds()
     {
-        // `Effective` is `Should` AND (no source OR
-        // followRotationSiblings). The CLI override flips
-        // `Should` to false unconditionally, so `Effective` follows.
+        // The preference decides, and a source can turn it off for itself.
         LogSession session(Services().Session());
-        // Clean QSettings state matters here because `Should` reads
-        // `ui/autoDetectRotatedHistory`. Reset it to the documented
-        // default (`true`) before probing.
         {
             QSettings &settings = TestStore();
             settings.setValue(QStringLiteral("ui/autoDetectRotatedHistory"), true);
             settings.sync();
         }
-
-        session.SetDisableRotationHistoryOverride(false);
-        QVERIFY(session.ShouldAutoDetectRotationHistory());
-        // No source -> Effective mirrors Should.
         QVERIFY(session.EffectiveAutoDetectRotationHistory());
 
         loglib::SourceDescriptor fileSource;
@@ -1014,17 +1005,7 @@ private slots:
         session.SetCurrentSource(fileSource);
         QVERIFY(session.EffectiveAutoDetectRotationHistory());
 
-        // Source-level opt-out (user unchecked "follow rotation siblings"
-        // on this source) -> Effective is false even though Should
-        // stays true.
-        session.ApplyRotationHistoryPreference(false);
-        QVERIFY(session.ShouldAutoDetectRotationHistory());
-        QVERIFY(!session.EffectiveAutoDetectRotationHistory());
-
-        // CLI opt-out short-circuits Should (and therefore
-        // Effective) regardless of the source flag.
-        session.SetDisableRotationHistoryOverride(true);
-        QVERIFY(!session.ShouldAutoDetectRotationHistory());
+        session.Loader()->ApplyRotationHistoryPreference(false);
         QVERIFY(!session.EffectiveAutoDetectRotationHistory());
     }
 
@@ -1329,9 +1310,9 @@ private slots:
         session.AddSourceFile("C:/logs/app.log", "C:/logs/app.log");
         QVERIFY2(!session.CurrentSource().has_value(), "a file joins a source, it does not start one");
 
-        session.SetFileSource(loglib::FormatSpec(), "C:/logs/app.log", "C:/logs/app.log");
+        session.SetFileSource(loglib::FormatSpec(), "C:/logs/app.log", "C:/logs/app.log", false);
         QCOMPARE(spy.count(), 1);
-        QCOMPARE(session.CurrentSource()->followRotationSiblings, session.ShouldAutoDetectRotationHistory());
+        QVERIFY(!session.CurrentSource()->followRotationSiblings);
         const std::string sibling = logapp::CanonicalDisplayPath(QStringLiteral("app.log.1")).toStdString();
         const std::string key = logapp::PathKeyOf(QStringLiteral("app.log.1"));
         session.AddSourceFile(sibling, key);

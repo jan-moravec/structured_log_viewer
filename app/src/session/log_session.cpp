@@ -163,9 +163,6 @@ void LogSession::ConnectSettings()
     ApplyDisplayOrder();
     connect(&mSettings, &AppSettings::streamNewestFirstChanged, this, &LogSession::ApplyDisplayOrder);
     connect(&mSettings, &AppSettings::fileNewestFirstChanged, this, &LogSession::ApplyDisplayOrder);
-    connect(
-        &mSettings, &AppSettings::autoDetectRotatedHistoryChanged, this, &LogSession::ApplyRotationHistoryPreference
-    );
 }
 
 void LogSession::ApplyDisplayOrder()
@@ -858,7 +855,7 @@ void LogSession::ResetCurrentSource()
     emit presentationChanged();
 }
 
-void LogSession::SetFileSource(loglib::FormatSpec format, std::string path, std::string key)
+void LogSession::SetFileSource(loglib::FormatSpec format, std::string path, std::string key, bool followsRotatedFiles)
 {
     // A saved session already names all of its files. One that cannot be opened now must stay in it.
     const bool isNamed = mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File &&
@@ -872,7 +869,7 @@ void LogSession::SetFileSource(loglib::FormatSpec format, std::string path, std:
     {
         source.locators = mCurrentSource->locators;
     }
-    source.followRotationSiblings = ShouldAutoDetectRotationHistory();
+    source.followRotationSiblings = followsRotatedFiles;
     SetCurrentSource(std::move(source));
 }
 
@@ -897,12 +894,11 @@ void LogSession::SetFollowsFile(bool follows)
     }
 }
 
-void LogSession::ApplyRotationHistoryPreference(bool enabled)
+void LogSession::SetFollowsRotatedFiles(bool follows)
 {
-    mDisableRotationHistoryOverride = false;
     if (mCurrentSource.has_value())
     {
-        mCurrentSource->followRotationSiblings = enabled;
+        mCurrentSource->followRotationSiblings = follows;
         MarkUnsaved();
     }
     emit presentationChanged();
@@ -1025,24 +1021,9 @@ void LogSession::ShowFailure(const QString &title, const QString &message)
     emit failed(title, message);
 }
 
-void LogSession::SetDisableRotationHistoryOverride(bool disable)
-{
-    mDisableRotationHistoryOverride = disable;
-    emit presentationChanged();
-}
-
-bool LogSession::ShouldAutoDetectRotationHistory() const
-{
-    if (mDisableRotationHistoryOverride)
-    {
-        return false;
-    }
-    return mSettings.AutoDetectRotatedHistory();
-}
-
 bool LogSession::EffectiveAutoDetectRotationHistory() const
 {
-    if (!ShouldAutoDetectRotationHistory())
+    if (!mSettings.AutoDetectRotatedHistory())
     {
         return false;
     }

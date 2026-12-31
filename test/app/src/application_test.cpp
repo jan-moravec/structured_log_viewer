@@ -356,7 +356,7 @@ private slots:
         Start({.files = {WriteLog(QStringLiteral("b.jsonl"), 5)}, .disableRotationHistory = true});
         QCOMPARE(Windows().size(), std::size_t{1});
         QVERIFY(WaitForRows(Windows().front()->activeSession(), 5));
-        QVERIFY(Windows().front()->activeSession()->DisableRotationHistoryOverride());
+        QVERIFY(!Windows().front()->activeSession()->CurrentSource()->followRotationSiblings);
         QCOMPARE(mProgram->Sessions().Recent().size(), 2);
     }
 
@@ -754,9 +754,9 @@ private slots:
         QCOMPARE(window->Tabs()->currentIndex(), 1);
         QVERIFY(window->statusBar()->currentMessage().contains(QStringLiteral("2 additional files were dropped")));
         QVERIFY(WaitForRows(window->activeSession(), 5));
-        QVERIFY(window->activeSession()->DisableRotationHistoryOverride());
+        QVERIFY(!window->activeSession()->CurrentSource()->followRotationSiblings);
         QCOMPARE(window->Tabs()->SessionAt(0)->Model()->rowCount(), 3);
-        QVERIFY(!window->Tabs()->SessionAt(0)->DisableRotationHistoryOverride());
+        QVERIFY(window->Tabs()->SessionAt(0)->CurrentSource()->followRotationSiblings);
     }
 
     void TestFilesGoToTheActiveWindow()
