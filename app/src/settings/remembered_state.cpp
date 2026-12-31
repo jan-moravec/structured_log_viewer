@@ -1,5 +1,7 @@
 #include "settings/remembered_state.hpp"
 
+#include "settings/sync_store.hpp"
+
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
@@ -48,15 +50,9 @@ RememberedState::RememberedState(QSettings &store)
 {
 }
 
-QSettings &RememberedState::Saved() const
-{
-    mStore.sync();
-    return mStore;
-}
-
 QString RememberedState::ExistingFolder(const char *key) const
 {
-    const QString folder = Saved().value(key).toString();
+    const QString folder = SyncStore(mStore).value(key).toString();
     return QFileInfo(folder).isDir() ? folder : QString();
 }
 
@@ -65,13 +61,13 @@ void RememberedState::SaveFolderOf(const char *key, const QString &path)
     if (!path.isEmpty())
     {
         mStore.setValue(key, QFileInfo(path).absolutePath());
-        mStore.sync();
+        SyncStore(mStore);
     }
 }
 
 RememberedState::WindowChrome RememberedState::LoadWindowChrome() const
 {
-    const QSettings &settings = Saved();
+    const QSettings &settings = SyncStore(mStore);
     return {
         .geometry = settings.value(KEY_WINDOW_GEOMETRY).toByteArray(),
         .dockState = settings.value(KEY_WINDOW_STATE).toByteArray(),
@@ -82,19 +78,19 @@ void RememberedState::SaveWindowChrome(const WindowChrome &chrome)
 {
     mStore.setValue(KEY_WINDOW_GEOMETRY, chrome.geometry);
     mStore.setValue(KEY_WINDOW_STATE, chrome.dockState);
-    mStore.sync();
+    SyncStore(mStore);
 }
 
 Qt::DockWidgetAreas RememberedState::SidesWithWidth() const
 {
-    const QSettings &settings = Saved();
+    const QSettings &settings = SyncStore(mStore);
     return Qt::DockWidgetAreas::fromInt(ReadInt(settings, KEY_SIDES_WITH_WIDTH, 0)) & Qt::AllDockWidgetAreas;
 }
 
 void RememberedState::RememberSideWithWidth(Qt::DockWidgetArea side)
 {
     mStore.setValue(KEY_SIDES_WITH_WIDTH, (SidesWithWidth() | side).toInt());
-    mStore.sync();
+    SyncStore(mStore);
 }
 
 QString RememberedState::OpenFolder() const
@@ -121,7 +117,7 @@ void RememberedState::RememberExportFolderOf(const QString &path)
 
 RememberedState::ExportChoices RememberedState::LoadExportChoices(const ExportChoices &defaults) const
 {
-    const QSettings &settings = Saved();
+    const QSettings &settings = SyncStore(mStore);
     return {
         .format = ReadInt(settings, KEY_EXPORT_FORMAT, defaults.format),
         .includeHeader = settings.value(KEY_EXPORT_HEADER, defaults.includeHeader).toBool(),
@@ -134,12 +130,12 @@ void RememberedState::SaveExportChoices(const ExportChoices &choices)
     mStore.setValue(KEY_EXPORT_FORMAT, choices.format);
     mStore.setValue(KEY_EXPORT_HEADER, choices.includeHeader);
     mStore.setValue(KEY_EXPORT_HIDDEN, choices.includeHidden);
-    mStore.sync();
+    SyncStore(mStore);
 }
 
 RememberedState::BundleChoices RememberedState::LoadBundleChoices(const BundleChoices &defaults) const
 {
-    const QSettings &settings = Saved();
+    const QSettings &settings = SyncStore(mStore);
     const QString folder = settings.value(KEY_BUNDLE_FOLDER).toString();
     return {
         .compressionLevel = ReadInt(settings, KEY_BUNDLE_LEVEL, defaults.compressionLevel),
@@ -153,12 +149,12 @@ void RememberedState::SaveBundleChoices(const BundleChoices &choices)
     mStore.setValue(KEY_BUNDLE_LEVEL, choices.compressionLevel);
     mStore.setValue(KEY_BUNDLE_WORKERS, choices.workerThreads);
     mStore.setValue(KEY_BUNDLE_FOLDER, choices.folder);
-    mStore.sync();
+    SyncStore(mStore);
 }
 
 RememberedState::NetworkInputs RememberedState::LoadNetworkInputs(const NetworkInputs &defaults) const
 {
-    const QSettings &settings = Saved();
+    const QSettings &settings = SyncStore(mStore);
     return {
         .protocol = settings.value(KEY_PROTOCOL, defaults.protocol).toString(),
         .format = settings.value(KEY_FORMAT, defaults.format).toString(),
@@ -194,5 +190,5 @@ void RememberedState::SaveNetworkInputs(const NetworkInputs &inputs)
     mStore.setValue(KEY_PRIVATE_KEY, inputs.privateKeyPath);
     mStore.setValue(KEY_CA, inputs.caPath);
     mStore.setValue(KEY_REQUIRE_CLIENT_CERTIFICATE, inputs.requireClientCertificate);
-    mStore.sync();
+    SyncStore(mStore);
 }

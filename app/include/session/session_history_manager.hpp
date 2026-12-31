@@ -299,9 +299,6 @@ private:
     /** @brief Writes the settings to the disk, and warns once if that fails, for example because the disk is full. */
     void Sync(const char *context);
 
-    /** @brief The store with what is saved now, also by another instance of the program. */
-    [[nodiscard]] QSettings &Saved() const;
-
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
     QSettings &mStore;
     bool mHasWarned = false;

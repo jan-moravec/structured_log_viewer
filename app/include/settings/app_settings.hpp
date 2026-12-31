@@ -170,9 +170,6 @@ signals:
     void autoDetectRotatedHistoryChanged(bool detect);
 
 private:
-    /** @brief The store with what is saved now, also by another instance of the program. */
-    [[nodiscard]] QSettings &Saved() const;
-
     [[nodiscard]] bool ReadBool(const char *key, bool defaultValue) const;
 
     /** @brief Saves a value at once, so that it survives a crash and other instances see it. */

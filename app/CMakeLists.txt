@@ -247,6 +247,8 @@ set(PROJECT_SOURCES
     include/settings/app_settings.hpp
     src/settings/remembered_state.cpp
     include/settings/remembered_state.hpp
+    src/settings/sync_store.cpp
+    include/settings/sync_store.hpp
     include/support/close_on_escape.hpp
     include/support/content_window.hpp
     src/support/column_labels.cpp

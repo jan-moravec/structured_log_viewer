@@ -2,6 +2,7 @@
 
 #include "session/input_files.hpp"
 #include "settings/app_settings.hpp"
+#include "settings/sync_store.hpp"
 #include "support/log_warning.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -774,15 +775,9 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
     return report;
 }
 
-QSettings &QSettingsRecentsIndexStorage::Saved() const
-{
-    mStore.sync();
-    return mStore;
-}
-
 QList<RecentSessionEntry> QSettingsRecentsIndexStorage::Read() const
 {
-    const QSettings &settings = Saved();
+    const QSettings &settings = SyncStore(mStore);
     int size = settings.value(QLatin1String(SETTINGS_SIZE_KEY), 0).toInt();
     constexpr int CORRUPT_PROFILE_CAP = AppSettings::HIGHEST_MAX_RECENT_SESSIONS * CORRUPT_PROFILE_SIZE_CAP_MULTIPLIER;
     if (size < 0)
@@ -826,7 +821,7 @@ QList<RecentSessionEntry> QSettingsRecentsIndexStorage::Read() const
 
 void QSettingsRecentsIndexStorage::Write(const QList<RecentSessionEntry> &entries)
 {
-    QSettings &settings = Saved();
+    QSettings &settings = SyncStore(mStore);
 
     // A shorter list would otherwise leave entries behind.
     settings.beginGroup(QLatin1String(SETTINGS_ENTRIES_GROUP));
@@ -854,7 +849,7 @@ void QSettingsRecentsIndexStorage::Write(const QList<RecentSessionEntry> &entrie
 
 std::optional<QString> QSettingsRecentsIndexStorage::ReadLastUuid() const
 {
-    const QSettings &settings = Saved();
+    const QSettings &settings = SyncStore(mStore);
     const QVariant raw = settings.value(QLatin1String(SETTINGS_LAST_UUID_KEY));
     if (!raw.isValid())
     {
@@ -870,7 +865,7 @@ std::optional<QString> QSettingsRecentsIndexStorage::ReadLastUuid() const
 
 void QSettingsRecentsIndexStorage::WriteLastUuid(const std::optional<QString> &uuid)
 {
-    QSettings &settings = Saved();
+    QSettings &settings = SyncStore(mStore);
     if (uuid.has_value() && !uuid->isEmpty())
     {
         settings.setValue(QLatin1String(SETTINGS_LAST_UUID_KEY), *uuid);
@@ -884,13 +879,13 @@ void QSettingsRecentsIndexStorage::WriteLastUuid(const std::optional<QString> &u
 
 QStringList QSettingsRecentsIndexStorage::ReadOpenSessions() const
 {
-    const QSettings &settings = Saved();
+    const QSettings &settings = SyncStore(mStore);
     return settings.value(QLatin1String(SETTINGS_OPEN_SESSIONS_KEY)).toStringList();
 }
 
 void QSettingsRecentsIndexStorage::WriteOpenSessions(const QStringList &uuids)
 {
-    QSettings &settings = Saved();
+    QSettings &settings = SyncStore(mStore);
     if (uuids.isEmpty())
     {
         settings.remove(QLatin1String(SETTINGS_OPEN_SESSIONS_KEY));

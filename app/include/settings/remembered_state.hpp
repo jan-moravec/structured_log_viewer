@@ -142,9 +142,6 @@ public:
     }
 
 private:
-    /** @brief The store with what is saved now, also by another instance of the program. */
-    [[nodiscard]] QSettings &Saved() const;
-
     /** @brief A saved folder, or empty if it does not exist any more. */
     [[nodiscard]] QString ExistingFolder(const char *key) const;
 
