@@ -22,103 +22,103 @@ empty.
 `tabAdded` is emitted for a new tab before it is selected, and `tabRemoving`
 before a session is destroyed.
 
-## Tab-switch ordering
+## Who owns the state of a tab
+
+| Part              | What it keeps                                                                                                                             | Owner            |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `LogSession`      | The models, the view (filters, sort, highlight rules, anchors), the unsaved changes, the name the user gave the tab and the saved session | `SessionTabs`    |
+| `SessionSource`   | What is open and in which state                                                                                                           | `SessionLoader`  |
+| `SessionLoader`   | The files that wait, the files that could not be opened, why listening failed, and the offer of separate tabs                             | `LogSession`     |
+| `SessionFilters`  | The filters of the menu and the advanced expression                                                                                       | `LogSession`     |
+| `ParseErrorModel` | The parse errors, as a list model with a limit                                                                                            | `LogSession`     |
+| `FindMatches`     | The last search and its matches                                                                                                           | `LogSession`     |
+| `TabUiState`      | What the docks remember, such as the bucket size of the histogram                                                                         | `LogSessionView` |
+| `TabNotices`      | The messages for tabs that are not selected                                                                                               | `SessionTabs`    |
+
+A source is in exactly one `SourceState`:
+
+| State      | Meaning                                                        |
+| ---------- | -------------------------------------------------------------- |
+| `None`     | Nothing is described                                           |
+| `Named`    | A configuration or a saved tab names a source that is not open |
+| `Loading`  | Files are being opened or parsed                               |
+| `Live`     | A stream runs                                                  |
+| `Finished` | Everything is read, or the stream ended                        |
+
+`LogSession::Source` returns it as a constant, so only the loader can change it.
+It emits `changed` once, after all of its values are set. Whether a live source is
+available right now is a separate flag, `IsWaiting`, because a stream goes on
+while its file is gone.
+
+The name of a tab and what it says it is doing follow from this state. The free
+functions `LabelsOf` and `DescribeSession` work them out.
+
+## Selecting a tab
 
 1. `SessionTabs` restores the focus of the new tab and emits `activeTabChanged`.
 1. `MainWindow::BindParts` calls `Bind` on every part that shows the selected
-   tab: the status bar, the docks, the menus and the dialogs. Each part drops its
-   connections to the old session and shows the state of the new one.
+   tab. Each part drops its connections to the old session and shows the state of
+   the new one.
 1. The window updates its title and actions.
-1. It shows the messages that arrived while the tab was in the background.
+1. It shows the messages that `TabNotices` kept for the tab.
 
-Tab switching does not reset models, reload sources, or rebuild
-`LogFilterModel` accepted-row maps. Hidden docks subscribe to the new sources
-but defer full model walks until they are shown.
+Nothing is saved or restored on the way. A dock writes a choice into the
+`TabUiState` of the view when the user makes it, and reads it when it binds.
+Selecting a tab does not reset models, read sources again or filter again. The
+histogram counts its rows only when it is shown.
 
-## Shared-dock binding
+The column dialogs close when another tab is selected. A filter editor stays
+open, submits to the session it was opened for, and closes when the model of that
+session is reset. The highlight rules editor stays open too and shows the rules of
+the selected tab. It passes every change to the session at once. The session
+matches the rows again after a short pause.
 
-Shared docks (`Histogram`, `Anchors`, `Parse errors`, `Record details`) and the
-find bar borrow the selected session. `Bind` on a live same-session context is a no-op.
-A changed binding saves outgoing per-session widget state, swaps borrowed
-pointers, and restores incoming state.
+## Following a session
 
-Histogram rebuild is deferred while the dock is hidden (`HistogramModel::BindSources(..., deferRebuild=true)`). `PumpDeferredBind()` completes the walk on the next show.
-The anchors dock skips tree population while buried.
-
-Immediate-apply dialogs (Columns Manager, Diagnostics) close on tab switch.
-A filter editor stays open. It submits to the session it was opened for, and
-closes when that session's model is reset.
-Highlight Rules keeps a per-session draft: the shared editor captures the
-outgoing buffer and restores the incoming draft without committing rules.
-
-## Loading and exporting
-
-Every `LogSession` owns a `SessionLoader` and a `SessionExporter`. Their workers
-report back to them, so a result always reaches the session it belongs to,
-selected or not. The window calls them and shows what they report.
-
-The loader opens files one after the other:
-
-1. A worker opens the file and unpacks it if necessary.
-1. The model parses it.
-1. The next waiting file follows, or a live tail if the files were the rotated
-   part of one.
-1. At the end the loader applies a saved sort, saves the session and reports the
-   files that could not be opened.
-
-A file that fails or is cancelled does not stop the ones after it.
-`ResetForNewSource` is the only function that empties a session for another
-source. It stops both workers first, because they use the rows.
-
-An export reads the table on a worker thread without a lock. A live tail must
-not add rows meanwhile, so the exporter keeps a `StreamPauseScope` until its
-worker has ended, and `ExportActions` keeps one while its dialog is open:
-
-1. The scope calls `QtStreamingLogSink::Hold`. Batches that have already arrived
-   go into the table, and later ones wait in the buffer of the sink.
-1. The parser goes on. It only adds lines and keys, which have locks of their
-   own.
-1. When the last scope ends, the sink hands over what waited. A pause of the user
-   stays, and a stream that ended meanwhile is finished now.
-
-A new row limit also waits for that. Stopping the stream or opening something
-else cancels the export first.
-
-Status messages, errors and warnings of a tab that is not selected are kept in
-its session. `MainWindow::ShowPendingMessages` shows them when the tab is
-selected.
-
-`ProgressPresenter` follows all loaders and exporters of the window. A tab with
-a running operation shows a strip with a Cancel button and its rows are
-disabled. The selected tab also gets a dialog if the operation takes longer than
-a moment.
-
-## Session state and shell controls
-
-`LogSession` follows its own model. It takes over the line and error counts, the
-source status and a rotation, and it adapts the filter when a column arrives or
-moves. This works the same in every tab, selected or not.
-
-The parts of a window change a session only through its functions, and never
-because of a model signal. They follow the signals of the session and show the
+`LogSession` follows its own model, so its counts and filters are right in a tab
+that is not selected. The parts of a window change a session only through its
+functions, and never because of a model signal. They follow signals and show the
 new state:
 
 - `presentationChanged` for the title of the tab, the toolbar and the status bar
 - `errorsReported` for the parse errors dock
 - `statusMessage` for the status bar
 - `failed` for a message box
-- `configurationApplied` for the column widths and the highlight rules dialog
-- `filtersChanged` for the Filters menu and the filter icons in the header
-- `findMatchesOutdated` for the find bar
-- `rotationFlashChanged` for the status bar
+- `configurationApplied` for the column widths and the highlight rules editor
+- `SessionFilters::changed` for the Filters menu and the filter icons
+- `FindMatches::outdated` for the find bar
 - `firstLiveRowsArrived` for the column widths
+- `SessionLoader::openFailuresChanged` and `mergedLogsChanged` for the lines above
+  the table
 
 A part of the selected tab connects them in `Bind`. What every tab needs, such as
 messages and column widths, is connected when the tab is added.
 
 Pause, Follow Newest and the configuration actions exist once per window.
 `StreamControls` and `MainWindow::UpdateActions` derive them from the selected
-session. No code switches them on or off directly.
+tab. No code switches them on or off directly.
+
+## Loading and exporting
+
+Every `LogSession` owns a `SessionLoader` and a `SessionExporter`. Their workers
+report back to them, so a result always reaches the session it belongs to,
+selected or not.
+
+The loader opens files one after the other: a worker opens and unpacks a file,
+then the model parses it. A file that fails or is cancelled does not stop the
+ones after it. At the end the loader applies a saved sort, saves the session and
+reports the files that could not be opened. `ResetForNewSource` empties a session
+for another source. It stops both workers first, because they use the rows.
+
+An export reads the table on a worker thread without a lock, so a live tail must
+not add rows meanwhile. The exporter keeps a `StreamPauseScope` until its worker
+has ended, and `ExportActions` keeps one while its dialog is open. Rows that
+arrive wait in the sink, and a new row limit waits too. Stopping the stream or
+opening something else cancels the export first.
+
+`ProgressPresenter` follows all loaders and exporters of the window. A tab with a
+running operation shows a strip with a Cancel button and its rows are disabled.
+The selected tab also gets a dialog if the operation takes longer than a moment.
 
 ## Where an open goes
 
@@ -135,8 +135,6 @@ their own if the selected one is in use.
 Close Window, quit, Clear Tab, **Open in Separate Tabs**, and an open that puts a session
 or a configuration with logs into a tab without rows:
 
-1. If the Highlight Rules editor is bound to the closing session, capture its
-   buffer into that session's draft.
 1. Classify with `LogSession::CloseDecision()` (`Silent`, `Autosave`, or
    `Prompt`).
 1. `Silent` proceeds. `Autosave` saves that session without activating it;
@@ -152,73 +150,51 @@ or a configuration with logs into a tab without rows:
 ## Saved sessions
 
 `SessionStore` keeps the saved sessions, the Recent Sessions list and the windows
-in one SQLite database, which `SessionDatabase` opens. Every change is one
-transaction, so a crash leaves the last complete state. There are no other locks
-and no files to clean up.
+in one SQLite database. Every change is one transaction, so a crash leaves the
+last complete state.
 
 A session stays in the database while Recent Sessions lists it, a saved window has
-it, or an open tab holds its `SavedSession`. Every transaction ends by deleting
-the others. So removing an entry or clearing the list only takes sessions off the
-list, and a save writes a session again if another copy of the program removed it.
-
-A tab that opens a saved session holds it. A second tab that opens the same one
-gets an entry of its own when it is saved.
+it, or an open tab holds its `SavedSession`. Every transaction deletes the others,
+and a save writes a session again if another copy of the program removed it. A
+second tab that opens the same saved session gets an entry of its own when it is
+saved.
 
 ## Windows and quit
 
-`Application` creates every main window and owns what the windows share. It has
-one function for each way that a program begins or ends:
+`Application` creates every main window and owns what the windows share. `Start`
+opens what the command line names or brings the saved windows back, `OpenFiles`
+takes files from another launch or the operating system, and
+`SaveAndCloseWindows` saves everything for the next start.
 
-- `Start` opens what the command line names, or brings the saved windows back.
-- `OpenFiles` opens files from another launch or from the operating system. They
-  go to the active window, or else to any open one, in an empty tab.
-- `SaveAndCloseWindows` saves everything for the next start and closes the
-  windows.
+A change starts a timer of two seconds. When it fires, one transaction writes the
+changed sessions and then the windows. Only the first instance writes and restores
+windows. The store records that a restore runs, and a start that still finds that
+record lists the sessions of those windows instead of restoring them.
 
-While the program runs, a change starts a timer of two seconds. When it fires,
-one transaction writes the changed sessions and then the windows. Further changes
-do not restart it. Only the first instance writes and restores windows.
-
-The store records that a restore runs before the first window opens, and clears
-that once no restored tab loads any more. A start that finds it still set does not
-restore, but lists the sessions of those windows.
-
-`WindowRegistry` keeps the open windows for `Application`. A closed window
-reports its tabs and is then destroyed. The registry keeps the reported tabs only
-while no other window is open, so a quit that closes all windows restores all of
-them, and a window that was closed on its own does not come back.
+`WindowRegistry` keeps the open windows. It keeps the tabs of a closed window only
+while no other window is open, so a quit restores all windows, and a window that
+was closed on its own does not come back.
 
 ## Opening a session again
 
-`loglib::CanReopen` is the one place that says whether a source can be opened
-again: a file, a followed file or a network stream, but not standard input. The
-Recent Sessions list, the close decision and the restart all ask it.
+`loglib::CanReopen` says whether a source can be opened again: a file, a followed
+file or a network stream, but not standard input. `loglib::SourceDescriptor` says
+everything that this needs.
 
-`loglib::SourceDescriptor` says everything that this needs. `follow` tells a
-followed file from one that is read once, and `listener` has the settings of a
-network stream. Certificates and keys are named by their paths.
-`DescribeListener` and `ListenerConfigOf` translate between it and the choices of
-the dialog.
+`SessionLoader::OpenSession` applies the view first and then opens the source. A
+source that cannot be opened stays in the session, so opening it again tries
+again. For a network stream, a strip above the table then shows the reason. The
+same strip appears while `askBeforeStart` is set, which it is for every session
+file that the user opens, because a file must not open a port on its own.
 
-`SessionLoader::OpenSession` applies the view first and then opens the source,
-whether the session comes from a file, Recent Sessions or the last run. A source that
-cannot be opened stays in the session, so opening it again tries again. For a
-network stream, `LogSession::CanStartListening` then shows a strip above the
-table with the reason. The same strip appears while `askBeforeStart` is set.
-`SessionOpener::AskBeforeListening` sets it for every session file that the user
-opens, because a file must not open a port on its own.
-
-A live source has no end at which it could be saved. `SessionLoader` saves the
-session as soon as the source is open. `logapp::LiveKeyOf` identifies the source,
-and a new session of it takes over the entry that no tab holds.
+A live source has no end at which it could be saved, so the loader saves the
+session as soon as the source is open. A new session of the same source takes over
+the entry that no tab holds.
 
 ## Preferences and prompts
 
 All windows get the same `WindowServices`, and a window passes the
-`SessionServices` in it to its sessions. A session is complete after its
-constructor, and a view takes the theme from its session. Sessions and views
-listen to `AppSettings` themselves, so a changed preference reaches every tab of
-every window, selected or not. Nothing has to walk over the tabs.
-
-A window shows messages, asks questions and lets the user choose files only
-through `UserPrompts`.
+`SessionServices` in it to its sessions. Sessions and views listen to
+`AppSettings` themselves, so a changed preference reaches every tab of every
+window. A window shows messages, asks questions and lets the user choose files
+only through `UserPrompts`.
