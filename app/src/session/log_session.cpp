@@ -1427,11 +1427,18 @@ void LogSession::ResetCurrentSource()
 
 void LogSession::SetFileSource(loglib::FormatSpec format, std::string path, std::string key)
 {
+    // A saved session already names all of its files. One that cannot be opened now must stay in it.
+    const bool isNamed = mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File &&
+                         !mCurrentSource->follow && loglib::ContainsPathKey(*mCurrentSource, key);
     loglib::SourceDescriptor source{
         .kind = loglib::SourceDescriptor::Kind::File,
         .format = std::move(format),
         .locators = {{.path = std::move(path), .key = std::move(key)}},
     };
+    if (isNamed)
+    {
+        source.locators = mCurrentSource->locators;
+    }
     source.followRotationSiblings = ShouldAutoDetectRotationHistory();
     SetCurrentSource(std::move(source));
 }
