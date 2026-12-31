@@ -668,12 +668,9 @@ void HighlightRulesEditor::RebuildList(int selectRow)
 {
     const QSignalBlocker block(mListWidget);
     mListWidget->clear();
-    for (const auto &rule : mRules)
+    for (int row = 0; std::cmp_less(row, mRules.size()); ++row)
     {
         mListWidget->addItem(new QListWidgetItem);
-    }
-    for (int row = 0; row < mListWidget->count(); ++row)
-    {
         RefreshListItem(row);
     }
     mCurrentRow = mListWidget->count() == 0 ? -1 : std::clamp(selectRow, 0, mListWidget->count() - 1);
@@ -748,7 +745,7 @@ void HighlightRulesEditor::LoadCondition(const loglib::FilterCondition &conditio
 void HighlightRulesEditor::LoadIntoForm(int row)
 {
     mLoading = true;
-    const auto guard = qScopeGuard([this]() { mLoading = false; });
+    const auto guard = qScopeGuard([this] { mLoading = false; });
 
     const bool hasRule = row >= 0 && std::cmp_less(row, mRules.size());
     const loglib::HighlightRule empty{};

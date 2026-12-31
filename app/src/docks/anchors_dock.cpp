@@ -514,10 +514,10 @@ void AnchorsDock::RefreshAlways()
 
     // A list that was empty, after a tab switch or while hidden, gets the anchor that the view remembers.
     std::optional<AnchorKeyCarrier> remembered;
-    if (!hadFocus && !mView.isNull() && mView->UiState().anchor.has_value())
+    const std::optional<AnchorManager::Key> anchor = mView.isNull() ? std::nullopt : mView->UiState().anchor;
+    if (!hadFocus && anchor.has_value())
     {
-        const AnchorManager::Key &key = *mView->UiState().anchor;
-        remembered = AnchorKeyCarrier{.locator = QString::fromStdString(key.locator), .lineId = key.lineId};
+        remembered = AnchorKeyCarrier{.locator = QString::fromStdString(anchor->locator), .lineId = anchor->lineId};
     }
 
     // Suppress the `itemChanged` cascade that `clear()` + `setText`

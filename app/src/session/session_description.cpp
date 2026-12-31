@@ -182,7 +182,7 @@ SessionLabels LabelsOf(const LogSession &session)
     }
     labels.sourceLabel = labels.tooltip;
 
-    if (const QString custom = session.CustomTabLabel(); !custom.isEmpty())
+    if (const QString &custom = session.CustomTabLabel(); !custom.isEmpty())
     {
         labels.shortLabel = custom;
         if (labels.tooltip.isEmpty())

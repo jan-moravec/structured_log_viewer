@@ -24,6 +24,7 @@ public:
     static constexpr int MAX_ERRORS = 1000;
 
     /** @brief What a view needs to know about a row besides its text. */
+    // NOLINTNEXTLINE(cppcoreguidelines-use-enum-class): Qt takes a role as an int.
     enum Role
     {
         /** @brief First line of an error, counted from 1. Zero if the error is about no line. */

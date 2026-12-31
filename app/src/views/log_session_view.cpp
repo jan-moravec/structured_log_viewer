@@ -883,14 +883,14 @@ void LogSessionView::ExecuteGotoTimestamp(const QString &input, std::chrono::sys
         emit statusMessageRequested(tr("This log has no timestamp column."));
         return;
     }
-    const int timeCol = static_cast<int>(*timeColumn);
+    const int column = static_cast<int>(*timeColumn);
 
     // Update the sticky input before the parse so a garbage value
     // the user wants to correct is retained on the next open.
     mLastGotoTimestampInput = input;
 
     const std::optional<GotoTimestampParse> parsed =
-        ParseGotoTimestampInput(input, layout.Columns()[static_cast<std::size_t>(timeCol)].parseFormats, now);
+        ParseGotoTimestampInput(input, layout.Columns()[static_cast<std::size_t>(column)].parseFormats, now);
     if (!parsed.has_value())
     {
         emit statusMessageRequested(tr("Could not parse timestamp."));
@@ -902,7 +902,7 @@ void LogSessionView::ExecuteGotoTimestamp(const QString &input, std::chrono::sys
     // `TimeZoneContext::LocalToUtc` handles DST edge cases.
     const int64_t targetMicros = parsed->isNaive ? model->TimeZone().LocalToUtc(parsed->micros) : parsed->micros;
 
-    const int sourceRow = FindRowAtOrAfter(*mSession->FilterProxy(), timeCol, targetMicros);
+    const int sourceRow = FindRowAtOrAfter(*mSession->FilterProxy(), column, targetMicros);
     if (sourceRow < 0)
     {
         emit statusMessageRequested(tr("No visible row at or after that time."));

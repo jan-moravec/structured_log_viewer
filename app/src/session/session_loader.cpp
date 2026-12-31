@@ -214,7 +214,7 @@ void SessionLoader::ReportFailedListener(const QString &address, const QString &
 
 void SessionLoader::ConnectMergedLogs()
 {
-    AnchorManager *const anchors = mSession.Anchors();
+    const AnchorManager *const anchors = mSession.Anchors();
     connect(anchors, &AnchorManager::anchorChanged, this, [this, anchors] {
         if (!anchors->Entries().empty())
         {

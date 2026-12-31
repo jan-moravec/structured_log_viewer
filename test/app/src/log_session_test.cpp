@@ -358,8 +358,11 @@ private slots:
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
         const QSignalSpy dropped(&session, &LogSession::failed);
         session.ApplyConfiguration(
-            {.columns = {{.header = "Text", .keys = {"msg"}, .type = loglib::ColumnType::String, .autoDetect = false}},
-             .view = std::move(view)},
+            {
+                .columns =
+                    {{.header = "Text", .keys = {"msg"}, .type = loglib::ColumnType::String, .autoDetect = false}},
+                .view = std::move(view),
+            },
             {},
             LogSession::SortTime::Now
         );

@@ -32,7 +32,7 @@ TabNotice TabNotices::Of(SessionInstanceId tab) const
 
 TabNotice TabNotices::Take(SessionInstanceId tab)
 {
-    auto node = mNotices.extract(tab);
+    const auto node = mNotices.extract(tab);
     if (node.empty())
     {
         return {};

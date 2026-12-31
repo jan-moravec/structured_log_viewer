@@ -1805,7 +1805,7 @@ private slots:
         QVERIFY(staticSession->Source().Name().isEmpty());
         QVERIFY(liveSession->Source().Name().isEmpty());
 
-        FakeSource(*staticSession).StartFile({}, QStringLiteral("static.log"));
+        FakeSource(*staticSession).StartFile(loglib::SourceDescriptor(), QStringLiteral("static.log"));
         FakeSource(*liveSession).StartStream(QStringLiteral("live.log"));
 
         QCOMPARE(staticSession->Source().State(), SourceState::Loading);

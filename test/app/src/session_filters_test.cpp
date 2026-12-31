@@ -22,7 +22,7 @@ using namespace apptest_support;
 namespace
 {
 
-const QByteArray LINES = "{\"kind\":\"b\",\"n\":1}\n{\"kind\":\"a\",\"n\":2}\n{\"kind\":\"b\",\"n\":3}\n";
+constexpr const char *LINES = "{\"kind\":\"b\",\"n\":1}\n{\"kind\":\"a\",\"n\":2}\n{\"kind\":\"b\",\"n\":3}\n";
 
 } // namespace
 

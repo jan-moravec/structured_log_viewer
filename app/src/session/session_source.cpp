@@ -163,7 +163,7 @@ void SessionSource::AddFile(const std::string &path, const std::string &key)
 
 void SessionSource::EndFollowing()
 {
-    if (!IsFileTail())
+    if (!IsFileTail() || !mDescriptor.has_value())
     {
         return;
     }
