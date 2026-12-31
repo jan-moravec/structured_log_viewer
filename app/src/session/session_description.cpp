@@ -89,8 +89,10 @@ constexpr std::array ACTIVITY_MARKS = {
 
 const ActivityMark *MarkOf(SessionActivity activity)
 {
-    const auto *const mark = std::ranges::find(ACTIVITY_MARKS, activity, &ActivityMark::activity);
-    return mark != ACTIVITY_MARKS.end() ? mark : nullptr;
+    // The iterator of an array is a pointer only in some standard libraries.
+    // NOLINTNEXTLINE(readability-qualified-auto)
+    const auto mark = std::ranges::find(ACTIVITY_MARKS, activity, &ActivityMark::activity);
+    return mark != ACTIVITY_MARKS.end() ? &*mark : nullptr;
 }
 
 QString NameFrom(const SessionLabels &labels)
