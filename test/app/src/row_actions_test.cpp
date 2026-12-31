@@ -3,6 +3,7 @@
 #include "docks/anchors_dock.hpp"
 #include "models/anchor_manager.hpp"
 #include "session/log_session.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "theme/theme_control.hpp"
 #include "window/filter_controller.hpp"
@@ -107,16 +108,17 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
-        mTheme.emplace(TestSettings());
+        mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());
         mFiltersMenu.emplace();
         mWindow.emplace();
-        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), &*mTheme, &*mWindow);
+        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), *mTheme, &*mWindow);
         filters->Bind(&mTab->session);
-        mDock = new AnchorsDock(&*mTheme, &*mWindow);
+        mDock = new AnchorsDock(*mTheme, &*mWindow);
         mWindow->addDockWidget(Qt::RightDockWidgetArea, mDock);
-        mActions = new RowActions(filters, mDock, &*mTheme, &*mWindow);
+        mActions = new RowActions(filters, mDock, *mTheme, &*mWindow);
         mActions->Bind(&mTab->session, &mTab->view);
     }
 

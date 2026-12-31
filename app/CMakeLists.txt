@@ -4,14 +4,17 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-# Qt 6.2 is the first version with `qt_add_translations`.
-find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network Svg LinguistTools)
+# Qt 6.8 is the first version that lets a program set the color scheme of the desktop and announce a change to
+# screen readers.
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Network Svg LinguistTools)
 
 set(PROJECT_SOURCES
     src/application/application.cpp
     include/application/application.hpp
     src/application/cli_parser.cpp
     include/application/cli_parser.hpp
+    src/application/data_folders.cpp
+    include/application/data_folders.hpp
     src/application/diagnostics_log.cpp
     include/application/diagnostics_log.hpp
     src/application/file_open_events.cpp
@@ -91,8 +94,6 @@ set(PROJECT_SOURCES
     include/dialogs/export_dialog.hpp
     src/dialogs/filter_editor.cpp
     include/dialogs/filter_editor.hpp
-    src/dialogs/goto_dialogs.cpp
-    include/dialogs/goto_dialogs.hpp
     src/dialogs/highlight_rules_editor.cpp
     include/dialogs/highlight_rules_editor.hpp
     src/dialogs/network_stream_dialog.cpp
@@ -127,6 +128,8 @@ set(PROJECT_SOURCES
     include/views/find_bar.hpp
     src/views/find_record_widget.cpp
     include/views/find_record_widget.hpp
+    src/views/goto_dialogs.cpp
+    include/views/goto_dialogs.hpp
     src/views/histogram_widget.cpp
     include/views/histogram_widget.hpp
     src/views/jump_to_tail_pill.cpp
@@ -218,6 +221,10 @@ set(PROJECT_SOURCES
     include/models/row_batch_receiver.hpp
     src/models/row_order_proxy_model.cpp
     include/models/row_order_proxy_model.hpp
+    src/theme/application_appearance.cpp
+    include/theme/application_appearance.hpp
+    src/theme/color_math.cpp
+    include/theme/color_math.hpp
     src/theme/dark_outline_style.cpp
     include/theme/dark_outline_style.hpp
     src/theme/icon_loader.cpp
@@ -229,11 +236,19 @@ set(PROJECT_SOURCES
     src/theme/anchor_colors.cpp
     include/theme/anchor_colors.hpp
     src/theme/theme_control.cpp
+    src/theme/theme_store.cpp
     include/theme/theme_control.hpp
+    include/theme/theme_store.hpp
+    src/theme/theme_palette.cpp
+    include/theme/theme_palette.hpp
+    src/theme/theme_style.cpp
+    include/theme/theme_style.hpp
     src/settings/app_settings.cpp
     include/settings/app_settings.hpp
     src/settings/remembered_state.cpp
     include/settings/remembered_state.hpp
+    src/settings/sync_store.cpp
+    include/settings/sync_store.hpp
     include/support/close_on_escape.hpp
     include/support/content_window.hpp
     src/support/column_labels.cpp
@@ -257,7 +272,9 @@ set(PROJECT_SOURCES
     include/support/time_zones.hpp
     src/support/translations.cpp
     include/support/translations.hpp
+    include/support/user_file_library.hpp
     include/support/user_prompts.hpp
+    src/support/user_file_library.cpp
     include/support/uuid_utils.hpp
     src/support/wrapping_layout.cpp
     include/support/wrapping_layout.hpp

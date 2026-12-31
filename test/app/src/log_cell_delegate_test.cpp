@@ -1,7 +1,7 @@
 /** Tests for marking found text in the cells of the log table. They paint a cell and look for the color of the mark. */
 
 #include "models/find_matcher.hpp"
-#include "theme/theme_control.hpp"
+#include "theme/color_math.hpp"
 #include "views/log_cell_delegate.hpp"
 
 #include <QColor>
@@ -71,7 +71,7 @@ private:
     /** Returns where an image has the color of the marks. */
     [[nodiscard]] std::optional<Marked> MarksOf(const QImage &image) const
     {
-        const QColor color = ThemeControl::MatchColorsFor(mTable.palette().color(QPalette::Base)).background;
+        const QColor color = logapp::MatchColorsFor(mTable.palette().color(QPalette::Base)).background;
         std::optional<Marked> marked;
         for (int x = 0; x < image.width(); ++x)
         {

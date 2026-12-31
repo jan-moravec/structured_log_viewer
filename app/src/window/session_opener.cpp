@@ -307,11 +307,11 @@ void SessionOpener::OpenFromOutside(const QStringList &files)
 QStringList SessionOpener::AskForFiles()
 {
     const QStringList files = mServices.prompts.ChooseFilesToOpen(
-        mWindow, {.title = tr("Select Log Files"), .folder = remembered::OpenFolder(), .filter = LogFilter()}
+        mWindow, {.title = tr("Select Log Files"), .folder = mServices.remembered.OpenFolder(), .filter = LogFilter()}
     );
     if (!files.isEmpty())
     {
-        remembered::RememberOpenFolderOf(files.first());
+        mServices.remembered.RememberOpenFolderOf(files.first());
     }
     return files;
 }
@@ -332,7 +332,7 @@ void SessionOpener::ChooseFileToFollow()
         mWindow,
         {
             .title = tr("Open Log Stream"),
-            .folder = remembered::OpenFolder(),
+            .folder = mServices.remembered.OpenFolder(),
             .filter = tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt);;All Files (*.*)"),
         }
     );
@@ -340,7 +340,7 @@ void SessionOpener::ChooseFileToFollow()
     {
         return;
     }
-    remembered::RememberOpenFolderOf(file);
+    mServices.remembered.RememberOpenFolderOf(file);
     if (!TakesStream())
     {
         mTabs->AddTab();
@@ -354,13 +354,13 @@ void SessionOpener::ChooseConfiguration()
         mWindow,
         {
             .title = tr("Load Configuration"),
-            .folder = remembered::OpenFolder(),
+            .folder = mServices.remembered.OpenFolder(),
             .filter = tr("JSON (*.json);;All Files (*)"),
         }
     );
     if (!file.isEmpty())
     {
-        remembered::RememberOpenFolderOf(file);
+        mServices.remembered.RememberOpenFolderOf(file);
         LoadConfiguration(file);
     }
 }
@@ -372,11 +372,11 @@ void SessionOpener::LoadConfiguration(const QString &path)
 
 void SessionOpener::OpenRecent(const QString &uuid)
 {
-    if (mServices.history == nullptr || uuid.isEmpty())
+    if (uuid.isEmpty())
     {
         return;
     }
-    const QString path = mServices.history->PathForUuid(uuid);
+    const QString path = mServices.session.history.PathForUuid(uuid);
     if (!QFileInfo::exists(path))
     {
         mServices.prompts.Show(
@@ -385,7 +385,7 @@ void SessionOpener::OpenRecent(const QString &uuid)
             tr("Recent Session Unavailable"),
             tr("The JSON for this recent session has been removed. Dropping it from the list.")
         );
-        mServices.history->Remove(uuid);
+        mServices.session.history.Remove(uuid);
         return;
     }
     try
@@ -403,7 +403,7 @@ void SessionOpener::OpenRecent(const QString &uuid)
         );
         if (logapp::LooksLikeUuid(uuid))
         {
-            mServices.history->Remove(uuid);
+            mServices.session.history.Remove(uuid);
         }
     }
 }
@@ -422,8 +422,8 @@ void SessionOpener::OpenLastSession(const QString &path)
     // Only a file of the history may be written again under its identity.
     const QFileInfo file(path);
     const QString name = file.completeBaseName();
-    const bool isFromHistory = mServices.history != nullptr && !QUuid::fromString(name).isNull() &&
-                               file.absoluteDir() == QDir(mServices.history->SessionsDir());
+    const bool isFromHistory =
+        !QUuid::fromString(name).isNull() && file.absoluteDir() == QDir(mServices.session.history.SessionsDir());
     if (!isFromHistory)
     {
         AskBeforeListening(*session);
@@ -432,7 +432,8 @@ void SessionOpener::OpenLastSession(const QString &path)
         std::move(*session),
         path,
         isFromHistory ? name : QString(),
-        mServices.settings.ListenAgainAtStart() ? SessionLoader::Listening::Start : SessionLoader::Listening::Wait
+        mServices.session.settings.ListenAgainAtStart() ? SessionLoader::Listening::Start
+                                                        : SessionLoader::Listening::Wait
     );
 }
 
@@ -506,7 +507,7 @@ std::optional<loglib::LogConfiguration> SessionOpener::Read(const QString &path)
 
 void SessionOpener::ChooseNetworkStream()
 {
-    NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
+    NetworkStreamDialog dialog(mServices.prompts, mServices.remembered, mServices.templates, mWindow);
     if (dialog.exec() == QDialog::Accepted)
     {
         OpenNetworkStream(dialog.Configuration());
@@ -523,7 +524,7 @@ void SessionOpener::ChangeFailedAddress()
     {
         return;
     }
-    NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
+    NetworkStreamDialog dialog(mServices.prompts, mServices.remembered, mServices.templates, mWindow);
     dialog.setWindowTitle(tr("Change Address"));
     dialog.ShowConfiguration(*listener);
     if (dialog.exec() == QDialog::Accepted)
@@ -539,7 +540,7 @@ void SessionOpener::ChangeAddress()
     {
         return;
     }
-    NetworkStreamDialog dialog(mServices.prompts, mServices.templates, mWindow);
+    NetworkStreamDialog dialog(mServices.prompts, mServices.remembered, mServices.templates, mWindow);
     dialog.setWindowTitle(tr("Change Address"));
     if (const std::optional<NetworkStreamConfig> config =
             ListenerConfigOf(session.CurrentSource().value_or(loglib::SourceDescriptor()));
@@ -621,12 +622,14 @@ bool SessionOpener::OpenLiveStream(
     LiveStream stream;
     try
     {
-        stream = open(mServices.loggers.loglib.with({loglib::field::SESSION, id.value()}));
+        stream = open(mServices.session.loggers.loglib.with({loglib::field::SESSION, id.value()}));
     }
     catch (const std::exception &error)
     {
         OpenFailure failure = describeFailure(error);
-        mServices.loggers.app.warn(std::runtime_error(failure.Text().toStdString()), "opening the stream failed");
+        mServices.session.loggers.app.warn(
+            std::runtime_error(failure.Text().toStdString()), "opening the stream failed"
+        );
         Session().AddOpenFailures({std::move(failure)});
         return false;
     }

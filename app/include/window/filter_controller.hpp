@@ -37,7 +37,7 @@ public:
      *
      * The controller adds a submenu for each filter to filtersMenu, and enables and handles clearAll.
      */
-    FilterController(QMenu *filtersMenu, QAction *clearAll, ThemeControl *theme, QWidget *window);
+    FilterController(QMenu *filtersMenu, QAction *clearAll, const ThemeControl &theme, QWidget *window);
 
     /** @brief Puts the submenus of the filters before an entry of the menu, instead of at its end. */
     void ListFiltersBefore(QAction *entry);
@@ -124,7 +124,7 @@ private:
     QAction *mAfterFilters = nullptr;
     /** @brief Stands for the conditions without an entry of their own. It is in the menu only while there are some. */
     QAction *mAdvancedEntry = nullptr;
-    ThemeControl *mTheme = nullptr;
+    const ThemeControl *mTheme;
     QWidget *mWindow = nullptr;
     QPointer<LogSession> mSession;
     ScopedConnections mConnections;

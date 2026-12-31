@@ -4,8 +4,8 @@
 #include "session/log_session.hpp"
 #include "support/time_zones.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
-#include "theme/theme_control.hpp"
 #include "views/log_table_view.hpp"
 #include "window/main_window.hpp"
 #include "window/session_opener.hpp"
@@ -23,8 +23,6 @@
 #include <QCoreApplication>
 #include <QHeaderView>
 #include <QProcess>
-#include <QScopedPointer>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -167,16 +165,14 @@ private slots:
 
     void init()
     {
-        QSettings().clear();
-        mTheme.reset(new ThemeControl(TestSettings()));
-        mWindow = new TestWindow(mTheme.data());
+        ResetServices();
+        mWindow = new TestWindow();
     }
 
     void cleanup()
     {
         delete mWindow;
         mWindow = nullptr;
-        mTheme.reset();
     }
 
     // slp --save-session -> GUI Load restores the filter and the sort, and
@@ -467,7 +463,6 @@ private:
 
     QTemporaryDir mDir;
     QString mLogPath;
-    QScopedPointer<ThemeControl> mTheme;
     TestWindow *mWindow = nullptr;
 };
 

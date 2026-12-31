@@ -8,6 +8,7 @@
 #include "window/session_opener.hpp"
 #include "window/window_services.hpp"
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QStatusBar>
@@ -35,10 +36,16 @@ constexpr std::size_t MAX_RESTORED_WINDOWS = WorkspacePersistence::DEFAULT_RESTO
 } // namespace
 
 Application::Application(Environment environment)
-    : mPrompts(std::move(environment.prompts)),
-      mTheme(mSettings),
-      mHistory(mSettings, environment.sessionsDir, std::move(environment.recentSessions)),
-      mWorkspace(environment.sessionsDir),
+    : mStore(std::move(environment.settings)),
+      mSettings(*mStore),
+      mRemembered(*mStore),
+      mPrompts(std::move(environment.prompts)),
+      mTheme(mSettings, environment.folders.themes, QApplication::font(), std::move(environment.colorScheme)),
+      mAppearance(mTheme),
+      mTemplates(environment.folders.regexTemplates),
+      mHistory(mSettings, environment.folders.sessions, std::make_unique<QSettingsRecentsIndexStorage>(*mStore)),
+      mWorkspace(environment.folders.sessions),
+      mTimeZone(std::move(environment.timeZone)),
       mLoggers(std::move(environment.loggers)),
       mIsPrimary(environment.isPrimary)
 {
@@ -240,12 +247,19 @@ MainWindow *Application::CreateWindow(MainWindow::ChromeRestore chromeRestore)
 {
     auto *const window = new MainWindow(
         {
-            .settings = mSettings,
+            .session =
+                {
+                    .settings = mSettings,
+                    .theme = mTheme,
+                    .history = mHistory,
+                    .templates = mTemplates,
+                    .timeZone = mTimeZone,
+                    .loggers = mLoggers,
+                },
             .prompts = *mPrompts,
-            .theme = &mTheme,
-            .history = &mHistory,
-            .templates = &mTemplates,
-            .loggers = mLoggers,
+            .remembered = mRemembered,
+            .theme = mTheme,
+            .templates = mTemplates,
         },
         chromeRestore
     );

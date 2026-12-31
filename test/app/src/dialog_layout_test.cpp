@@ -8,7 +8,6 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "dialogs/filter_editor.hpp"
-#include "dialogs/goto_dialogs.hpp"
 #include "dialogs/highlight_rules_editor.hpp"
 #include "dialogs/network_stream_dialog.hpp"
 #include "dialogs/preferences_editor.hpp"
@@ -19,9 +18,11 @@
 #include "docks/anchors_dock.hpp"
 #include "models/log_model.hpp"
 #include "settings/regex_template_registry.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
+#include "views/goto_dialogs.hpp"
 #include "views/log_session_view.hpp"
 #include "views/record_detail_widget.hpp"
 
@@ -52,7 +53,6 @@
 #include <QPushButton>
 #include <QRect>
 #include <QScopeGuard>
-#include <QSettings>
 #include <QStackedWidget>
 #include <QTableWidget>
 #include <QTest>
@@ -289,7 +289,13 @@ private:
                 "export",
                 [] {
                     return std::make_unique<ExportDialog>(
-                        TestPrompts(), 100, 10, QStringLiteral("log"), QStringLiteral("/tmp"), /*isLiveTail=*/true
+                        TestPrompts(),
+                        TestRemembered(),
+                        100,
+                        10,
+                        QStringLiteral("log"),
+                        QStringLiteral("/tmp"),
+                        /*isLiveTail=*/true
                     );
                 },
             },
@@ -297,7 +303,7 @@ private:
                 "highlight rules",
                 [this, model] {
                     return std::make_unique<HighlightRulesEditor>(
-                        std::vector<loglib::HighlightRule>{}, model->Layout().Columns(), TestPrompts(), &*mTheme
+                        std::vector<loglib::HighlightRule>{}, model->Layout().Columns(), TestPrompts(), *mTheme
                     );
                 },
             },
@@ -305,13 +311,21 @@ private:
             {"go to timestamp", [] { return goto_dialogs::ForTimestamp(QString()); }},
             {
                 "record window",
-                [model] { return std::make_unique<RecordDetailWindow>(BuildRecordDetailContent(*model, 0)); },
+                [model] {
+                    return std::make_unique<RecordDetailWindow>(BuildRecordDetailContent(*model, 0), TestRemembered());
+                },
             },
-            {"network stream", [] { return std::make_unique<NetworkStreamDialog>(TestPrompts()); }},
+            {
+                "network stream",
+                [] {
+                    return std::make_unique<NetworkStreamDialog>(TestPrompts(), TestRemembered(), Services().templates);
+                },
+            },
             {
                 "network stream with every field",
                 [] {
-                    auto dialog = std::make_unique<NetworkStreamDialog>(TestPrompts());
+                    auto dialog =
+                        std::make_unique<NetworkStreamDialog>(TestPrompts(), TestRemembered(), Services().templates);
                     // The last choices are the ones with more fields.
                     auto *const format = dialog->findChild<QComboBox *>(QStringLiteral("networkFormat"));
                     format->setCurrentIndex(format->count() - 1);
@@ -322,12 +336,20 @@ private:
                     return dialog;
                 },
             },
-            {"regex templates", [this] { return std::make_unique<RegexTemplatesEditor>(&mRegistry, TestPrompts()); }},
+            {
+                "regex templates",
+                [this] { return std::make_unique<RegexTemplatesEditor>(Services().templates, TestPrompts()); },
+            },
             {
                 "session bundle",
                 [] {
                     return std::make_unique<SessionBundleDialog>(
-                        TestPrompts(), 100, QStringLiteral("log"), QStringLiteral("/tmp"), /*isLiveTail=*/true
+                        TestPrompts(),
+                        TestRemembered(),
+                        100,
+                        QStringLiteral("log"),
+                        QStringLiteral("/tmp"),
+                        /*isLiveTail=*/true
                     );
                 },
             },
@@ -337,7 +359,7 @@ private:
         {
             const int index = mTab->session.FindColumnIndexByKeys(column.keys);
             dialogs.emplace_back(QByteArray::fromStdString("filter on " + column.header), [model, index] {
-                auto dialog = std::make_unique<FilterEditor>(*model, QStringLiteral("filter"));
+                auto dialog = std::make_unique<FilterEditor>(*model, QStringLiteral("filter"), Services().theme);
                 dialog->SetInitialColumn(index);
                 return dialog;
             });
@@ -346,7 +368,8 @@ private:
         for (int page = 0; page < pages.size(); ++page)
         {
             dialogs.emplace_back(QByteArray("preferences, ") + pages[page].toUtf8(), [this, page] {
-                auto dialog = std::make_unique<PreferencesEditor>(TestSettings(), TestPrompts(), &*mTheme);
+                auto dialog =
+                    std::make_unique<PreferencesEditor>(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
                 dialog->UpdateFields();
                 dialog->findChild<QListWidget *>(QStringLiteral("preferencesPages"))->setCurrentRow(page);
                 return dialog;
@@ -357,7 +380,7 @@ private:
 
     [[nodiscard]] QStringList PreferencesPages()
     {
-        const PreferencesEditor dialog(TestSettings(), TestPrompts(), &*mTheme);
+        const PreferencesEditor dialog(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         const auto *const pages = dialog.findChild<QListWidget *>(QStringLiteral("preferencesPages"));
         QStringList names;
         for (int row = 0; pages != nullptr && row < pages->count(); ++row)
@@ -410,7 +433,6 @@ private:
         }
     }
 
-    RegexTemplateRegistry mRegistry;
     QMainWindow mHost;
     std::optional<ThemeControl> mTheme;
     std::optional<TestTab> mTab;
@@ -419,7 +441,7 @@ private slots:
     void initTestCase()
     {
         UseTestProfile();
-        mTheme.emplace(TestSettings());
+        mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
     }
@@ -476,7 +498,7 @@ private slots:
     static void TestPanelsLeaveRoomForTheTable()
     {
         QFETCH(const QString, action);
-        QSettings().remove(QStringLiteral("ui/mainWindow"));
+        TestStore().remove(QStringLiteral("ui/mainWindow"));
         TestWindow window;
         window.resize(900, 600);
         window.show();
@@ -490,7 +512,7 @@ private slots:
     /** The first width is only a start. What the user chooses comes back, also in the next window. */
     static void TestAPanelKeepsTheWidthOfTheUser()
     {
-        QSettings().remove(QStringLiteral("ui/mainWindow"));
+        TestStore().remove(QStringLiteral("ui/mainWindow"));
         constexpr int WIDTH = 370;
         {
             TestWindow window;
@@ -516,12 +538,12 @@ private slots:
         next.Trigger("actionToggleAnchors");
         QCoreApplication::processEvents();
         QCOMPARE(anchors->width(), WIDTH);
-        QSettings().remove(QStringLiteral("ui/mainWindow"));
+        TestStore().remove(QStringLiteral("ui/mainWindow"));
     }
 
     void TestALongFieldNameLeavesRoomForTheValue()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
         RecordDetailContent content;
         content.valid = true;
         const QString longName(80, QLatin1Char('n'));
@@ -546,7 +568,7 @@ private slots:
         table->horizontalHeader()->resizeSection(0, DRAGGED);
         widget.SetContent(content);
         QCOMPARE(table->columnWidth(0), DRAGGED);
-        RecordDetailWidget other;
+        RecordDetailWidget other(TestRemembered());
         other.SetContent(content);
         other.resize(600, 500);
         other.show();
@@ -559,7 +581,7 @@ private slots:
 
     static void TestTheRawJsonShowsOnlyWhileItsBoxIsChecked()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
         RecordDetailContent content;
         content.valid = true;
         content.rawJson = QStringLiteral("{}");
@@ -584,7 +606,7 @@ private slots:
         large.setPointSizeF(before.pointSizeF() * 1.5);
         QApplication::setFont(large);
         const auto restore = qScopeGuard([&before] { QApplication::setFont(before); });
-        RegexTemplatesEditor editor(&mRegistry, TestPrompts());
+        RegexTemplatesEditor editor(Services().templates, TestPrompts());
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
 

@@ -3,7 +3,7 @@
  *
  * Long names would leave the values no room. FieldNameColumn starts the column with the width of the longest name, but
  * gives it only a part of the table, shortens longer names and shows them whole in a tooltip. The user can drag the
- * border, and the dragged width is kept while the program runs, in every such table.
+ * border, and the dragged width is kept while the program runs, in every such table. The remembered state holds it.
  *
  * It belongs to the record details and knows nothing about logs.
  */
@@ -13,6 +13,7 @@
 
 class QEvent;
 class QTableWidget;
+class RememberedState;
 
 /** @brief Keeps the first column of a table of two columns at a useful width. */
 class FieldNameColumn : public QObject
@@ -28,7 +29,7 @@ public:
      *
      * The table needs its two columns already, and it becomes the parent of this object.
      */
-    explicit FieldNameColumn(QTableWidget *table);
+    FieldNameColumn(RememberedState &remembered, QTableWidget *table);
 
     /** @brief Works out the width again. Call it after the names or their fonts changed. */
     void Update();
@@ -46,6 +47,7 @@ private:
     /** @brief Gives each name that does not fit a tooltip with all of it. */
     void UpdateTooltips() const;
 
+    RememberedState &mRemembered;
     QTableWidget *mTable;
     /** @brief Whether this object resizes the column now, and not the user. */
     bool mResizing = false;

@@ -449,7 +449,7 @@ private slots:
 
         // Plant a bogus `size` value and assert `Read` clamps to
         // the cap instead of allocating gigabytes.
-        QSettings settings;
+        QSettings &settings = TestStore();
         const QStringList previousAll = settings.allKeys();
         // Snapshot/restore so we don't poison sibling tests.
         QHash<QString, QVariant> snapshot;
@@ -470,7 +470,7 @@ private slots:
         settings.setValue(QStringLiteral("recentSessions/size"), std::numeric_limits<int>::max());
         settings.sync();
 
-        const QSettingsRecentsIndexStorage storage;
+        const QSettingsRecentsIndexStorage storage(TestStore());
         // No entries written; the cap bounds the read loop.
         const QList<RecentSessionEntry> entries = storage.Read();
         QVERIFY(entries.isEmpty());
@@ -478,7 +478,7 @@ private slots:
 
     void TestRecentsStorageDropsMalformedUuidSlots()
     {
-        QSettings settings;
+        QSettings &settings = TestStore();
         const QStringList previousAll = settings.allKeys();
         QHash<QString, QVariant> snapshot;
         for (const QString &key : previousAll)
@@ -505,7 +505,7 @@ private slots:
         settings.setValue(QStringLiteral("recentSessions/entries/2/uuid"), QString());
         settings.sync();
 
-        const QSettingsRecentsIndexStorage storage;
+        const QSettingsRecentsIndexStorage storage(TestStore());
         const QList<RecentSessionEntry> entries = storage.Read();
         QCOMPARE(entries.size(), 1);
         QCOMPARE(entries.front().uuid, realUuid);
@@ -513,7 +513,7 @@ private slots:
 
     void TestRecentsVersionKeyWrittenOnFirstSnapshot()
     {
-        QSettings settings;
+        QSettings &settings = TestStore();
         const QStringList previousAll = settings.allKeys();
         QHash<QString, QVariant> snapshot;
         for (const QString &key : previousAll)
@@ -535,7 +535,7 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
         SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
         );
 
         loglib::LogConfiguration cfg;
@@ -545,7 +545,7 @@ private slots:
         };
         QVERIFY(!manager.WriteSnapshot(cfg).isEmpty());
 
-        const QSettings probe;
+        const QSettings &probe = TestStore();
         QCOMPARE(probe.value(QStringLiteral("recentSessions/version")).toInt(), 1);
     }
 
@@ -645,7 +645,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
@@ -697,7 +697,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
@@ -769,7 +769,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
@@ -845,7 +845,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // One matching + one non-matching row so the proxy row
         // count is a clean signal for "filter still active".
@@ -1026,7 +1026,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         wired->activeSession()->SetCurrentSource(
             loglib::SourceDescriptor{
@@ -1206,10 +1206,10 @@ private slots:
     // DEFAULT_MAX_RECENT_SESSIONS.
     void TestMaxEntriesPreferenceRoundTrip()
     {
-        QSettings settings;
+        QSettings &settings = TestStore();
         const QVariant previous = settings.value(QStringLiteral("recentSessions/maxEntries"));
         auto restoreGuard = qScopeGuard([&] {
-            QSettings restore;
+            QSettings &restore = TestStore();
             if (previous.isValid())
             {
                 restore.setValue(QStringLiteral("recentSessions/maxEntries"), previous);
@@ -1233,10 +1233,10 @@ private slots:
     // [LOWEST_MAX_RECENT_SESSIONS, HIGHEST_MAX_RECENT_SESSIONS].
     void TestMaxEntriesClampedToValidRange()
     {
-        const QSettings settings;
+        const QSettings &settings = TestStore();
         const QVariant previous = settings.value(QStringLiteral("recentSessions/maxEntries"));
         auto restoreGuard = qScopeGuard([&] {
-            QSettings restore;
+            QSettings &restore = TestStore();
             if (previous.isValid())
             {
                 restore.setValue(QStringLiteral("recentSessions/maxEntries"), previous);
@@ -1262,10 +1262,10 @@ private slots:
     // takes effect on the next `WriteSnapshot`.
     void TestMaxEntriesPreferenceDrivesEviction()
     {
-        const QSettings settings;
+        const QSettings &settings = TestStore();
         const QVariant previous = settings.value(QStringLiteral("recentSessions/maxEntries"));
         auto restoreGuard = qScopeGuard([&] {
-            QSettings restore;
+            QSettings &restore = TestStore();
             if (previous.isValid())
             {
                 restore.setValue(QStringLiteral("recentSessions/maxEntries"), previous);

@@ -24,13 +24,13 @@ class ThemeControl;
 class RowAppearance
 {
 public:
-    /** @brief All objects must outlive this one. Without a theme, only the fonts of highlight rules apply. */
+    /** @brief All objects must outlive this one. */
     RowAppearance(
         const loglib::LogTable &table,
         const RowAnchors &anchors,
         const LevelColumn &levelColumn,
         const HighlightRuleSet *highlights,
-        const ThemeControl *theme
+        const ThemeControl &theme
     );
 
     /** @brief Returns the value for a role such as Qt::BackgroundRole. The cell must exist. */

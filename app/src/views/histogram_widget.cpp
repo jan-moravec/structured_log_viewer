@@ -258,8 +258,8 @@ struct VisualLayout
 
 } // namespace
 
-HistogramWidget::HistogramWidget(HistogramModel *model, ThemeControl *theme, QWidget *parent)
-    : QWidget(parent), mModel(model), mTheme(theme)
+HistogramWidget::HistogramWidget(HistogramModel *model, const ThemeControl &theme, QWidget *parent)
+    : QWidget(parent), mModel(model), mTheme(&theme)
 {
     setObjectName(QStringLiteral("histogramWidget"));
     setAccessibleName(tr("Histogram"));
@@ -289,16 +289,13 @@ HistogramWidget::HistogramWidget(HistogramModel *model, ThemeControl *theme, QWi
         // the strip's presence can change what `PlotRect` returns.
         connect(mModel, &HistogramModel::anchorBucketsChanged, this, [this]() { update(); });
     }
-    if (mTheme != nullptr)
-    {
-        // Theme flip: bar palette and details-strip palette both
-        // change. Drop the hover cache so the next mouse move
-        // re-derives the readout under the new palette.
-        connect(mTheme, &ThemeControl::themeChanged, this, [this]() {
-            mLastHoverBucket = -1;
-            update();
-        });
-    }
+    // Theme flip: bar palette and details-strip palette both
+    // change. Drop the hover cache so the next mouse move
+    // re-derives the readout under the new palette.
+    connect(mTheme, &ThemeControl::themeChanged, this, [this] {
+        mLastHoverBucket = -1;
+        update();
+    });
 }
 
 QRect HistogramWidget::PlotRect() const
@@ -452,7 +449,7 @@ QString HistogramWidget::EmptyText() const
 
 void HistogramWidget::PaintAnchorTickStrip(QPainter &painter)
 {
-    if (mModel == nullptr || !mModel->HasAnchorTicks() || mTheme == nullptr)
+    if (mModel == nullptr || !mModel->HasAnchorTicks())
     {
         return;
     }
@@ -496,7 +493,7 @@ void HistogramWidget::PaintAnchorTickStrip(QPainter &painter)
             }
             const double bandTop = tickRect.top() + (static_cast<double>(bandIndex) * bandHeight);
             const QRectF band(columnX, bandTop, columnWidth, bandHeight);
-            const QBrush brush = mTheme->AnchorBrushFor(static_cast<uint8_t>(slot), Qt::BackgroundRole);
+            const QBrush brush = mTheme->Style().AnchorBrushFor(static_cast<uint8_t>(slot), Qt::BackgroundRole);
             QColor color = brush.style() != Qt::NoBrush ? brush.color() : palette().color(QPalette::Highlight);
             // Slight alpha so the underlying bar tints through and
             // the tick reads as an overlay, not a bar slice.
@@ -592,9 +589,7 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
     }
 
     // Each column stacks its levels. The edges are whole pixels, so that all gaps are equally wide.
-    const auto colorOf = [this](loglib::LogLevel level) {
-        return mTheme != nullptr ? mTheme->ChartColorFor(level) : palette().color(QPalette::PlaceholderText);
-    };
+    const auto colorOf = [this](loglib::LogLevel level) { return mTheme->Style().ChartColorFor(level); };
     const int gap = layout.columnWidth >= MIN_GAPPED_BAR_WIDTH_PX ? 1 : 0;
     const auto edgeOf = [&](std::size_t col) {
         return std::round(plotRect.left() + (static_cast<double>(col) * layout.columnWidth));

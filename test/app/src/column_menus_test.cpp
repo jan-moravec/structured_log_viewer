@@ -4,6 +4,7 @@
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "models/log_filter_model.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/column_menus.hpp"
 #include "window/filter_controller.hpp"
@@ -147,15 +148,16 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
         mSortMenu.emplace();
         mFiltersMenu.emplace();
         mWindow.emplace();
         mClearSort = new QAction(QStringLiteral("Clear"), &*mWindow);
-        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), nullptr, &*mWindow);
+        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), Services().theme, &*mWindow);
         filters->Bind(&mTab->session);
-        mMenus = new ColumnMenus(&*mSortMenu, mClearSort, filters, nullptr, &*mWindow);
+        mMenus = new ColumnMenus(&*mSortMenu, mClearSort, filters, Services().theme, &*mWindow);
         mMenus->Bind(&mTab->session, &mTab->view);
     }
 

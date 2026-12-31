@@ -110,21 +110,21 @@ public:
     /**
      * @brief Creates an empty model.
      *
-     * The model borrows the other three, and each may be null. The theme colors rows by level, the highlights color the
-     * rows that a rule matches, and the anchors color marked rows. An anchor wins over a highlight, and a highlight
-     * over the level. The model repaints when the anchors or the highlights change.
+     * The model borrows the theme, the anchors and the highlights, and the last two may be null. The theme colors rows
+     * by level, the highlights color the rows that a rule matches, and the anchors color marked rows. An anchor wins
+     * over a highlight, and a highlight over the level. The model repaints when the anchors or the highlights change.
      */
     explicit LogModel(
+        const ThemeControl &theme,
         QObject *parent = nullptr,
-        ThemeControl *theme = nullptr,
         AnchorManager *anchors = nullptr,
         HighlightRuleSet *highlights = nullptr
     );
     /** @brief Creates a model whose sink holds only pendingCapacity batches. For tests. */
     LogModel(
+        const ThemeControl &theme,
         QObject *parent,
         std::size_t pendingCapacity,
-        ThemeControl *theme = nullptr,
         AnchorManager *anchors = nullptr,
         HighlightRuleSet *highlights = nullptr
     );

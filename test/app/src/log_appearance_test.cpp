@@ -4,7 +4,9 @@
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/row_anchors.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_table_view.hpp"
 
@@ -105,9 +107,10 @@ private slots:
 
     void init()
     {
+        ResetServices();
         TestSettings().SetTheme(QStringLiteral("Light"));
         TestSettings().SetShowLevelIcons(true);
-        mTheme.emplace(TestSettings());
+        mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());
         mTab.emplace(&*mTheme);
         QVERIFY(mTab->Open(LOG));
     }
@@ -120,7 +123,7 @@ private slots:
 
     void TestLevelColorsTheWholeRow()
     {
-        const QBrush expected = mTheme->BackgroundFor(loglib::LogLevel::Error);
+        const QBrush expected = mTheme->Style().BackgroundFor(loglib::LogLevel::Error);
         QCOMPARE(Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(), expected);
         QCOMPARE(Cell(ERROR_ROW, Qt::BackgroundRole, "level").value<QBrush>(), expected);
         QVERIFY(!Cell(ODD_ROW, Qt::BackgroundRole).isValid());
@@ -129,13 +132,18 @@ private slots:
     void TestHighlightWinsOverLevelAndAnchorWinsOverBoth()
     {
         mTab->session.SetHighlightRules({MessageRule("failed", {.backgroundIndex = 2})});
-        QCOMPARE(Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(), mTheme->HighlightBrushFor(2, Qt::BackgroundRole));
+        QCOMPARE(
+            Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(),
+            mTheme->Style().HighlightBrushFor(2, Qt::BackgroundRole)
+        );
         // The rule has no color for the text, so that of the level stays.
-        const QBrush text = mTheme->ForegroundFor(loglib::LogLevel::Error);
+        const QBrush text = mTheme->Style().ForegroundFor(loglib::LogLevel::Error);
         QCOMPARE(Cell(ERROR_ROW, Qt::ForegroundRole).isValid(), text.style() != Qt::NoBrush);
 
         Anchor(ERROR_ROW, 3);
-        QCOMPARE(Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(), mTheme->AnchorBrushFor(3, Qt::BackgroundRole));
+        QCOMPARE(
+            Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(), mTheme->Style().AnchorBrushFor(3, Qt::BackgroundRole)
+        );
     }
 
     void TestHighlightAddsToTheFont()
@@ -170,7 +178,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&mTab->view));
         Anchor(ERROR_ROW, 3);
         table->selectRow(ERROR_ROW);
-        const QColor anchor = mTheme->AnchorBrushFor(3, Qt::BackgroundRole).color();
+        const QColor anchor = mTheme->Style().AnchorBrushFor(3, Qt::BackgroundRole).color();
         const QColor selection = table->palette().color(QPalette::Highlight);
         QVERIFY(anchor != selection);
 
@@ -218,16 +226,15 @@ private slots:
             );
             return image.pixelColor(place * image.devicePixelRatio());
         };
-        for (const ThemeControl::ThemeListing &theme : mTheme->AvailableThemes())
+        for (const ThemeStore::Listing &theme : mTheme->Themes().Available())
         {
             TestSettings().SetTheme(theme.name);
             table->selectRow(ODD_ROW);
             for (const QPalette::ColorRole surface : {QPalette::Base, QPalette::Highlight})
             {
-                const double contrast =
-                    ThemeControl::ContrastRatio(topLineOf(ODD_ROW), table->palette().color(surface));
+                const double contrast = logapp::ContrastRatio(topLineOf(ODD_ROW), table->palette().color(surface));
                 QVERIFY2(
-                    contrast >= ThemeControl::SHAPE_CONTRAST,
+                    contrast >= logapp::SHAPE_CONTRAST,
                     qPrintable(QStringLiteral("%1: %2 on %3").arg(theme.name).arg(contrast).arg(surface))
                 );
             }
@@ -467,7 +474,7 @@ private slots:
     void TestTheLevelIconOfACompactRowIsLargeEnoughToRead()
     {
         // An icon that fills its square, so that what is painted shows how large the delegate drew it.
-        const QDir themes = ThemeControl::UserThemesDir();
+        const QDir themes = TestFolders().themes;
         QFile icon(themes.filePath(QStringLiteral("square.svg")));
         QVERIFY(icon.open(QIODevice::WriteOnly));
         // Not a raw string, because moc takes the two slashes of the address for a comment.

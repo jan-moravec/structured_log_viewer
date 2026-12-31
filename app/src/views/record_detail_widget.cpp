@@ -275,7 +275,7 @@ RecordDetailContent BuildRecordDetailContent(const LogModel &model, int sourceRo
     return content;
 }
 
-RecordDetailWidget::RecordDetailWidget(QWidget *parent)
+RecordDetailWidget::RecordDetailWidget(RememberedState &remembered, QWidget *parent)
     : QWidget(parent)
 {
     setObjectName(QStringLiteral("RecordDetailWidget"));
@@ -352,7 +352,7 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
         hHeader->setStretchLastSection(true);
     }
     mFieldsTable->setAccessibleName(tr("Fields of the record"));
-    mNameColumn = new FieldNameColumn(mFieldsTable);
+    mNameColumn = new FieldNameColumn(remembered, mFieldsTable);
     layout->addWidget(mFieldsTable, 1);
 
     mRawCheckBox = new QCheckBox(this);

@@ -147,7 +147,7 @@ The sources and headers are sorted into folders. A folder may include headers fr
 
 | Folder        | Contents                                                                            |
 | ------------- | ----------------------------------------------------------------------------------- |
-| `support`     | Small helpers such as path conversion, and the interface for messages and questions |
+| `support`     | Small helpers such as path conversion, the files that users save, and prompts       |
 | `settings`    | Preferences, remembered dialog values, regex templates and the list of shortcuts    |
 | `theme`       | Themes, colors and icons                                                            |
 | `models`      | The table model, its proxies, and the models of the histogram and the overview rail |
@@ -158,7 +158,7 @@ The sources and headers are sorted into folders. A folder may include headers fr
 | `window`      | `MainWindow` and the parts that it is made of                                       |
 | `application` | `main`, the command line, and starting, opening windows and quitting                |
 
-Include a header with its folder, such as `#include "models/log_model.hpp"`.
+Include a header with its folder, such as `#include "models/log_model.hpp"`. `scripts/check-app-layers.py` checks both rules in pre-commit.
 
 The Qt-side classes that wrap `loglib` are:
 
@@ -206,17 +206,27 @@ The Qt-side classes that wrap `loglib` are:
 
 - **Configuration diagnostics.** `LogTable::ComputeColumnTypeHealth(columnIndex)` returns `{totalSlots, presentSlots, matchingSlots}` per column; the app caches this snapshot on `LogModel::mColumnHealth` and only recomputes when something changes — `RefreshColumnHealth` runs in `TeardownStreamingSessionInternal(resetTable=true)` so post-reset state clears, and `SessionLoader` runs it again once all files are loaded. The cache hangs off three Qt surfaces: (1) `HeaderAppearance`, which answers `LogModel::headerData`, renders a per-column HTML tooltip listing keys, configured type, and (when `presentSlots > matchingSlots`) a red "N of M values do not match the configured type" line; (2) for `DecorationRole` it returns `QStyle::SP_MessageBoxWarning` so the mismatched header gets a small triangle next to the label; (3) a status-bar `QPushButton` (owned by `StatusPanel`, object name `diagnosticsButton`) shows `"N column mismatch(es)"` and opens the modeless `ConfigurationDiagnosticsDialog`. The dialog walks the same `LogModel::ColumnHealth` snapshot (no second table scan) and exposes header / configured type / auto-detect / total / present / matching / mismatched / mismatch%; auto-refresh is wired to `LogModel::columnHealthChanged` so a column-editor change re-renders without re-opening the window. Aggregation goes through `ConfigurationDiagnosticsDialog::MismatchedColumnCount(model)` so the status bar and the dialog cannot disagree. Tests use `findChild<QPushButton*>("diagnosticsButton")` and `isHidden()` (not `isVisible()`, which collapses to false on the offscreen-QPA hidden parent). Regression tests: `TestColumnHealthFlagsMismatchedType`, `TestDiagnosticsButtonSurfacesMismatchCount`, `TestDiagnosticsDialogListsMismatchedColumns`.
 
-- `AppSettings` (`app/include/settings/app_settings.hpp`) — all preferences. The program creates one object. A setter saves the value at once and emits a signal if it changed, and every tab of every window follows these signals. To add a preference, add a getter, a setter and a signal here, and connect whatever needs the value. Values that are only remembered from the last use, such as the folder of the last export, are functions in `remembered_state.hpp`. Apart from these two, only the classes that save sessions and windows use `QSettings`.
+- `Application` (`app/include/application/application.hpp`) — creates every object that the windows share, once, and passes it on as a reference. No shared object is optional, and no class reaches for a global one. What differs in a test comes in through `Application::Environment`: the prompts, the `QSettings`, the data folders, the light or dark mode of the desktop, the time zone and the loggers. `main` is the only place that creates a `QSettings`.
+
+- `SessionServices` and `WindowServices` (`app/include/session/session_services.hpp`, `app/include/window/window_services.hpp`) — what a session needs, and what a window needs. A session gets the preferences, the theme, the session history and the regex templates, and no way to ask a question or to open a dialog. A window adds the prompts, the remembered values, and the theme and templates as objects that it may change. A test gets both from `TestServices` (`test/app/include/test_services.hpp`), which has a temporary folder, so every test starts with objects of its own.
+
+- `AppSettings` (`app/include/settings/app_settings.hpp`) — all preferences. A setter saves the value at once and emits a signal if it changed, and every tab of every window follows these signals. To add a preference, add a getter, a setter and a signal here, and connect whatever needs the value. Values that are only remembered from the last use, such as the folder of the last export, belong to `RememberedState` (`app/include/settings/remembered_state.hpp`). Apart from these two, only the classes that save sessions and windows use `QSettings`.
+
+- `UserFileLibrary` (`app/include/support/user_file_library.hpp`) — the built-in entries of one kind together with those that the user saved as JSON files. A file of the user replaces a built-in entry with the same `name`, and `SanitiseFileName` refuses a name that does not work as a file name on every system. `ThemeStore` and `RegexTemplateRegistry` use it.
 
 - `PreferencesEditor` (`app/include/dialogs/preferences_editor.hpp`) — shows and changes `AppSettings` and nothing else. The theme group applies while the dialog is open, and Cancel puts the old values back. The other groups apply on OK.
 
-- `ThemeControl` (`app/include/theme/theme_control.hpp`) — owns the active theme and the brushes, fonts and icons for each `LogLevel`. It follows the theme preferences and the light or dark mode of the system. `LogFont()` is the font of all log text, worked out in `log_font.hpp` from the preference, the theme and the font of the system. A widget that shows log text uses it and follows `logFontChanged`. User themes live under `<AppDataLocation>/themes/*.json` and shadow built-ins by `name`; built-ins ship under `resources/themes/*.json`. `TestBuiltInThemesAreReadable` checks the contrast of every built-in theme and names each color that is too weak. The targets are in the user guide, [Contrast of a theme](doc/README.md#contrast-of-a-theme). `ChartColorFor()` gives the colors of the histogram and the overview rail.
+- `ThemeControl` (`app/include/theme/theme_control.hpp`) — knows the active theme and the fonts of the log, and announces when they change. It follows the theme preferences and the light or dark mode of the system. `LogFont()` is the font of all log text, worked out in `log_font.hpp` from the preference, the theme and the font of the system. A widget that shows log text uses it and follows `logFontChanged`.
+
+- `ThemeStyle` (`app/include/theme/theme_style.hpp`) — the brushes, fonts and icons of one theme for each `LogLevel`, for anchors and for highlight rules. A widget asks `ThemeControl::Style()` again after `themeChanged`. `ChartColorFor()` gives the colors of the histogram and the overview rail.
+
+- `ThemeStore` (`app/include/theme/theme_store.hpp`) — finds, loads and saves themes. User themes live under `<AppDataLocation>/themes/*.json` and built-ins ship under `resources/themes/*.json`. `TestBuiltInThemesAreReadable` checks the contrast of every built-in theme and names each color that is too weak. The targets are in the user guide, [Contrast of a theme](doc/README.md#contrast-of-a-theme).
+
+- `ApplicationAppearance` (`app/include/theme/application_appearance.hpp`) — sets the style, palette, font and icon of the application from the active theme, and notices changes of the desktop. Nothing else changes these, so a test can create a `ThemeControl` of its own without restyling the whole test program. Color math that needs no theme, such as `ErrorTextColorHex`, is in `color_math.hpp`.
 
 - `UserPrompts` (`app/include/support/user_prompts.hpp`) — how a window shows a message, asks a question or lets the user choose a file. The program uses `DialogPrompts`, which opens the usual dialogs. Tests use `RecordingPrompts` (`test/app/include/test_window.hpp`), which records what was shown and gives prepared answers. Do not open a `QMessageBox` or a `QFileDialog` from the `window` folder, because a test cannot answer it.
 
-- `WindowServices` (`app/include/window/window_services.hpp`) — the objects that all windows share: the preferences, the prompts, the theme, the session history, the regex templates and the loggers. `main` creates them. A test gets a window with test versions of them from `TestWindow`.
-
-- `RegexTemplatesEditor` (`app/include/dialogs/regex_templates_editor.hpp`) — modeless editor for the merged built-in and user catalog. Its form covers `name`, `pattern`, samples, auto-detect, priority, `continuationMode`, `headerAnchor`, and description. Built-ins are read-only; duplicate one to customize it. Validate and Save compile both regex fields, and Validate checks samples. `RegexTemplateRegistry` owns merging, user shadowing, disk reload, and the `loglib::RegexTemplateCatalog` it hands to detection; `NetworkStreamDialog` only consumes the merged picker.
+- `RegexTemplatesEditor` (`app/include/dialogs/regex_templates_editor.hpp`) — modeless editor for the merged built-in and user catalog. Its form covers `name`, `pattern`, samples, auto-detect, priority, `continuationMode`, `headerAnchor`, and description. Built-ins are read-only; duplicate one to customize it. Validate and Save compile both regex fields, and Validate checks samples. `RegexTemplateRegistry` owns the merged list, disk reload, and the `loglib::RegexTemplateCatalog` it hands to detection; `NetworkStreamDialog` only consumes the merged picker.
 
 - `LogSession` (`app/include/session/log_session.hpp`) — one opened log with its models and all of its state, without any widgets. It changes only through its own functions, and it follows its own model, so a tab that is not selected stays correct. When you add state that belongs to a tab, put it here with a function that changes it, and let the window follow a signal.
 
@@ -562,7 +572,7 @@ The `Network Stream` dialog only consumes the picker; the `Save as template...` 
 ## Prerequisites
 
 - **CMake** 3.31 or newer (the pinned Glaze release requires it). Ubuntu 24.04 ships 3.28; `pipx install "cmake>=3.31,<4"` installs a newer one for your user
-- **Qt** 6.2 or newer with Qt Linguist, which the Qt installer and aqtinstall include (CI builds with Qt 6.12 LTS)
+- **Qt** 6.8 or newer with Qt Linguist, which the Qt installer and aqtinstall include (CI builds with Qt 6.12 LTS). The Qt packages of some older Linux distributions are not new enough
 - A C++23-capable toolchain:
   - Linux: GCC 13+ or Clang 17+
   - Windows: MSVC 2022 (Visual Studio 2022)

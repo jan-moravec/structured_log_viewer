@@ -78,8 +78,8 @@ bool IsFixedWidth(const QString &family)
 
 } // namespace
 
-LogFontPicker::LogFontPicker(const ThemeControl *theme, QWidget *parent)
-    : QWidget(parent), mTheme(theme)
+LogFontPicker::LogFontPicker(const ThemeControl &theme, QWidget *parent)
+    : QWidget(parent), mTheme(&theme)
 {
     mFontCombo = new LazyComboBox([this] { FindFonts(); }, this);
     mFontCombo->setObjectName(QStringLiteral("logFontCombo"));
@@ -140,12 +140,9 @@ LogFontPicker::LogFontPicker(const ThemeControl *theme, QWidget *parent)
         FindFonts();
         FillList();
     });
-    if (mTheme != nullptr)
-    {
-        // The first entry names the font of the theme.
-        connect(mTheme, &ThemeControl::themeChanged, this, &LogFontPicker::FillList);
-        connect(mTheme, &ThemeControl::logFontChanged, this, &LogFontPicker::ShowSample);
-    }
+    // The first entry names the font of the theme.
+    connect(mTheme, &ThemeControl::themeChanged, this, &LogFontPicker::FillList);
+    connect(mTheme, &ThemeControl::logFontChanged, this, &LogFontPicker::ShowSample);
     FillList();
     ShowSample();
 }
@@ -193,7 +190,7 @@ void LogFontPicker::FillList()
         }
     };
 
-    const QString themeFamily = mTheme != nullptr ? log_font::FamilyOf(mTheme->Active()) : QString();
+    const QString themeFamily = log_font::FamilyOf(mTheme->Active());
     add(themeFamily.isEmpty() ? tr("Default (%1)").arg(log_font::IncludedFamily())
                               : tr("Default (%1, from the theme)").arg(themeFamily),
         LogFontKind::Default);
@@ -215,10 +212,7 @@ void LogFontPicker::FillList()
 
 void LogFontPicker::ShowSample()
 {
-    if (mTheme != nullptr)
-    {
-        mSample->setFont(mTheme->LogFont());
-    }
+    mSample->setFont(mTheme->LogFont());
 }
 
 void LogFontPicker::Choose(const LogFontChoice &choice)

@@ -192,29 +192,25 @@ SessionInstanceId SessionInstanceId::Next() noexcept
     return SessionInstanceId{counter.fetch_add(1, std::memory_order_relaxed) + 1};
 }
 
-LogSession::LogSession(
-    AppSettings &settings,
-    ThemeControl *theme,
-    SessionHistoryManager *historyManager,
-    QObject *parent,
-    const DiagnosticsLoggers &loggers,
-    SessionInstanceId id
-)
+LogSession::LogSession(const SessionServices &services, QObject *parent, SessionInstanceId id)
     : QObject(parent),
-      mSettings(settings),
-      mHistoryManager(historyManager),
+      mSettings(services.settings),
+      mTheme(services.theme),
+      mTemplates(services.templates),
+      mHistoryManager(services.history),
       // The model needs the anchors and the highlights.
       mAnchors(new AnchorManager(this)),
       mHighlights(new HighlightRuleSet(this)),
-      mModel(new LogModel(this, theme, mAnchors, mHighlights)),
+      mModel(new LogModel(services.theme, this, mAnchors, mHighlights)),
       mRowOrderProxyModel(new RowOrderProxyModel(this)),
       mSortFilterProxyModel(new LogFilterModel(this)),
       mAnchorRemovals(new RemovedAnchors(mAnchors, mModel, this))
 {
     mInstanceId = id.isValid() ? id : SessionInstanceId::Next();
-    mAppLogger = loggers.app.with({loglib::field::SESSION, mInstanceId.value()});
-    mLogger = loggers.loglib.with({loglib::field::SESSION, mInstanceId.value()});
+    mAppLogger = services.loggers.app.with({loglib::field::SESSION, mInstanceId.value()});
+    mLogger = services.loggers.loglib.with({loglib::field::SESSION, mInstanceId.value()});
     mModel->SetLogger(mAppLogger);
+    mModel->SetTimeZone(services.timeZone);
     mRowOrderProxyModel->setSourceModel(mModel);
     mSortFilterProxyModel->setSourceModel(mRowOrderProxyModel);
     mSortFilterProxyModel->SetLogModel(mModel);
@@ -485,8 +481,7 @@ bool LogSession::IsFileTail() const noexcept
 bool LogSession::HasLiveEntryToUpdate() const
 {
     // An entry that the user removed from the history must not come back only because its tab closes.
-    return mHistoryManager != nullptr && (IsFileTail() || IsNetworkStream()) && !HasNoLog() &&
-           mHistoryManager->Contains(mAutoSaveUuid);
+    return (IsFileTail() || IsNetworkStream()) && !HasNoLog() && mHistoryManager.Contains(mAutoSaveUuid);
 }
 
 SessionCloseDecision LogSession::CloseDecision() const noexcept
@@ -1176,7 +1171,7 @@ bool LogSession::SaveSnapshot(bool publishOpenWindow)
     }
     bool published = false;
     const QString uuid =
-        mHistoryManager->WriteSnapshotAndPublish(BuildConfiguration(), mAutoSaveUuid, publishOpenWindow, &published);
+        mHistoryManager.WriteSnapshotAndPublish(BuildConfiguration(), mAutoSaveUuid, publishOpenWindow, &published);
     if (uuid.isEmpty())
     {
         return false;
@@ -1189,13 +1184,13 @@ bool LogSession::SaveSnapshot(bool publishOpenWindow)
 void LogSession::ContinueAutoSave(const QString &uuid)
 {
     const bool isLive = IsFileTail() || IsNetworkStream();
-    if (isLive && uuid != mAutoSaveUuid && mHistoryManager != nullptr && mHistoryManager->IsHeld(uuid))
+    if (isLive && uuid != mAutoSaveUuid && mHistoryManager.IsHeld(uuid))
     {
         return;
     }
     AssignAutoSaveUuid(uuid);
-    mAutoSaveUuidPublished = mHistoryManager != nullptr && mHistoryManager->Touch(uuid) &&
-                             !RestorableSessionUuid().isEmpty() && mHistoryManager->AddOpenSession(uuid);
+    mAutoSaveUuidPublished =
+        mHistoryManager.Touch(uuid) && !RestorableSessionUuid().isEmpty() && mHistoryManager.AddOpenSession(uuid);
 }
 
 void LogSession::SetMode(Mode mode)
@@ -1427,7 +1422,7 @@ void LogSession::ApplyRotationHistoryPreference(bool enabled)
 
 void LogSession::SetPaused(bool paused)
 {
-    if (mModel == nullptr || !mModel->IsStreamingActive())
+    if (!mModel->IsStreamingActive())
     {
         return;
     }
@@ -1476,7 +1471,7 @@ bool LogSession::AreRowsHeld() const
 
 void LogSession::StopStreaming()
 {
-    if (mModel == nullptr || !mModel->IsStreamingActive())
+    if (!mModel->IsStreamingActive())
     {
         return;
     }
@@ -1613,11 +1608,8 @@ void LogSession::SetAutoSaveUuid(const QString &uuid)
 
 void LogSession::AssignAutoSaveUuid(const QString &uuid)
 {
-    if (mHistoryManager != nullptr)
-    {
-        mHistoryManager->Hold(uuid);
-        mHistoryManager->Release(mAutoSaveUuid);
-    }
+    mHistoryManager.Hold(uuid);
+    mHistoryManager.Release(mAutoSaveUuid);
     mAutoSaveUuid = uuid;
 }
 
@@ -1633,9 +1625,9 @@ void LogSession::DetachAutoSaveUuid()
         return;
     }
     // Removing the id takes a lock that all running programs share, so skip it if the id was never published.
-    if (mAutoSaveUuidPublished && mHistoryManager != nullptr)
+    if (mAutoSaveUuidPublished)
     {
-        mHistoryManager->RemoveOpenSession(mAutoSaveUuid);
+        mHistoryManager.RemoveOpenSession(mAutoSaveUuid);
     }
     AssignAutoSaveUuid({});
     mAutoSaveUuidPublished = false;
@@ -1643,10 +1635,6 @@ void LogSession::DetachAutoSaveUuid()
 
 bool LogSession::CanPersistRestorableSnapshot() const noexcept
 {
-    if (mHistoryManager == nullptr)
-    {
-        return false;
-    }
     return mCurrentSource.has_value() ? loglib::CanReopen(mCurrentSource) : !mAutoSaveUuid.isEmpty();
 }
 
@@ -1676,10 +1664,6 @@ QString LogSession::RestorableSessionUuid() const noexcept
 
 int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetMicros) const
 {
-    if (mModel == nullptr || mSortFilterProxyModel == nullptr || mRowOrderProxyModel == nullptr)
-    {
-        return -1;
-    }
     const int sourceRowCount = mModel->rowCount();
     if (timeCol < 0 || sourceRowCount == 0)
     {
@@ -1854,7 +1838,7 @@ QString LogSession::NetworkDropExplanation()
 
 int LogSession::FindColumnIndexByKeys(const std::vector<std::string> &keys) const
 {
-    if (mModel == nullptr || keys.empty())
+    if (keys.empty())
     {
         return -1;
     }

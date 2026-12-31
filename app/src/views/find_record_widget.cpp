@@ -1,6 +1,6 @@
 #include "views/find_record_widget.hpp"
 
-#include "theme/theme_control.hpp"
+#include "theme/color_math.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -282,7 +282,7 @@ void FindRecordWidget::RefreshResultColor()
     if (mResult == Result::NoMatch || mResult == Result::InvalidPattern)
     {
         const QColor surface = palette().color(QPalette::Window);
-        colors.setColor(QPalette::WindowText, QColor(ThemeControl::ErrorTextColorHex(surface)));
+        colors.setColor(QPalette::WindowText, QColor(logapp::ErrorTextColorHex(surface)));
     }
     // A palette without own colors takes all of them from the bar.
     mMatchCountLabel->setPalette(colors);

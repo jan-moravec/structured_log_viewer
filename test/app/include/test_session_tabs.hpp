@@ -11,6 +11,7 @@
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "window/highlight_rules_dialog.hpp"
 #include "window/session_archive.hpp"
@@ -25,12 +26,10 @@
 #include <QTest>
 #include <QWidget>
 
-#include <memory>
-
 namespace apptest_support
 {
 
-/** @brief Tabs with a history of their own and a folder for the logs of the test. */
+/** @brief Tabs on the shared objects of the test, with a folder for its logs. */
 class TestSessionTabs
 {
 public:
@@ -39,16 +38,13 @@ public:
 
 private:
     QTemporaryDir mFolder;
-    QTemporaryDir mSessions;
 
 public:
-    SessionHistoryManager history{
-        TestSettings(), QDir(mSessions.path()), std::make_unique<InMemoryRecentsIndexStorage>()
-    };
-    WindowServices services{.settings = TestSettings(), .prompts = TestPrompts(), .history = &history};
+    SessionHistoryManager &history = Services().history;
+    WindowServices services = Services().Window();
     QWidget window;
     SessionTabs *tabs = new SessionTabs(services, &window);
-    HighlightRulesDialog *highlightRules = new HighlightRulesDialog(TestPrompts(), nullptr, &window);
+    HighlightRulesDialog *highlightRules = new HighlightRulesDialog(TestPrompts(), Services().theme, &window);
     SessionArchive *archive = new SessionArchive(tabs, highlightRules, services, &window);
 
     /** @brief The path of a file in the folder for logs. */
@@ -59,7 +55,7 @@ public:
 
     [[nodiscard]] QString SessionsFolder() const
     {
-        return mSessions.path();
+        return Services().folders.sessions.path();
     }
 
     /** @brief Writes a log with numbered rows and returns its path. */

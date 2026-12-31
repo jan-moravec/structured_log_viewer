@@ -1,6 +1,7 @@
 #pragma once
 
 #include "session/live_stream.hpp"
+#include "settings/remembered_state.hpp"
 
 #include <QDialog>
 #include <QString>
@@ -19,10 +20,6 @@ class UserPrompts;
 namespace loglib
 {
 struct RegexTemplate;
-}
-namespace remembered
-{
-struct NetworkInputs;
 }
 
 /// Modal dialog for `MainWindow::OpenNetworkStream`. Lets the user
@@ -47,13 +44,12 @@ public:
     using Format = Config::Format;
     using RegexChoice = Config::RegexChoice;
 
-    /// @p registry feeds the regex template picker (built-ins ∪
-    /// user templates), snapshotted at construction — later
-    /// registry changes don't update an open dialog. Pass nullptr
-    /// (tests and minimal-fixture entry points) to fall back to
-    /// the library's built-in catalog only.
+    /** @param templates Fills the list of templates when the dialog is created. Not owned. */
     explicit NetworkStreamDialog(
-        UserPrompts &prompts, RegexTemplateRegistry *registry = nullptr, QWidget *parent = nullptr
+        UserPrompts &prompts,
+        RememberedState &remembered,
+        const RegexTemplateRegistry &templates,
+        QWidget *parent = nullptr
     );
 
     /** @brief Fills in the choices of a stream that was opened before, in place of the last inputs. */
@@ -75,7 +71,7 @@ private slots:
 
 private:
     void ShowLastInputs();
-    void ShowInputs(const remembered::NetworkInputs &inputs);
+    void ShowInputs(const RememberedState::NetworkInputs &inputs);
 
     /** @brief Enables and shows the inputs that the current choices need. */
     void UpdateInputs();
@@ -104,6 +100,7 @@ private:
     void ShowTemplate(const loglib::RegexTemplate &tmpl);
 
     UserPrompts &mPrompts;
+    RememberedState &mRemembered;
     QRadioButton *mTcpRadio = nullptr;
     QRadioButton *mUdpRadio = nullptr;
     QComboBox *mFormat = nullptr;
@@ -152,9 +149,6 @@ private:
     /// returning to TCP.
     bool mTcpTlsEnableRemembered = false;
 
-    /// Non-owning. The app's regex template registry (built-ins +
-    /// user templates), constructed once in `main()` and outliving
-    /// this dialog. Null in tests; the dialog then falls back to
-    /// the library's built-in catalog only.
-    RegexTemplateRegistry *mRegistry = nullptr;
+    /** @brief Not owned, and must outlive the dialog. */
+    const RegexTemplateRegistry *mRegistry;
 };

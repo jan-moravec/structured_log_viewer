@@ -19,16 +19,24 @@ namespace
 {
 
 /** Gives the dock or a window the font of the log text, now and whenever it changes. */
-template <class View> void FollowLogFont(View *view, const ThemeControl *theme)
+template <class View> void FollowLogFont(View *view, const ThemeControl &theme)
 {
-    view->SetLogFont(theme->LogFont());
-    QObject::connect(theme, &ThemeControl::logFontChanged, view, [view, theme] { view->SetLogFont(theme->LogFont()); });
+    view->SetLogFont(theme.LogFont());
+    QObject::connect(&theme, &ThemeControl::logFontChanged, view, [view, &theme] {
+        view->SetLogFont(theme.LogFont());
+    });
 }
 
 } // namespace
 
-RecordDetails::RecordDetails(RecordDetailDock *dock, FilterController *filters, ThemeControl *theme, QWidget *window)
-    : QObject(window), mDock(dock), mTheme(theme), mWindow(window)
+RecordDetails::RecordDetails(
+    RecordDetailDock *dock,
+    FilterController *filters,
+    const ThemeControl &theme,
+    RememberedState &remembered,
+    QWidget *window
+)
+    : QObject(window), mDock(dock), mTheme(&theme), mRemembered(remembered), mWindow(window)
 {
     // A window of its own shows a copy, whose row may be gone, so only the dock can filter.
     connect(dock->Widget(), &RecordDetailWidget::fieldMenuOpening, this, [this, filters](QMenu *menu, int field) {
@@ -38,11 +46,8 @@ RecordDetails::RecordDetails(RecordDetailDock *dock, FilterController *filters, 
         }
     });
     connect(dock, &RecordDetailDock::openInNewWindowRequested, this, &RecordDetails::OpenWindow);
-    if (theme != nullptr)
-    {
-        connect(theme, &ThemeControl::themeChanged, dock->Widget(), &RecordDetailWidget::RefreshPalette);
-        FollowLogFont(dock->Widget(), theme);
-    }
+    connect(&theme, &ThemeControl::themeChanged, dock->Widget(), &RecordDetailWidget::RefreshPalette);
+    FollowLogFont(dock->Widget(), theme);
 }
 
 void RecordDetails::Bind(LogSession *session, LogSessionView *view)
@@ -106,12 +111,9 @@ void RecordDetails::OpenWindow(int sourceRow)
     {
         return;
     }
-    auto *const window = new RecordDetailWindow(content, mWindow);
-    if (mTheme != nullptr)
-    {
-        connect(mTheme, &ThemeControl::themeChanged, window, &RecordDetailWindow::RefreshPalette);
-        FollowLogFont(window, mTheme);
-    }
+    auto *const window = new RecordDetailWindow(content, mRemembered, mWindow);
+    connect(mTheme, &ThemeControl::themeChanged, window, &RecordDetailWindow::RefreshPalette);
+    FollowLogFont(window, *mTheme);
     window->show();
     window->raise();
     window->activateWindow();

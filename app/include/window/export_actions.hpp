@@ -13,6 +13,8 @@
 
 class LogSession;
 class LogSessionView;
+class RememberedState;
+class SessionExporter;
 class QWidget;
 class UserPrompts;
 
@@ -22,7 +24,7 @@ class ExportActions : public QObject
     Q_OBJECT
 
 public:
-    ExportActions(UserPrompts &prompts, QWidget *window);
+    ExportActions(UserPrompts &prompts, RememberedState &remembered, QWidget *window);
 
     /** @brief Exports from a tab until the next call. */
     void Bind(LogSession *session, LogSessionView *view);
@@ -39,7 +41,11 @@ private:
 
     void Refuse(const QString &title, const QString &reason);
 
+    /** @brief Offers the folder of the export that starts next again, if it succeeds. */
+    void RememberFolderOfNextExport(SessionExporter &exporter);
+
     UserPrompts &mPrompts;
+    RememberedState &mRemembered;
     QWidget *mWindow;
     QPointer<LogSession> mSession;
     QPointer<LogSessionView> mView;

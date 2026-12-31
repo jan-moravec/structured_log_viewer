@@ -10,8 +10,6 @@
 #include "session/log_session_presentation.hpp"
 #include "window/window_services.hpp"
 
-#include <loglib/time/time_zone_context.hpp>
-
 #include <QPointer>
 #include <QString>
 #include <QTabWidget>
@@ -108,8 +106,6 @@ private:
     void PlaceHeader();
 
     WindowServices mServices;
-    /** @brief The zone in which all tabs show times. */
-    loglib::TimeZoneContext mTimeZone;
     QPointer<LogSessionView> mActiveView;
 
     QPointer<QWidget> mHeader;

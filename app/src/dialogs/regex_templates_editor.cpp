@@ -4,7 +4,7 @@
 #include "support/close_on_escape.hpp"
 #include "support/content_window.hpp"
 #include "support/user_prompts.hpp"
-#include "theme/theme_control.hpp"
+#include "theme/color_math.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_templates.hpp>
@@ -51,7 +51,7 @@ constexpr int PRIORITY_MAX = 10000;
 /// narrow enough to keep the form compact.
 constexpr int FLAGS_ROW_SPACING_PX = 16;
 
-/// Replace every character `RegexTemplateRegistry::SanitiseTemplateName`
+/// Replace every character `logapp::SanitiseFileName`
 /// would reject with an underscore, yielding a filename-safe name.
 /// Used by `Duplicate` so a built-in like "Apache / nginx Combined
 /// Log Format" seeds a name Save can accept without manual editing.
@@ -83,10 +83,9 @@ constexpr int FLAGS_ROW_SPACING_PX = 16;
 }
 } // namespace
 
-RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, UserPrompts &prompts, QWidget *parent)
-    : QWidget(parent), mPrompts(prompts), mRegistry(registry)
+RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, UserPrompts &prompts, QWidget *parent)
+    : QWidget(parent), mPrompts(prompts), mRegistry(&templates)
 {
-    Q_ASSERT(registry != nullptr);
     setWindowFlags(Qt::Window);
     setWindowTitle(tr("Regex Templates"));
     logapp::CloseOnEscape(this);
@@ -921,11 +920,11 @@ void RegexTemplatesEditor::OnValidateClicked()
 
 void RegexTemplatesEditor::OnOpenFolderClicked()
 {
-    if (!RegexTemplateRegistry::RevealUserTemplatesDir())
+    if (!mRegistry->RevealUserTemplatesDir())
     {
         ShowStatus(
             tr("Could not open the user templates folder. The folder is at: %1")
-                .arg(RegexTemplateRegistry::UserTemplatesDir().absolutePath()),
+                .arg(mRegistry->UserTemplatesDir().absolutePath()),
             /*isError=*/true
         );
     }
@@ -1162,7 +1161,7 @@ void RegexTemplatesEditor::ShowStatus(const QString &message, bool isError)
     // info in the regular palette. Only sets foreground so the
     // stylesheet stays theme-respecting.
     mStatusLabel->setStyleSheet(
-        isError ? QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window)))
+        isError ? QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
                 : QString{}
     );
     // An error stays, so that it can be read while the template is being fixed. The next status replaces it.

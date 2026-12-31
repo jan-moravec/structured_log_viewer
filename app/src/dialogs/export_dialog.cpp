@@ -129,6 +129,7 @@ QString ExportDialog::FormatLabel(loglib::ExportFormat format)
 
 ExportDialog::ExportDialog(
     UserPrompts &prompts,
+    RememberedState &remembered,
     std::size_t rowCountFiltered,
     std::size_t rowCountSelected,
     QString defaultStem,
@@ -138,6 +139,7 @@ ExportDialog::ExportDialog(
 )
     : QDialog(parent),
       mPrompts(prompts),
+      mRemembered(remembered),
       mRowCountFiltered(rowCountFiltered),
       mRowCountSelected(rowCountSelected),
       mDefaultDir(std::move(defaultDir))
@@ -152,7 +154,7 @@ ExportDialog::ExportDialog(
     layout->addLayout(form);
 
     mFormatCombo = new QComboBox(this);
-    const remembered::ExportChoices saved = remembered::LoadExportChoices(
+    const RememberedState::ExportChoices saved = mRemembered.LoadExportChoices(
         {.format = static_cast<int>(ExportFormat::JsonLines), .includeHeader = true, .includeHidden = false}
     );
     int selectedIndex = 0;
@@ -379,7 +381,7 @@ void ExportDialog::OnAccept()
     }
 
     // Whether only the selection is exported is not remembered, because it depends on what is selected.
-    remembered::SaveExportChoices({
+    mRemembered.SaveExportChoices({
         .format = mFormatCombo->currentData().toInt(),
         .includeHeader = mIncludeHeader->isChecked(),
         .includeHidden = mIncludeHidden->isChecked(),

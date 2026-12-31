@@ -5,6 +5,8 @@
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
@@ -26,7 +28,6 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QPushButton>
-#include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
@@ -140,7 +141,7 @@ private slots:
 
     void init()
     {
-        QSettings().clear();
+        ResetServices();
         TestPrompts().Clear();
         mDir.emplace();
         QVERIFY(QDir(mDir->path()).mkdir(QStringLiteral("sessions")));
@@ -425,7 +426,8 @@ private slots:
 
     void TestThePageFollowsATheme()
     {
-        const ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
+        const ScopedAppearance appearance(theme);
         TestSettings().SetTheme(QStringLiteral("Light"));
         QCoreApplication::processEvents();
         const QColor light = Page()->grab().toImage().pixelColor(2, 2);

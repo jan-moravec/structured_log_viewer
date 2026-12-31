@@ -3,7 +3,7 @@
 #include "settings/regex_template_registry.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
-#include "theme/theme_control.hpp"
+#include "theme/color_math.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
@@ -126,8 +126,10 @@ QHBoxLayout *PathRow(
 
 } // namespace
 
-NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegistry *registry, QWidget *parent)
-    : QDialog(parent), mPrompts(prompts), mRegistry(registry)
+NetworkStreamDialog::NetworkStreamDialog(
+    UserPrompts &prompts, RememberedState &remembered, const RegexTemplateRegistry &templates, QWidget *parent
+)
+    : QDialog(parent), mPrompts(prompts), mRemembered(remembered), mRegistry(&templates)
 {
     setWindowTitle(tr("Open Network Stream"));
     setModal(true);
@@ -188,30 +190,19 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     mRegexGroup = new QGroupBox(tr("Regex template"), this);
     auto *regexLayout = new QFormLayout(mRegexGroup);
     mRegexTemplate = new QComboBox(mRegexGroup);
-    if (mRegistry != nullptr)
+    const QList<RegexTemplateRegistry::Listing> entries = mRegistry->Available();
+    for (const auto &row : entries)
     {
-        const QList<RegexTemplateRegistry::Listing> entries = mRegistry->Available();
-        for (const auto &row : entries)
+        QString label = row.name;
+        if (row.fromUser)
         {
-            QString label = row.name;
-            if (row.fromUser)
-            {
-                label = tr("%1 (user)").arg(row.name);
-            }
-            if (!row.autoDetect)
-            {
-                label = tr("%1 (manual only)").arg(label);
-            }
-            mRegexTemplate->addItem(label, QVariant(row.name));
+            label = tr("%1 (user)").arg(row.name);
         }
-    }
-    else
-    {
-        for (const loglib::RegexTemplate &t : loglib::RegexTemplateCatalog::Builtin().Builtins())
+        if (!row.autoDetect)
         {
-            const QString name = QString::fromStdString(t.name);
-            mRegexTemplate->addItem(name, QVariant(name));
+            label = tr("%1 (manual only)").arg(label);
         }
+        mRegexTemplate->addItem(label, QVariant(row.name));
     }
     mRegexTemplate->addItem(tr("Custom\u2026"), QVariant(RegexTemplateCustomData()));
     mRegexTemplate->setToolTip(
@@ -501,7 +492,7 @@ void NetworkStreamDialog::CheckAddress()
     const bool hasProblem = !isValid && !Address().isEmpty();
     mAddressProblem->setText(hasProblem ? tr("This is not an IPv4 or IPv6 address.") : QString());
     mAddressProblem->setStyleSheet(
-        QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window)))
+        QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
     );
     mBindForm->setRowVisible(mAddressProblem, hasProblem);
 
@@ -543,28 +534,10 @@ void NetworkStreamDialog::OnRegexTemplateChanged()
         );
         return;
     }
-    // Resolve by name. Prefer the merged registry (built-ins ∪
-    // user templates); fall back to the library catalog when
-    // constructed without one (tests).
-    if (mRegistry != nullptr)
+    const auto tmpl = mRegistry->Load(templateName);
+    if (tmpl.has_value())
     {
-        const auto tmpl = mRegistry->Load(templateName);
-        if (tmpl.has_value())
-        {
-            ShowTemplate(*tmpl);
-        }
-    }
-    else
-    {
-        const std::string stdName = templateName.toStdString();
-        for (const loglib::RegexTemplate &t : loglib::RegexTemplateCatalog::Builtin().Builtins())
-        {
-            if (t.name == stdName)
-            {
-                ShowTemplate(t);
-                break;
-            }
-        }
+        ShowTemplate(*tmpl);
     }
     mRegexPattern->setReadOnly(true);
     mRegexContinuation->setEnabled(false);
@@ -695,22 +668,19 @@ void NetworkStreamDialog::Accepted()
 
 void NetworkStreamDialog::ShowLastInputs()
 {
-    ShowInputs(
-        remembered::LoadNetworkInputs({
-            .protocol = QStringLiteral("tcp"),
-            .format = NameOf(Format::AutoDetect),
-            .regexContinuation = static_cast<int>(loglib::ContinuationMode::None),
-            .bindAddress = QString::fromLatin1(THIS_COMPUTER),
-            .port = mPort->value(),
-            .maxClients = mMaxConcurrentClients->value(),
-        })
-    );
+    ShowInputs(mRemembered.LoadNetworkInputs({
+        .protocol = QStringLiteral("tcp"),
+        .format = NameOf(Format::AutoDetect),
+        .regexContinuation = static_cast<int>(loglib::ContinuationMode::None),
+        .bindAddress = QString::fromLatin1(THIS_COMPUTER),
+        .port = mPort->value(),
+        .maxClients = mMaxConcurrentClients->value(),
+    }));
 }
 
 QString NetworkStreamDialog::TemplateNameOf(const RegexChoice &regex) const
 {
-    const loglib::RegexTemplateCatalog &catalog =
-        mRegistry != nullptr ? mRegistry->Catalog() : loglib::RegexTemplateCatalog::Builtin();
+    const loglib::RegexTemplateCatalog &catalog = mRegistry->Catalog();
     const loglib::RegexTemplate *const match = catalog.FindByPattern(regex.pattern.toStdString());
     const bool isSame = match != nullptr && match->continuation == regex.continuationMode &&
                         match->regex.headerAnchor == regex.headerAnchor.toStdString();
@@ -738,7 +708,7 @@ void NetworkStreamDialog::ShowConfiguration(const Config &config)
     });
 }
 
-void NetworkStreamDialog::ShowInputs(const remembered::NetworkInputs &inputs)
+void NetworkStreamDialog::ShowInputs(const RememberedState::NetworkInputs &inputs)
 {
     const bool isUdp = inputs.protocol.compare(QLatin1String("udp"), Qt::CaseInsensitive) == 0;
     (isUdp ? mUdpRadio : mTcpRadio)->setChecked(true);
@@ -778,7 +748,7 @@ void NetworkStreamDialog::ShowInputs(const remembered::NetworkInputs &inputs)
 
 void NetworkStreamDialog::RememberInputs() const
 {
-    remembered::SaveNetworkInputs({
+    mRemembered.SaveNetworkInputs({
         .protocol = mTcpRadio->isChecked() ? QStringLiteral("tcp") : QStringLiteral("udp"),
         .format = NameOf(static_cast<Format>(mFormat->currentData().toInt())),
         // The template is stored by name, so a custom pattern that equals a template's pattern stays custom.

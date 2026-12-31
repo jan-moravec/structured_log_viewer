@@ -6,10 +6,12 @@
 #include "views/log_table_view.hpp"
 
 #include "session/session_loader.hpp"
+#include "settings/remembered_state.hpp"
 #include "support/qstring_path.hpp"
 #include "support/time_zones.hpp"
 #include "support/translations.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_services.hpp"
 #include "views/record_detail_widget.hpp"
 #include "window/drop_areas.hpp"
 #include "window/session_tabs.hpp"
@@ -69,10 +71,118 @@ void UseTestProfile()
     logapp::InstallTranslations();
 }
 
+namespace
+{
+
+/** Creates the folders that the program would use, inside one folder of a test. */
+DataFolders FoldersIn(const QTemporaryDir &folder)
+{
+    const QDir data(folder.path());
+    for (const char *const name : {"sessions", "themes", "regex_templates"})
+    {
+        if (!folder.isValid() || !data.mkpath(QLatin1String(name)))
+        {
+            qFatal("The folders of the test could not be created");
+        }
+    }
+    return {
+        .sessions = QDir(data.filePath(QStringLiteral("sessions"))),
+        .themes = QDir(data.filePath(QStringLiteral("themes"))),
+        .regexTemplates = QDir(data.filePath(QStringLiteral("regex_templates"))),
+    };
+}
+
+std::unique_ptr<TestServices> &CurrentServices()
+{
+    static std::unique_ptr<TestServices> services;
+    return services;
+}
+
+} // namespace
+
+TestServices::TestServices()
+    : folders(FoldersIn(mFolder)),
+      store(mFolder.filePath(QStringLiteral("settings.ini")), QSettings::IniFormat),
+      theme(settings, folders.themes, QApplication::font(), std::make_unique<FakeColorScheme>(desktop)),
+      history(settings, folders.sessions, std::make_unique<InMemoryRecentsIndexStorage>()),
+      templates(folders.regexTemplates)
+{
+}
+
+SessionServices TestServices::Session(SessionHistoryManager *otherHistory)
+{
+    return {
+        .settings = settings,
+        .theme = theme,
+        .history = otherHistory != nullptr ? *otherHistory : history,
+        .templates = templates,
+        .timeZone = TestTimeZone(),
+    };
+}
+
+WindowServices TestServices::Window(
+    ThemeControl *otherTheme, SessionHistoryManager *otherHistory, RegexTemplateRegistry *otherTemplates
+)
+{
+    ThemeControl &shownTheme = otherTheme != nullptr ? *otherTheme : theme;
+    RegexTemplateRegistry &shownTemplates = otherTemplates != nullptr ? *otherTemplates : templates;
+    return {
+        .session =
+            {
+                .settings = settings,
+                .theme = shownTheme,
+                .history = otherHistory != nullptr ? *otherHistory : history,
+                .templates = shownTemplates,
+                .timeZone = TestTimeZone(),
+            },
+        .prompts = TestPrompts(),
+        .remembered = remembered,
+        .theme = shownTheme,
+        .templates = shownTemplates,
+    };
+}
+
+TestServices &Services()
+{
+    std::unique_ptr<TestServices> &services = CurrentServices();
+    if (services == nullptr)
+    {
+        // The theme needs the application, so the last set has to go before that does.
+        static const bool REGISTERED = [] {
+            qAddPostRoutine(ResetServices);
+            return true;
+        }();
+        Q_UNUSED(REGISTERED);
+        services = std::make_unique<TestServices>();
+    }
+    return *services;
+}
+
+void ResetServices()
+{
+    // Windows and sessions that wait to be deleted may still save to these objects.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    CurrentServices().reset();
+}
+
+QSettings &TestStore()
+{
+    return Services().store;
+}
+
 AppSettings &TestSettings()
 {
-    static AppSettings settings;
-    return settings;
+    return Services().settings;
+}
+
+RememberedState &TestRemembered()
+{
+    return Services().remembered;
+}
+
+DataFolders TestFolders()
+{
+    return Services().folders;
 }
 
 void RecordingPrompts::Clear()
@@ -148,16 +258,7 @@ FolderBlocker::~FolderBlocker()
 TestWindow::TestWindow(
     ThemeControl *theme, SessionHistoryManager *history, RegexTemplateRegistry *templates, ChromeRestore chromeRestore
 )
-    : MainWindow(
-          {
-              .settings = TestSettings(),
-              .prompts = TestPrompts(),
-              .theme = theme,
-              .history = history,
-              .templates = templates,
-          },
-          chromeRestore
-      )
+    : MainWindow(Services().Window(theme, history, templates), chromeRestore)
 {
 }
 
@@ -232,14 +333,11 @@ void AppTestBase::cleanupTestCase()
 
 void AppTestBase::init()
 {
-    // Wipe the dedicated test QSettings so recents, open-windows and restore-last values never bleed across tests.
-    QSettings().clear();
+    // New shared objects, so that no test sees what another one saved.
+    ResetServices();
     TestPrompts().Clear();
-    // A fresh `ThemeControl` per test mirrors the production `main()` flow: the dependency is constructed after
-    // `QApplication` and outlives the window. The themed `MainWindow` overload threads the pointer down into
-    // `LogModel`, so theme-aware assertions see real brushes.
-    mTheme.reset(new ThemeControl(TestSettings()));
-    mWindow = new TestWindow(mTheme.data());
+    mTheme = &Services().theme;
+    mWindow = new TestWindow();
 }
 
 int AppTestBase::StreamFixtureForColumnTests()
@@ -426,8 +524,6 @@ void AppTestBase::cleanup()
 {
     delete mWindow;
     mWindow = nullptr;
-    // The theme controller must outlive the window during teardown.
-    mTheme.reset();
 }
 
 void MarkRecordDetails(const RecordDetailDock &dock)
@@ -551,7 +647,7 @@ QStringList MakeParityFixture()
 StreamingRun RunStreaming(const QString &fixturePath, ThemeControl *theme)
 {
     StreamingRun run;
-    run.model = std::make_unique<LogModel>(nullptr, theme);
+    run.model = std::make_unique<LogModel>(theme != nullptr ? *theme : Services().theme);
     run.model->SetTimeZone(TestTimeZone());
     QSignalSpy finishedSpy(run.model.get(), &LogModel::streamingFinished);
 
@@ -585,7 +681,7 @@ StreamingRun RunStreaming(const QString &fixturePath, ThemeControl *theme)
 StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme)
 {
     StreamingRun run;
-    run.model = std::make_unique<LogModel>(nullptr, theme);
+    run.model = std::make_unique<LogModel>(theme != nullptr ? *theme : Services().theme);
     run.model->SetTimeZone(TestTimeZone());
     QSignalSpy finishedSpy(run.model.get(), &LogModel::streamingFinished);
 
@@ -622,7 +718,7 @@ StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme)
 
 std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const loglib::FormatSpec &format)
 {
-    auto model = std::make_unique<LogModel>(nullptr, nullptr);
+    auto model = std::make_unique<LogModel>(Services().theme);
     model->SetTimeZone(TestTimeZone());
     QSignalSpy finishedSpy(model.get(), &LogModel::streamingFinished);
 

@@ -1,4 +1,4 @@
-#include "dialogs/goto_dialogs.hpp"
+#include "views/goto_dialogs.hpp"
 
 #include <QCoreApplication>
 #include <QInputDialog>

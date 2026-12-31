@@ -26,7 +26,7 @@ class HistogramDock : public QDockWidget
 
 public:
     /** @brief Creates a dock without a session. Bind gives it one. */
-    explicit HistogramDock(ThemeControl *theme, QWidget *parent = nullptr);
+    explicit HistogramDock(const ThemeControl &theme, QWidget *parent = nullptr);
 
     /**
      * @brief Returns the owned histogram model.

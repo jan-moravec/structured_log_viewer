@@ -3,6 +3,7 @@
 #include "dialogs/highlight_rules_editor.hpp"
 #include "filter_conditions.hpp"
 #include "models/highlight_rule_set.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/highlight_rules_dialog.hpp"
 
@@ -86,10 +87,11 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
         mWindow.emplace();
-        mDialog = new HighlightRulesDialog(TestPrompts(), nullptr, &*mWindow);
+        mDialog = new HighlightRulesDialog(TestPrompts(), Services().theme, &*mWindow);
         mDialog->Bind(&mTab->session);
     }
 

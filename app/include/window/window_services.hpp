@@ -2,35 +2,30 @@
  * @brief What the program shares between all of its main windows.
  *
  * The program creates each of these objects once and passes them to every window. A window that opens another one
- * passes them on, so all windows show the same preferences, theme and recent sessions.
+ * passes them on, so all windows show the same preferences, theme and recent sessions. A window passes the part that
+ * sessions need on to them.
  */
 #pragma once
 
-#include "support/diagnostics_loggers.hpp"
+#include "session/session_services.hpp"
 
-class AppSettings;
 class RegexTemplateRegistry;
-class SessionHistoryManager;
+class RememberedState;
 class ThemeControl;
 class UserPrompts;
 
-/** @brief The shared objects. None of them is owned, and all must outlive the windows. */
+/** @brief The shared objects of the windows. None of them is owned, and all must outlive the windows. */
 struct WindowServices
 {
+    /** @brief What the sessions of a window need. */
+    SessionServices session;
+
     // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
-    AppSettings &settings;
     UserPrompts &prompts;
+    RememberedState &remembered;
+    /** @brief The theme of the sessions, for the preferences, which change themes. */
+    ThemeControl &theme;
+    /** @brief The templates of the sessions, for their editor, which changes them. */
+    RegexTemplateRegistry &templates;
     // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
-
-    /** @brief Without it, the windows use the colors of the system. */
-    ThemeControl *theme = nullptr;
-
-    /** @brief Without it, no session is saved on its own and there are no recent sessions. */
-    SessionHistoryManager *history = nullptr;
-
-    /** @brief Without it, only the built-in regular expression templates exist and nobody can edit them. */
-    RegexTemplateRegistry *templates = nullptr;
-
-    /** @brief A window logs its own events with app, and its sessions add their identity to both. */
-    DiagnosticsLoggers loggers = {};
 };

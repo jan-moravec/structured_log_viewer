@@ -24,6 +24,7 @@
 #include "session/session_loader.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_services.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
@@ -106,7 +107,6 @@
 #include <QScopeGuard>
 #include <QScopedPointer>
 #include <QScrollBar>
-#include <QSettings>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
@@ -191,7 +191,7 @@ private slots:
             fixture.Append(blob);
         }
 
-        LogModel model;
+        LogModel model(Services().theme);
         const QSignalSpy lineCountSpy(&model, &LogModel::lineCountChanged);
         QVERIFY(lineCountSpy.isValid());
         const QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
@@ -298,7 +298,7 @@ private slots:
         QVERIFY(port != 0);
         const std::string display = producer->DisplayName();
 
-        LogModel model;
+        LogModel model(Services().theme);
         const QSignalSpy lineCountSpy(&model, &LogModel::lineCountChanged);
         QVERIFY(lineCountSpy.isValid());
         model.SetRetentionCap(1000);
@@ -339,7 +339,7 @@ private slots:
         const std::string display = producer->DisplayName();
         QVERIFY(display.starts_with("tcp://127.0.0.1:"));
 
-        LogModel model;
+        LogModel model(Services().theme);
         const QSignalSpy lineCountSpy(&model, &LogModel::lineCountChanged);
         QVERIFY(lineCountSpy.isValid());
         model.SetRetentionCap(1000);
@@ -1584,7 +1584,7 @@ private slots:
     // The end of the wait reports JSON as the fallback. The next source of the tab must not get that format.
     static void TestReplacedStreamReportsNoFormat()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         const QSignalSpy formatSpy(&model, &LogModel::streamFormatDetected);
         const test_common::Pipe pipe;
         const test_common::StdinRedirect redirect(pipe);
@@ -2636,7 +2636,7 @@ private slots:
         SessionHistoryManager manager(
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
-        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+        auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
         // Stage 1: open a static session and let it auto-save.
         // Drain `changed` before the assertion window.

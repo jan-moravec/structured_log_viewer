@@ -55,7 +55,6 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QEvent>
-#include <QIcon>
 #include <QKeySequence>
 #include <QLatin1Char>
 #include <QMenu>
@@ -82,15 +81,6 @@ void ShowDialog(QWidget &dialog)
     dialog.activateWindow();
 }
 
-/** Uses the icon that stands out from the theme. */
-void ApplyApplicationIcon(const ThemeControl *theme)
-{
-    const bool isLight = theme == nullptr || theme->Active().kind == loglib::ThemeKind::Light;
-    QApplication::setWindowIcon(
-        QIcon(isLight ? QStringLiteral(":/icon-black.png") : QStringLiteral(":/icon-white.png"))
-    );
-}
-
 } // namespace
 
 MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWidget *parent)
@@ -100,7 +90,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
       mWorkspaceUuid(QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
     mUi->setupUi(this);
-    ApplyApplicationIcon(mServices.theme);
     setAcceptDrops(true);
 
     CreateParts();
@@ -156,24 +145,36 @@ void MainWindow::CreateParts()
     mIcons = new ThemedIcons(this);
     mStreamControls = new StreamControls(
         {.pause = mUi->actionPauseStream, .follow = mUi->actionFollowTail, .stop = mUi->actionStopStream},
-        mServices.settings,
+        mServices.session.settings,
         *mIcons,
         this
     );
     mFilterController = new FilterController(mUi->menuFilters, mUi->actionClearAllFilters, mServices.theme, this);
     mColumnMenus = new ColumnMenus(mUi->menuSort, mUi->actionClearSort, mFilterController, mServices.theme, this);
-    mDocks =
-        new WindowDocks(mUi->actionToggleRecordDetails, mFilterController, mServices.settings, mServices.theme, this);
+    mDocks = new WindowDocks(
+        mUi->actionToggleRecordDetails,
+        mFilterController,
+        mServices.session.settings,
+        mServices.remembered,
+        mServices.theme,
+        this
+    );
     mFindBar = new FindBar(mTabs);
     mTabs->SetHeader(mFindBar);
     mFindController = new FindController(mFindBar, this);
     mRowActions = new RowActions(mFilterController, mDocks->Anchors(), mServices.theme, this);
     mRotationActions = new RotationActions(
-        mUi->actionAutoDetectRotationHistory, mUi->actionUndoRotationExpansion, mServices.settings, mArchive, this
+        mUi->actionAutoDetectRotationHistory,
+        mUi->actionUndoRotationExpansion,
+        mServices.session.settings,
+        mArchive,
+        this
     );
-    mExportActions = new ExportActions(mServices.prompts, this);
+    mExportActions = new ExportActions(mServices.prompts, mServices.remembered, this);
     mStatusPanel = new StatusPanel(statusBar());
-    mPreferencesEditor = new PreferencesEditor(mServices.settings, mServices.prompts, mServices.theme, this);
+    mPreferencesEditor = new PreferencesEditor(
+        mServices.session.settings, mServices.prompts, mServices.remembered, mServices.theme, this
+    );
 }
 
 void MainWindow::ConnectParts()
@@ -208,23 +209,12 @@ void MainWindow::ConnectParts()
     connect(mStatusPanel, &StatusPanel::parseErrorsClicked, mDocks, &WindowDocks::RevealParseErrors);
     connect(mDocks->ParseErrors(), &ParseErrorsDock::countChanged, mStatusPanel, &StatusPanel::ShowParseErrorCount);
 
-    if (mServices.theme != nullptr)
-    {
-        connect(mServices.theme, &ThemeControl::themeChanged, this, [this] {
-            ApplyApplicationIcon(mServices.theme);
-            mIcons->Refresh();
-        });
-    }
+    connect(&mServices.theme, &ThemeControl::themeChanged, this, [this] { mIcons->Refresh(); });
 }
 
 void MainWindow::ConnectFileMenu()
 {
     connect(mUi->actionNewWindow, &QAction::triggered, this, &MainWindow::newWindowRequested);
-    // Without a history, windows would not be restored together.
-    if (mServices.history == nullptr)
-    {
-        logapp::SetDisabledReason(mUi->actionNewWindow, tr("The recent sessions are not available."));
-    }
     connect(mUi->actionNewSession, &QAction::triggered, this, [this] { ClearTab(activeSession()); });
 
     connect(mUi->actionOpen, &QAction::triggered, mOpener, &SessionOpener::ChooseFiles);
@@ -238,7 +228,7 @@ void MainWindow::ConnectFileMenu()
     connect(mUi->actionChangeAddress, &QAction::triggered, mOpener, &SessionOpener::ChangeAddress);
     connect(mUi->actionLoadConfiguration, &QAction::triggered, mOpener, &SessionOpener::ChooseConfiguration);
 
-    const auto *const recentSessions = new RecentSessionsMenu(mUi->menuRecentSessions, mServices.history);
+    const auto *const recentSessions = new RecentSessionsMenu(mUi->menuRecentSessions, mServices.session.history);
     connect(recentSessions, &RecentSessionsMenu::sessionChosen, mOpener, &SessionOpener::OpenRecent);
     connect(recentSessions, &RecentSessionsMenu::cleared, this, [this] { activeSession()->DetachAutoSaveUuid(); });
 
@@ -301,7 +291,7 @@ void MainWindow::ConnectOtherMenus()
             .compactRows = mUi->actionCompactRows,
             .fullScreen = mUi->actionFullScreen,
         },
-        mServices.settings,
+        mServices.session.settings,
         this
     );
     connect(mUi->actionManageColumns, &QAction::triggered, mColumnMenus, &ColumnMenus::ShowManager);
@@ -336,10 +326,6 @@ void MainWindow::ConnectSettingsMenu()
     });
     connect(mUi->actionHighlightRules, &QAction::triggered, mHighlightRules, &HighlightRulesDialog::Open);
     connect(mUi->actionRegexTemplates, &QAction::triggered, this, &MainWindow::ShowRegexTemplates);
-    if (mServices.templates == nullptr)
-    {
-        logapp::SetDisabledReason(mUi->actionRegexTemplates, tr("Your own regex templates are not available."));
-    }
 }
 
 void MainWindow::CreateToolbar()
@@ -453,7 +439,7 @@ StartPage *MainWindow::CreateStartPage()
                 mUi->actionShowShortcuts,
             },
         .recentSessions = mUi->menuRecentSessions,
-        .history = mServices.history,
+        .history = mServices.session.history,
     });
     connect(page, &StartPage::sessionChosen, mOpener, &SessionOpener::OpenRecent);
     return page;
@@ -671,12 +657,9 @@ void MainWindow::ShowRegexTemplates()
     if (mRegexTemplatesEditor == nullptr)
     {
         mRegexTemplatesEditor = new RegexTemplatesEditor(mServices.templates, mServices.prompts, this);
-        if (const ThemeControl *const theme = mServices.theme; theme != nullptr)
-        {
-            const auto setLogFont = [this, theme] { mRegexTemplatesEditor->SetLogFont(theme->LogFont()); };
-            setLogFont();
-            connect(theme, &ThemeControl::logFontChanged, mRegexTemplatesEditor, setLogFont);
-        }
+        const auto setLogFont = [this] { mRegexTemplatesEditor->SetLogFont(mServices.theme.LogFont()); };
+        setLogFont();
+        connect(&mServices.theme, &ThemeControl::logFontChanged, mRegexTemplatesEditor, setLogFont);
     }
     else
     {
@@ -696,7 +679,7 @@ void MainWindow::ShowShortcuts()
 
 void MainWindow::RestoreWindowChrome()
 {
-    const auto [geometry, dockState] = remembered::LoadWindowChrome();
+    const auto [geometry, dockState] = mServices.remembered.LoadWindowChrome();
     ApplyWindowChrome(geometry, dockState);
 }
 
@@ -803,22 +786,6 @@ void MainWindow::dropEvent(QDropEvent *event)
     }
 }
 
-bool MainWindow::event(QEvent *event)
-{
-    const QEvent::Type type = event->type();
-    // The theme changes the palette itself, which must not look like a change of the system.
-    if ((type == QEvent::ApplicationPaletteChange || type == QEvent::ThemeChange) && mServices.theme != nullptr &&
-        !mServices.theme->IsApplyingTheme())
-    {
-        mServices.theme->Reevaluate();
-    }
-    if (type == QEvent::ApplicationFontChange && mServices.theme != nullptr)
-    {
-        mServices.theme->FollowApplicationFont();
-    }
-    return QMainWindow::event(event);
-}
-
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
@@ -864,7 +831,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
         event->ignore();
         return;
     }
-    remembered::SaveWindowChrome({.geometry = saveGeometry(), .dockState = saveState()});
+    mServices.remembered.SaveWindowChrome({.geometry = saveGeometry(), .dockState = saveState()});
 
     // Tell all of them first, so that they stop at the same time.
     const std::vector<LogSession *> sessions = mTabs->Sessions();

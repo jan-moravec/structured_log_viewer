@@ -2,8 +2,11 @@
 
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
+#include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "window/drop_areas.hpp"
@@ -95,6 +98,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mDir.emplace();
         mWindow.emplace();
         mWindow->resize(900, 500);
@@ -233,9 +237,10 @@ private slots:
 
     void TestTheTextIsReadableInEveryTheme()
     {
-        const ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
+        const ScopedAppearance appearance(theme);
         const TestTab tab;
-        for (const ThemeControl::ThemeListing &listing : theme.AvailableThemes())
+        for (const ThemeStore::Listing &listing : theme.Themes().Available())
         {
             TestSettings().SetTheme(listing.name);
             QCoreApplication::processEvents();
@@ -255,7 +260,7 @@ private slots:
                     QApplication::sendEvent(mAreas, &over);
                     QCOMPARE(area->backgroundRole(), QPalette::Highlight);
                 }
-                const double contrast = ThemeControl::ContrastRatio(
+                const double contrast = logapp::ContrastRatio(
                     title->palette().color(title->foregroundRole()), area->palette().color(area->backgroundRole())
                 );
                 QVERIFY2(

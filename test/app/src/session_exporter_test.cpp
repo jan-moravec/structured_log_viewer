@@ -4,6 +4,7 @@
 #include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -65,6 +66,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mDir.emplace();
         mResult.reset();
         QFile file(Path("a.jsonl"));
@@ -74,7 +76,7 @@ private slots:
             file.write("{\"n\":" + QByteArray::number(i) + "}\n");
         }
         file.close();
-        mSession = std::make_unique<LogSession>(TestSettings());
+        mSession = std::make_unique<LogSession>(Services().Session());
         const QSignalSpy finished(mSession->Loader(), &SessionLoader::loadingFinished);
         mSession->Loader()->OpenFiles({file.fileName()});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, TIMEOUT_MS);

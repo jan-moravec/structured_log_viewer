@@ -12,6 +12,8 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
 #include "support/time_zones.hpp"
+#include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/histogram_widget.hpp"
@@ -41,7 +43,6 @@
 #include <QModelIndex>
 #include <QMouseEvent>
 #include <QPoint>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QString>
 #include <QStringList>
@@ -262,10 +263,15 @@ private slots:
         );
     }
 
+    static void init()
+    {
+        ResetServices();
+    }
+
     /// No time column -> empty state: no buckets, `HasTimeColumn` false.
     static void TestEmptyStateWhenNoTimeColumn()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
         QVERIFY(!hm.HasTimeColumn());
         QCOMPARE(hm.TimeColumnIndex(), -1);
@@ -276,7 +282,7 @@ private slots:
     /// bucket index and flips `HasTimeColumn` to true.
     static void TestBucketIndexPopulatesFromLogModel()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
@@ -297,7 +303,7 @@ private slots:
     /// it; the observed range must survive the bubble intact in 2026.
     static void TestTimeColumnCacheSurvivesColumnBubble()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
 
         // 30 rows, 1 s apart, starting at 2026-01-01T00:00:00.
@@ -336,7 +342,7 @@ private slots:
     /// `Unknown` yet passes row-count assertions).
     static void TestLevelColumnIndexTracksLogModel()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
 
         QCOMPARE(hm.LevelColumnIndex(), -1);
@@ -368,9 +374,9 @@ private slots:
     /// summary, not hover text without a pointer on the widget.
     static void TestIdleDetailsShowsPlotSummary()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        const HistogramWidget widget(&hm, /*theme=*/nullptr);
+        const HistogramWidget widget(&hm, Services().theme);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
@@ -385,9 +391,9 @@ private slots:
     /// to the hovered-bucket format.
     static void TestHoverUpdatesDetailsLine()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
@@ -426,9 +432,9 @@ private slots:
     /// entry over the same column.
     static void TestLeaveEventResetsDetailsToSummary()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
@@ -450,9 +456,9 @@ private slots:
     /// `bucketClicked` with a valid in-range bucket index.
     static void TestClickEmitsBucketClicked()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
@@ -481,9 +487,9 @@ private slots:
     /// `timeRangeSelected` with `from <= to`.
     static void TestDragEmitsTimeRangeSelected()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
@@ -520,9 +526,9 @@ private slots:
     /// and the drag brush disappears.
     static void TestEscCancelsInProgressDrag()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
@@ -556,9 +562,9 @@ private slots:
     /// `Z` / `Shift+Z` walk the bucket rung.
     static void TestZoomKeysWalkTheLadder()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
 
         // 30 s of data: auto rung is OneSecond, so Shift+Z grows it.
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
@@ -595,17 +601,17 @@ private slots:
                        << '\n';
             }
         }
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         TestSettings().SetTheme(QStringLiteral("Dark"));
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
         StreamJsonPathInto(model, path);
         WaitForBucketsChanged(hm);
-        HistogramWidget widget(&hm, &theme);
+        HistogramWidget widget(&hm, theme);
         widget.resize(400, 200);
 
         const QImage image = widget.grab().toImage();
-        const QColor error = theme.ChartColorFor(loglib::LogLevel::Error);
+        const QColor error = theme.Style().ChartColorFor(loglib::LogLevel::Error);
         QList<int> heights;
         for (int x = 0; x < image.width(); ++x)
         {
@@ -642,20 +648,21 @@ private slots:
                        << '\n';
             }
         }
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
+        const ScopedAppearance appearance(theme);
         TestSettings().SetTheme(QStringLiteral("Dark"));
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
         StreamJsonPathInto(model, path);
         WaitForBucketsChanged(hm);
-        HistogramWidget widget(&hm, &theme);
+        HistogramWidget widget(&hm, theme);
         widget.resize(400, 200);
 
         const QImage image = widget.grab().toImage();
         const auto luminance = [](const QColor &color) {
             return (0.2126 * color.redF()) + (0.7152 * color.greenF()) + (0.0722 * color.blueF());
         };
-        const double error = luminance(theme.ChartColorFor(loglib::LogLevel::Error));
+        const double error = luminance(theme.Style().ChartColorFor(loglib::LogLevel::Error));
         // The bottom of the widget holds a line of text, which is not part of the chart.
         constexpr int TEXT_HEIGHT = 30;
         for (int y = 0; y < image.height() - TEXT_HEIGHT; ++y)
@@ -673,7 +680,7 @@ private slots:
 
     static void TestDockPassesOnTheSignalsOfItsWidget()
     {
-        const HistogramDock dock(/*theme=*/nullptr);
+        const HistogramDock dock(Services().theme);
         auto *widget = dock.findChild<HistogramWidget *>();
         QVERIFY(widget != nullptr);
         const QSignalSpy bucketSpy(&dock, &HistogramDock::bucketClicked);
@@ -691,7 +698,7 @@ private slots:
 
     static void TestCloseEmitsClosedSignal()
     {
-        HistogramDock dock(/*theme=*/nullptr);
+        HistogramDock dock(Services().theme);
         const QSignalSpy closedSpy(&dock, &HistogramDock::closed);
 
         QCloseEvent event;
@@ -705,7 +712,7 @@ private slots:
     /// contains row `i`.
     static void TestFirstRowInBucketMapsToRowIndex()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
 
         const HistogramFixture fixture(10, /*stepSeconds=*/1);
@@ -727,7 +734,7 @@ private slots:
     /// must drop the pin and re-pick a rung.
     static void TestResetBucketSizeToAutoDropsManualPin()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
 
         // A 30 s span picks `OneSecond` on the auto ladder.
@@ -766,9 +773,9 @@ private slots:
     /// old top subtitle moved into the hover-readout strip.
     static void TestPressOnDetailsStripDoesNotEmitBucketClicked()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
@@ -812,9 +819,9 @@ private slots:
     /** Another log in the tab, or a stream that drops rows, removes the bar. The keys must not act on another one. */
     static void TestAChosenBarThatIsGoneIsNotReplacedByAnother()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
         WaitForBucketsChanged(hm);
@@ -841,9 +848,9 @@ private slots:
 
     static void TestTheKeyboardChoosesABarAndActsOnIt()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
         WaitForBucketsChanged(hm);
@@ -895,9 +902,9 @@ private slots:
 
     static void TestTheMenuActsOnTheBarUnderThePointer()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         HistogramModel hm(&model, /*anchors=*/nullptr);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
         WaitForBucketsChanged(hm);
@@ -944,7 +951,6 @@ private slots:
     /// the plumbing from `mouseReleaseEvent` to `MainWindow::mFilters`.
     static void TestMainWindowInstallsHistogramTimeRangeFilter()
     {
-        QSettings().clear();
         TestWindow window;
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         OpenFixtureInMainWindow(window, fixture);
@@ -988,7 +994,6 @@ private slots:
     /// bucket `0` maps to source row `0`.
     static void TestMainWindowJumpToFirstRowInBucket()
     {
-        QSettings().clear();
         TestWindow window;
         const HistogramFixture fixture(10, /*stepSeconds=*/1);
         OpenFixtureInMainWindow(window, fixture);
@@ -1023,7 +1028,7 @@ private slots:
     static void TestAnchorTickShowsBucketWithAnchor()
     {
         AnchorManager anchors;
-        LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
+        LogModel model(Services().theme, /*parent=*/nullptr, &anchors);
         HistogramModel hm(&model, /*anchors=*/&anchors);
 
         constexpr int ROWS = 10;
@@ -1066,7 +1071,7 @@ private slots:
     static void TestAnchorTickRespondsToRemoval()
     {
         AnchorManager anchors;
-        LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
+        LogModel model(Services().theme, /*parent=*/nullptr, &anchors);
         HistogramModel hm(&model, /*anchors=*/&anchors);
 
         constexpr int ROWS = 10;
@@ -1105,10 +1110,10 @@ private slots:
     static void TestAnchorTickHandlesStride()
     {
         AnchorManager anchors;
-        LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
+        LogModel model(Services().theme, /*parent=*/nullptr, &anchors);
         HistogramModel hm(&model, /*anchors=*/&anchors);
-        ThemeControl theme(TestSettings());
-        HistogramWidget widget(&hm, &theme);
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
+        HistogramWidget widget(&hm, theme);
 
         // 120 buckets against a ~40 px plot width forces stride >= 3.
         constexpr int ROWS = 120;
@@ -1163,9 +1168,9 @@ private slots:
     static void TestClickOnTickJumpsToAnchoredRow()
     {
         AnchorManager anchors;
-        LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
+        LogModel model(Services().theme, /*parent=*/nullptr, &anchors);
         HistogramModel hm(&model, /*anchors=*/&anchors);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
 
         constexpr int ROWS = 30;
         const HistogramFixture fixture(ROWS, /*stepSeconds=*/1);
@@ -1223,9 +1228,9 @@ private slots:
     static void TestClickBelowTickStripEmitsBucketClicked()
     {
         AnchorManager anchors;
-        LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
+        LogModel model(Services().theme, /*parent=*/nullptr, &anchors);
         HistogramModel hm(&model, /*anchors=*/&anchors);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
 
         constexpr int ROWS = 30;
         const HistogramFixture fixture(ROWS, /*stepSeconds=*/1);
@@ -1267,9 +1272,9 @@ private slots:
     static void TestPlotRectStableAcrossAnchorToggle()
     {
         AnchorManager anchors;
-        LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
+        LogModel model(Services().theme, /*parent=*/nullptr, &anchors);
         HistogramModel hm(&model, /*anchors=*/&anchors);
-        HistogramWidget widget(&hm, /*theme=*/nullptr);
+        HistogramWidget widget(&hm, Services().theme);
 
         const HistogramFixture fixture(10, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
@@ -1296,26 +1301,26 @@ private slots:
     static void TestAnchorTickHiddenWithoutAnchors()
     {
         // Baseline: no anchor manager wired at all.
-        LogModel modelBaseline;
+        LogModel modelBaseline(Services().theme);
         HistogramModel hmBaseline(&modelBaseline, /*anchors=*/nullptr);
-        HistogramWidget widgetBaseline(&hmBaseline, /*theme=*/nullptr);
+        HistogramWidget widgetBaseline(&hmBaseline, Services().theme);
         widgetBaseline.resize(400, 120);
         const int baselineHeight = widgetBaseline.AnchorTickRect().height();
         QCOMPARE(baselineHeight, 0);
 
         // Empty anchor manager wired: same layout as the baseline.
         AnchorManager emptyAnchors;
-        LogModel modelWithEmptyAnchors(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&emptyAnchors);
+        LogModel modelWithEmptyAnchors(Services().theme, /*parent=*/nullptr, &emptyAnchors);
         HistogramModel hmEmpty(&modelWithEmptyAnchors, /*anchors=*/&emptyAnchors);
-        HistogramWidget widgetEmpty(&hmEmpty, /*theme=*/nullptr);
+        HistogramWidget widgetEmpty(&hmEmpty, Services().theme);
         widgetEmpty.resize(400, 120);
         QCOMPARE(widgetEmpty.AnchorTickRect().height(), 0);
 
         // Rows streamed in but no anchors -> strip stays collapsed.
         AnchorManager streamedAnchors;
-        LogModel modelStreamed(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&streamedAnchors);
+        LogModel modelStreamed(Services().theme, /*parent=*/nullptr, &streamedAnchors);
         HistogramModel hmStreamed(&modelStreamed, /*anchors=*/&streamedAnchors);
-        HistogramWidget widgetStreamed(&hmStreamed, /*theme=*/nullptr);
+        HistogramWidget widgetStreamed(&hmStreamed, Services().theme);
         widgetStreamed.resize(400, 120);
         const HistogramFixture fixture(10, /*stepSeconds=*/1);
         StreamJsonInto(modelStreamed, fixture);

@@ -58,7 +58,7 @@ public:
         std::vector<loglib::HighlightRule> rules,
         std::vector<loglib::Column> columns,
         UserPrompts &prompts,
-        ThemeControl *theme,
+        const ThemeControl &theme,
         QWidget *parent = nullptr
     );
 
@@ -206,7 +206,7 @@ private:
 
     std::vector<loglib::Column> mColumns;
     UserPrompts &mPrompts;
-    ThemeControl *mTheme = nullptr;
+    const ThemeControl *mTheme;
 
     /// Local edit buffer; a copy of what `MainWindow` passed in.
     std::vector<loglib::HighlightRule> mLocalRules;

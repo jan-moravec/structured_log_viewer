@@ -20,7 +20,6 @@ class NoRowsNotice;
 class OpenFailureStrip;
 class OverviewRailModel;
 class OverviewRailWidget;
-class ThemeControl;
 class QLabel;
 class QModelIndex;
 class QProgressBar;
@@ -41,15 +40,7 @@ class LogSessionView : public QWidget
 
 public:
     /**
-     * @brief Constructs a session view with optional theme support.
-     * @param session Session to borrow for the view's lifetime; must not be null.
-     * @param theme Theme service to borrow, or `nullptr` to use palette defaults.
-     * @param parent Parent widget.
-     */
-    LogSessionView(LogSession *session, ThemeControl *theme, QWidget *parent = nullptr);
-
-    /**
-     * @brief Constructs a session view using palette defaults.
+     * @brief Creates the view of a session, with the theme of that session.
      * @param session Session to borrow for the view's lifetime; must not be null.
      * @param parent Parent widget.
      */
@@ -357,20 +348,17 @@ private:
     /** @brief Shows the overview rail if the preference asks for it and there is a log to draw. */
     void UpdateOverviewRail();
 
-    /**
-     * @brief Creates and wires the table, rail, and layout.
-     * @param theme Theme service to borrow, or `nullptr`.
-     */
-    void Initialise(ThemeControl *theme);
+    /** @brief Creates and wires the table, rail, and layout. */
+    void Initialise();
 
     /** @brief Follows the preferences and everything that decides which column shows level icons. */
-    void ConnectAppearance(const ThemeControl *theme);
+    void ConnectAppearance();
 
     /** @brief Draws the icons of the level column if they are on, and only there. */
     void UpdateLevelColumn();
 
     /** @brief Applies the header colors of the theme. */
-    void ApplyHeaderStyle(const ThemeControl *theme);
+    void ApplyHeaderStyle();
 
     /** @brief Keeps the columns of the table in line with those of the model. */
     void ConnectColumns();
@@ -396,7 +384,7 @@ private:
     // What the preference says. The rail is also hidden while the start page is shown.
     bool mWantsOverviewRail = false;
 
-    // Draws the level icons. Null without a theme.
+    // Draws the level icons.
     LevelCellDelegate *mLevelCellDelegate = nullptr;
 
     // Column carrying the level delegate, or -1 when detached.

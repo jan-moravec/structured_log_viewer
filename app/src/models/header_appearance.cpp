@@ -4,6 +4,7 @@
 #include "models/log_model.hpp"
 #include "support/column_type_mismatch.hpp"
 #include "support/column_type_name.hpp"
+#include "theme/color_math.hpp"
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
 
@@ -58,9 +59,9 @@ QString DescribeColumn(const loglib::Column &column, bool isAwaitingDetection)
 } // namespace
 
 HeaderAppearance::HeaderAppearance(
-    const loglib::LogTable &table, const LevelColumn &levelColumn, const ThemeControl *theme
+    const loglib::LogTable &table, const LevelColumn &levelColumn, const ThemeControl &theme
 )
-    : mTable(table), mLevelColumn(levelColumn), mTheme(theme)
+    : mTable(table), mLevelColumn(levelColumn), mTheme(&theme)
 {
 }
 
@@ -112,7 +113,7 @@ QVariant HeaderAppearance::Text(int column) const
 {
     // A theme can have another text above the icons, which may be empty.
     const std::optional<QString> themeText =
-        mLevelColumn.ShowsIconsIn(column) ? mTheme->LevelColumnHeaderTextOverride() : std::nullopt;
+        mLevelColumn.ShowsIconsIn(column) ? mTheme->Style().LevelColumnHeaderTextOverride() : std::nullopt;
     if (themeText.has_value())
     {
         return *themeText;
@@ -128,14 +129,14 @@ QVariant HeaderAppearance::Icon(int column, const std::optional<loglib::ColumnTy
     }
     if (HasLevelIcon(column))
     {
-        return mTheme->LevelColumnHeaderIcon();
+        return mTheme->Style().LevelColumnHeaderIcon();
     }
     return HasFilter(column) ? QVariant(Funnel()) : QVariant();
 }
 
 bool HeaderAppearance::HasLevelIcon(int column) const
 {
-    return mLevelColumn.ShowsIconsIn(column) && !mTheme->LevelColumnHeaderIcon().isNull();
+    return mLevelColumn.ShowsIconsIn(column) && !mTheme->Style().LevelColumnHeaderIcon().isNull();
 }
 
 const QIcon &HeaderAppearance::Funnel() const
@@ -179,7 +180,7 @@ QString HeaderAppearance::ToolTip(
         )
                     .arg(static_cast<qulonglong>(health->presentSlots - health->matchingSlots))
                     .arg(static_cast<qulonglong>(health->presentSlots))
-                    .arg(ThemeControl::ErrorTextColorHex(QToolTip::palette().color(QPalette::ToolTipBase)));
+                    .arg(logapp::ErrorTextColorHex(QToolTip::palette().color(QPalette::ToolTipBase)));
     }
     if (isReading)
     {

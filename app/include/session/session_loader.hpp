@@ -37,7 +37,6 @@
 enum class StreamingResult;
 class LogModel;
 class LogSession;
-class RegexTemplateRegistry;
 
 /**
  * @brief Loads the sources of one session.
@@ -76,13 +75,6 @@ public:
     SessionLoader &operator=(const SessionLoader &) = delete;
     SessionLoader(SessionLoader &&) = delete;
     SessionLoader &operator=(SessionLoader &&) = delete;
-
-    /**
-     * @brief Sets the regex templates that take part in detecting a format. Without them it uses the built-in ones.
-     *
-     * @param templates Not owned. It must outlive the session.
-     */
-    void SetTemplates(const RegexTemplateRegistry *templates) noexcept;
 
     /**
      * @brief Stops everything that runs in this session and removes its rows, with all that describes them.
@@ -329,7 +321,6 @@ private:
 
     LogSession &mSession;
     LogModel &mModel;
-    const RegexTemplateRegistry *mTemplates = nullptr;
 
     // Set while the model is reset, because the end of the old source needs no handling then.
     bool mResetting = false;

@@ -3,7 +3,6 @@
 #include <QGuiApplication>
 #include <QStyleHints>
 #include <Qt>
-#include <QtGlobal>
 
 #include <memory>
 
@@ -19,28 +18,24 @@ public:
         return hints != nullptr ? hints->colorScheme() : Qt::ColorScheme::Unknown;
     }
 
-    void Pin([[maybe_unused]] Qt::ColorScheme scheme) override
+    void Pin(Qt::ColorScheme scheme) override
     {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         QStyleHints *hints = QGuiApplication::styleHints();
         if (hints != nullptr && (!mPinned || hints->colorScheme() != scheme))
         {
             hints->setColorScheme(scheme);
             mPinned = true;
         }
-#endif
     }
 
     void Release() override
     {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         QStyleHints *hints = QGuiApplication::styleHints();
         if (hints != nullptr && mPinned)
         {
             hints->unsetColorScheme();
             mPinned = false;
         }
-#endif
     }
 
 private:

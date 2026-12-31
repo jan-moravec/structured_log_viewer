@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.31)
 # walks transitive dependencies and warns on missing targets
 # otherwise; pulling the find_package up here keeps the warning
 # silent without bloating the tests' own dependency surface.
-find_package(Qt6 6.2 REQUIRED COMPONENTS Test Widgets Network Svg)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Test Widgets Network Svg)
 
 set(CMAKE_AUTOMOC ON)
 
@@ -56,7 +56,7 @@ endforeach()
 # `ctest -LE benchmark` to skip it.
 qt_add_executable(apptest_bench src/benchmark_main_window.cpp)
 
-target_link_libraries(apptest_bench PRIVATE Qt6::Test logapp test_common)
+target_link_libraries(apptest_bench PRIVATE Qt6::Test logapp test_common apptest_support)
 
 target_include_directories(apptest_bench PRIVATE include ${CMAKE_SOURCE_DIR}/lib/include)
 
@@ -113,6 +113,31 @@ target_include_directories(apptest_queue PRIVATE ${CMAKE_SOURCE_DIR}/lib/include
 
 add_test(NAME apptest_queue COMMAND apptest_queue WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_queue>)
 
+qt_add_executable(apptest_color_math src/test_color_math.cpp)
+target_link_libraries(apptest_color_math PRIVATE Qt6::Test Qt6::Widgets logapp)
+add_test(NAME apptest_color_math COMMAND apptest_color_math WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_color_math>)
+
+qt_add_resources(THEME_STYLE_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
+qt_add_executable(apptest_theme_style src/test_theme_style.cpp ${THEME_STYLE_RESOURCES})
+target_link_libraries(apptest_theme_style PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_include_directories(apptest_theme_style PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(NAME apptest_theme_style COMMAND apptest_theme_style WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_theme_style>)
+
+qt_add_executable(apptest_user_file_library src/test_user_file_library.cpp)
+target_link_libraries(apptest_user_file_library PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_include_directories(apptest_user_file_library PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_user_file_library
+    COMMAND apptest_user_file_library
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_user_file_library>
+)
+
+qt_add_resources(THEME_STORE_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
+qt_add_executable(apptest_theme_store src/test_theme_store.cpp ${THEME_STORE_RESOURCES})
+target_link_libraries(apptest_theme_store PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_include_directories(apptest_theme_store PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(NAME apptest_theme_store COMMAND apptest_theme_store WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_theme_store>)
+
 # Unit tests for ThemeControl. Needs a QApplication (palette + setStyle)
 # and the built-in theme JSONs from resources.qrc, so it links the
 # resources separately.
@@ -124,6 +149,16 @@ target_link_libraries(apptest_theme PRIVATE Qt6::Test Qt6::Widgets logapp apptes
 target_include_directories(apptest_theme PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 
 add_test(NAME apptest_theme COMMAND apptest_theme WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_theme>)
+
+# How the application takes the look of a theme. Needs a QApplication and the built-in themes.
+qt_add_resources(APPEARANCE_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
+qt_add_executable(apptest_appearance src/test_application_appearance.cpp ${APPEARANCE_RESOURCES})
+
+target_link_libraries(apptest_appearance PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+
+target_include_directories(apptest_appearance PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+
+add_test(NAME apptest_appearance COMMAND apptest_appearance WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_appearance>)
 
 # Unit tests for the histogram / activity-rate strip (ROADMAP item 2).
 # Focused binary so the histogram concern doesn't inflate the
@@ -166,7 +201,7 @@ add_test(
 # split.
 qt_add_executable(apptest_highlight_rules src/test_highlight_rule_set.cpp)
 
-target_link_libraries(apptest_highlight_rules PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_link_libraries(apptest_highlight_rules PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 
 target_include_directories(apptest_highlight_rules PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 
@@ -418,7 +453,7 @@ add_test(
 # same ExportRequest the GUI would, and compares bytes with a real `slp` run.
 if(SLV_BUILD_CLI)
     qt_add_executable(apptest_cli_export_parity src/test_cli_export_parity.cpp)
-    target_link_libraries(apptest_cli_export_parity PRIVATE Qt6::Test Qt6::Widgets logapp)
+    target_link_libraries(apptest_cli_export_parity PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
     target_include_directories(apptest_cli_export_parity PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
     add_dependencies(apptest_cli_export_parity slp)
     target_compile_definitions(

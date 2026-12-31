@@ -12,9 +12,7 @@
 #include <QAbstractItemView>
 #include <QItemSelectionModel>
 
-SessionBindContext SessionBindContext::FromSessionAndView(
-    LogSession *session, LogSessionView *view, ThemeControl *theme
-)
+SessionBindContext SessionBindContext::FromSessionAndView(LogSession *session, LogSessionView *view)
 {
     // A partial pair cannot safely bind session-owned UI.
     if (session == nullptr || view == nullptr)
@@ -23,8 +21,6 @@ SessionBindContext SessionBindContext::FromSessionAndView(
     }
 
     SessionBindContext context;
-    context.theme = theme;
-
     context.session = session;
     context.model = session->Model();
     context.rowOrderProxy = session->RowOrderProxy();

@@ -49,11 +49,11 @@ bool UsesFunctionKeys(const QWidget *widget)
 
 } // namespace
 
-RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeControl *theme, QWidget *window)
+RowActions::RowActions(FilterController *filters, AnchorsDock *dock, const ThemeControl &theme, QWidget *window)
     : QObject(window),
       mFilters(filters),
       mDock(dock),
-      mTheme(theme),
+      mTheme(&theme),
       mWindow(window),
       mColorMenu(new QMenu(tr("Set &Color"), window)),
       mClearAll(new QAction(tr("C&lear All Anchors"), this)),
@@ -180,7 +180,7 @@ void RowActions::ShowStateOfSelection()
     for (qsizetype color = 0; color < colors.size(); ++color)
     {
         const auto slot = static_cast<std::uint8_t>(color);
-        colors[color]->setIcon(logapp::AnchorColorIcon(mTheme, slot, iconSize));
+        colors[color]->setIcon(logapp::AnchorColorIcon(*mTheme, slot, iconSize));
         colors[color]->setChecked(current == slot);
     }
 }
@@ -314,7 +314,7 @@ void RowActions::AppendAnchorEntries(QMenu *menu, int sourceRow)
     const auto current = key.has_value() ? mSession->Anchors()->ColorFor(*key) : std::nullopt;
 
     // The shortcuts are not shown here, because Qt would then find two actions with the same shortcut.
-    const QList<QAction *> colors = logapp::AppendAnchorColors(anchorMenu, mTheme, current);
+    const QList<QAction *> colors = logapp::AppendAnchorColors(anchorMenu, *mTheme, current);
     for (int color = 0; color < colors.size(); ++color)
     {
         connect(colors[color], &QAction::triggered, table, [table, color] { table->AnchorSelection(color); });

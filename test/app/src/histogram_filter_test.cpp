@@ -10,6 +10,7 @@
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "support/time_zones.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "views/histogram_widget.hpp"
@@ -77,9 +78,11 @@ private:
         mFiltersMenu.emplace();
         mWindow.emplace();
         mWindow->resize(800, 500);
-        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), nullptr, &*mWindow);
+        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), Services().theme, &*mWindow);
         filters->Bind(&mTab->session);
-        auto *const docks = new WindowDocks(new QAction(&*mWindow), filters, TestSettings(), nullptr, &*mWindow);
+        auto *const docks = new WindowDocks(
+            new QAction(&*mWindow), filters, TestSettings(), TestRemembered(), Services().theme, &*mWindow
+        );
         docks->Bind(&mTab->session, &mTab->view);
         docks->ToggleHistogram()->trigger();
         mWindow->show();
@@ -175,6 +178,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mTab.emplace();
     }
 
@@ -269,14 +273,16 @@ private slots:
         );
 
         // Two buckets share a bar when there is no room for all of them.
-        HistogramWidget narrow(mModel, nullptr);
+        HistogramWidget narrow(mModel, Services().theme);
         narrow.resize(narrow.width() - narrow.PlotRect().width() + (ROWS / 2), 100);
         QVERIFY2(narrow.DetailsText().contains(QStringLiteral(", 2 s per bar")), qPrintable(narrow.DetailsText()));
     }
 
     void TestHistogramExplainsWhyItIsEmpty()
     {
-        QCOMPARE(HistogramWidget(nullptr, nullptr).EmptyText(), QStringLiteral("Open a log to see its histogram."));
+        QCOMPARE(
+            HistogramWidget(nullptr, Services().theme).EmptyText(), QStringLiteral("Open a log to see its histogram.")
+        );
         ShowDocks();
         QCOMPARE(mWidget->EmptyText(), QStringLiteral("Open a log to see its histogram."));
         QVERIFY(mWidget->DetailsText().isEmpty());

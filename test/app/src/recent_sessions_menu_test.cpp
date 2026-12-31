@@ -2,6 +2,7 @@
 
 #include "apptest_support.hpp"
 #include "session/session_history_manager.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "window/recent_sessions_menu.hpp"
 
@@ -52,6 +53,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mFolder.emplace();
         auto storage = std::make_unique<InMemoryRecentsIndexStorage>();
         mStorage = storage.get();
@@ -66,14 +68,8 @@ private slots:
 
     void TestAnEmptyMenuSaysWhy()
     {
-        QMenu without;
-        const RecentSessionsMenu noHistory(&without, nullptr);
-        emit without.aboutToShow();
-        QCOMPARE(without.actions().size(), 1);
-        QVERIFY(!without.actions().first()->isEnabled());
-
         QMenu menu;
-        const RecentSessionsMenu recent(&menu, mHistory.get());
+        const RecentSessionsMenu recent(&menu, *mHistory);
         emit menu.aboutToShow();
         QCOMPARE(menu.actions().size(), 1);
         QCOMPARE(menu.actions().first()->text(), QStringLiteral("(no recent sessions)"));
@@ -103,7 +99,7 @@ private slots:
         QFETCH(const QString, age);
         Add(QStringLiteral("one"), std::chrono::seconds(seconds), 3);
         QMenu menu;
-        const RecentSessionsMenu recent(&menu, mHistory.get());
+        const RecentSessionsMenu recent(&menu, *mHistory);
         emit menu.aboutToShow();
         const QAction *const entry = menu.actions().first();
         // A single ampersand would become the key for the entry.
@@ -131,7 +127,7 @@ private slots:
         mStorage->Write({entry, stream, older});
 
         QMenu menu;
-        const RecentSessionsMenu recent(&menu, mHistory.get());
+        const RecentSessionsMenu recent(&menu, *mHistory);
         emit menu.aboutToShow();
         // Two entries, a separator and the command to clear them.
         QCOMPARE(menu.actions().size(), 4);
@@ -146,7 +142,7 @@ private slots:
         Add(QStringLiteral("one"), std::chrono::seconds(1));
         Add(QStringLiteral("two"), std::chrono::seconds(2));
         QMenu menu;
-        const RecentSessionsMenu recent(&menu, mHistory.get());
+        const RecentSessionsMenu recent(&menu, *mHistory);
         QSignalSpy chosen(&recent, &RecentSessionsMenu::sessionChosen);
         const QSignalSpy cleared(&recent, &RecentSessionsMenu::cleared);
         emit menu.aboutToShow();

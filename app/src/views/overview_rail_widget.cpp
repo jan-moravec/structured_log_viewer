@@ -1,6 +1,7 @@
 #include "views/overview_rail_widget.hpp"
 
 #include "models/overview_rail_model.hpp"
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_table_view.hpp"
 
@@ -35,8 +36,6 @@
 #include <QWheelEvent>
 #include <QWidget>
 #include <Qt>
-
-#include <QElapsedTimer>
 
 #include <algorithm>
 #include <array>
@@ -122,18 +121,15 @@ constexpr int RAIL_WIDTH_PADDING = 2;
 /// the timer.
 constexpr int BUCKET_SYNC_DEBOUNCE_MS = 100;
 
-QColor ColorForAnchorSlot(const ThemeControl *theme, std::uint8_t colorIndex, const QPalette &palette)
+QColor ColorForAnchorSlot(const ThemeControl &theme, std::uint8_t colorIndex, const QPalette &palette)
 {
     // Anchor colours come from `theme.anchorPalette`. Passing
     // `Qt::BackgroundRole` returns the slot fill; the wrong role
     // yields an invalid brush and collapses to `Highlight`.
-    if (theme != nullptr)
+    const QBrush brush = theme.Style().AnchorBrushFor(colorIndex, static_cast<int>(Qt::BackgroundRole));
+    if (brush.style() != Qt::NoBrush)
     {
-        const QBrush brush = theme->AnchorBrushFor(colorIndex, static_cast<int>(Qt::BackgroundRole));
-        if (brush.style() != Qt::NoBrush)
-        {
-            return brush.color();
-        }
+        return brush.color();
     }
     return palette.color(QPalette::Highlight);
 }
@@ -175,9 +171,9 @@ QColor ColorForAnchorSlot(const ThemeControl *theme, std::uint8_t colorIndex, co
 } // namespace
 
 OverviewRailWidget::OverviewRailWidget(
-    OverviewRailModel *model, ThemeControl *theme, QAbstractItemView *tableView, QWidget *parent
+    OverviewRailModel *model, const ThemeControl &theme, QAbstractItemView *tableView, QWidget *parent
 )
-    : QWidget(parent), mModel(model), mTheme(theme), mTableView(tableView)
+    : QWidget(parent), mModel(model), mTheme(&theme), mTableView(tableView)
 {
     // Opaque `QPalette::Base` — same role the viewport and
     // histogram paint on. The chart colors are made for this
@@ -315,9 +311,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
     }
 
     const QColor highlightColor = pal.color(QPalette::Highlight);
-    const auto colorOf = [this, &pal](loglib::LogLevel level) {
-        return mTheme != nullptr ? mTheme->ChartColorFor(level) : pal.color(QPalette::PlaceholderText);
-    };
+    const auto colorOf = [this](loglib::LogLevel level) { return mTheme->Style().ChartColorFor(level); };
 
     // Single content slot shared by bins + overlays. Paint order
     // anchors > matches > bins so a bucket with all three still
@@ -347,64 +341,9 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
     // width in Pass 1. `nBuckets` ≈ 600, so recomputing per paint
     // is trivial and cheaper than plumbing a "maxChanged" signal.
     std::uint32_t maxCount = 0;
-    std::size_t nonEmptyBuckets = 0;
     for (const auto &bucket : buckets)
     {
-        const std::uint32_t total = bucket.levels.Total();
-        maxCount = std::max(maxCount, total);
-        if (total > 0)
-        {
-            ++nonEmptyBuckets;
-        }
-    }
-
-    // Gated diagnostic: `LOGAPP_RAIL_TRACE=1` in the environment
-    // (paired with `QT_FORCE_STDERR_LOGGING=1` on Windows) logs
-    // the rail's paint state to `qInfo` at 1 Hz. Scaffolding for
-    // future "invisible bars" regressions.
-    static const bool RAIL_TRACE_ENABLED = qEnvironmentVariableIntValue("LOGAPP_RAIL_TRACE") != 0;
-    constexpr int RAIL_TRACE_THROTTLE_MS = 1000;
-    if (RAIL_TRACE_ENABLED)
-    {
-        static QElapsedTimer traceGate;
-        if (!traceGate.isValid() || traceGate.hasExpired(RAIL_TRACE_THROTTLE_MS))
-        {
-            traceGate.restart();
-            loglib::LogLevel firstDominant = loglib::LogLevel::Unknown;
-            std::uint32_t firstBucketTotal = 0;
-            QColor firstBarColor = pal.color(QPalette::Base);
-            for (std::size_t i = 0; i < nBuckets; ++i)
-            {
-                if (buckets[i].levels.Total() > 0)
-                {
-                    firstBucketTotal = buckets[i].levels.Total();
-                    firstDominant = mModel->DominantLevel(i);
-                    firstBarColor = colorOf(firstDominant);
-                    break;
-                }
-            }
-            const int proxyRows = mModel->ProxyRowCount();
-            const int levelColIdx = mModel->LevelColumnIndex();
-            qInfo().noquote() << QStringLiteral(
-                                     "[rail-trace] widget=%1x%2 rail=%3x%4 content=%5 buckets=%6 non-empty=%7 "
-                                     "maxCount=%8 base=%9 firstBucket total=%10 dom=%11 color=%12 proxyRows=%13 "
-                                     "levelColIdx=%14"
-            )
-                                     .arg(widgetRect.width())
-                                     .arg(widgetRect.height())
-                                     .arg(rail.width())
-                                     .arg(rail.height())
-                                     .arg(contentWidth)
-                                     .arg(nBuckets)
-                                     .arg(nonEmptyBuckets)
-                                     .arg(maxCount)
-                                     .arg(pal.color(QPalette::Base).name())
-                                     .arg(firstBucketTotal)
-                                     .arg(static_cast<int>(firstDominant))
-                                     .arg(firstBarColor.name())
-                                     .arg(proxyRows)
-                                     .arg(levelColIdx);
-        }
+        maxCount = std::max(maxCount, bucket.levels.Total());
     }
 
     // The matches of a search have a lane of their own at the right edge, so the levels stay visible beside them.
@@ -566,9 +505,8 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
     if (searching && contentWidth > 0)
     {
         const QColor base = pal.color(QPalette::Base);
-        const QColor matchColor = ThemeControl::WithContrast(
-            ThemeControl::MatchColorsFor(base).background, base, ThemeControl::SHAPE_CONTRAST
-        );
+        const QColor matchColor =
+            logapp::WithContrast(logapp::MatchColorsFor(base).background, base, logapp::SHAPE_CONTRAST);
         const int laneLeft = contentLeft + contentWidth - laneWidth;
         for (std::size_t i = 0; i < nBuckets; ++i)
         {
@@ -603,7 +541,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
             {
                 if (mask.test(s))
                 {
-                    const QColor c = ColorForAnchorSlot(mTheme, static_cast<std::uint8_t>(s), pal);
+                    const QColor c = ColorForAnchorSlot(*mTheme, static_cast<std::uint8_t>(s), pal);
                     painter.fillRect(QRect(contentLeft, y, contentWidth, height), c);
                     break;
                 }
@@ -811,11 +749,9 @@ void OverviewRailWidget::showEvent(QShowEvent *event)
 void OverviewRailWidget::changeEvent(QEvent *event)
 {
     QWidget::changeEvent(event);
-    // Style / palette / font changes shift DPI-fluent width and
-    // the wash colour. Force a fresh sizeHint so the host view
-    // re-reserves the right margin. `ScreenChangeInternal` acts
-    // as a Qt 6.1+ proxy for DPR change; `DevicePixelRatioChange`
-    // (Qt 6.6+) will pick up automatically when the floor rises.
+    // Style, palette and font changes shift the DPI-fluent width and the wash color. Force a fresh sizeHint, so that
+    // the host view reserves the right margin again. ScreenChangeInternal stands for a change of the device pixel
+    // ratio.
     switch (event->type())
     {
     case QEvent::StyleChange:

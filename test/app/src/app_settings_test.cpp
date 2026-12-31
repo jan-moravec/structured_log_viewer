@@ -3,6 +3,7 @@
  */
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 
 #include <loglib/core/stream_line_source.hpp>
@@ -16,6 +17,8 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <optional>
 
 using namespace apptest_support;
 
@@ -32,12 +35,12 @@ private slots:
 
     static void init()
     {
-        QSettings().clear();
+        ResetServices();
     }
 
     static void TestFirstStartUsesTheDefaults()
     {
-        const AppSettings settings;
+        const AppSettings settings(TestStore());
         QCOMPARE(settings.RetentionLines(), loglib::DEFAULT_RETENTION_LINES);
         QVERIFY(!settings.StreamNewestFirst());
         QVERIFY(!settings.FileNewestFirst());
@@ -56,7 +59,7 @@ private slots:
 
     static void TestTheNextStartSeesTheChanges()
     {
-        AppSettings before;
+        AppSettings before(TestStore());
         before.SetRetentionLines(loglib::MIN_RETENTION_LINES);
         before.SetStreamNewestFirst(true);
         before.SetFileNewestFirst(true);
@@ -73,7 +76,7 @@ private slots:
         before.SetListenAgainAtStart(false);
         before.SetMaxRecentSessions(7);
 
-        const AppSettings after;
+        const AppSettings after(TestStore());
         QCOMPARE(after.RetentionLines(), loglib::MIN_RETENTION_LINES);
         QVERIFY(after.StreamNewestFirst());
         QVERIFY(after.FileNewestFirst());
@@ -93,7 +96,7 @@ private slots:
     /** The keys must stay, or an update of the program would forget the preferences. */
     static void TestKeysOfEarlierVersionsAreRead()
     {
-        QSettings saved;
+        QSettings &saved = TestStore();
         saved.setValue(QStringLiteral("streaming/retentionLines"), 5000);
         saved.setValue(QStringLiteral("streaming/newestFirst"), true);
         saved.setValue(QStringLiteral("static/newestFirst"), true);
@@ -106,7 +109,7 @@ private slots:
         saved.setValue(QStringLiteral("recentSessions/restoreLastSessionOnLaunch"), false);
         saved.setValue(QStringLiteral("recentSessions/maxEntries"), 9);
 
-        const AppSettings settings;
+        const AppSettings settings(TestStore());
         QCOMPARE(settings.RetentionLines(), std::size_t{5000});
         QVERIFY(settings.StreamNewestFirst());
         QVERIFY(settings.FileNewestFirst());
@@ -122,7 +125,7 @@ private slots:
 
     static void TestDamagedValuesGiveTheDefaults()
     {
-        QSettings saved;
+        QSettings &saved = TestStore();
         saved.setValue(QStringLiteral("streaming/retentionLines"), QStringLiteral("many"));
         saved.setValue(QStringLiteral("ui/overviewRailWidth"), QStringLiteral("huge"));
         saved.setValue(QStringLiteral("recentSessions/maxEntries"), QStringLiteral("some"));
@@ -130,7 +133,7 @@ private slots:
         saved.setValue(QStringLiteral("ui/logFont"), QStringLiteral("custom"));
         saved.setValue(QStringLiteral("ui/logFontSize"), 500);
 
-        const AppSettings settings;
+        const AppSettings settings(TestStore());
         QCOMPARE(settings.RetentionLines(), loglib::DEFAULT_RETENTION_LINES);
         QCOMPARE(settings.OverviewRailWidth(), OverviewRailWidthMode::Medium);
         QCOMPARE(settings.MaxRecentSessions(), AppSettings::DEFAULT_MAX_RECENT_SESSIONS);
@@ -139,7 +142,7 @@ private slots:
 
     static void TestNumbersStayInTheirRange()
     {
-        AppSettings settings;
+        AppSettings settings(TestStore());
         settings.SetRetentionLines(1);
         QCOMPARE(settings.RetentionLines(), loglib::MIN_RETENTION_LINES);
         settings.SetRetentionLines(loglib::MAX_RETENTION_LINES + 1);
@@ -159,7 +162,7 @@ private slots:
 
     static void TestOnlyAChangeIsReported()
     {
-        AppSettings settings;
+        AppSettings settings(TestStore());
         const QSignalSpy icons(&settings, &AppSettings::showLevelIconsChanged);
         const QSignalSpy retention(&settings, &AppSettings::retentionLinesChanged);
         settings.SetShowLevelIcons(true);
@@ -178,44 +181,68 @@ private slots:
     static void TestFoldersThatAreGoneAreNotOffered()
     {
         const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-        QCOMPARE(remembered::OpenFolder(), documents);
-        QCOMPARE(remembered::ExportFolder(), documents);
+        QCOMPARE(TestRemembered().OpenFolder(), documents);
+        QCOMPARE(TestRemembered().ExportFolder(), documents);
 
         const QTemporaryDir opened;
-        remembered::RememberOpenFolderOf(opened.filePath(QStringLiteral("log.jsonl")));
-        QCOMPARE(remembered::OpenFolder(), QDir(opened.path()).absolutePath());
-        QCOMPARE(remembered::ExportFolder(), remembered::OpenFolder());
+        TestRemembered().RememberOpenFolderOf(opened.filePath(QStringLiteral("log.jsonl")));
+        QCOMPARE(TestRemembered().OpenFolder(), QDir(opened.path()).absolutePath());
+        QCOMPARE(TestRemembered().ExportFolder(), TestRemembered().OpenFolder());
         {
             const QTemporaryDir exported;
-            remembered::RememberExportFolderOf(exported.filePath(QStringLiteral("rows.csv")));
-            QCOMPARE(remembered::ExportFolder(), QDir(exported.path()).absolutePath());
-            QCOMPARE(remembered::OpenFolder(), QDir(opened.path()).absolutePath());
+            TestRemembered().RememberExportFolderOf(exported.filePath(QStringLiteral("rows.csv")));
+            QCOMPARE(TestRemembered().ExportFolder(), QDir(exported.path()).absolutePath());
+            QCOMPARE(TestRemembered().OpenFolder(), QDir(opened.path()).absolutePath());
         }
-        QCOMPARE(remembered::ExportFolder(), remembered::OpenFolder());
+        QCOMPARE(TestRemembered().ExportFolder(), TestRemembered().OpenFolder());
+    }
+
+    static void TestRememberedStateKeepsToItsOwnFile()
+    {
+        const QTemporaryDir folder;
+        const QString file = folder.filePath(QStringLiteral("own.ini"));
+        {
+            QSettings store(file, QSettings::IniFormat);
+            RememberedState remembered(store);
+            remembered.SaveExportChoices({.format = 2, .includeHeader = false, .includeHidden = true});
+            remembered.SetFieldNameWidth(120);
+            remembered.SetPreferencesPage(1);
+            QCOMPARE(remembered.FieldNameWidth(), std::optional<int>(120));
+            QCOMPARE(remembered.PreferencesPage(), 1);
+        }
+
+        QSettings store(file, QSettings::IniFormat);
+        const RememberedState next(store);
+        QCOMPARE(next.LoadExportChoices({}).format, 2);
+        QVERIFY(next.LoadExportChoices({}).includeHidden);
+        QCOMPARE(TestRemembered().LoadExportChoices({}).format, 0);
+        // These two last only while the program runs.
+        QVERIFY(!next.FieldNameWidth().has_value());
+        QCOMPARE(next.PreferencesPage(), 0);
     }
 
     static void TestDialogsBeginWithTheLastInput()
     {
-        const remembered::ExportChoices exportDefaults{.format = 1, .includeHeader = true, .includeHidden = true};
-        QCOMPARE(remembered::LoadExportChoices(exportDefaults).format, 1);
-        QVERIFY(remembered::LoadExportChoices(exportDefaults).includeHidden);
-        remembered::SaveExportChoices({.format = 2, .includeHeader = false, .includeHidden = false});
-        QCOMPARE(remembered::LoadExportChoices(exportDefaults).format, 2);
-        QVERIFY(!remembered::LoadExportChoices(exportDefaults).includeHeader);
+        const RememberedState::ExportChoices exportDefaults{.format = 1, .includeHeader = true, .includeHidden = true};
+        QCOMPARE(TestRemembered().LoadExportChoices(exportDefaults).format, 1);
+        QVERIFY(TestRemembered().LoadExportChoices(exportDefaults).includeHidden);
+        TestRemembered().SaveExportChoices({.format = 2, .includeHeader = false, .includeHidden = false});
+        QCOMPARE(TestRemembered().LoadExportChoices(exportDefaults).format, 2);
+        QVERIFY(!TestRemembered().LoadExportChoices(exportDefaults).includeHeader);
 
-        const remembered::BundleChoices bundleDefaults{.compressionLevel = 3, .workerThreads = 4, .folder = "/a"};
-        QCOMPARE(remembered::LoadBundleChoices(bundleDefaults).folder, QStringLiteral("/a"));
-        remembered::SaveBundleChoices({.compressionLevel = 9, .workerThreads = 0, .folder = "/b"});
-        QCOMPARE(remembered::LoadBundleChoices(bundleDefaults).compressionLevel, 9);
-        QCOMPARE(remembered::LoadBundleChoices(bundleDefaults).workerThreads, 0);
-        QCOMPARE(remembered::LoadBundleChoices(bundleDefaults).folder, QStringLiteral("/b"));
-        QSettings().setValue(QStringLiteral("session_bundle/workers"), QStringLiteral("all"));
-        QCOMPARE(remembered::LoadBundleChoices(bundleDefaults).workerThreads, 4);
+        const RememberedState::BundleChoices bundleDefaults{.compressionLevel = 3, .workerThreads = 4, .folder = "/a"};
+        QCOMPARE(TestRemembered().LoadBundleChoices(bundleDefaults).folder, QStringLiteral("/a"));
+        TestRemembered().SaveBundleChoices({.compressionLevel = 9, .workerThreads = 0, .folder = "/b"});
+        QCOMPARE(TestRemembered().LoadBundleChoices(bundleDefaults).compressionLevel, 9);
+        QCOMPARE(TestRemembered().LoadBundleChoices(bundleDefaults).workerThreads, 0);
+        QCOMPARE(TestRemembered().LoadBundleChoices(bundleDefaults).folder, QStringLiteral("/b"));
+        TestStore().setValue(QStringLiteral("session_bundle/workers"), QStringLiteral("all"));
+        QCOMPARE(TestRemembered().LoadBundleChoices(bundleDefaults).workerThreads, 4);
 
-        const remembered::NetworkInputs networkDefaults{.protocol = "tcp", .port = 5141};
-        QCOMPARE(remembered::LoadNetworkInputs(networkDefaults).port, 5141);
-        remembered::SaveNetworkInputs({.protocol = "udp", .port = 9000, .useTls = true, .caPath = "/ca.pem"});
-        const remembered::NetworkInputs saved = remembered::LoadNetworkInputs(networkDefaults);
+        const RememberedState::NetworkInputs networkDefaults{.protocol = "tcp", .port = 5141};
+        QCOMPARE(TestRemembered().LoadNetworkInputs(networkDefaults).port, 5141);
+        TestRemembered().SaveNetworkInputs({.protocol = "udp", .port = 9000, .useTls = true, .caPath = "/ca.pem"});
+        const RememberedState::NetworkInputs saved = TestRemembered().LoadNetworkInputs(networkDefaults);
         QCOMPARE(saved.protocol, QStringLiteral("udp"));
         QCOMPARE(saved.port, 9000);
         QVERIFY(saved.useTls);

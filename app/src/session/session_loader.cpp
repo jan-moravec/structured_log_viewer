@@ -98,14 +98,9 @@ SessionLoader::~SessionLoader()
     mWatcher.waitForFinished();
 }
 
-void SessionLoader::SetTemplates(const RegexTemplateRegistry *templates) noexcept
-{
-    mTemplates = templates;
-}
-
 const loglib::RegexTemplateCatalog &SessionLoader::Templates() const noexcept
 {
-    return mTemplates != nullptr ? mTemplates->Catalog() : loglib::RegexTemplateCatalog::Builtin();
+    return mSession.Templates().Catalog();
 }
 
 loglib::ParserOptions SessionLoader::MakeParserOptions() const

@@ -2,6 +2,7 @@
 
 #include "session/session_history_manager.hpp"
 #include "test_recent_sessions.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -103,6 +104,11 @@ private slots:
     static void initTestCase()
     {
         UseTestProfile();
+    }
+
+    static void init()
+    {
+        ResetServices();
     }
 
     void TestWriteSnapshotSucceedsWithFreeLock()

@@ -27,6 +27,8 @@
 #include "settings/regex_template_registry.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "theme/anchor_colors.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
@@ -110,7 +112,6 @@
 #include <QScopeGuard>
 #include <QScopedPointer>
 #include <QScrollBar>
-#include <QSettings>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
@@ -178,12 +179,14 @@ private slots:
 
     void TestWindowIcon()
     {
+        const ScopedAppearance appearance(*mTheme);
         QVERIFY(!mWindow->windowIcon().isNull());
     }
 
     /** A black icon cannot be seen on a dark title bar, so a dialog that is open has to follow the theme too. */
     void TestOpenDialogFollowsTheIconOfTheTheme()
     {
+        const ScopedAppearance appearance(*mTheme);
         constexpr QSize ICON_SIZE{32, 32};
         auto *editor = mWindow->findChild<PreferencesEditor *>();
         QVERIFY(editor != nullptr);
@@ -382,7 +385,7 @@ private slots:
     // throws, and the worker boundary does not finish it a second time.
     static void TestThrowingParseFinishesSinkOnce()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
@@ -546,7 +549,7 @@ private slots:
         const QStringList fixtureLines = MakeParityFixture();
         const TempJsonFile fixture(fixtureLines);
 
-        LogModel model;
+        LogModel model(Services().theme);
         LogFilterModel proxy;
         proxy.setSourceModel(&model);
 
@@ -647,7 +650,7 @@ private slots:
     {
         const TempJsonFile fixture(QStringList{QStringLiteral(R"({"a": 1})")});
 
-        LogModel model;
+        LogModel model(Services().theme);
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
@@ -724,7 +727,7 @@ private slots:
     //     oldest ones (FIFO drops oldest).
     static void TestRetentionCapFifoEviction()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         // Install a no-producer `StreamLineSource` so synthetic
         // `LogLine`s constructed below have a valid `LineSource *` to
         // bind to.
@@ -772,7 +775,7 @@ private slots:
     // model never breaches the cap.
     static void TestRetentionCapGiantBatchCollapse()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         model.SetRetentionCap(1000);
 
@@ -805,7 +808,7 @@ private slots:
     // resets the model) is reserved for the "open a new session" paths.
     static void TestStopAndKeepRowsPreservesRows()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
         const QSignalSpy lineCountSpy(&model, &LogModel::lineCountChanged);
@@ -879,7 +882,7 @@ private slots:
     // here; the synchronous contract removes the race entirely.
     static void TestResumeDeliversBufferedBatchSynchronouslyForOrdering()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
         QVERIFY(sink != nullptr);
@@ -1256,9 +1259,9 @@ private slots:
     // repaints that row.
     void TestLogModelAnchorOverlay()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         AnchorManager anchors;
-        LogModel model(nullptr, &theme, &anchors);
+        LogModel model(theme, nullptr, &anchors);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -1304,8 +1307,8 @@ private slots:
         QVERIFY(anchoredFg.canConvert<QBrush>());
         const auto bgBrush = anchoredBg.value<QBrush>();
         const auto fgBrush = anchoredFg.value<QBrush>();
-        QCOMPARE(bgBrush.color(), theme.AnchorBrushFor(3, Qt::BackgroundRole).color());
-        QCOMPARE(fgBrush.color(), theme.AnchorBrushFor(3, Qt::ForegroundRole).color());
+        QCOMPARE(bgBrush.color(), theme.Style().AnchorBrushFor(3, Qt::BackgroundRole).color());
+        QCOMPARE(fgBrush.color(), theme.Style().AnchorBrushFor(3, Qt::ForegroundRole).color());
 
         // Other rows keep their pre-anchor brush.
         QVERIFY(model.data(model.index(1, 0), Qt::BackgroundRole) == preAnchorBg);
@@ -1416,7 +1419,7 @@ private slots:
         {
             const int colourIndex = static_cast<int>(i);
             const QAction *entry = FindMenuActionByText(
-                anchorMenu, logapp::AnchorColorName(&*mTheme, static_cast<std::uint8_t>(colourIndex))
+                anchorMenu, logapp::AnchorColorName(*mTheme, static_cast<std::uint8_t>(colourIndex))
             );
             QVERIFY2(entry != nullptr, "every palette slot must have a sub-menu entry");
             QVERIFY(entry->isCheckable());
@@ -1451,7 +1454,7 @@ private slots:
         {
             const int colourIndex = static_cast<int>(i);
             const QAction *entry = FindMenuActionByText(
-                anchor0Menu, logapp::AnchorColorName(&*mTheme, static_cast<std::uint8_t>(colourIndex))
+                anchor0Menu, logapp::AnchorColorName(*mTheme, static_cast<std::uint8_t>(colourIndex))
             );
             QVERIFY(entry != nullptr);
             QVERIFY2(!entry->isChecked(), "unanchored row must have no checked colour");
@@ -1996,9 +1999,9 @@ private slots:
     // `dataChanged` so the view repaints every visible row.
     void TestLogModelAnchorBulkRefresh()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         AnchorManager anchors;
-        LogModel model(nullptr, &theme, &anchors);
+        LogModel model(theme, nullptr, &anchors);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -2041,9 +2044,9 @@ private slots:
     // survivors stay put.
     void TestAnchorsAreDroppedOnFifoEviction()
     {
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         AnchorManager anchors;
-        LogModel model(nullptr, &theme, &anchors);
+        LogModel model(theme, nullptr, &anchors);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -2301,7 +2304,7 @@ private slots:
 
         // Drive the copy path through the actual widget so the
         // clipboard layout is exercised end-to-end.
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
         widget.SetContent(content);
         QClipboard *clipboard = QApplication::clipboard();
         clipboard->clear();
@@ -3080,7 +3083,7 @@ private slots:
         // that the label's textFormat forces plain text -- this
         // guards the fix against a future refactor that omits the
         // `setTextFormat` call.
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
         RecordDetailContent content;
         content.valid = true;
         content.summary = QStringLiteral("row summary");
@@ -3176,7 +3179,7 @@ private slots:
     {
         constexpr std::size_t CAPACITY = 4;
         constexpr int TOTAL_BATCHES = static_cast<int>(CAPACITY) + 5;
-        LogModel model(nullptr, CAPACITY);
+        LogModel model(Services().theme, nullptr, CAPACITY);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -3231,7 +3234,7 @@ private slots:
     static void TestStopWhileWorkerBlockedOnBoundedQueue()
     {
         constexpr std::size_t CAPACITY = 1;
-        LogModel model(nullptr, CAPACITY);
+        LogModel model(Services().theme, nullptr, CAPACITY);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -3283,7 +3286,7 @@ private slots:
     {
         constexpr std::size_t CAPACITY = 8;
         constexpr int TOTAL_BATCHES = 200;
-        LogModel model(nullptr, CAPACITY);
+        LogModel model(Services().theme, nullptr, CAPACITY);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
@@ -4083,7 +4086,7 @@ private slots:
     // source and lets the user duplicate or delete it.
     void TestSavingNewRegexTemplateLeavesDraftState()
     {
-        RegexTemplateRegistry registry;
+        RegexTemplateRegistry registry(TestFolders().regexTemplates);
         const QString name = QStringLiteral("apptest saved draft");
         const QScopeGuard cleanup([&registry, &name] {
             if (registry.IsUserTemplate(name))
@@ -4091,7 +4094,7 @@ private slots:
                 registry.DeleteUserTemplate(name);
             }
         });
-        RegexTemplatesEditor editor(&registry, TestPrompts());
+        RegexTemplatesEditor editor(registry, TestPrompts());
         const auto button = [&editor](const QString &text) -> QPushButton * {
             for (auto *candidate : editor.findChildren<QPushButton *>())
             {
@@ -4132,8 +4135,8 @@ private slots:
 
     static void TestRegexTemplateErrorStaysUntilTheNextTemplate()
     {
-        RegexTemplateRegistry registry;
-        RegexTemplatesEditor editor(&registry, TestPrompts());
+        RegexTemplateRegistry registry(TestFolders().regexTemplates);
+        RegexTemplatesEditor editor(registry, TestPrompts());
         const auto *status = editor.findChild<QLabel *>(QStringLiteral("regexTemplateStatusLabel"));
         const auto *timer = editor.findChild<QTimer *>();
         auto *list = editor.findChild<QListWidget *>();
@@ -4325,7 +4328,7 @@ private slots:
     // content hides the table and shows the placeholder label.
     void TestRecordDetailWidgetRenderingAndPlaceholder()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4371,7 +4374,7 @@ private slots:
     /** The panel beside the table is narrow, and the window for one record is wide. */
     void TestRecordDetailButtonsWrapInANarrowPanel()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
         RecordDetailContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1 \u00B7 2026-01-01 10:00:00.000 \u00B7 a longer summary of this record");
@@ -4405,7 +4408,7 @@ private slots:
     // pretty-printed display text.
     void TestRecordDetailWidgetCopyRawJsonPushesRawBytes()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4433,7 +4436,7 @@ private slots:
     // "Copy as key/value" writes one `header: value` line per field.
     void TestRecordDetailWidgetCopyAsKeyValuePushesPairs()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4461,7 +4464,7 @@ private slots:
     // pinned-but-evicted line). The check box for the raw JSON also disables and retitles.
     void TestRecordDetailWidgetCopyRawJsonDisabledForEmptyRaw()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4501,7 +4504,7 @@ private slots:
     // C-style so each field still lands on one line.
     void TestRecordDetailWidgetCopyAsKeyValueEscapesSpecialChars()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4535,7 +4538,7 @@ private slots:
     // field across two output lines.
     void TestRecordDetailWidgetCopyAsKeyValueEscapesHeaderSpecialChars()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4734,7 +4737,7 @@ private slots:
     // em-dash value stays distinguishable because the flag is unset.
     void TestRecordDetailWidgetEmptyValuePlaceholderUsesEmDashAndFlag()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4786,7 +4789,7 @@ private slots:
     // italic font, and muted foreground when re-bound to a real value.
     void TestRecordDetailWidgetReusedCellClearsPlaceholderState()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent withEmpty;
         withEmpty.valid = true;
@@ -4830,7 +4833,7 @@ private slots:
     // order would otherwise interleave cells or duplicate rows.
     void TestRecordDetailWidgetFieldsTableCopyCoalescesMultiRanges()
     {
-        RecordDetailWidget widget;
+        RecordDetailWidget widget(TestRemembered());
 
         RecordDetailContent content;
         content.valid = true;
@@ -4886,7 +4889,7 @@ private slots:
         const StreamingRun run = RunStreaming(fixture.Path());
         QCOMPARE(run.model->rowCount(), 2);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         QCOMPARE(dock.CurrentSourceRow(), -1);
 
@@ -4955,7 +4958,7 @@ private slots:
         // runs; suppress the warning across the body with a matching
         // end-marker at the closing brace.
         // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-        QPointer<RecordDetailWindow> window = new RecordDetailWindow(snapshot);
+        QPointer<RecordDetailWindow> window = new RecordDetailWindow(snapshot, TestRemembered());
         const QScopeGuard cleanup([&]() {
             if (!window.isNull())
             {
@@ -5178,7 +5181,7 @@ private slots:
     // the dock swaps to the "evicted" placeholder.
     void TestRecordDetailDockTracksFifoEviction()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         model.SetRetentionCap(100);
 
@@ -5189,7 +5192,7 @@ private slots:
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 100, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 100);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(&model));
         // Drive the visibility gate via the signal (see the namespace
         // note above for why we don't `dock.show()` here).
@@ -5245,7 +5248,7 @@ private slots:
     // every tick.
     void TestRecordDetailDockNoPinSkipsEvictionWork()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         model.SetRetentionCap(50);
 
@@ -5254,7 +5257,7 @@ private slots:
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 50, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 50);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(&model));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5291,7 +5294,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5400,7 +5403,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Pin row 0 while visible (see namespace note for signal use).
         emit dock.visibilityChanged(true);
@@ -5467,7 +5470,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5575,7 +5578,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5612,7 +5615,7 @@ private slots:
         const StreamingRun run = RunStreaming(fixture.Path());
         QCOMPARE(run.model->rowCount(), 2);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);

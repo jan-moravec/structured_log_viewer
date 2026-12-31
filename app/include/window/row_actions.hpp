@@ -34,7 +34,7 @@ class RowActions : public QObject
 
 public:
     /** @brief Creates the actions and adds them to the window. The filters add their entries to the row menu. */
-    RowActions(FilterController *filters, AnchorsDock *dock, ThemeControl *theme, QWidget *window);
+    RowActions(FilterController *filters, AnchorsDock *dock, const ThemeControl &theme, QWidget *window);
 
     /** @brief Acts on the rows of a tab until the next call. */
     void Bind(LogSession *session, LogSessionView *view);
@@ -93,7 +93,7 @@ private:
 
     FilterController *mFilters;
     AnchorsDock *mDock;
-    ThemeControl *mTheme;
+    const ThemeControl *mTheme;
     QWidget *mWindow;
     QList<QAction *> mFirstInRowMenu;
     QMenu *mColorMenu;

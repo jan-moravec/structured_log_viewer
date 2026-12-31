@@ -30,12 +30,12 @@
 #include <tuple>
 #include <utility>
 
-FilterController::FilterController(QMenu *filtersMenu, QAction *clearAll, ThemeControl *theme, QWidget *window)
+FilterController::FilterController(QMenu *filtersMenu, QAction *clearAll, const ThemeControl &theme, QWidget *window)
     : QObject(window),
       mFiltersMenu(filtersMenu),
       mClearAll(clearAll),
       mAdvancedEntry(new QAction(tr("Advanced Condition\u2026"), this)),
-      mTheme(theme),
+      mTheme(&theme),
       mWindow(window)
 {
     mAdvancedEntry->setObjectName(QStringLiteral("advancedConditionEntry"));
@@ -127,7 +127,7 @@ void FilterController::OpenEditor(
     {
         return;
     }
-    auto *const editor = new FilterEditor(*mSession->Model(), id, mTheme, mWindow);
+    auto *const editor = new FilterEditor(*mSession->Model(), id, *mTheme, mWindow);
     editor->setAttribute(Qt::WA_DeleteOnClose);
     connect(editor, &QDialog::finished, editor, &QObject::deleteLater);
     // The editor stays open when another tab is shown, so it keeps to this session and names its tab.
@@ -163,11 +163,8 @@ void FilterController::OpenAdvancedEditor()
         return;
     }
     AdvancedFilterEditor editor(mSession->Model()->TimeZone(), mWindow);
-    if (mTheme != nullptr)
-    {
-        // Nobody can change the font while this dialog blocks the program.
-        editor.SetLogFont(mTheme->LogFont());
-    }
+    // Nobody can change the font while this dialog blocks the program.
+    editor.SetLogFont(mTheme->LogFont());
     // A stream can bring new columns while the dialog is open.
     const LogModel *const model = mSession->Model();
     const auto showColumns = [&editor, model] { editor.SetColumns(model->Layout()); };

@@ -27,6 +27,8 @@
 #include "session/session_loader.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
@@ -112,7 +114,6 @@
 #include <QScopedPointer>
 #include <QScrollArea>
 #include <QScrollBar>
-#include <QSettings>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
@@ -334,8 +335,8 @@ private slots:
         // Every slot yields paint-ready brushes for BG and FG.
         for (uint8_t i = 0; i < loglib::ANCHOR_PALETTE_SIZE; ++i)
         {
-            const QBrush bg = mTheme->AnchorBrushFor(i, Qt::BackgroundRole);
-            const QBrush fg = mTheme->AnchorBrushFor(i, Qt::ForegroundRole);
+            const QBrush bg = mTheme->Style().AnchorBrushFor(i, Qt::BackgroundRole);
+            const QBrush fg = mTheme->Style().AnchorBrushFor(i, Qt::ForegroundRole);
             QVERIFY2(bg.style() != Qt::NoBrush, qPrintable(QStringLiteral("anchor slot %1 BG was invalid").arg(i)));
             QVERIFY2(fg.style() != Qt::NoBrush, qPrintable(QStringLiteral("anchor slot %1 FG was invalid").arg(i)));
             QVERIFY(bg.color().isValid());
@@ -344,17 +345,17 @@ private slots:
 
         // Distinct slots must paint distinct backgrounds.
         QVERIFY(
-            mTheme->AnchorBrushFor(0, Qt::BackgroundRole).color() !=
-            mTheme->AnchorBrushFor(4, Qt::BackgroundRole).color()
+            mTheme->Style().AnchorBrushFor(0, Qt::BackgroundRole).color() !=
+            mTheme->Style().AnchorBrushFor(4, Qt::BackgroundRole).color()
         );
 
         // Out-of-range -> invalid brush (model falls through to
         // the level branch).
-        const QBrush oob = mTheme->AnchorBrushFor(loglib::ANCHOR_PALETTE_SIZE, Qt::BackgroundRole);
+        const QBrush oob = mTheme->Style().AnchorBrushFor(loglib::ANCHOR_PALETTE_SIZE, Qt::BackgroundRole);
         QVERIFY(oob.style() == Qt::NoBrush);
 
         // Unhandled role -> invalid brush.
-        QVERIFY(mTheme->AnchorBrushFor(0, Qt::DisplayRole).style() == Qt::NoBrush);
+        QVERIFY(mTheme->Style().AnchorBrushFor(0, Qt::DisplayRole).style() == Qt::NoBrush);
     }
 
     // Double-clicking the anchor column jumps to the anchored row.
@@ -625,9 +626,9 @@ private slots:
         // `MainWindow` + `LogModel`; force Light for determinism.
         QVERIFY(mTheme != nullptr);
         TestSettings().SetTheme(QStringLiteral("Light"));
-        const QBrush expectedErrorBg = mTheme->BackgroundFor(loglib::LogLevel::Error);
+        const QBrush expectedErrorBg = mTheme->Style().BackgroundFor(loglib::LogLevel::Error);
         QVERIFY2(expectedErrorBg.style() != Qt::NoBrush, "the Light theme must define an Error background brush");
-        const QBrush expectedInfoBg = mTheme->BackgroundFor(loglib::LogLevel::Info);
+        const QBrush expectedInfoBg = mTheme->Style().BackgroundFor(loglib::LogLevel::Info);
         QCOMPARE(expectedInfoBg.style(), Qt::NoBrush);
 
         // Stream a tiny fixture so `level` promotes to `Type::Level`.
@@ -647,7 +648,7 @@ private slots:
         }
         const TempJsonFile fixture(lines);
 
-        const StreamingRun run = RunStreaming(fixture.Path(), mTheme.data());
+        const StreamingRun run = RunStreaming(fixture.Path(), mTheme);
         QCOMPARE(run.finishedCount, 1);
         QCOMPARE(run.cancelled, false);
 
@@ -679,10 +680,10 @@ private slots:
     {
         QVERIFY(mTheme != nullptr);
         TestSettings().SetTheme(QStringLiteral("Light"));
-        QVERIFY2(mTheme->HasLevelColumnOverride(), "shipped Light theme must opt into icon mode");
-        QVERIFY2(!mTheme->LevelColumnHeaderIcon().isNull(), "shipped Light theme must ship a `headerIcon`");
+        QVERIFY2(mTheme->Style().HasLevelColumnOverride(), "shipped Light theme must opt into icon mode");
+        QVERIFY2(!mTheme->Style().LevelColumnHeaderIcon().isNull(), "shipped Light theme must ship a `headerIcon`");
         QVERIFY2(
-            !mTheme->LevelColumnHeaderTextOverride().has_value(),
+            !mTheme->Style().LevelColumnHeaderTextOverride().has_value(),
             "shipped Light theme must not set an explicit `header`"
         );
 
@@ -691,7 +692,7 @@ private slots:
             QStringLiteral(R"({"level": "warn"})"),
         };
         const TempJsonFile fixture(lines);
-        const StreamingRun run = RunStreaming(fixture.Path(), mTheme.data());
+        const StreamingRun run = RunStreaming(fixture.Path(), mTheme);
         QCOMPARE(run.cancelled, false);
         QVERIFY(run.model != nullptr);
 
@@ -725,8 +726,8 @@ private slots:
         // Dark ships a concrete Info pill (`#1E3A5F`) to assert
         // against; pinning to a fixed theme keeps the test stable.
         TestSettings().SetTheme(QStringLiteral("Dark"));
-        QVERIFY(mTheme->HasLevelColumnOverride());
-        const QBrush expectedPill = mTheme->PillBackgroundFor(loglib::LogLevel::Info);
+        QVERIFY(mTheme->Style().HasLevelColumnOverride());
+        const QBrush expectedPill = mTheme->Style().PillBackgroundFor(loglib::LogLevel::Info);
         QVERIFY2(expectedPill.style() != Qt::NoBrush, "Dark theme must define an Info pill background");
         const QColor expectedPillColor = expectedPill.color();
         QVERIFY(expectedPillColor.isValid());
@@ -737,7 +738,7 @@ private slots:
             QStringLiteral(R"({"level": "info"})"),
         };
         const TempJsonFile fixture(lines);
-        const StreamingRun run = RunStreaming(fixture.Path(), mTheme.data());
+        const StreamingRun run = RunStreaming(fixture.Path(), mTheme);
         QCOMPARE(run.cancelled, false);
         QVERIFY(run.model != nullptr);
         run.model->SetShowLevelIcons(true);
@@ -748,7 +749,7 @@ private slots:
         const QModelIndex cell = run.model->index(0, levelCol);
         QVERIFY(cell.isValid());
 
-        const LevelCellDelegate delegate(mTheme.data());
+        const LevelCellDelegate delegate(*mTheme);
 
         // Pixmap > cell rect, filled with a sentinel colour. Any
         // sentinel pixel changing after `paint` means the clip
@@ -855,7 +856,7 @@ private slots:
         const TempJsonFile fixture(lines);
 
         TestSettings().SetTheme(QStringLiteral("Light"));
-        const StreamingRun run = RunStreaming(fixture.Path(), mTheme.data());
+        const StreamingRun run = RunStreaming(fixture.Path(), mTheme);
         QCOMPARE(run.cancelled, false);
         QVERIFY(run.model != nullptr);
 
@@ -999,6 +1000,7 @@ private slots:
     /** A row without a color of its own takes the background of the new theme. */
     void TestThemeSwitchRepaintsPlainRows()
     {
+        const ScopedAppearance appearance(*mTheme);
         const TempJsonFile fixture({QStringLiteral(R"({"level": "info"})"), QStringLiteral(R"({"level": "error"})")});
         TestSettings().SetTheme(QStringLiteral("Light"));
         mWindow->show();
@@ -1653,7 +1655,7 @@ private slots:
             mWindow->activeSession()->Filters().at("level-stream-filter").condition.test
         );
         QVERIFY(saved.exactValues);
-        FilterEditor editor(*model, QStringLiteral("exact-editor"));
+        FilterEditor editor(*model, QStringLiteral("exact-editor"), Services().theme);
         editor.Load(
             {.columnKeys = model->Layout().Columns()[static_cast<std::size_t>(stream.Column())].keys, .test = saved}
         );
@@ -1779,7 +1781,7 @@ private slots:
         QVERIFY(model != nullptr);
         LevelStream stream(*model);
         stream.Append({"info", "INFO", "warn"});
-        FilterEditor editor(*model, QStringLiteral("open-editor"));
+        FilterEditor editor(*model, QStringLiteral("open-editor"), Services().theme);
         editor.Load(FilterOn(*model, stream.Column(), Values({QStringLiteral("Info")})));
         QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("Info")});
 
@@ -1805,7 +1807,7 @@ private slots:
         model->Table().SetEnumValueCap(4);
         stream.Append({"info", "INFO", "warn"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Level);
-        FilterEditor editor(*model, QStringLiteral("open-editor"));
+        FilterEditor editor(*model, QStringLiteral("open-editor"), Services().theme);
         editor.Load(FilterOn(*model, stream.Column(), Values({QStringLiteral("Info")})));
         const auto *pages = editor.findChild<QStackedWidget *>();
         QVERIFY(pages != nullptr);
@@ -3395,6 +3397,7 @@ private slots:
     // fg while keeping the same luma gap.
     void TestDiagnosticsDialogHighlightAdaptsToDarkTheme()
     {
+        const ScopedAppearance appearance(*mTheme);
         QVERIFY(mTheme != nullptr);
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
@@ -3526,7 +3529,7 @@ private slots:
     /** The window is wide enough for its content, which has no horizontal scroll bar. */
     void TestPreferencesFitsItsContent()
     {
-        PreferencesEditor editor(TestSettings(), TestPrompts(), mTheme.data(), mWindow);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), *mTheme, mWindow);
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
         auto *const pages = editor.findChild<QListWidget *>(QStringLiteral("preferencesPages"));
@@ -3611,7 +3614,7 @@ private slots:
         QCOMPARE(toggled(), togglesBefore);
         QCOMPARE(numbers(), numbersBefore);
         // The next dialog opens on the page that was used last.
-        PreferencesEditor other(TestSettings(), TestPrompts(), mTheme.data());
+        PreferencesEditor other(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         QCOMPARE(other.findChild<QListWidget *>(QStringLiteral("preferencesPages"))->currentRow(), pages->count() - 1);
         pages->setCurrentRow(0);
     }
@@ -3668,7 +3671,7 @@ private slots:
         TestSettings().SetShowLevelIcons(true);
         TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
-        QVERIFY(mTheme->HasLevelColumnOverride());
+        QVERIFY(mTheme->Style().HasLevelColumnOverride());
         auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
         QVERIFY(model->LevelColumnInfo().ShowsIcons());
@@ -3710,9 +3713,10 @@ private slots:
         // `levelsHighContrast` block so the checkbox is enabled.
         TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
-        QVERIFY(mTheme->HasLevelsHighContrast());
+        QVERIFY(mTheme->Style().HasLevelsHighContrast());
         TestSettings().SetHighContrastLevels(false);
-        QVERIFY(!mTheme->IsHighContrast());
+        const auto errorRow = [this] { return mTheme->Style().BackgroundFor(loglib::LogLevel::Error).color(); };
+        const QColor plain = errorRow();
 
         auto *editor = mWindow->findChild<PreferencesEditor *>();
         QVERIFY2(editor != nullptr, "MainWindow must own a PreferencesEditor");
@@ -3727,17 +3731,16 @@ private slots:
         }
         QVERIFY(!checkbox->isChecked());
 
-        // Live preview: toggle on -> controller flag flips
-        // immediately, `themeChanged` fires via existing wiring.
+        // Live preview: the rows change at once.
         checkbox->setChecked(true);
         QCoreApplication::processEvents();
-        QVERIFY2(mTheme->IsHighContrast(), "Toggling the checkbox must live-preview high contrast ON");
+        QVERIFY2(errorRow() != plain, "Toggling the checkbox must live-preview high contrast ON");
 
         // X-close reverts via `closeEvent`.
         editor->close();
         QCoreApplication::processEvents();
 
-        QVERIFY2(!mTheme->IsHighContrast(), "Closing the dialog without Ok must revert the high-contrast live preview");
+        QVERIFY2(errorRow() == plain, "Closing the dialog without Ok must revert the high-contrast live preview");
         QVERIFY(!TestSettings().HighContrastLevels());
     }
 
@@ -4467,7 +4470,7 @@ private slots:
     // self-heal is the only defence.
     void TestOrderingSelfHealsOnDictionaryGrowth()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         LogFilterModel filterModel;
         filterModel.setSourceModel(&model);
         filterModel.SetLogModel(&model);
@@ -4983,7 +4986,7 @@ private slots:
         QCOMPARE(model->Layout().Columns().size(), static_cast<size_t>(1));
         QCOMPARE(model->Layout().Columns()[0].type, loglib::ColumnType::Enumeration);
 
-        const FilterEditor editor(*model, QStringLiteral("test-empty-enum"));
+        const FilterEditor editor(*model, QStringLiteral("test-empty-enum"), Services().theme);
         // `UpdateSelectedColumn(0)` settles the OK / placeholder state.
 
         const auto *okButton = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
@@ -5403,7 +5406,7 @@ private slots:
         QCOMPARE(run.model->rowCount(), 2);
         QVERIFY(run.model->columnCount() >= 3);
 
-        RecordDetailDock dock;
+        RecordDetailDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);

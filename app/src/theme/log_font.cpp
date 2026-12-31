@@ -49,12 +49,8 @@ QFont WithSizeOf(const QString &family, const QFont &other)
 /** A log shows what is in the file, so an operator such as != must not become a single symbol. */
 void TurnLigaturesOff(QFont &font)
 {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
     font.setFeature("calt", 0);
     font.setFeature("liga", 0);
-#else
-    Q_UNUSED(font);
-#endif
 }
 
 } // namespace

@@ -6,6 +6,7 @@
 #include "docks/record_detail_dock.hpp"
 #include "models/histogram_model.hpp"
 #include "session/log_session.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/filter_controller.hpp"
 #include "window/record_details.hpp"
@@ -72,17 +73,18 @@ private slots:
 
     void init()
     {
+        ResetServices();
         mTab.emplace();
         mOtherTab.emplace();
         QVERIFY(mTab->Open(LINES));
         mFiltersMenu.emplace();
         mWindow.emplace();
-        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), nullptr, &*mWindow);
+        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), Services().theme, &*mWindow);
         filters->Bind(&mTab->session);
         auto *const details = new QAction(QStringLiteral("Details"), &*mWindow);
         details->setObjectName(QStringLiteral("details"));
         details->setCheckable(true);
-        mDocks = new WindowDocks(details, filters, TestSettings(), nullptr, &*mWindow);
+        mDocks = new WindowDocks(details, filters, TestSettings(), TestRemembered(), Services().theme, &*mWindow);
         mDocks->Bind(&mTab->session, &mTab->view);
     }
 

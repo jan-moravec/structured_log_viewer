@@ -8,17 +8,23 @@
  */
 #pragma once
 
+#include "application/data_folders.hpp"
 #include "application/window_registry.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/workspace_persistence.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
+#include "settings/remembered_state.hpp"
 #include "support/diagnostics_loggers.hpp"
+#include "theme/application_appearance.hpp"
+#include "theme/system_color_scheme.hpp"
 #include "theme/theme_control.hpp"
 #include "window/main_window.hpp"
 
-#include <QDir>
+#include <loglib/time/time_zone_context.hpp>
+
 #include <QObject>
+#include <QSettings>
 #include <QStringList>
 
 #include <memory>
@@ -40,9 +46,13 @@ public:
     struct Environment
     {
         std::unique_ptr<UserPrompts> prompts;
-        /** @brief The folder for the saved sessions and the saved windows. */
-        QDir sessionsDir;
-        std::unique_ptr<IRecentsIndexStorage> recentSessions;
+        /** @brief Where the preferences, the remembered state and the list of recent sessions are saved. */
+        std::unique_ptr<QSettings> settings;
+        DataFolders folders;
+        /** @brief Tells whether the desktop is light or dark. */
+        std::unique_ptr<SystemColorScheme> colorScheme = SystemColorScheme::OfDesktop();
+        /** @brief The zone in which the windows show times. */
+        loglib::TimeZoneContext timeZone;
         DiagnosticsLoggers loggers = {};
         /** @brief False for an instance that runs beside the first one. It does not touch the saved windows. */
         bool isPrimary = true;
@@ -121,12 +131,17 @@ private:
     void RestoreOpenSessions(MainWindow &first);
 
     // The windows use everything else, so they are destroyed first.
+    std::unique_ptr<QSettings> mStore;
     AppSettings mSettings;
+    RememberedState mRemembered;
     std::unique_ptr<UserPrompts> mPrompts;
     ThemeControl mTheme;
+    /** @brief Created before any window, so that it applies a theme before the widgets hear about it. */
+    ApplicationAppearance mAppearance;
     RegexTemplateRegistry mTemplates;
     SessionHistoryManager mHistory;
     logapp::persistence::WorkspacePersistence mWorkspace;
+    loglib::TimeZoneContext mTimeZone;
     DiagnosticsLoggers mLoggers;
     bool mIsPrimary;
     bool mHasQuit = false;

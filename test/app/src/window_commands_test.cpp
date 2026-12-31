@@ -15,6 +15,7 @@
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/anchor_colors.hpp"
 #include "theme/dark_outline_style.hpp"
@@ -60,7 +61,6 @@
 #include <QPalette>
 #include <QPoint>
 #include <QPushButton>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QStringList>
@@ -189,10 +189,10 @@ private slots:
 
     void init()
     {
-        QSettings().clear();
+        ResetServices();
         TestPrompts().Clear();
         mDir.emplace();
-        mTheme.emplace(TestSettings());
+        mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());
         mWindow.emplace(&*mTheme);
     }
 
@@ -309,7 +309,7 @@ private slots:
 
         // A window of the next start begins with the same size.
         mWindow.reset();
-        const ThemeControl nextTheme(TestSettings());
+        const ThemeControl nextTheme(TestSettings(), TestFolders().themes, QApplication::font());
         QCOMPARE(nextTheme.TableZoom(), 3.0);
         mWindow.emplace(&*mTheme);
         QVERIFY(!mWindow->Action("actionZoomIn")->isEnabled());
@@ -946,7 +946,7 @@ private slots:
         entry(QStringLiteral("Copy Note"))->trigger();
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("look here"));
         QApplication::activePopupWidget()->close();
-        entry(logapp::AnchorColorName(&*mTheme, 4))->trigger();
+        entry(logapp::AnchorColorName(*mTheme, 4))->trigger();
         QApplication::activePopupWidget()->close();
         QCOMPARE(int{anchors->ColorFor(key).value()}, 4);
         QCOMPARE(anchors->NoteFor(key).value(), std::string("look here"));
@@ -1253,7 +1253,9 @@ private slots:
         QCOMPARE(report(), QStringLiteral("2 parse errors"));
 
         const auto preview = [&](std::size_t rows) {
-            const ExportDialog dialog(TestPrompts(), rows, 0, QStringLiteral("a"), mDir->path(), /*isLiveTail=*/false);
+            const ExportDialog dialog(
+                TestPrompts(), TestRemembered(), rows, 0, QStringLiteral("a"), mDir->path(), /*isLiveTail=*/false
+            );
             return dialog.findChild<QLabel *>(QStringLiteral("exportPreviewLabel"))->text();
         };
         QCOMPARE(preview(1), QStringLiteral("Will export 1 row matching the current filter."));

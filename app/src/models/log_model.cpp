@@ -40,15 +40,15 @@
 #include <utility>
 #include <vector>
 
-LogModel::LogModel(QObject *parent, ThemeControl *theme, AnchorManager *anchors, HighlightRuleSet *highlights)
-    : LogModel(parent, QtStreamingLogSink::PENDING_CAPACITY_DEFAULT, theme, anchors, highlights)
+LogModel::LogModel(const ThemeControl &theme, QObject *parent, AnchorManager *anchors, HighlightRuleSet *highlights)
+    : LogModel(theme, parent, QtStreamingLogSink::PENDING_CAPACITY_DEFAULT, anchors, highlights)
 {
 }
 
 LogModel::LogModel(
+    const ThemeControl &theme,
     QObject *parent,
     std::size_t pendingCapacity,
-    ThemeControl *theme,
     AnchorManager *anchors,
     HighlightRuleSet *highlights
 )

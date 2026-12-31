@@ -1,10 +1,10 @@
 #include "application/application.hpp"
 #include "application/cli_parser.hpp"
+#include "application/data_folders.hpp"
 #include "application/diagnostics_log.hpp"
 #include "application/file_open_events.hpp"
 #include "application/single_instance_guard.hpp"
 #include "dialogs/dialog_prompts.hpp"
-#include "session/session_history_manager.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/time_zones.hpp"
 #include "support/translations.hpp"
@@ -16,6 +16,7 @@
 #include <QEventLoop>
 #include <QObject>
 #include <QProcessEnvironment>
+#include <QSettings>
 #include <QString>
 #include <QStringList>
 
@@ -67,8 +68,9 @@ namespace
 
     Application application({
         .prompts = std::make_unique<DialogPrompts>(),
-        .sessionsDir = SessionHistoryManager::DefaultSessionsDir(),
-        .recentSessions = std::make_unique<QSettingsRecentsIndexStorage>(),
+        .settings = std::make_unique<QSettings>(),
+        .folders = DefaultDataFolders(),
+        .timeZone = logapp::LoadSystemTimeZone(),
         .loggers = loggers,
         .isPrimary = isPrimary,
     });

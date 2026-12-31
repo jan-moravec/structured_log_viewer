@@ -2,6 +2,7 @@
 
 #include "session/input_files.hpp"
 #include "settings/app_settings.hpp"
+#include "settings/sync_store.hpp"
 #include "support/log_warning.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -14,7 +15,6 @@
 #include <QMutexLocker>
 #include <QSet>
 #include <QSettings>
-#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
 #include <QThread>
@@ -103,17 +103,6 @@ bool TryLockWithinTimeout(QLockFile &lock, std::chrono::milliseconds timeout)
 }
 
 } // namespace
-
-QDir SessionHistoryManager::DefaultSessionsDir()
-{
-    QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (base.isEmpty())
-    {
-        // Some systems have no such folder.
-        base = QDir::tempPath();
-    }
-    return QDir(base).filePath(QStringLiteral("sessions"));
-}
 
 SessionHistoryManager::SessionHistoryManager(
     const AppSettings &settings,
@@ -788,7 +777,7 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
 
 QList<RecentSessionEntry> QSettingsRecentsIndexStorage::Read() const
 {
-    const QSettings settings;
+    const QSettings &settings = SyncStore(mStore);
     int size = settings.value(QLatin1String(SETTINGS_SIZE_KEY), 0).toInt();
     constexpr int CORRUPT_PROFILE_CAP = AppSettings::HIGHEST_MAX_RECENT_SESSIONS * CORRUPT_PROFILE_SIZE_CAP_MULTIPLIER;
     if (size < 0)
@@ -832,7 +821,7 @@ QList<RecentSessionEntry> QSettingsRecentsIndexStorage::Read() const
 
 void QSettingsRecentsIndexStorage::Write(const QList<RecentSessionEntry> &entries)
 {
-    QSettings settings;
+    QSettings &settings = SyncStore(mStore);
 
     // A shorter list would otherwise leave entries behind.
     settings.beginGroup(QLatin1String(SETTINGS_ENTRIES_GROUP));
@@ -851,16 +840,16 @@ void QSettingsRecentsIndexStorage::Write(const QList<RecentSessionEntry> &entrie
         settings.setValue(EntryKey(i, QStringLiteral("kind")), static_cast<int>(e.kind));
         settings.setValue(EntryKey(i, QStringLiteral("liveKey")), e.liveKey);
     }
-    Sync(settings, "Write entries");
+    Sync("Write entries");
 
     settings.setValue(QLatin1String(SETTINGS_SIZE_KEY), entries.size());
     settings.setValue(QLatin1String(SETTINGS_VERSION_KEY), CURRENT_RECENTS_VERSION);
-    Sync(settings, "Write size");
+    Sync("Write size");
 }
 
 std::optional<QString> QSettingsRecentsIndexStorage::ReadLastUuid() const
 {
-    const QSettings settings;
+    const QSettings &settings = SyncStore(mStore);
     const QVariant raw = settings.value(QLatin1String(SETTINGS_LAST_UUID_KEY));
     if (!raw.isValid())
     {
@@ -876,7 +865,7 @@ std::optional<QString> QSettingsRecentsIndexStorage::ReadLastUuid() const
 
 void QSettingsRecentsIndexStorage::WriteLastUuid(const std::optional<QString> &uuid)
 {
-    QSettings settings;
+    QSettings &settings = SyncStore(mStore);
     if (uuid.has_value() && !uuid->isEmpty())
     {
         settings.setValue(QLatin1String(SETTINGS_LAST_UUID_KEY), *uuid);
@@ -885,18 +874,18 @@ void QSettingsRecentsIndexStorage::WriteLastUuid(const std::optional<QString> &u
     {
         settings.remove(QLatin1String(SETTINGS_LAST_UUID_KEY));
     }
-    Sync(settings, "WriteLastUuid");
+    Sync("WriteLastUuid");
 }
 
 QStringList QSettingsRecentsIndexStorage::ReadOpenSessions() const
 {
-    const QSettings settings;
+    const QSettings &settings = SyncStore(mStore);
     return settings.value(QLatin1String(SETTINGS_OPEN_SESSIONS_KEY)).toStringList();
 }
 
 void QSettingsRecentsIndexStorage::WriteOpenSessions(const QStringList &uuids)
 {
-    QSettings settings;
+    QSettings &settings = SyncStore(mStore);
     if (uuids.isEmpty())
     {
         settings.remove(QLatin1String(SETTINGS_OPEN_SESSIONS_KEY));
@@ -905,15 +894,15 @@ void QSettingsRecentsIndexStorage::WriteOpenSessions(const QStringList &uuids)
     {
         settings.setValue(QLatin1String(SETTINGS_OPEN_SESSIONS_KEY), uuids);
     }
-    Sync(settings, "WriteOpenSessions");
+    Sync("WriteOpenSessions");
 }
 
-void QSettingsRecentsIndexStorage::Sync(QSettings &settings, const char *context)
+void QSettingsRecentsIndexStorage::Sync(const char *context)
 {
-    settings.sync();
-    if (settings.status() != QSettings::NoError && !std::exchange(mHasWarned, true))
+    mStore.sync();
+    if (mStore.status() != QSettings::NoError && !std::exchange(mHasWarned, true))
     {
-        logapp::LogWarning() << "QSettings::sync() returned" << static_cast<int>(settings.status()) << "after"
-                             << context << "; later failures are not reported.";
+        logapp::LogWarning() << "QSettings::sync() returned" << static_cast<int>(mStore.status()) << "after" << context
+                             << "; later failures are not reported.";
     }
 }

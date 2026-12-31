@@ -11,7 +11,7 @@ constexpr int WINDOW_INITIAL_WIDTH = 520;
 constexpr int WINDOW_INITIAL_HEIGHT = 600;
 } // namespace
 
-RecordDetailWindow::RecordDetailWindow(const RecordDetailContent &content, QWidget *parent)
+RecordDetailWindow::RecordDetailWindow(const RecordDetailContent &content, RememberedState &remembered, QWidget *parent)
     : QWidget(parent, Qt::Window)
 {
     setObjectName(QStringLiteral("RecordDetailWindow"));
@@ -28,7 +28,7 @@ RecordDetailWindow::RecordDetailWindow(const RecordDetailContent &content, QWidg
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    mWidget = new RecordDetailWidget(this);
+    mWidget = new RecordDetailWidget(remembered, this);
     mWidget->SetContent(content);
     // Already in a new window -- another tear-off button would just
     // multiply identical snapshots.

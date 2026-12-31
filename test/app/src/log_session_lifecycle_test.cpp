@@ -2,6 +2,7 @@
 
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 
 #include <QObject>
@@ -20,9 +21,14 @@ private slots:
         UseTestProfile();
     }
 
+    static void init()
+    {
+        ResetServices();
+    }
+
     static void TestDefaultPresentationSnapshotIsIdle()
     {
-        const LogSession session(TestSettings());
+        const LogSession session(Services().Session());
         const SessionPresentationSnapshot snapshot = session.PresentationSnapshot();
         QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
         QCOMPARE(snapshot.operations, 0U);
@@ -35,7 +41,7 @@ private slots:
 
     static void TestFreshSessionClosesSilently()
     {
-        const LogSession session(TestSettings());
+        const LogSession session(Services().Session());
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
     }
 };

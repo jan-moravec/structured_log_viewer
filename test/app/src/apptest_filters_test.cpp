@@ -28,6 +28,7 @@
 #include "settings/regex_template_registry.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_services.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
@@ -111,7 +112,6 @@
 #include <QScopeGuard>
 #include <QScopedPointer>
 #include <QScrollBar>
-#include <QSettings>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
@@ -551,7 +551,7 @@ private slots:
         }
         QVERIFY2(withContinuation != nullptr, "a built-in template with continuation lines must exist");
 
-        NetworkStreamDialog dialog(TestPrompts());
+        NetworkStreamDialog dialog(TestPrompts(), TestRemembered(), Services().templates);
         auto *templates = dialog.findChild<QComboBox *>(QStringLiteral("networkRegexTemplate"));
         auto *pattern = dialog.findChild<QLineEdit *>(QStringLiteral("networkRegexPattern"));
         auto *continuation = dialog.findChild<QComboBox *>(QStringLiteral("networkRegexContinuation"));
@@ -594,7 +594,7 @@ private slots:
         const QString keyPath = writeFile(QStringLiteral("key.pem"));
         QVERIFY(!certPath.isEmpty() && !keyPath.isEmpty());
 
-        NetworkStreamDialog dialog(TestPrompts());
+        NetworkStreamDialog dialog(TestPrompts(), TestRemembered(), Services().templates);
         auto *tcp = dialog.findChild<QRadioButton *>(QStringLiteral("networkTcpRadio"));
         auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
         auto *enable = dialog.findChild<QCheckBox *>(QStringLiteral("networkTlsEnable"));
@@ -626,7 +626,7 @@ private slots:
     void TestNetworkDialogRemembersTheLastStream()
     {
         {
-            NetworkStreamDialog dialog(TestPrompts());
+            NetworkStreamDialog dialog(TestPrompts(), TestRemembered(), Services().templates);
             auto *udp = dialog.findChild<QRadioButton *>(QStringLiteral("networkUdpRadio"));
             auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
             auto *listenOn = dialog.findChild<QComboBox *>(QStringLiteral("networkListenOn"));
@@ -642,7 +642,8 @@ private slots:
             buttons->button(QDialogButtonBox::Ok)->click();
             QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
         }
-        const NetworkStreamDialog::Config next = NetworkStreamDialog(TestPrompts()).Configuration();
+        const NetworkStreamDialog::Config next =
+            NetworkStreamDialog(TestPrompts(), TestRemembered(), Services().templates).Configuration();
         QCOMPARE(next.protocol, NetworkStreamDialog::Protocol::Udp);
         QCOMPARE(next.format, NetworkStreamDialog::Format::Logfmt);
         QCOMPARE(next.bindAddress, QStringLiteral("::1"));
@@ -650,7 +651,7 @@ private slots:
 
     static void TestNetworkStreamListensOnThisComputerByDefault()
     {
-        NetworkStreamDialog dialog(TestPrompts());
+        NetworkStreamDialog dialog(TestPrompts(), TestRemembered(), Services().templates);
         const auto label = [&dialog](const char *name) {
             return dialog.findChild<QLabel *>(QString::fromLatin1(name));
         };
@@ -697,13 +698,13 @@ private slots:
     {
         QFETCH(const QString, address);
         QFETCH(const int, choice);
-        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("networkStream/bindAddress")); });
-        QSettings().setValue(QStringLiteral("networkStream/bindAddress"), address);
-        NetworkStreamDialog dialog(TestPrompts());
+        const auto forget = qScopeGuard([] { TestStore().remove(QStringLiteral("networkStream/bindAddress")); });
+        TestStore().setValue(QStringLiteral("networkStream/bindAddress"), address);
+        NetworkStreamDialog dialog(TestPrompts(), TestRemembered(), Services().templates);
         QCOMPARE(dialog.findChild<QComboBox *>(QStringLiteral("networkListenOn"))->currentIndex(), choice);
         QCOMPARE(dialog.Configuration().bindAddress, address);
         dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
-        QCOMPARE(QSettings().value(QStringLiteral("networkStream/bindAddress")).toString(), address);
+        QCOMPARE(TestStore().value(QStringLiteral("networkStream/bindAddress")).toString(), address);
     }
 
     // A template file with a broken pattern is left out of the registry, but a save under its name would still replace
@@ -711,14 +712,14 @@ private slots:
     void TestSkippedRegexTemplateFileCountsAsReplaced()
     {
         const QString name = QStringLiteral("apptest-broken-template");
-        const QString path = RegexTemplateRegistry::UserTemplatesDir().filePath(name + QStringLiteral(".json"));
+        const QString path = TestFolders().regexTemplates.filePath(name + QStringLiteral(".json"));
         QFile file(path);
         QVERIFY2(file.open(QIODevice::WriteOnly | QIODevice::Truncate), qPrintable(file.errorString()));
         const auto removeFile = qScopeGuard([&path] { QFile::remove(path); });
         file.write("{\"name\": \"apptest-broken-template\", \"pattern\": \"(?<a\"}");
         file.close();
 
-        const RegexTemplateRegistry registry;
+        const RegexTemplateRegistry registry(TestFolders().regexTemplates);
         QVERIFY2(!registry.Load(name).has_value(), "a template with a broken pattern must not be listed");
         QVERIFY(!registry.IsUserTemplate(name));
         QVERIFY(registry.WouldReplaceUserTemplate(name));
@@ -1457,7 +1458,7 @@ private slots:
         QVERIFY(static_cast<size_t>(levelCol) < columns.size());
         QCOMPARE(columns[static_cast<size_t>(levelCol)].type, loglib::ColumnType::Enumeration);
 
-        FilterEditor editor(*run.model, QStringLiteral("test-filter"));
+        FilterEditor editor(*run.model, QStringLiteral("test-filter"), Services().theme);
         editor.Load(FilterOn(*run.model, levelCol, Values({})));
 
         const auto *picker = editor.findChild<QListView *>();
@@ -1989,8 +1990,8 @@ private slots:
         );
         QVERIFY2(!tzdata.empty(), "tzdata must be available next to the test binary");
 
-        LogModel tokyoModel;
-        LogModel newYorkModel;
+        LogModel tokyoModel(Services().theme);
+        LogModel newYorkModel(Services().theme);
         tokyoModel.SetTimeZone(loglib::TimeZoneContext::Load(tzdata, "Asia/Tokyo"));
         newYorkModel.SetTimeZone(loglib::TimeZoneContext::Load(tzdata, "America/New_York"));
 
@@ -2027,7 +2028,7 @@ private slots:
         const QScopeGuard zoneRestorer([model, &previousZone] { model->SetTimeZone(previousZone); });
         model->SetTimeZone(kolkata);
 
-        FilterEditor editor(*model, QStringLiteral("tz-round-trip"));
+        FilterEditor editor(*model, QStringLiteral("tz-round-trip"), Services().theme);
         editor.Load(FilterOn(
             *mWindow->activeSession()->Model(), timeCol, loglib::TimeCondition{.begin = row0Micros, .end = row2Micros}
         ));
@@ -2071,7 +2072,7 @@ private slots:
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
 
-        FilterEditor editor(*mWindow->activeSession()->Model(), QStringLiteral("overnight"));
+        FilterEditor editor(*mWindow->activeSession()->Model(), QStringLiteral("overnight"), Services().theme);
         const qint64 begin = QDateTime(QDate(2024, 4, 27), QTime(22, 0), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
         const qint64 end = QDateTime(QDate(2024, 4, 28), QTime(2, 0), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
         editor.Load(
@@ -2109,7 +2110,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        FilterEditor editor(*mWindow->activeSession()->Model(), QStringLiteral("microseconds"));
+        FilterEditor editor(*mWindow->activeSession()->Model(), QStringLiteral("microseconds"), Services().theme);
         constexpr qint64 BEGIN = 1'714'262'400'000'123;
         constexpr qint64 END = 1'714'262'402'000'456;
         editor.Load(
@@ -2145,7 +2146,7 @@ private slots:
         // 02:10 and 02:40 local time, after the change at 01:00 UTC.
         const qint64 begin = QDateTime(QDate(2024, 10, 27), QTime(1, 10), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
         const qint64 end = QDateTime(QDate(2024, 10, 27), QTime(1, 40), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
-        FilterEditor editor(*model, QStringLiteral("repeated-hour"));
+        FilterEditor editor(*model, QStringLiteral("repeated-hour"), Services().theme);
         editor.Load(
             FilterOn(*mWindow->activeSession()->Model(), timeCol, loglib::TimeCondition{.begin = begin, .end = end})
         );
@@ -2163,7 +2164,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        FilterEditor editor(*mWindow->activeSession()->Model(), QStringLiteral("one-millisecond"));
+        FilterEditor editor(*mWindow->activeSession()->Model(), QStringLiteral("one-millisecond"), Services().theme);
         constexpr qint64 BEGIN = 1'714'262'400'000'123;
         constexpr qint64 END = 1'714'262'402'000'456;
         editor.Load(
@@ -2932,8 +2933,8 @@ private slots:
     void TestSetSourceModelClearsFilterState()
     {
         // Two independent fixtures with distinct dictionaries.
-        LogModel modelA;
-        LogModel modelB;
+        LogModel modelA(Services().theme);
+        LogModel modelB(Services().theme);
         const auto installSession = [&](LogModel &model, const std::string &fixtureName) {
             const TempJsonFile emptyFixture(QStringList{});
             auto fileSource = std::make_unique<loglib::FileLineSource>(emptyFixture.Path().toStdString());
@@ -3041,7 +3042,7 @@ private slots:
     // never reach this branch.
     void TestFilterAcceptsRowRejectsAllWithoutLogModel()
     {
-        LogModel model;
+        LogModel model(Services().theme);
         {
             const TempJsonFile emptyFixture(QStringList{});
             auto fileSource = std::make_unique<loglib::FileLineSource>(emptyFixture.Path().toStdString());
@@ -4583,7 +4584,7 @@ private slots:
         const int valueCol = ColumnByHeader(*model, QStringLiteral("value"));
         QVERIFY2(valueCol >= 0, "value column must exist");
 
-        FilterEditor editor(*model, QStringLiteral("inf-coerce"));
+        FilterEditor editor(*model, QStringLiteral("inf-coerce"), Services().theme);
         editor.Load(FilterOn(
             *mWindow->activeSession()->Model(),
             valueCol,
@@ -4646,7 +4647,7 @@ private slots:
             });
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
-            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
             wired->Opener()->OpenLastSession(jsonPath);
             QCoreApplication::processEvents();
 
@@ -4673,7 +4674,7 @@ private slots:
             // Intentionally no `SetSource`.
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
-            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
             wired->Opener()->OpenLastSession(jsonPath);
             QCoreApplication::processEvents();
 
@@ -4683,7 +4684,7 @@ private slots:
 
         // Case C: no session pinned -- trivially empty.
         {
-            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
+            auto wired = std::make_unique<TestWindow>(mTheme, &manager);
             QVERIFY(wired->activeSession()->AutoSaveUuid().isEmpty());
             QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
         }

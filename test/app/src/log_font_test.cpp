@@ -6,6 +6,8 @@
 #include "session/log_session.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
+#include "test_appearance.hpp"
+#include "test_services.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/log_font.hpp"
@@ -27,6 +29,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
@@ -155,7 +158,7 @@ QFont Resized(QFont font, int pointSize)
 
 void WriteTheme(const QString &name, const QString &app)
 {
-    QFile file(ThemeControl::UserThemesDir().filePath(name + QStringLiteral(".json")));
+    QFile file(TestFolders().themes.filePath(name + QStringLiteral(".json")));
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
     const QString json =
         QStringLiteral(R"({"name": "%1", "kind": "light", "levels": {}, "table": {}, "chrome": {}, "app": %2})");
@@ -174,7 +177,8 @@ private:
     void ChangeApplicationFont(const QFont &font)
     {
         QApplication::setFont(font);
-        mTheme->FollowApplicationFont();
+        // Only the check that the appearance queued, so that the widgets are as they are right after the change.
+        QCoreApplication::sendPostedEvents(&mAppearance->Appearance(), QEvent::MetaCall);
     }
 
     [[nodiscard]] LogTableView *Table() const
@@ -200,6 +204,7 @@ private:
 
     QFont mAppFont;
     std::optional<ThemeControl> mTheme;
+    std::optional<ScopedAppearance> mAppearance;
     std::optional<TestTab> mTab;
 
 private slots:
@@ -210,7 +215,8 @@ private slots:
 
     void init()
     {
-        const QDir themes = ThemeControl::UserThemesDir();
+        ResetServices();
+        const QDir themes = TestFolders().themes;
         for (const QString &file : themes.entryList({QStringLiteral("*.json")}, QDir::Files))
         {
             QVERIFY(QFile::remove(themes.filePath(file)));
@@ -219,7 +225,8 @@ private slots:
         TestSettings().SetTheme(QStringLiteral("Light"));
         TestSettings().SetLogFont({});
         TestSettings().SetCompactRows(true);
-        mTheme.emplace(TestSettings());
+        mTheme.emplace(TestSettings(), TestFolders().themes, QApplication::font());
+        mAppearance.emplace(*mTheme);
         mTab.emplace(&*mTheme);
         QVERIFY(mTab->Open(LOG));
         mTab->view.resize(1000, 400);
@@ -230,6 +237,7 @@ private slots:
     void cleanup()
     {
         mTab.reset();
+        mAppearance.reset();
         mTheme.reset();
         QApplication::setFont(mAppFont);
     }
@@ -269,9 +277,6 @@ private slots:
 
     void TestLigaturesAreOff()
     {
-#if QT_VERSION < QT_VERSION_CHECK(6, 7, 0)
-        QSKIP("This version of Qt cannot turn them off");
-#else
         Table()->setStyle(&mRecorder);
         Table()->viewport()->grab();
         for (const int row : {INFO_ROW, FATAL_ROW})
@@ -285,7 +290,6 @@ private slots:
                 QCOMPARE(font.featureValue(*tag), 0U);
             }
         }
-#endif
     }
 
     void TestOnlyTheCellsUseTheLogFont()
@@ -529,7 +533,7 @@ private slots:
 
     void TestFixedWidthTextFollowsTheLogFont()
     {
-        RegexTemplateRegistry templates;
+        RegexTemplateRegistry templates(TestFolders().regexTemplates);
         const TestWindow window(&*mTheme, nullptr, &templates);
         QTemporaryDir dir;
         QFile file(dir.filePath(QStringLiteral("a.jsonl")));
@@ -662,7 +666,7 @@ private slots:
         QCOMPARE(mTheme->LogFont().pointSize(), 14);
         QCOMPARE(TestSettings().LogFont(), missing);
 
-        const PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        const PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         QCOMPARE(FontList(editor)->currentText(), QStringLiteral("No Such Font (not installed)"));
         FontList(editor)->showPopup();
         FontList(editor)->hidePopup();
@@ -673,7 +677,7 @@ private slots:
     {
         const LogFontChoice before = Custom(Included(), 11);
         TestSettings().SetLogFont(before);
-        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         editor.show();
         auto *const size = editor.findChild<QSpinBox *>(QStringLiteral("logFontSizeSpin"));
         QCOMPARE(size->value(), 11);
@@ -714,7 +718,7 @@ private slots:
 
     void TestFontListHasTheIncludedFont()
     {
-        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         QComboBox *const list = FontList(editor);
         // Measuring all fonts takes a while, so that waits until the user opens the list.
         QCOMPARE(list->count(), 2);
@@ -744,7 +748,7 @@ private slots:
     void TestTheFontListWorksWithTheKeyboardAndTheWheel()
     {
         {
-            PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+            PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
             editor.show();
             QComboBox *const list = FontList(editor);
             QCOMPARE(list->count(), 2);
@@ -756,7 +760,7 @@ private slots:
         }
         QCOMPARE(TestSettings().LogFont(), LogFontChoice{});
 
-        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         editor.show();
         QComboBox *const list = FontList(editor);
         const QPointF center = QRectF(list->rect()).center();
@@ -778,7 +782,7 @@ private slots:
     {
         WriteTheme(QStringLiteral("Own Font"), QStringLiteral(R"({"fontFamily": "Courier New"})"));
         mTheme->ReloadAll();
-        const PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        const PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         QCOMPARE(FontList(editor)->itemText(0), QStringLiteral("Default (Roboto Mono)"));
         TestSettings().SetTheme(QStringLiteral("Own Font"));
         QCOMPARE(FontList(editor)->itemText(0), QStringLiteral("Default (Courier New, from the theme)"));
@@ -788,7 +792,7 @@ private slots:
 
     void TestChosenFontStaysInTheList()
     {
-        PreferencesEditor editor(TestSettings(), TestPrompts(), &*mTheme);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
         auto *const showAll = editor.findChild<QCheckBox *>(QStringLiteral("logFontShowAllCheck"));
         QComboBox *const list = FontList(editor);
         list->showPopup();

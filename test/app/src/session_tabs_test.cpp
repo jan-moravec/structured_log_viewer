@@ -28,7 +28,9 @@
 #include "settings/shortcut_catalog.hpp"
 #include "support/qstring_path.hpp"
 #include "test_recent_sessions.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
 #include "views/log_session_view.hpp"
@@ -86,7 +88,6 @@
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QScopeGuard>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QStandardItem>
@@ -445,7 +446,7 @@ private slots:
 
     static void init()
     {
-        QSettings().clear();
+        ResetServices();
         TestPrompts().Clear();
     }
 
@@ -962,7 +963,7 @@ private slots:
 
     static void TestClosePromptDoesNotMentionSessionBundleExport()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.MarkFiltersDirty();
         const QString text = SessionArchive::CloseExplanation(session);
         QVERIFY(!text.isEmpty());
@@ -975,7 +976,7 @@ private slots:
 
     static void TestClosePromptSaysWhatSaveKeeps()
     {
-        LogSession network(TestSettings());
+        LogSession network(Services().Session());
         network.SetCurrentSource(
             loglib::SourceDescriptor{
                 .kind = loglib::SourceDescriptor::Kind::NetworkStream,
@@ -989,7 +990,7 @@ private slots:
         QVERIFY2(networkText.contains(QStringLiteral("export the session as a bundle")), qPrintable(networkText));
 
         // Saving a stdin session writes the columns and nothing else.
-        LogSession standardInput(TestSettings());
+        LogSession standardInput(Services().Session());
         standardInput.SetCurrentSource(
             loglib::SourceDescriptor{
                 .kind = loglib::SourceDescriptor::Kind::Stdin,
@@ -3926,7 +3927,7 @@ private slots:
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 1200);
-        ThemeControl theme(TestSettings());
+        ThemeControl theme(TestSettings(), TestFolders().themes, QApplication::font());
         TestWindow windowA(&theme);
         TestWindow windowB(&theme);
         // The first tab of both windows follows a file and the second one shows a file.
@@ -4507,7 +4508,7 @@ private slots:
         for (const bool includeHidden : {false, true})
         {
             // The dialog starts with the choices of the last export.
-            remembered::SaveExportChoices(
+            TestRemembered().SaveExportChoices(
                 {.format = static_cast<int>(loglib::ExportFormat::Csv), .includeHidden = includeHidden}
             );
             const QString path =
@@ -4521,7 +4522,7 @@ private slots:
             QVERIFY(header.contains("n"));
             QCOMPARE(header.contains("msg"), includeHidden);
         }
-        remembered::SaveExportChoices({.format = static_cast<int>(loglib::ExportFormat::JsonLines)});
+        TestRemembered().SaveExportChoices({.format = static_cast<int>(loglib::ExportFormat::JsonLines)});
     }
 
     static void TestAnExportThatCannotStartSaysWhy()
@@ -4743,7 +4744,7 @@ private slots:
         const int textColumn = window.activeSession()->FindColumnIndexByKeys({"text"});
         const int numberColumn = window.activeSession()->FindColumnIndexByKeys({"n"});
 
-        FilterEditor editor(model, QStringLiteral("filter"));
+        FilterEditor editor(model, QStringLiteral("filter"), Services().theme);
         const QSignalSpy submitted(&editor, &FilterEditor::submitted);
         editor.Load(
             FilterOn(model, textColumn, loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = ""})
@@ -4764,7 +4765,7 @@ private slots:
         QVERIFY(!editor.isVisible());
         QCOMPARE(submitted.count(), 1);
 
-        FilterEditor numbers(model, QStringLiteral("filter"));
+        FilterEditor numbers(model, QStringLiteral("filter"), Services().theme);
         numbers.Load(FilterOn(model, numberColumn, loglib::NumberCondition{.min = std::nullopt, .max = std::nullopt}));
         numbers.show();
         QTest::keyClick(&numbers, Qt::Key_Return);
@@ -4792,7 +4793,7 @@ private slots:
         const int number = session->FindColumnIndexByKeys({"n"});
         QCOMPARE(session->Model()->Layout().Columns()[static_cast<std::size_t>(level)].type, loglib::ColumnType::Level);
 
-        FilterEditor editor(*session->Model(), QStringLiteral("filter"));
+        FilterEditor editor(*session->Model(), QStringLiteral("filter"), Services().theme);
         auto *okButton = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
         QVERIFY(okButton != nullptr);
         const auto markedFieldAfterOk = [&editor, okButton] -> QWidget * {
@@ -4852,7 +4853,7 @@ private slots:
             return label->text().startsWith(QStringLiteral("Rule 1:"));
         });
         QVERIFY(status != labels.end());
-        const QString color = ThemeControl::ErrorTextColorHex(editor->palette().color(QPalette::Window));
+        const QString color = logapp::ErrorTextColorHex(editor->palette().color(QPalette::Window));
         QVERIFY2((*status)->styleSheet().contains(color), qPrintable((*status)->styleSheet()));
 
         draft.localRules.front() = valid;
@@ -4864,7 +4865,7 @@ private slots:
     static void TestFilterEditorLinesUpTheTimeFields()
     {
         TestWindow window;
-        FilterEditor editor(*window.activeSession()->Model(), QStringLiteral("filter"));
+        FilterEditor editor(*window.activeSession()->Model(), QStringLiteral("filter"), Services().theme);
         auto *pages = editor.findChild<QStackedWidget *>();
         QVERIFY(pages != nullptr);
         const auto *begin = editor.findChild<QWidget *>(QStringLiteral("beginDateEdit"));

@@ -15,6 +15,7 @@
 #include "session/session_loader.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 
 #include <Qt>
@@ -116,9 +117,14 @@ private slots:
         UseTestProfile();
     }
 
-    static void TestConstructsWithoutServices()
+    static void init()
     {
-        const LogSession session(TestSettings());
+        ResetServices();
+    }
+
+    static void TestANewSessionIsBlankAndHasItsModels()
+    {
+        const LogSession session(Services().Session());
         QVERIFY(session.Model() != nullptr);
         QVERIFY(session.FilterProxy() != nullptr);
         QVERIFY(session.IsBlank());
@@ -135,7 +141,7 @@ private slots:
         // matching end-marker at the closing brace.
         QObject parent;
         // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-        auto *child = new LogSession(TestSettings(), nullptr, nullptr, &parent);
+        auto *child = new LogSession(Services().Session(), &parent);
         QVERIFY(child->parent() == &parent);
         // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
     }
@@ -143,9 +149,9 @@ private slots:
     static void TestLoggersShareTheSessionAndKeepTheirNames()
     {
         auto [log, sink] = jspdlog::testing::make_capture_logger("app");
-        const LogSession session(
-            TestSettings(), nullptr, nullptr, nullptr, DiagnosticsLoggers{.app = log, .loglib = log.clone("loglib")}
-        );
+        SessionServices services = Services().Session();
+        services.loggers = DiagnosticsLoggers{.app = log, .loglib = log.clone("loglib")};
+        const LogSession session(services);
         session.AppLogger().info("from the program");
         session.Logger().info("from loglib");
 
@@ -168,8 +174,8 @@ private slots:
         // process-scoped, so two sessions built back-to-back must
         // land on strictly increasing ids and never collide with
         // the default sentinel.
-        const LogSession first(TestSettings());
-        const LogSession second(TestSettings());
+        const LogSession first(Services().Session());
+        const LogSession second(Services().Session());
         QVERIFY(first.InstanceId().isValid());
         QVERIFY(second.InstanceId().isValid());
         QVERIFY(first.InstanceId() != second.InstanceId());
@@ -183,7 +189,7 @@ private slots:
         // Model accessors return non-null instances for the entire
         // session lifetime and each must be a QObject child of the
         // session so parent-driven teardown handles cleanup.
-        const LogSession session(TestSettings());
+        const LogSession session(Services().Session());
 
         QVERIFY(session.Anchors() != nullptr);
         QVERIFY(session.Highlights() != nullptr);
@@ -205,7 +211,7 @@ private slots:
     {
         // The two proxies chain onto the owned `LogModel` at
         // construction so a session is immediately usable by a view.
-        const LogSession session(TestSettings());
+        const LogSession session(Services().Session());
 
         QCOMPARE(session.RowOrderProxy()->sourceModel(), session.Model());
         QCOMPARE(session.FilterProxy()->sourceModel(), session.RowOrderProxy());
@@ -216,7 +222,7 @@ private slots:
         // `LogSession` owns the `modelReset` → `ClearMatches`
         // connection. Reset through the session's model and verify the highlight set
         // survives (rules persist; only the runtime cache clears).
-        const LogSession session(TestSettings());
+        const LogSession session(Services().Session());
 
         session.Model()->Reset();
         QVERIFY(session.Highlights() != nullptr);
@@ -230,7 +236,7 @@ private slots:
         // is what the window title binds to for the `[*]` marker, so
         // a redundant mark must be a no-op — otherwise every keystroke
         // in a filter editor would trigger a title repaint.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         // NOLINTNEXTLINE(misc-const-correctness): appended-to via `filtersDirtyChanged` slot.
         const QSignalSpy spy(&session, &LogSession::filtersDirtyChanged);
         QVERIFY(spy.isValid());
@@ -255,7 +261,7 @@ private slots:
 
     static void TestEditedFilterMovesToTheEnd()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
         const QSignalSpy changed(&session, &LogSession::filtersChanged);
         const loglib::FilterCondition level = TextFilter("level", "error");
@@ -280,7 +286,7 @@ private slots:
 
     static void TestEditedFilterKeepsTheAdvancedExpression()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         const loglib::FilterExpression advanced = loglib::MakeOr({loglib::MakeLeaf(TextFilter("module", "auth"))});
         const loglib::FilterCondition simple = TextFilter("level", "warn");
 
@@ -300,7 +306,7 @@ private slots:
 
     static void TestAdvancedExpressionIsSplit()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.Model()->ReplaceLayout(
             loglib::ColumnLayout({
                 loglib::Column{
@@ -335,7 +341,7 @@ private slots:
 
     static void TestRestoredFiltersAreCheckedAgainstTheColumns()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
         const QSignalSpy dirty(&session, &LogSession::filtersDirtyChanged);
         const loglib::FilterCondition fits = TextFilter("msg", "slow");
@@ -367,7 +373,7 @@ private slots:
 
     static void TestARestoredFilterNeedsNoListAroundIt()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.Model()->ReplaceLayout(
             loglib::ColumnLayout({
                 loglib::Column{
@@ -434,7 +440,7 @@ private slots:
         QFETCH(const loglib::FilterCondition, condition);
         QFETCH(const FilterValidationReason, reason);
 
-        const LogSession session(TestSettings());
+        const LogSession session(Services().Session());
         session.Model()->ReplaceLayout(
             loglib::ColumnLayout({loglib::Column{.header = "A", .keys = {"a"}, .type = type, .autoDetect = false}})
         );
@@ -449,7 +455,7 @@ private slots:
 
     static void TestFilterFollowsColumnsThatArriveAndMove()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.SetFilter("id-a", {.condition = TextFilter("b", "x")});
         RowFeed feed(session);
         // A filter without its column hides nothing.
@@ -468,7 +474,7 @@ private slots:
 
     static void TestSessionFollowsTheCountsAndStatusOfItsModel()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
         const QSignalSpy firstRows(&session, &LogSession::firstLiveRowsArrived);
         session.SetMode(LogSession::Mode::LiveTail);
@@ -495,7 +501,7 @@ private slots:
 
     static void TestUpdateViewCopiesTheSort()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         loglib::ColumnLayout layout;
         layout.AppendKeys({"a", "b", "c"});
         session.Model()->ReplaceLayout(std::move(layout));
@@ -510,7 +516,7 @@ private slots:
 
     static void TestUpdateViewKeepsASortThatWaitsForTheRows()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         loglib::LogConfiguration loaded;
         loaded.view.sort = {.columnKeys = {"stale"}, .direction = loglib::SortDirection::Descending};
         session.ApplyConfiguration(loaded, QStringLiteral("view.json"), LogSession::SortTime::AfterLoading);
@@ -528,7 +534,7 @@ private slots:
 
     static void TestUpdateViewCopiesTheAnchors()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QVERIFY(session.Anchors()->SetAnchor({.locator = "log-a", .lineId = 42}, 3));
         // An anchor without a file only lives as long as the session.
         QVERIFY(session.Anchors()->SetAnchor({.locator = "", .lineId = 1}, 1));
@@ -547,7 +553,7 @@ private slots:
         // `SetMode(Idle)` snapshots the previous non-`Idle` mode
         // into `LastTerminalMode()`, which still says that a live
         // tail ran after it has ended.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
 
         QCOMPARE(session.SessionMode(), LogSession::Mode::Idle);
         QCOMPARE(session.LastTerminalMode(), LogSession::Mode::Idle);
@@ -572,7 +578,7 @@ private slots:
         // A `Static -> LiveTail` transition (or vice versa) must
         // leave `LastTerminalMode()` alone — it captures only the
         // most recent terminated run.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.SetMode(LogSession::Mode::Static);
         session.SetMode(LogSession::Mode::Idle);
         QCOMPARE(session.LastTerminalMode(), LogSession::Mode::Static);
@@ -588,7 +594,7 @@ private slots:
         // `ResetMode()` covers the load-configuration / session-
         // switch paths that clear both fields at once so a stale
         // `LiveTail` cannot bleed into the restored session.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.SetMode(LogSession::Mode::LiveTail);
         session.SetMode(LogSession::Mode::Idle);
         QCOMPARE(session.LastTerminalMode(), LogSession::Mode::LiveTail);
@@ -602,7 +608,7 @@ private slots:
     {
         // Streaming progress counters round-trip through session
         // setters and accessors.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
 
         QCOMPARE(session.StreamingLineCount(), qsizetype{0});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{0});
@@ -627,7 +633,7 @@ private slots:
     {
         // Rotation-flash state is session-owned. Verify the rising
         // edge, emitted signal, and session-owned auto-clear.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QVERIFY(!session.IsRotationFlashActive());
 
         QSignalSpy spy(&session, &LogSession::rotationFlashChanged);
@@ -659,7 +665,7 @@ private slots:
         // within an active flash window extend the clear deadline
         // by another full duration. A generation check prevents an
         // earlier timer callback from clearing the refreshed flash.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QSignalSpy spy(&session, &LogSession::rotationFlashChanged);
         QVERIFY(spy.isValid());
 
@@ -702,8 +708,8 @@ private slots:
     static void TestRotationFlashIsIndependentAcrossSessions()
     {
         // Triggering the flash on session A must not change session B.
-        LogSession sessionA(TestSettings());
-        const LogSession sessionB(TestSettings());
+        LogSession sessionA(Services().Session());
+        const LogSession sessionB(Services().Session());
 
         sessionA.TriggerRotationFlash();
 
@@ -721,7 +727,7 @@ private slots:
         // `QPointer` guard inside the lambda provides an additional
         // receiver-lifetime check.
         {
-            LogSession scoped(TestSettings());
+            LogSession scoped(Services().Session());
             scoped.TriggerRotationFlash();
             QVERIFY(scoped.IsRotationFlashActive());
             // Scope exits here; the timer is cancelled by Qt's
@@ -749,7 +755,7 @@ private slots:
         // survive so a multi-file open keeps its file name and the
         // errors-cut watermark stays in lockstep with the model's
         // accumulated errors vector.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.SetStreamingLineCount(9);
         session.SetStreamingErrorCount(4);
         session.SetFirstStreamingBatchSeen(true);
@@ -768,7 +774,7 @@ private slots:
     static void TestResetStreamingCountersAndFileNameClearsAll()
     {
         // Session-switch / retention-fail paths do a full clear.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.SetStreamingLineCount(9);
         session.SetStreamingErrorCount(4);
         session.SetFirstStreamingBatchSeen(true);
@@ -786,7 +792,7 @@ private slots:
 
     static void TestCurrentSourceStartsEmptyAndRoundTrips()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QVERIFY(!session.CurrentSource().has_value());
 
         loglib::SourceDescriptor src;
@@ -814,7 +820,7 @@ private slots:
         // microseconds and QTest can complete the ``elapsed()``
         // call inside a single tick, especially on Windows where
         // ``QElapsedTimer`` uses ``QueryPerformanceCounter``.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QVERIFY(!session.LiveTailElapsedTimer().isValid());
 
         session.StartLiveTailElapsedTimer();
@@ -834,7 +840,7 @@ private slots:
     {
         // `SessionPresentationSnapshot` projects session state for
         // the tab strip and status bar.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         {
             const auto empty = session.PresentationSnapshot();
             QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
@@ -979,7 +985,7 @@ private slots:
 
     static void TestKindOfTheSource()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
         session.SetAutoSaveUuid(QStringLiteral("11111111-2222-3333-4444-555555555555"));
         QCOMPARE(session.SourceMode(), SessionSourceMode::ConfigOnly);
@@ -1016,7 +1022,7 @@ private slots:
         // directory path ending in a separator. In
         // that case `shortLabel` must fall back to the seed string
         // rather than surfacing an empty tab title.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/"}, .key = std::string{"C:/logs/"}}};
@@ -1033,7 +1039,7 @@ private slots:
         // Tab titles match Recent Sessions even when the ingest
         // display name has not been set yet (restore and config
         // load assign `CurrentSource` without `StreamingFileName`).
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {
@@ -1050,7 +1056,7 @@ private slots:
 
     static void TestPresentationSnapshotFallbackLabelUsedWhenNoSource()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.SetFallbackTabLabel(QStringLiteral("tcp://127.0.0.1:9000"));
         const auto snap = session.PresentationSnapshot();
         QCOMPARE(snap.shortLabel, QStringLiteral("tcp://127.0.0.1:9000"));
@@ -1068,7 +1074,7 @@ private slots:
 
     static void TestPresentationSnapshotCustomLabelOverridesAutomaticName()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
@@ -1085,7 +1091,7 @@ private slots:
 
     static void TestCloseDecisionSilentWhenClean()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
 
         loglib::SourceDescriptor fileSource;
@@ -1098,7 +1104,7 @@ private slots:
 
     static void TestCloseDecisionPromptsWhenDirtyAndNotAutosaveable()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.MarkFiltersDirty();
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
 
@@ -1138,9 +1144,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
         SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
         );
-        LogSession session(TestSettings(), nullptr, &manager);
+        LogSession session(Services().Session(&manager));
         session.MarkFiltersDirty();
 
         loglib::SourceDescriptor fileSource;
@@ -1159,7 +1165,7 @@ private slots:
 
     static void TestCloseDecisionPromptsWhenOnlyHighlightEditorDraftIsDirty()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QVERIFY(!session.HasUnsavedChanges());
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
 
@@ -1182,9 +1188,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
         SessionHistoryManager manager(
-            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>(TestStore())
         );
-        LogSession autosaveable(TestSettings(), nullptr, &manager);
+        LogSession autosaveable(Services().Session(&manager));
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
@@ -1203,12 +1209,12 @@ private slots:
         // `Effective` is `Should` AND (no source OR
         // followRotationSiblings). The CLI override flips
         // `Should` to false unconditionally, so `Effective` follows.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         // Clean QSettings state matters here because `Should` reads
         // `ui/autoDetectRotatedHistory`. Reset it to the documented
         // default (`true`) before probing.
         {
-            QSettings settings;
+            QSettings &settings = TestStore();
             settings.setValue(QStringLiteral("ui/autoDetectRotatedHistory"), true);
             settings.sync();
         }
@@ -1249,7 +1255,7 @@ private slots:
         //   (3) pinned uuid, file source           -> pinned uuid
         //   (4) pinned uuid, stdin source          -> empty
         //   (5) pinned uuid, file + empty locators -> empty
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QVERIFY(session.RestorableSessionUuid().isEmpty());
 
         const auto pinned = QStringLiteral("11112222-3333-4444-5555-666677778888");
@@ -1304,7 +1310,7 @@ private slots:
         // `RemoveOpenSession`) is covered by the integration
         // `apptest` suite because it needs a live
         // `SessionHistoryManager` bound.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QVERIFY(session.AutoSaveUuid().isEmpty());
         QVERIFY(!session.IsAutoSaveUuidPublished());
         session.DetachAutoSaveUuid();
@@ -1323,7 +1329,7 @@ private slots:
 
     static void TestFindMatchCacheRoundTripsAndResets()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QVERIFY(!session.FindMatchCacheState().has_value());
 
         session.SetFindMatchCache({
@@ -1345,7 +1351,7 @@ private slots:
 
     static void TestNewRowsMakeTheFindMatchesOutdated()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         RowFeed feed(session);
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
         const QSignalSpy outdated(&session, &LogSession::findMatchesOutdated);
@@ -1361,7 +1367,7 @@ private slots:
         // publish latch
         // used by `MainWindow::DetachAutoSaveUuid` after dropping
         // the cross-process publish.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QVERIFY(session.AutoSaveUuid().isEmpty());
         QVERIFY(!session.IsAutoSaveUuidPublished());
 
@@ -1381,7 +1387,7 @@ private slots:
     {
         // `FindColumnIndexByKeys` is an exact lookup over
         // `Model()->Layout().Columns()`.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
 
         // No columns installed yet -> every lookup returns -1.
         QCOMPARE(session.FindColumnIndexByKeys({std::string{"ts"}}), -1);
@@ -1433,7 +1439,7 @@ private slots:
     {
         // Invalid inputs return before timestamp lookup. Populated
         // model paths require a full `LineSource` fixture.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
 
         // No columns / no rows -> -1 regardless of the target.
         QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(0, 0), -1);
@@ -1463,7 +1469,7 @@ private slots:
         // `presentationChanged()` -- but only on actual transitions.
         // Idempotent writes stay silent to avoid redundant
         // source-status updates.
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QSignalSpy spy(&session, &LogSession::presentationChanged);
         QVERIFY(spy.isValid());
 
@@ -1512,7 +1518,7 @@ private slots:
         // models' `rowsInserted` / `modelReset` signals rather
         // than through the session (see the docstring on
         // `presentationChanged`).
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QSignalSpy spy(&session, &LogSession::presentationChanged);
         QVERIFY(spy.isValid());
         int expected = 0;
@@ -1639,7 +1645,7 @@ private slots:
 
     static void TestAFileJoinsTheSourceOnlyOnce()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QSignalSpy spy(&session, &LogSession::presentationChanged);
         session.AddSourceFile("C:/logs/app.log", "C:/logs/app.log");
         QVERIFY2(!session.CurrentSource().has_value(), "a file joins a source, it does not start one");
@@ -1663,7 +1669,7 @@ private slots:
         const auto batch = [](int count) {
             return std::vector<loglib::ParseError>(static_cast<std::size_t>(count), {.message = "broken"});
         };
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         session.AppendParseErrors(QStringLiteral("none"), {}, {});
         QVERIFY(session.ParseErrorLog().batches.empty());
 
@@ -1693,7 +1699,7 @@ private slots:
         //     transitions -> single coalesced emit.
         //   * All three already-zero'd -> no emit (rapid
         //     open/close/open must not fan spurious signals).
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QSignalSpy spy(&session, &LogSession::presentationChanged);
         QVERIFY(spy.isValid());
 
@@ -1740,7 +1746,7 @@ private slots:
         // Dirty state affects both `filtersDirtyChanged` and the
         // presentation snapshot. Both signals must stay in
         // lockstep (and only on actual transitions).
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QSignalSpy dirtySpy(&session, &LogSession::filtersDirtyChanged);
         QSignalSpy presentationSpy(&session, &LogSession::presentationChanged);
         QVERIFY(dirtySpy.isValid());
@@ -1763,7 +1769,7 @@ private slots:
 
     static void TestAFileSourceWithoutAFileCannotBeRestored()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         loglib::SourceDescriptor emptyFile;
         emptyFile.kind = loglib::SourceDescriptor::Kind::File;
         session.SetCurrentSource(emptyFile);
@@ -1776,28 +1782,16 @@ private slots:
 
     static void TestPresentationSnapshotCountsTheRowsOfTheModel()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         QCOMPARE(session.PresentationSnapshot().rowCount, qsizetype{0});
         RowFeed feed(session);
         feed.Append({{"a", "x"}});
         QCOMPARE(session.PresentationSnapshot().rowCount, qsizetype{1});
     }
 
-    /** Saving needs the history, but its absence must not lead to a question that the user cannot make sense of. */
-    static void TestWithoutAHistoryNothingIsSavedAndNothingIsAsked()
-    {
-        LogSession session(TestSettings());
-        session.MarkFiltersDirty();
-        session.SetCurrentSource(FileSource());
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
-        QVERIFY(!session.CanPersistRestorableSnapshot());
-        QVERIFY(session.SaveSnapshot(/*publishOpenWindow=*/true));
-        QVERIFY(session.AutoSaveUuid().isEmpty());
-    }
-
     static void TestTheTitleOfAFollowedFileIsItsOwnName()
     {
-        LogSession session(TestSettings());
+        LogSession session(Services().Session());
         loglib::SourceDescriptor source = FileSource();
         source.locators.insert(source.locators.begin(), {.path = "C:/logs/app.log.1", .key = "C:/logs/app.log.1"});
         session.SetCurrentSource(source);

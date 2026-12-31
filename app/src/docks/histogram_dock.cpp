@@ -19,7 +19,7 @@
 
 #include <cstdint>
 
-HistogramDock::HistogramDock(ThemeControl *theme, QWidget *parent)
+HistogramDock::HistogramDock(const ThemeControl &theme, QWidget *parent)
     : QDockWidget(tr("Histogram"), parent)
 {
     setObjectName(QStringLiteral("histogramDock"));

@@ -37,7 +37,7 @@ class HistogramWidget : public QWidget
     Q_OBJECT
 
 public:
-    HistogramWidget(HistogramModel *model, ThemeControl *theme, QWidget *parent = nullptr);
+    HistogramWidget(HistogramModel *model, const ThemeControl &theme, QWidget *parent = nullptr);
 
     /// Text of the details strip: the hovered column, or the one chosen
     /// with the keyboard, with its time range and level counts. A
@@ -117,7 +117,7 @@ private:
 
     /// Paint the anchor tick strip. Uses the same stride as the bar
     /// pass so ticks line up with the columns underneath. No-op when
-    /// the model isn't wired, no anchor exists, or the theme is unset.
+    /// the model isn't wired or no anchor exists.
     void PaintAnchorTickStrip(QPainter &painter);
 
     /// Widget-coord rect for the always-visible details strip below
@@ -130,7 +130,7 @@ private:
     void UpdateHoverState(const QPoint &pos);
 
     QPointer<HistogramModel> mModel;
-    QPointer<ThemeControl> mTheme;
+    QPointer<const ThemeControl> mTheme;
 
     /// True once the mouse has moved past the drag threshold. Between
     /// press and release-without-drag, the widget reports a click.

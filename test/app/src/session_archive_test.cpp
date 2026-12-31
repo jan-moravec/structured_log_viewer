@@ -1,6 +1,7 @@
 /** Tests for what happens to sessions when they are closed, saved and restored. */
 
 #include "session/session_loader.hpp"
+#include "test_services.hpp"
 #include "test_session_tabs.hpp"
 #include "window/session_archive.hpp"
 
@@ -38,6 +39,7 @@ private slots:
 
     void init()
     {
+        ResetServices();
         TestPrompts().Clear();
         mTest.emplace();
     }

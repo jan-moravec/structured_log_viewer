@@ -42,10 +42,11 @@ WindowDocks::WindowDocks(
     QAction *showRecordDetails,
     FilterController *filters,
     AppSettings &settings,
-    ThemeControl *theme,
+    RememberedState &remembered,
+    const ThemeControl &theme,
     QMainWindow *window
 )
-    : QObject(window), mWindow(window), mTheme(theme), mToggleRecordDetails(showRecordDetails)
+    : QObject(window), mWindow(window), mRemembered(remembered), mTheme(&theme), mToggleRecordDetails(showRecordDetails)
 {
     CreateAnchors();
     CreateHistogram(filters, settings);
@@ -132,9 +133,9 @@ void WindowDocks::CreateParseErrors()
 
 void WindowDocks::CreateRecordDetails(FilterController *filters)
 {
-    mRecordDetails = new RecordDetailDock(mWindow);
+    mRecordDetails = new RecordDetailDock(mRemembered, mWindow);
     mWindow->addDockWidget(Qt::RightDockWidgetArea, mRecordDetails);
-    mDetails = new RecordDetails(mRecordDetails, filters, mTheme, mWindow);
+    mDetails = new RecordDetails(mRecordDetails, filters, *mTheme, mRemembered, mWindow);
     // The shortcut works only after the action was added to a widget, and the View menu is empty until it is opened.
     mWindow->addAction(mToggleRecordDetails);
     Connect(mRecordDetails, mToggleRecordDetails, &RecordDetailDock::closed);
@@ -149,7 +150,7 @@ void WindowDocks::CreateRecordDetails(FilterController *filters)
 
 void WindowDocks::CreateAnchors()
 {
-    mAnchors = new AnchorsDock(mTheme, mWindow);
+    mAnchors = new AnchorsDock(*mTheme, mWindow);
     mWindow->addDockWidget(Qt::RightDockWidgetArea, mAnchors);
     mToggleAnchors =
         CreateToggle(tr("&Anchors"), QStringLiteral("actionToggleAnchors"), QKeySequence(Qt::CTRL | Qt::Key_K));
@@ -159,7 +160,7 @@ void WindowDocks::CreateAnchors()
 
 void WindowDocks::CreateHistogram(FilterController *filters, AppSettings &settings)
 {
-    mHistogram = new HistogramDock(mTheme, mWindow);
+    mHistogram = new HistogramDock(*mTheme, mWindow);
     mWindow->addDockWidget(Qt::BottomDockWidgetArea, mHistogram);
     mToggleHistogram =
         CreateToggle(tr("&Histogram"), QStringLiteral("actionToggleHistogram"), QKeySequence(Qt::CTRL | Qt::Key_H));
@@ -210,7 +211,7 @@ void WindowDocks::Bind(LogSession *session, LogSessionView *view)
     mSession = session;
     mView = view;
     mDetails->Bind(session, view);
-    const SessionBindContext context = SessionBindContext::FromSessionAndView(session, view, mTheme);
+    const SessionBindContext context = SessionBindContext::FromSessionAndView(session, view);
     mParseErrors->Bind(context);
     mHistogram->Bind(context);
     mRecordDetails->Bind(context);
@@ -251,7 +252,7 @@ Qt::DockWidgetArea WindowDocks::SideOf(QDockWidget *dock) const
 
 void WindowDocks::KeepRestoredWidths()
 {
-    mSidesWithWidth = remembered::SidesWithWidth();
+    mSidesWithWidth = mRemembered.SidesWithWidth();
     for (QDockWidget *const dock : Panels())
     {
         if (!dock->isHidden())
@@ -269,7 +270,7 @@ void WindowDocks::ChooseWidth(QDockWidget *dock)
         return;
     }
     mSidesWithWidth |= side;
-    remembered::RememberSideWithWidth(side);
+    mRemembered.RememberSideWithWidth(side);
     constexpr int WINDOW_SHARE = 4;
     const int width = std::max(mWindow->width() / WINDOW_SHARE, dock->minimumSizeHint().width());
     mWindow->resizeDocks({dock}, {width}, Qt::Horizontal);

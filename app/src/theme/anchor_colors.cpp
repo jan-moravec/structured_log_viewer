@@ -63,37 +63,29 @@ QString HueName(const QColor &color)
 
 } // namespace
 
-QString AnchorColorName(const ThemeControl *theme, std::uint8_t color)
+QString AnchorColorName(const ThemeControl &theme, std::uint8_t color)
 {
     QString number = QCoreApplication::translate("AnchorColors", "Color %1").arg(color + 1);
-    if (theme == nullptr)
-    {
-        return number;
-    }
-    const QColor shown = theme->AnchorBrushFor(color, Qt::BackgroundRole).color();
+    const QColor shown = theme.Style().AnchorBrushFor(color, Qt::BackgroundRole).color();
     return QCoreApplication::translate("AnchorColors", "%1 (%2)").arg(number, HueName(shown));
 }
 
-QIcon AnchorColorIcon(const ThemeControl *theme, std::uint8_t color, int size)
+QIcon AnchorColorIcon(const ThemeControl &theme, std::uint8_t color, int size)
 {
-    if (theme == nullptr)
-    {
-        return {};
-    }
     constexpr qreal BORDER = 0.5;
     constexpr qreal CORNER_RADIUS = 3.0;
     QPixmap pixmap(size, size);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setBrush(theme->AnchorBrushFor(color, Qt::BackgroundRole));
-    painter.setPen(QPen(theme->AnchorBrushFor(color, Qt::ForegroundRole).color(), 1));
+    painter.setBrush(theme.Style().AnchorBrushFor(color, Qt::BackgroundRole));
+    painter.setPen(QPen(theme.Style().AnchorBrushFor(color, Qt::ForegroundRole).color(), 1));
     painter.drawRoundedRect(QRectF(BORDER, BORDER, size - 1, size - 1), CORNER_RADIUS, CORNER_RADIUS);
     painter.end();
     return {pixmap};
 }
 
-QList<QAction *> AppendAnchorColors(QMenu *menu, const ThemeControl *theme, std::optional<std::uint8_t> current)
+QList<QAction *> AppendAnchorColors(QMenu *menu, const ThemeControl &theme, std::optional<std::uint8_t> current)
 {
     const int size = menu->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, menu);
     QList<QAction *> entries;

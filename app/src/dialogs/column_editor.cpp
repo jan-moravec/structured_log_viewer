@@ -3,7 +3,7 @@
 #include "models/log_model.hpp"
 #include "support/column_type_mismatch.hpp"
 #include "support/column_type_name.hpp"
-#include "theme/theme_control.hpp"
+#include "theme/color_math.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/table/log_table.hpp>
@@ -211,7 +211,7 @@ void ColumnEditor::Populate()
     mInitialTypeChoiceIndex = initialIndex;
     mVisibleCheck->setChecked(column.visible);
     mHealthLabel->setText(FormatHealthLine(
-        column, mModel->ColumnHealth(mColumnIndex), ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window))
+        column, mModel->ColumnHealth(mColumnIndex), logapp::ErrorTextColorHex(palette().color(QPalette::Window))
     ));
 }
 

@@ -1,5 +1,5 @@
 #include "views/log_session_view.hpp"
-#include "dialogs/goto_dialogs.hpp"
+#include "views/goto_dialogs.hpp"
 
 #include "models/anchor_manager.hpp"
 #include "models/log_filter_model.hpp"
@@ -81,34 +81,26 @@ QString TextOf(const std::optional<std::string> &text)
 }
 
 /** Returns the style sheet of the header, with the colors that the theme names. */
-QString HeaderStyle(const loglib::Theme *theme)
+QString HeaderStyle(const loglib::Theme &theme)
 {
     QString style = QStringLiteral("padding: 8px; font-weight: bold;");
-    if (theme != nullptr)
+    if (const QString color = TextOf(theme.table.headerBackground); !color.isEmpty())
     {
-        if (const QString color = TextOf(theme->table.headerBackground); !color.isEmpty())
-        {
-            style += QStringLiteral(" background-color: %1;").arg(color);
-        }
-        if (const QString color = TextOf(theme->table.headerForeground); !color.isEmpty())
-        {
-            style += QStringLiteral(" color: %1;").arg(color);
-        }
+        style += QStringLiteral(" background-color: %1;").arg(color);
+    }
+    if (const QString color = TextOf(theme.table.headerForeground); !color.isEmpty())
+    {
+        style += QStringLiteral(" color: %1;").arg(color);
     }
     return QStringLiteral("QHeaderView::section { %1 }").arg(style);
 }
 } // namespace
 
-LogSessionView::LogSessionView(LogSession *session, ThemeControl *theme, QWidget *parent)
+LogSessionView::LogSessionView(LogSession *session, QWidget *parent)
     : QWidget(parent), mSession(session)
 {
     Q_ASSERT_X(mSession != nullptr, "LogSessionView", "session must not be null");
-    Initialise(theme);
-}
-
-LogSessionView::LogSessionView(LogSession *session, QWidget *parent)
-    : LogSessionView(session, nullptr, parent)
-{
+    Initialise();
 }
 
 LogSessionView::~LogSessionView() = default;
@@ -118,8 +110,10 @@ LogSession *LogSessionView::Session() const noexcept
     return mSession.data();
 }
 
-void LogSessionView::Initialise(ThemeControl *theme)
+void LogSessionView::Initialise()
 {
+    const ThemeControl *const theme = &mSession->Theme();
+
     // The rail borrows the table, so construct the table first.
     // Parent both to this view and keep the hidden rail alive.
     // The rail stays outside the layout because `AttachOverviewRail`
@@ -127,19 +121,12 @@ void LogSessionView::Initialise(ThemeControl *theme)
     mTableView = new LogTableView(this);
     mTableView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
-    // Bare test sessions may not have their model objects wired yet.
-    LogFilterModel *filterProxy = nullptr;
-    LogModel *sourceModel = nullptr;
-    AnchorManager *anchors = nullptr;
-    if (mSession != nullptr)
-    {
-        filterProxy = mSession->FilterProxy();
-        sourceModel = mSession->Model();
-        anchors = mSession->Anchors();
-    }
+    LogFilterModel *const filterProxy = mSession->FilterProxy();
+    LogModel *const sourceModel = mSession->Model();
+    AnchorManager *const anchors = mSession->Anchors();
 
     mOverviewRailModel = new OverviewRailModel(filterProxy, sourceModel, anchors, this);
-    mOverviewRailWidget = new OverviewRailWidget(mOverviewRailModel, theme, mTableView, this);
+    mOverviewRailWidget = new OverviewRailWidget(mOverviewRailModel, *theme, mTableView, this);
     mOverviewRailWidget->hide();
     connect(mOverviewRailWidget, &OverviewRailWidget::proxyRowClicked, this, &LogSessionView::ScrollToProxyRow);
 
@@ -148,49 +135,39 @@ void LogSessionView::Initialise(ThemeControl *theme)
     mLayout->setSpacing(0);
     mLayout->addWidget(mTableView, 1);
 
-    // Wire model-dependent defaults here so a constructed view has
-    // a valid selection model before navigation can run.
-    if (filterProxy != nullptr)
-    {
-        mTableView->setModel(filterProxy);
-    }
-    if (anchors != nullptr)
-    {
-        mTableView->SetAnchorManager(anchors);
-    }
-    if (mSession != nullptr)
-    {
-        mTableView->SetStartPageCondition([session = mSession] {
-            return session != nullptr && session->IsBlank() && !session->CanStartListening();
-        });
-        // The header would sort the table again if it reported the change, although the rows are sorted already.
-        connect(mSession, &LogSession::sortRestored, this, [this] {
-            QHeaderView *const header = mTableView->horizontalHeader();
-            const QSignalBlocker blocker(header);
-            const LogFilterModel *const filter = mSession->FilterProxy();
-            header->setSortIndicator(filter->SortColumn(), filter->SortOrder());
-        });
-        connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
-        connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
-        connect(mSession, &LogSession::openFailuresChanged, this, &LogSessionView::UpdateOpenFailures);
-        connect(mSession, &LogSession::mergedLogsChanged, this, &LogSessionView::UpdateMergedLogsNotice);
-        // Opening a log without valid rows changes no rows, but it changes the presentation.
-        connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateStartPage);
-        connect(filterProxy, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateStartPage);
-        connect(filterProxy, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateStartPage);
-        connect(filterProxy, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateStartPage);
+    // A view has a selection model as soon as it is constructed, so navigation can run at once.
+    mTableView->setModel(filterProxy);
+    mTableView->SetAnchorManager(anchors);
+    mTableView->SetStartPageCondition([session = mSession] {
+        return session != nullptr && session->IsBlank() && !session->CanStartListening();
+    });
+    // The header would sort the table again if it reported the change, although the rows are sorted already.
+    connect(mSession, &LogSession::sortRestored, this, [this] {
+        QHeaderView *const header = mTableView->horizontalHeader();
+        const QSignalBlocker blocker(header);
+        const LogFilterModel *const filter = mSession->FilterProxy();
+        header->setSortIndicator(filter->SortColumn(), filter->SortOrder());
+    });
+    connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
+    connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
+    connect(mSession, &LogSession::openFailuresChanged, this, &LogSessionView::UpdateOpenFailures);
+    connect(mSession, &LogSession::mergedLogsChanged, this, &LogSessionView::UpdateMergedLogsNotice);
+    // Opening a log without valid rows changes no rows, but it changes the presentation.
+    connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateStartPage);
+    connect(filterProxy, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateStartPage);
+    connect(filterProxy, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateStartPage);
+    connect(filterProxy, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateStartPage);
 
-        // The proxy was connected to the model first, so both counts are up to date here.
-        for (const QAbstractItemModel *const rows : {
-                 static_cast<const QAbstractItemModel *>(filterProxy),
-                 static_cast<const QAbstractItemModel *>(sourceModel),
-             })
-        {
-            connect(rows, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateNoRowsNotice);
-            connect(rows, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateNoRowsNotice);
-            connect(rows, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateNoRowsNotice);
-            connect(rows, &QAbstractItemModel::layoutChanged, this, &LogSessionView::UpdateNoRowsNotice);
-        }
+    // The proxy was connected to the model first, so both counts are up to date here.
+    for (const QAbstractItemModel *const rows : {
+             static_cast<const QAbstractItemModel *>(filterProxy),
+             static_cast<const QAbstractItemModel *>(sourceModel),
+         })
+    {
+        connect(rows, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateNoRowsNotice);
+        connect(rows, &QAbstractItemModel::rowsRemoved, this, &LogSessionView::UpdateNoRowsNotice);
+        connect(rows, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateNoRowsNotice);
+        connect(rows, &QAbstractItemModel::layoutChanged, this, &LogSessionView::UpdateNoRowsNotice);
     }
     mTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     // The arrow keys go from cell to cell. Tab has to lead out of the table.
@@ -217,7 +194,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
     mTableView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTableView->setContextMenuPolicy(Qt::CustomContextMenu);
     logapp::OpenMenuWithKeys(mTableView);
-    ApplyHeaderStyle(theme);
+    ApplyHeaderStyle();
 
     if (auto *header = mTableView->horizontalHeader())
     {
@@ -227,31 +204,26 @@ void LogSessionView::Initialise(ThemeControl *theme)
         header->setHighlightSections(false);
         header->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         header->setSectionsMovable(true);
-        // Cycle Asc -> Desc -> none. The "no sort" state restores
-        // arrival order. Requires Qt 6.1+.
+        // Cycle ascending, descending, none. Without a sort the rows are in arrival order.
         header->setSortIndicatorClearable(true);
     }
 
-    if (theme != nullptr)
-    {
-        const auto setCellFont = [this, theme] {
-            const bool follows = mSession != nullptr && mSession->IsLiveTailSession() && mSession->FollowsNewest();
-            mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
-            ReadChosenWidthsAgain();
-        };
-        setCellFont();
-        connect(theme, &ThemeControl::tableFontChanged, this, setCellFont);
-        mLevelCellDelegate = new LevelCellDelegate(theme, this);
-    }
-    if (mSession != nullptr)
-    {
-        ConnectAppearance(theme);
-        ConnectColumns();
-    }
+    const auto setCellFont = [this, theme] {
+        const bool follows = mSession->IsLiveTailSession() && mSession->FollowsNewest();
+        mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
+        ReadChosenWidthsAgain();
+    };
+    setCellFont();
+    connect(theme, &ThemeControl::tableFontChanged, this, setCellFont);
+    mLevelCellDelegate = new LevelCellDelegate(*theme, this);
+    ConnectAppearance();
+    ConnectColumns();
 }
 
-void LogSessionView::ConnectAppearance(const ThemeControl *theme)
+void LogSessionView::ConnectAppearance()
 {
+    const ThemeControl *const theme = &mSession->Theme();
+
     // The session and its model follow the same signals. They were connected first, so they are up to date here.
     const LogModel *const model = mSession->Model();
     connect(model, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateLevelColumn);
@@ -267,19 +239,16 @@ void LogSessionView::ConnectAppearance(const ThemeControl *theme)
         // The row colors follow the level column. The rows themselves did not change, so nothing else repaints them.
         mTableView->viewport()->update();
     });
-    if (theme != nullptr)
-    {
-        connect(theme, &ThemeControl::themeChanged, this, [this, theme] {
-            UpdateLevelColumn();
-            ApplyHeaderStyle(theme);
-            // The cells with a color of their own take it from the model.
-            mSession->Model()->RefreshAllRowStyles();
-            // This also removes what a dialog in front of the table may have left behind.
-            mTableView->viewport()->update();
-            mTableView->horizontalHeader()->update();
-            mTableView->verticalHeader()->update();
-        });
-    }
+    connect(theme, &ThemeControl::themeChanged, this, [this] {
+        UpdateLevelColumn();
+        ApplyHeaderStyle();
+        // The cells with a color of their own take it from the model.
+        mSession->Model()->RefreshAllRowStyles();
+        // This also removes what a dialog in front of the table may have left behind.
+        mTableView->viewport()->update();
+        mTableView->horizontalHeader()->update();
+        mTableView->verticalHeader()->update();
+    });
 
     const AppSettings &settings = mSession->Settings();
     const auto setCompactRows = [this](bool compact) {
@@ -345,10 +314,6 @@ void LogSessionView::SelectSourceRow(int sourceRow)
     auto *model = mSession->Model();
     auto *rowOrder = mSession->RowOrderProxy();
     auto *filterProxy = mSession->FilterProxy();
-    if (model == nullptr || rowOrder == nullptr || filterProxy == nullptr)
-    {
-        return;
-    }
     if (sourceRow < 0 || sourceRow >= model->rowCount())
     {
         // Caller's row is stale (evicted or session swap). Surface
@@ -386,10 +351,6 @@ void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
         return;
     }
     auto *filterProxy = mSession->FilterProxy();
-    if (filterProxy == nullptr)
-    {
-        return;
-    }
     if (proxyRow < 0 || proxyRow >= filterProxy->rowCount())
     {
         // Silently no-op on a transient out-of-range so a drag
@@ -663,11 +624,10 @@ void LogSessionView::changeEvent(QEvent *event)
     }
 }
 
-void LogSessionView::ApplyHeaderStyle(const ThemeControl *theme)
+void LogSessionView::ApplyHeaderStyle()
 {
     // Setting a style sheet also makes Qt read the colors of the palette again, so set it even if the text is the same.
-    const loglib::Theme *const active = theme != nullptr ? &theme->Active() : nullptr;
-    mTableView->horizontalHeader()->setStyleSheet(HeaderStyle(active));
+    mTableView->horizontalHeader()->setStyleSheet(HeaderStyle(mSession->Theme().Active()));
 }
 
 void LogSessionView::UpdateLevelColumn()
@@ -732,7 +692,7 @@ void LogSessionView::PromptGotoLine()
         return;
     }
     auto *model = mSession->Model();
-    if (model == nullptr || model->rowCount() == 0)
+    if (model->rowCount() == 0)
     {
         emit statusMessageRequested(tr("No log loaded."));
         return;
@@ -764,11 +724,6 @@ void LogSessionView::ExecuteGotoLine(const QString &input)
     auto *model = mSession->Model();
     auto *rowOrder = mSession->RowOrderProxy();
     auto *filterProxy = mSession->FilterProxy();
-    if (model == nullptr || rowOrder == nullptr || filterProxy == nullptr)
-    {
-        emit statusMessageRequested(tr("No log loaded."));
-        return;
-    }
     const int currentRowCount = model->rowCount();
     if (currentRowCount == 0)
     {
@@ -813,10 +768,6 @@ void LogSessionView::GotoParseErrorLines(const QString &source, quint64 firstLin
     auto *model = mSession->Model();
     const auto *rowOrder = mSession->RowOrderProxy();
     const auto *filterProxy = mSession->FilterProxy();
-    if (model == nullptr || rowOrder == nullptr || filterProxy == nullptr)
-    {
-        return;
-    }
 
     // Line numbers restart in every file, so the row must come from the error's own source.
     const loglib::LogData &logData = model->Table().Data();
@@ -875,7 +826,7 @@ void LogSessionView::PromptGotoTimestamp()
         return;
     }
     auto *model = mSession->Model();
-    if (model == nullptr || model->rowCount() == 0)
+    if (model->rowCount() == 0)
     {
         emit statusMessageRequested(tr("No log loaded."));
         return;
@@ -906,7 +857,7 @@ void LogSessionView::ExecuteGotoTimestamp(const QString &input, std::chrono::sys
         return;
     }
     auto *model = mSession->Model();
-    if (model == nullptr || model->rowCount() == 0)
+    if (model->rowCount() == 0)
     {
         emit statusMessageRequested(tr("No log loaded."));
         return;
@@ -958,10 +909,6 @@ void LogSessionView::JumpToNewestRow()
     auto *model = mSession->Model();
     auto *rowOrder = mSession->RowOrderProxy();
     auto *filterProxy = mSession->FilterProxy();
-    if (model == nullptr || rowOrder == nullptr || filterProxy == nullptr)
-    {
-        return;
-    }
     const int sourceRowCount = model->rowCount();
     if (sourceRowCount <= 0)
     {
@@ -1040,10 +987,6 @@ void LogSessionView::JumpToAnchor(bool forward)
     auto *model = mSession->Model();
     auto *rowOrder = mSession->RowOrderProxy();
     auto *filterProxy = mSession->FilterProxy();
-    if (anchors == nullptr || model == nullptr || rowOrder == nullptr || filterProxy == nullptr)
-    {
-        return;
-    }
     if (anchors->Empty())
     {
         emit statusMessageRequested(tr("No anchors set."));

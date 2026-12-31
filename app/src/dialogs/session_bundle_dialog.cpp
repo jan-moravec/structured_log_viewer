@@ -74,13 +74,14 @@ int InRangeOr(int saved, int lowest, int highest, int defaultValue)
 
 SessionBundleDialog::SessionBundleDialog(
     UserPrompts &prompts,
+    RememberedState &remembered,
     std::size_t rowCount,
     const QString &defaultStem,
     QString defaultDir,
     bool isLiveTail,
     QWidget *parent
 )
-    : QDialog(parent), mPrompts(prompts), mDefaultDir(std::move(defaultDir))
+    : QDialog(parent), mPrompts(prompts), mRemembered(remembered), mDefaultDir(std::move(defaultDir))
 {
     setWindowTitle(tr("Export Session Bundle"));
     setModal(true);
@@ -100,7 +101,7 @@ SessionBundleDialog::SessionBundleDialog(
     form->addRow(destinationLabel, destinationRow);
 
     // Seed the destination with `<default-dir>/<stem>.slvbundle`.
-    const remembered::BundleChoices saved = remembered::LoadBundleChoices({
+    const RememberedState::BundleChoices saved = mRemembered.LoadBundleChoices({
         .compressionLevel = DEFAULT_ZSTD_LEVEL,
         .workerThreads = DefaultWorkerThreads(),
         .folder = mDefaultDir,
@@ -246,7 +247,7 @@ void SessionBundleDialog::OnAccept()
         }
     }
 
-    remembered::SaveBundleChoices({
+    mRemembered.SaveBundleChoices({
         .compressionLevel = mCompressionLevelSpin->value(),
         .workerThreads = mWorkersSpin->value(),
         .folder = destInfo.absolutePath(),

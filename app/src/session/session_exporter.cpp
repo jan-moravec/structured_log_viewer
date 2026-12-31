@@ -4,7 +4,6 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
-#include "settings/remembered_state.hpp"
 #include "support/qstring_path.hpp"
 #include "support/readable_amount.hpp"
 
@@ -203,8 +202,6 @@ void SessionExporter::Report(const ExportResult &result)
             ? tr("Exported session bundle with %L1 rows to %2 in %3").arg(result.rows).arg(name, elapsed)
             : tr("Exported %L1 rows to %2 (%3) in %4").arg(result.rows).arg(name, result.formatLabel, elapsed);
     mSession.ShowStatus(DescribeDroppedRows(result) + text);
-    // Only a folder that could be written to is worth offering again.
-    remembered::RememberExportFolderOf(result.destination);
 }
 
 void SessionExporter::RequestStop() noexcept

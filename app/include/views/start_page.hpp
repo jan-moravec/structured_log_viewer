@@ -38,8 +38,9 @@ public:
         /** @brief The menu with all recent sessions. */
         QMenu *recentSessions = nullptr;
 
-        /** @brief Without a history, no recent sessions are shown. */
-        SessionHistoryManager *history = nullptr;
+        /** @brief Lists the recent sessions. Not owned. */
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
+        SessionHistoryManager &history;
     };
 
     explicit StartPage(const Content &content, QWidget *parent = nullptr);

@@ -3,6 +3,7 @@
 #include "application/application.hpp"
 #include "application/cli_parser.hpp"
 #include "application/file_open_events.hpp"
+#include "apptest_support.hpp"
 #include "models/log_model.hpp"
 #include "session/live_stream.hpp"
 #include "session/log_session.hpp"
@@ -10,6 +11,7 @@
 #include "session/session_loader.hpp"
 #include "session/workspace_persistence.hpp"
 #include "settings/app_settings.hpp"
+#include "test_services.hpp"
 #include "test_window.hpp"
 #include "window/session_archive.hpp"
 #include "window/session_opener.hpp"
@@ -95,8 +97,9 @@ private:
         const bool isPrimary = !commandLine.allowNewInstance && !commandLine.readStdin;
         mProgram = std::make_unique<Application>(Application::Environment{
             .prompts = std::move(prompts),
-            .sessionsDir = QDir(mSessions->path()),
-            .recentSessions = std::make_unique<QSettingsRecentsIndexStorage>(),
+            .settings = std::make_unique<QSettings>(TestStore().fileName(), QSettings::IniFormat),
+            .folders = Folders(),
+            .timeZone = TestTimeZone(),
             .isPrimary = isPrimary,
         });
         mProgram->Start(commandLine);
@@ -137,6 +140,14 @@ private:
         return config;
     }
 
+    /** The sessions of a test are in a folder of their own. */
+    [[nodiscard]] DataFolders Folders() const
+    {
+        DataFolders folders = TestFolders();
+        folders.sessions = QDir(mSessions->path());
+        return folders;
+    }
+
     /** What the program saved about its windows. */
     [[nodiscard]] Workspace SavedWorkspace() const
     {
@@ -157,7 +168,7 @@ private slots:
 
     void init()
     {
-        QSettings().clear();
+        ResetServices();
         mLogs.emplace();
         mSessions.emplace();
         QVERIFY(mLogs->isValid() && mSessions->isValid());
@@ -340,7 +351,7 @@ private slots:
         QVERIFY(QFile::remove(mProgram->History().PathForUuid(first)));
         // The program is destroyed without saving its windows. A crash also leaves the marks of the sessions behind.
         mProgram.reset();
-        QSettingsRecentsIndexStorage().WriteOpenSessions(open);
+        QSettingsRecentsIndexStorage(TestStore()).WriteOpenSessions(open);
 
         Start();
         // The session without its file is left out, and no empty window stands in for it.
@@ -361,7 +372,7 @@ private slots:
         const QStringList open = mProgram->History().OpenSessions();
         QCOMPARE(open.size(), 2);
         mProgram.reset();
-        QSettingsRecentsIndexStorage().WriteOpenSessions(open);
+        QSettingsRecentsIndexStorage(TestStore()).WriteOpenSessions(open);
 
         Start();
         QCOMPARE(Windows().size(), std::size_t{2});
@@ -406,7 +417,7 @@ private slots:
             ));
         }
         mProgram.reset();
-        QSettingsRecentsIndexStorage().WriteOpenSessions(open);
+        QSettingsRecentsIndexStorage(TestStore()).WriteOpenSessions(open);
 
         Start();
         QCOMPARE(Windows().size(), WorkspacePersistence::DEFAULT_RESTORE_CAP);

@@ -197,9 +197,11 @@ session of it takes over the entry that no open session holds.
 
 ## Preferences and prompts
 
-All windows get the same `WindowServices`. Sessions and views listen to
-`AppSettings` themselves, so a changed preference reaches every tab of every
-window, selected or not. Nothing has to walk over the tabs.
+All windows get the same `WindowServices`, and a window passes the
+`SessionServices` in it to its sessions. A session is complete after its
+constructor, and a view takes the theme from its session. Sessions and views
+listen to `AppSettings` themselves, so a changed preference reaches every tab of
+every window, selected or not. Nothing has to walk over the tabs.
 
 A window shows messages, asks questions and lets the user choose files only
 through `UserPrompts`.

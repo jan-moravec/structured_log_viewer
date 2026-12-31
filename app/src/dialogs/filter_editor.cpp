@@ -1,5 +1,6 @@
 #include "dialogs/filter_editor.hpp"
 
+#include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 
 #include <loglib/core/enum_dictionary.hpp>
@@ -54,7 +55,7 @@ constexpr int PAGE_BOOLEAN = 4;
 /// The colour for validation feedback on @p widget.
 [[nodiscard]] QString WarningColorHex(const QWidget *widget)
 {
-    return ThemeControl::ErrorTextColorHex(widget->palette().color(QPalette::Base));
+    return logapp::ErrorTextColorHex(widget->palette().color(QPalette::Base));
 }
 
 /// QSS for the warning foreground colour, for check boxes /
@@ -79,7 +80,7 @@ constexpr int PAGE_BOOLEAN = 4;
 }
 } // namespace
 
-FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl *theme, QWidget *parent)
+FilterEditor::FilterEditor(const LogModel &model, QString filterID, const ThemeControl &theme, QWidget *parent)
     : QDialog(parent), mModel(model), mFilterID(std::move(filterID))
 {
     setWindowTitle(tr("Filter Editor"));
@@ -274,11 +275,7 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     // On theme flip, drop the warning styles -- they were tuned
     // for the previous palette. Re-clicking Ok with the same
     // invalid input re-stamps them in the new theme's colour.
-    // No-theme test path skips the connect (nothing emits).
-    if (theme != nullptr)
-    {
-        connect(theme, &ThemeControl::themeChanged, this, [this]() { ClearWarningStyles(); });
-    }
+    connect(&theme, &ThemeControl::themeChanged, this, [this] { ClearWarningStyles(); });
 
     UpdateSelectedColumn(0);
     // Most filters show their matches, so the user starts with the column.
@@ -542,11 +539,7 @@ void FilterEditor::SetupLayout()
              static_cast<QDateTimeEdit *>(mEndTimeEdit),
          })
     {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
         edit->setTimeZone(QTimeZone::utc());
-#else
-        edit->setTimeSpec(Qt::UTC);
-#endif
     }
 
     // A grid keeps the fields of both limits in line.
@@ -657,7 +650,7 @@ void FilterEditor::CheckPattern()
     }
     mStringLineEdit->setStyleSheet(problem.isEmpty() ? QString() : WarningBorderStyle(mStringLineEdit));
     mProblemLabel->setStyleSheet(
-        QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window)))
+        QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
     );
     mProblemLabel->setText(problem);
     if (mProblemLabel->isHidden() != problem.isEmpty())

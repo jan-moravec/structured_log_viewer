@@ -2,6 +2,7 @@
 
 #include "dialogs/log_font_picker.hpp"
 #include "settings/app_settings.hpp"
+#include "settings/remembered_state.hpp"
 #include "support/close_on_escape.hpp"
 #include "support/content_window.hpp"
 #include "support/user_prompts.hpp"
@@ -41,17 +42,12 @@ constexpr int THEME_STATUS_CLEAR_MS = 5000;
 /** The space around the texts in the list of pages, in letters and lines. */
 constexpr int PAGE_NAME_PADDING_LETTERS = 3;
 constexpr double PAGE_NAME_HEIGHT_LINES = 1.8;
-
-/** The page to open with. The dialog comes back to where the user left it while the program runs. */
-int &LastPage()
-{
-    static int page = 0;
-    return page;
-}
 } // namespace
 
-PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts, ThemeControl *theme, QWidget *parent)
-    : QWidget{parent}, mSettings(settings), mPrompts(prompts), mTheme(theme)
+PreferencesEditor::PreferencesEditor(
+    AppSettings &settings, UserPrompts &prompts, RememberedState &remembered, ThemeControl &theme, QWidget *parent
+)
+    : QWidget{parent}, mSettings(settings), mPrompts(prompts), mRemembered(remembered), mTheme(&theme)
 {
     setWindowFlags(Qt::Window);
     setWindowTitle(tr("Preferences"));
@@ -85,10 +81,10 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         // Surface failure (unwritable AppData, no file manager
         // registered for file:// URLs, etc.) instead of silently
         // no-op'ing.
-        if (!ThemeControl::RevealUserThemesDir())
+        if (!mTheme->Themes().Reveal())
         {
             ShowThemeStatus(tr("Could not open the user themes folder. The folder is at: %1")
-                                .arg(ThemeControl::UserThemesDir().absolutePath()));
+                                .arg(mTheme->Themes().Folder().absolutePath()));
         }
     });
 
@@ -98,10 +94,6 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         tr("Save a copy of the theme in your themes folder and show the folder, so that you can edit the copy.")
     );
     connect(duplicateThemeButton, &QPushButton::clicked, this, [this]() {
-        if (mTheme == nullptr)
-        {
-            return;
-        }
         try
         {
             const loglib::Theme &active = mTheme->Active();
@@ -114,7 +106,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
             // clicks don't overwrite.
             QString candidate = baseName + QStringLiteral("-copy");
             int suffix = 2;
-            while (mTheme->Load(candidate).has_value())
+            while (mTheme->Themes().Load(candidate).has_value())
             {
                 candidate = baseName + QStringLiteral("-copy ") + QString::number(suffix);
                 ++suffix;
@@ -123,7 +115,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
             // re-render the combo and reveal the file for editing.
             mTheme->SaveUserTheme(candidate, active);
             RepopulateThemeCombo();
-            ThemeControl::RevealUserThemesDir();
+            static_cast<void>(mTheme->Themes().Reveal());
             ShowThemeStatus(tr("Saved as \"%1\". Edit the file in your themes folder, then "
                                "click \"Reload Themes\" to apply.")
                                 .arg(candidate));
@@ -140,10 +132,6 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         tr("Read the theme files again and apply the active theme. Use this after you edited a theme file.")
     );
     connect(reloadThemesButton, &QPushButton::clicked, this, [this]() {
-        if (mTheme == nullptr)
-        {
-            return;
-        }
         // Detect "active theme was deleted on disk" so the silent
         // coercion to Auto gets explicit feedback.
         const QString preReloadSelection = mTheme->ActiveSelection();
@@ -178,17 +166,14 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
 
     // Keep combo + preview fresh on external theme changes (OS
     // flip while the dialog is open, etc.).
-    if (mTheme != nullptr)
-    {
-        connect(mTheme, &ThemeControl::themeChanged, this, [this]() {
-            RepopulateThemeCombo();
-            RefreshThemePreview();
-            RefreshLevelIconsCheckboxAvailability();
-            RefreshHighContrastCheckboxAvailability();
-        });
-    }
+    connect(mTheme, &ThemeControl::themeChanged, this, [this] {
+        RepopulateThemeCombo();
+        RefreshThemePreview();
+        RefreshLevelIconsCheckboxAvailability();
+        RefreshHighContrastCheckboxAvailability();
+    });
 
-    mLogFontPicker = new LogFontPicker(mTheme, this);
+    mLogFontPicker = new LogFontPicker(*mTheme, this);
     connect(mLogFontPicker, &LogFontPicker::chosen, this, [this](const LogFontChoice &choice) {
         RememberLook();
         mSettings.SetLogFont(choice);
@@ -283,7 +268,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
         if (row >= 0)
         {
             mPageStack->setCurrentIndex(row);
-            LastPage() = row;
+            mRemembered.SetPreferencesPage(row);
         }
     });
     const auto labelFor = [](QWidget *field, const QString &text) {
@@ -345,7 +330,8 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts
     layout->addLayout(pages, 1);
     layout->addWidget(buttons);
     FitPageList();
-    mPageList->setCurrentRow(std::min(LastPage(), mPageList->count() - 1));
+    // The dialog comes back to where the user left it.
+    mPageList->setCurrentRow(std::min(mRemembered.PreferencesPage(), mPageList->count() - 1));
 
     UpdateFields();
 }
@@ -462,7 +448,7 @@ void PreferencesEditor::UpdateFields()
 
 void PreferencesEditor::RefreshLevelIconsCheckboxAvailability()
 {
-    const bool hasIcons = (mTheme != nullptr) && mTheme->HasLevelColumnOverride();
+    const bool hasIcons = mTheme->Style().HasLevelColumnOverride();
     mShowLevelIconsCheckBox->setEnabled(hasIcons);
     mShowLevelIconsCheckBox->setToolTip(
         hasIcons ? tr("Show colored icons instead of the level text. Copy and Find still use the text.")
@@ -472,7 +458,7 @@ void PreferencesEditor::RefreshLevelIconsCheckboxAvailability()
 
 void PreferencesEditor::RefreshHighContrastCheckboxAvailability()
 {
-    const bool hasStrongColors = (mTheme != nullptr) && mTheme->HasLevelsHighContrast();
+    const bool hasStrongColors = mTheme->Style().HasLevelsHighContrast();
     mHighContrastLevelsCheckBox->setEnabled(hasStrongColors);
     mHighContrastLevelsCheckBox->setToolTip(
         hasStrongColors ? tr("Use strong row colors for warnings and errors, so that they stand out more.")
@@ -489,14 +475,8 @@ void PreferencesEditor::RepopulateThemeCombo()
     // Its data is not a name, so a theme can have the same name.
     mThemeComboBox->addItem(tr("Auto (follow system)"), QString::fromLatin1(ThemeControl::AUTO_TOKEN));
 
-    if (mTheme == nullptr)
-    {
-        mThemeComboBox->setCurrentIndex(0);
-        return;
-    }
-
-    const QList<ThemeControl::ThemeListing> themes = mTheme->AvailableThemes();
-    for (const ThemeControl::ThemeListing &t : themes)
+    const QList<ThemeStore::Listing> themes = mTheme->Themes().Available();
+    for (const ThemeStore::Listing &t : themes)
     {
         const QString label = t.fromUser ? tr("%1 (your theme)").arg(t.name) : t.name;
         mThemeComboBox->addItem(label, t.name);
@@ -519,11 +499,6 @@ void PreferencesEditor::RepopulateThemeCombo()
 
 void PreferencesEditor::RefreshThemePreview()
 {
-    if (mTheme == nullptr)
-    {
-        mThemePreviewLabel->clear();
-        return;
-    }
     const loglib::Theme &active = mTheme->Active();
     QStringList lines;
     // The list names a chosen theme already. Only Auto does not say which theme it takes.
