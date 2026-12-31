@@ -73,7 +73,7 @@ public:
     }
 
     /** @brief Runs since the stream started. */
-    [[nodiscard]] const QElapsedTimer &LiveTime() const noexcept
+    [[nodiscard]] const QElapsedTimer &SinceLive() const noexcept
     {
         return mLiveTime;
     }

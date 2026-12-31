@@ -217,7 +217,7 @@ private slots:
 
         QVERIFY(WaitForState(session, SourceState::Live));
         QVERIFY(session.Source().IsFileTail());
-        QVERIFY(session.Source().LiveTime().isValid());
+        QVERIFY(session.Source().SinceLive().isValid());
         QCOMPARE(session.Source().Name(), QStringLiteral("app.log"));
 
         session.StopStreaming();

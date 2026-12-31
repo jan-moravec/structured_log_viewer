@@ -98,9 +98,9 @@ QString DescribeLiveTail(const LogSession &session)
     {
         text += StatusPanel::tr(", %1 bytes dropped").arg(FormatCount(static_cast<qlonglong>(dropped)));
     }
-    if (session.Source().LiveTime().isValid())
+    if (session.Source().SinceLive().isValid())
     {
-        text += StatusPanel::tr(" - %1 since start").arg(FormatElapsed(session.Source().LiveTime().elapsed()));
+        text += StatusPanel::tr(" - %1 since start").arg(FormatElapsed(session.Source().SinceLive().elapsed()));
     }
     return text;
 }
