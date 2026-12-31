@@ -254,7 +254,7 @@ target_include_directories(apptest_log_session PRIVATE ${CMAKE_SOURCE_DIR}/lib/i
 add_test(NAME apptest_log_session COMMAND apptest_log_session WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_session>)
 
 # The loading, the export and the saving of a session, and the parts of a tab, without a window.
-foreach(AREA input_files parse_error_model session_loader session_exporter session_store)
+foreach(AREA input_files parse_error_model session_loader session_exporter session_store tab_notices)
     qt_add_executable(apptest_${AREA} src/${AREA}_test.cpp)
     target_link_libraries(
         apptest_${AREA}

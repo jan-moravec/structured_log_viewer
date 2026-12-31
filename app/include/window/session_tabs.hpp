@@ -8,6 +8,7 @@
 #pragma once
 
 #include "session/log_session_presentation.hpp"
+#include "window/tab_notices.hpp"
 #include "window/window_services.hpp"
 
 #include <QPointer>
@@ -50,6 +51,16 @@ public:
 
     /** @brief Deletes a tab with everything in it. Does nothing if it is the only one. */
     void RemoveTab(int index);
+
+    /**
+     * @brief The messages that wait for tabs which are not selected.
+     *
+     * The owner of the messages adds them here, and takes them when activeTabChanged reports their tab.
+     */
+    [[nodiscard]] TabNotices &Notices() noexcept
+    {
+        return mNotices;
+    }
 
     /** @brief The session of the selected tab. */
     [[nodiscard]] LogSession *ActiveSession() const;
@@ -106,6 +117,7 @@ private:
     void PlaceHeader();
 
     WindowServices mServices;
+    TabNotices mNotices;
     QPointer<LogSessionView> mActiveView;
 
     QPointer<QWidget> mHeader;

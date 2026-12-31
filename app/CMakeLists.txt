@@ -68,6 +68,8 @@ set(PROJECT_SOURCES
     include/window/session_opener.hpp
     src/window/session_tabs.cpp
     include/window/session_tabs.hpp
+    src/window/tab_notices.cpp
+    include/window/tab_notices.hpp
     src/window/status_panel.cpp
     include/window/status_panel.hpp
     src/window/disabled_reason.cpp

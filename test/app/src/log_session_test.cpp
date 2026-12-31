@@ -942,13 +942,12 @@ private slots:
         session.SetSourceWaiting(false);
         session.SetCurrentSource(networkSource);
 
-        session.QueueFailureNotice(QStringLiteral("Export Failed"), QStringLiteral("disk full"));
+        // A message about a failure that the user has not seen.
         {
-            const auto failed = session.PresentationSnapshot();
+            const auto failed = session.PresentationSnapshot(true);
             QVERIFY((failed.operations & static_cast<std::uint32_t>(SessionOperationState::Failed)) != 0U);
             QCOMPARE(failed.statusSummary, QStringLiteral("Failed"));
         }
-        (void)session.TakePendingPresentation();
 
         // Reset to a static file source with
         // no first-batch latch to isolate the `Parsing` gate; then

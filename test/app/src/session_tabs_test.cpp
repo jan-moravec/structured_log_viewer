@@ -2693,12 +2693,12 @@ private slots:
         QCOMPARE(window.activeSession(), sessionB);
         QCOMPARE(FilterMenuTitles(window), activeFilterTitles);
         QCOMPARE(window.statusBar()->currentMessage(), statusText);
+        TabNotices &notices = window.Tabs()->Notices();
         QVERIFY2(
-            !sessionA->PendingPresentation().isEmpty(),
-            "A background export completion must queue presentation work on the originating session."
+            !notices.Of(sessionA->InstanceId()).statusMessage.isEmpty(),
+            "A background export completion must wait for the tab that it belongs to."
         );
-        QVERIFY(!sessionA->PendingPresentation().statusMessage.isEmpty());
-        QVERIFY(sessionB->PendingPresentation().isEmpty());
+        QVERIFY(notices.Of(sessionB->InstanceId()).IsEmpty());
     }
 
     static void TestBackgroundFailureIsRecordedOnOriginatingTab()
@@ -2732,7 +2732,32 @@ private slots:
         );
         QVERIFY(sessionB->OpenFailures().empty());
         QCOMPARE(sessionB->ParseErrors()->rowCount(), 0);
-        QVERIFY(sessionB->PendingPresentation().isEmpty());
+        QVERIFY(window.Tabs()->Notices().Of(sessionB->InstanceId()).IsEmpty());
+    }
+
+    static void TestAFailureWaitsForItsTabAndMarksIt()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        TestWindow window;
+        SessionTabs *const tabs = window.Tabs();
+        LogSession *const first = tabs->SessionAt(0);
+        tabs->AddTab();
+
+        emit first->failed(QStringLiteral("Export Failed"), QStringLiteral("disk full"));
+
+        QVERIFY(TestPrompts().Messages().isEmpty());
+        QVERIFY2(tabs->tabText(0).contains(QStringLiteral("Failed")), qPrintable(tabs->tabText(0)));
+        // The only tab with a failure that nobody has seen does not look empty either.
+        tabs->RemoveTab(1);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QCOMPARE(TestPrompts().Messages().first().title, QStringLiteral("Export Failed"));
+        QVERIFY2(!tabs->tabText(0).contains(QStringLiteral("Failed")), qPrintable(tabs->tabText(0)));
+
+        tabs->AddTab();
+        tabs->setCurrentIndex(0);
+        tabs->setCurrentIndex(1);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
     }
 
     static void TestHighlightEditorShowsAndChangesTheSelectedTab()

@@ -407,7 +407,7 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
         // The panel shows the errors of the selected tab by itself. Another tab offers them when it is selected.
         if (session != activeSession())
         {
-            session->QueueParseErrorsRaise();
+            mTabs->Notices().OfferParseErrors(session->InstanceId());
         }
     });
 
@@ -526,12 +526,12 @@ void MainWindow::BindParts(LogSession *session, LogSessionView *view)
 
 void MainWindow::ShowPendingMessages()
 {
-    const SessionPendingPresentation pending = activeSession()->TakePendingPresentation();
+    const TabNotice pending = mTabs->Notices().Take(activeSession()->InstanceId());
     if (!pending.statusMessage.isEmpty())
     {
         statusBar()->showMessage(pending.statusMessage, pending.statusTimeoutMs);
     }
-    if (pending.raiseParseErrors)
+    if (pending.offerParseErrors)
     {
         mDocks->OfferParseErrors();
     }
@@ -549,7 +549,7 @@ void MainWindow::ShowStatus(LogSession *session, const QString &message)
     }
     else
     {
-        session->QueueStatusMessage(message, STATUS_TIMEOUT_MS);
+        mTabs->Notices().AddStatus(session->InstanceId(), message, STATUS_TIMEOUT_MS);
     }
 }
 
@@ -561,7 +561,7 @@ void MainWindow::ShowFailure(LogSession *session, const QString &title, const QS
     }
     else
     {
-        session->QueueFailureNotice(title, message);
+        mTabs->Notices().AddFailure(session->InstanceId(), title, message);
     }
 }
 

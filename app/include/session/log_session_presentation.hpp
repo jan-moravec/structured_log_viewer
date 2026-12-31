@@ -122,24 +122,3 @@ struct SessionPresentationSnapshot
     qsizetype rowCount = 0;
     qsizetype errorCount = 0;
 };
-
-/**
- * @brief Messages of a session whose tab was not selected.
- *
- * A dialog about a hidden tab would be confusing, so the window shows these when the user selects the tab.
- */
-struct SessionPendingPresentation
-{
-    QString statusMessage;
-    int statusTimeoutMs = 0;
-    /** @brief The title of an error dialog. Empty if there is none. */
-    QString failureTitle;
-    QString failureMessage;
-    /** @brief Whether to bring the parse errors dock to the front. */
-    bool raiseParseErrors = false;
-
-    [[nodiscard]] bool isEmpty() const noexcept
-    {
-        return statusMessage.isEmpty() && failureTitle.isEmpty() && failureMessage.isEmpty() && !raiseParseErrors;
-    }
-};

@@ -125,7 +125,7 @@ public:
      * The title of the tab is the first of these that is set: the name the user gave, the name of the opened file, the
      * name of the stream, and the name from a saved window.
      */
-    [[nodiscard]] SessionPresentationSnapshot PresentationSnapshot() const;
+    [[nodiscard]] SessionPresentationSnapshot PresentationSnapshot(bool hasFailureNotice = false) const;
 
     /**
      * @brief Whether nothing is open in this session.
@@ -657,44 +657,6 @@ public:
         return mParseErrors;
     }
 
-    [[nodiscard]] const SessionPendingPresentation &PendingPresentation() const noexcept
-    {
-        return mPendingPresentation;
-    }
-
-    /** @brief Keeps a status bar message until this tab is selected. A newer message replaces it. */
-    void QueueStatusMessage(QString message, int timeoutMs) noexcept
-    {
-        mPendingPresentation.statusMessage = std::move(message);
-        mPendingPresentation.statusTimeoutMs = timeoutMs;
-    }
-
-    /** @brief Keeps an error dialog until this tab is selected. The tab shows that something failed until then. */
-    void QueueFailureNotice(QString title, QString message) noexcept
-    {
-        mPendingPresentation.failureTitle = std::move(title);
-        mPendingPresentation.failureMessage = std::move(message);
-        emit presentationChanged();
-    }
-
-    /** @brief Brings the parse errors dock to the front when this tab is selected. */
-    void QueueParseErrorsRaise() noexcept
-    {
-        mPendingPresentation.raiseParseErrors = true;
-    }
-
-    /** @brief Hands out what waited for this tab to be selected, and forgets it. */
-    [[nodiscard]] SessionPendingPresentation TakePendingPresentation() noexcept
-    {
-        SessionPendingPresentation taken = std::move(mPendingPresentation);
-        mPendingPresentation = {};
-        if (!taken.failureTitle.isEmpty() || !taken.failureMessage.isEmpty())
-        {
-            emit presentationChanged();
-        }
-        return taken;
-    }
-
     /** @brief What the find bar contained when this tab was last selected. */
     [[nodiscard]] const FindQuery &LastFindQuery() const noexcept
     {
@@ -1022,7 +984,6 @@ private:
 
     loglib::SessionView mView;
 
-    SessionPendingPresentation mPendingPresentation;
     FindQuery mFindQuery;
 
     /** @brief The pause after an edit of the highlight rules before the rows are matched again. */

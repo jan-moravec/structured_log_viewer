@@ -150,6 +150,15 @@ SessionTabs::SessionTabs(WindowServices services, QWidget *parent)
     // The editor is placed over its tab and would stay behind.
     connect(strip, &QTabBar::tabMoved, this, &SessionTabs::CancelRename);
     connect(this, &QTabWidget::currentChanged, this, &SessionTabs::OnCurrentChanged);
+    connect(&mNotices, &TabNotices::changed, this, [this](SessionInstanceId tab) {
+        for (const LogSession *const session : Sessions())
+        {
+            if (session->InstanceId() == tab)
+            {
+                RefreshTab(session);
+            }
+        }
+    });
 
     AddTab();
 }
@@ -195,6 +204,8 @@ void SessionTabs::RemoveTab(int index)
     }
     emit tabRemoving(session);
     session->disconnect(this);
+    // Nobody can select the tab any more.
+    (void)mNotices.Take(session->InstanceId());
     // This selects another tab if needed, so nothing shows the session any more when it stops.
     removeTab(index);
     UpdateStripVisibility();
@@ -268,7 +279,8 @@ void SessionTabs::RefreshTab(const LogSession *session)
     {
         return;
     }
-    const SessionPresentationSnapshot snapshot = session->PresentationSnapshot();
+    const SessionPresentationSnapshot snapshot =
+        session->PresentationSnapshot(mNotices.Of(session->InstanceId()).HasFailure());
     setTabText(index, logapp::LiteralMenuText(TabTitle(*session, snapshot)));
     setTabToolTip(index, TabToolTip(*session, snapshot));
     setTabIcon(index, snapshot.errorCount > 0 ? style()->standardIcon(QStyle::SP_MessageBoxWarning) : QIcon());
@@ -278,8 +290,9 @@ void SessionTabs::RefreshTab(const LogSession *session)
 void SessionTabs::UpdateStripVisibility()
 {
     const LogSession *const session = SessionAt(0);
-    const bool onlyBlank = count() == 1 && session->IsBlank() && !session->HasUnsavedChanges() &&
-                           session->PresentationSnapshot().shortLabel.isEmpty();
+    // A tab with a failure that nobody has seen must not look empty.
+    const bool onlyBlank = count() == 1 && session->IsBlank() && !mNotices.Of(session->InstanceId()).HasFailure() &&
+                           !session->HasUnsavedChanges() && session->PresentationSnapshot().shortLabel.isEmpty();
     tabBar()->setVisible(!mRenameEditor.isNull() || !onlyBlank);
 }
 

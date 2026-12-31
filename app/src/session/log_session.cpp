@@ -497,7 +497,7 @@ SessionCloseDecision LogSession::CloseDecision() const noexcept
     return CanBeSaved() && mStore.IsAvailable() ? SessionCloseDecision::Autosave : SessionCloseDecision::Prompt;
 }
 
-SessionPresentationSnapshot LogSession::PresentationSnapshot() const
+SessionPresentationSnapshot LogSession::PresentationSnapshot(bool hasFailureNotice) const
 {
     SessionPresentationSnapshot snapshot;
 
@@ -542,7 +542,7 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
     {
         ops |= static_cast<std::uint32_t>(SessionOperationState::Paused);
     }
-    if (!mPendingPresentation.failureTitle.isEmpty() || mLoader->HasOpenErrors())
+    if (hasFailureNotice || mLoader->HasOpenErrors())
     {
         ops |= static_cast<std::uint32_t>(SessionOperationState::Failed);
     }
