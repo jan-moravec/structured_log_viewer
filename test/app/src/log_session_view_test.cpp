@@ -463,7 +463,7 @@ private slots:
         QVERIFY(tab.Append(QStringLiteral("b.jsonl"), LongLines()));
         tab.session.Loader()->OpenFiles({tab.PathOf(QStringLiteral("b.jsonl"))});
         QTRY_COMPARE_WITH_TIMEOUT(tab.Model()->rowCount(), 2, TestTab::TIMEOUT_MS);
-        QTRY_VERIFY(!tab.session.IsSessionActive());
+        QTRY_VERIFY(!tab.session.Source().IsActive());
         QCOMPARE(header->sectionSize(0), full);
     }
 
@@ -521,13 +521,13 @@ private slots:
         QVERIFY(tab.Append(QStringLiteral("more.jsonl"), "{\"a\":1,\"b\":\"a much longer text\",\"c\":3}\n"));
         tab.session.Loader()->OpenFiles({tab.PathOf(QStringLiteral("more.jsonl"))});
         QTRY_COMPARE_WITH_TIMEOUT(tab.Model()->rowCount(), 3, TestTab::TIMEOUT_MS);
-        QTRY_VERIFY(!tab.session.IsSessionActive());
+        QTRY_VERIFY(!tab.session.Source().IsActive());
         QCOMPARE(header->sectionSize(0), chosen);
         QVERIFY(header->sectionSize(1) > fitted);
 
         // Reading the files again brings the columns anew.
         tab.session.Loader()->UndoRotatedFiles();
-        QTRY_VERIFY_WITH_TIMEOUT(!tab.session.IsSessionActive() && tab.Model()->rowCount() > 0, TestTab::TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!tab.session.Source().IsActive() && tab.Model()->rowCount() > 0, TestTab::TIMEOUT_MS);
         QCOMPARE(header->sectionSize(0), chosen);
 
         TestSettings().SetTableZoom(150);

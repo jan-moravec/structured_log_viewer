@@ -108,7 +108,7 @@ void StreamControls::ConnectView()
     mConnections += connect(table, &LogTableView::userScrolledAwayFromTail, this, stopFollowing);
 
     const auto followLiveTail = [this] {
-        if (mSession->IsLiveTailSession())
+        if (mSession->Source().IsLive())
         {
             mActions.follow->setChecked(true);
         }
@@ -128,7 +128,7 @@ void StreamControls::Refresh()
         return;
     }
     // The mode of the session is set before the model starts to stream.
-    const bool isLiveTail = mSession->IsLiveTailSession();
+    const bool isLiveTail = mSession->Source().IsLive();
     mToolbar->setVisible(isLiveTail && mSettings.ShowStreamToolbar());
     // A click while nothing streams would set the state for the next stream.
     const QString noStream = isLiveTail ? QString() : tr("This tab has no running stream.");
@@ -168,7 +168,7 @@ void StreamControls::Refresh()
 void StreamControls::ScrollToNewestRowIfFollowing()
 {
     // Rows can still arrive while the last tab closes, and then there is no view.
-    if (!mSession.isNull() && !mView.isNull() && mSession->IsLiveTailSession() && mActions.follow->isChecked())
+    if (!mSession.isNull() && !mView.isNull() && mSession->Source().IsLive() && mActions.follow->isChecked())
     {
         mView->JumpToNewestRow();
     }

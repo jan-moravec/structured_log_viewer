@@ -76,7 +76,7 @@ private slots:
         QVERIFY(mActions.stop->isEnabled());
 
         mActions.stop->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(!mFirst->session.IsSessionActive(), TestTab::TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!mFirst->session.Source().IsActive(), TestTab::TIMEOUT_MS);
         QVERIFY(mControls->Toolbar()->isHidden());
         QVERIFY(!mActions.stop->isEnabled());
     }

@@ -9,6 +9,7 @@
 #include "docks/anchors_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
+#include "fake_source.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
@@ -507,11 +508,11 @@ private slots:
         source.kind = loglib::SourceDescriptor::Kind::File;
         source.locators = {{.path = "/tmp/example.log", .key = "/tmp/example.log"}};
         source.followRotationSiblings = true;
-        session->SetCurrentSource(source);
+        FakeSource(*session).Describe(source);
 
         TestSettings().SetAutoDetectRotatedHistory(false);
 
-        const auto &effective = session->CurrentSource();
+        const auto &effective = session->Source().Descriptor();
         QVERIFY(effective.has_value());
         QVERIFY(!effective->followRotationSiblings);
     }
@@ -549,7 +550,7 @@ private slots:
         // `ClearFiltersDirty` restores the modified marker so the
         // pin does not leak dirt into subsequent tests within the
         // same process.
-        session->SetStreamingFileName(QStringLiteral("dummy.log"));
+        FakeSource(*session).StartStream(QStringLiteral("dummy.log"));
         session->MarkFiltersDirty();
         QVERIFY(window.windowTitle().contains(QStringLiteral("dummy.log")));
         session->ClearFiltersDirty();
@@ -805,7 +806,7 @@ private slots:
         QVERIFY(window.isVisible());
         QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession()->Model()->rowCount(), 0);
-        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QVERIFY(!window.activeSession()->Source().Descriptor().has_value());
         QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage());
         QVERIFY(!window.Tabs()->tabBar()->isVisible());
 
@@ -866,14 +867,14 @@ private slots:
         window.activeSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path
         );
-        QVERIFY(window.activeSession()->CurrentSource().has_value());
+        QVERIFY(window.activeSession()->Source().Descriptor().has_value());
         QVERIFY(window.Tabs()->tabBar()->isVisible());
         QVERIFY2(
             !window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage(), "the tab offers to listen instead of to open logs"
         );
 
         window.CloseTab(0);
-        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QVERIFY(!window.activeSession()->Source().Descriptor().has_value());
         QCOMPARE(window.Tabs()->tabText(0), QStringLiteral("Untitled"));
         QVERIFY(!window.Tabs()->tabBar()->isVisible());
         QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage());
@@ -942,7 +943,7 @@ private slots:
     static void TestClosePromptSaysWhatSaveKeeps()
     {
         LogSession network(Services().Session());
-        network.SetCurrentSource(
+        FakeSource(network).Describe(
             loglib::SourceDescriptor{
                 .kind = loglib::SourceDescriptor::Kind::NetworkStream,
                 .format = loglib::FormatSpec(),
@@ -956,13 +957,14 @@ private slots:
 
         // Saving a stdin session writes the columns and nothing else.
         LogSession standardInput(Services().Session());
-        standardInput.SetCurrentSource(
-            loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::Stdin,
-                .format = loglib::FormatSpec(),
-                .locators = {{.path = "<stdin>", .key = "<stdin>"}},
-            }
-        );
+        FakeSource(standardInput)
+            .Describe(
+                loglib::SourceDescriptor{
+                    .kind = loglib::SourceDescriptor::Kind::Stdin,
+                    .format = loglib::FormatSpec(),
+                    .locators = {{.path = "<stdin>", .key = "<stdin>"}},
+                }
+            );
         const QString stdinText = SessionArchive::CloseExplanation(standardInput);
         QVERIFY2(stdinText.contains(QStringLiteral("the columns only")), qPrintable(stdinText));
         QVERIFY2(!stdinText.contains(QStringLiteral("session settings")), qPrintable(stdinText));
@@ -1568,12 +1570,12 @@ private slots:
         QVERIFY(originalSession != nullptr);
 
         // Simulate a bound source on the active tab (no rows, but
-        // `CurrentSource().has_value()` is the gate that switches
+        // `Source().Descriptor().has_value()` is the gate that switches
         // `EnsureFreshActiveTab` from reuse to add).
         loglib::SourceDescriptor src;
         src.kind = loglib::SourceDescriptor::Kind::File;
         src.locators = {{.path = std::string{"/tmp/pretend.log"}, .key = std::string{"/tmp/pretend.log"}}};
-        originalSession->SetCurrentSource(src);
+        FakeSource(*originalSession).Describe(src);
 
         window.Opener()->SelectEmptyTab();
 
@@ -1582,7 +1584,7 @@ private slots:
         QVERIFY(window.activeSession() != originalSession);
         // Original tab (index 0) is preserved with its bound source.
         QCOMPARE(window.Tabs()->SessionAt(0), originalSession);
-        QVERIFY(window.Tabs()->SessionAt(0)->CurrentSource().has_value());
+        QVERIFY(window.Tabs()->SessionAt(0)->Source().Descriptor().has_value());
     }
 
     // Two independent static sessions share no mutable state:
@@ -1613,19 +1615,19 @@ private slots:
             {.path = std::string{"/tmp/a.log"}, .key = std::string{"/tmp/a.log"}},
             {.path = std::string{"/tmp/a.log.1"}, .key = std::string{"/tmp/a.log.1"}},
         };
-        sessionA->SetCurrentSource(srcA);
+        FakeSource(*sessionA).Describe(srcA);
 
         loglib::SourceDescriptor srcB;
         srcB.kind = loglib::SourceDescriptor::Kind::File;
         srcB.locators = {{.path = std::string{"/tmp/b.log"}, .key = std::string{"/tmp/b.log"}}};
-        sessionB->SetCurrentSource(srcB);
+        FakeSource(*sessionB).Describe(srcB);
 
-        QVERIFY(sessionA->CurrentSource().has_value());
-        QVERIFY(sessionB->CurrentSource().has_value());
-        QCOMPARE(sessionA->CurrentSource()->locators.size(), std::size_t{2});
-        QCOMPARE(sessionB->CurrentSource()->locators.size(), std::size_t{1});
-        QCOMPARE(sessionA->CurrentSource()->locators.front().path, std::string{"/tmp/a.log"});
-        QCOMPARE(sessionB->CurrentSource()->locators.front().path, std::string{"/tmp/b.log"});
+        QVERIFY(sessionA->Source().Descriptor().has_value());
+        QVERIFY(sessionB->Source().Descriptor().has_value());
+        QCOMPARE(sessionA->Source().Descriptor()->locators.size(), std::size_t{2});
+        QCOMPARE(sessionB->Source().Descriptor()->locators.size(), std::size_t{1});
+        QCOMPARE(sessionA->Source().Descriptor()->locators.front().path, std::string{"/tmp/a.log"});
+        QCOMPARE(sessionB->Source().Descriptor()->locators.front().path, std::string{"/tmp/b.log"});
     }
 
     static void TestTwoStaticTabsHaveIndependentDirtyState()
@@ -1726,13 +1728,12 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
         QTRY_COMPARE_WITH_TIMEOUT(sessionB->Model()->rowCount(), 2000, 60000);
         QCOMPARE(sessionA->Model()->rowCount(), 0);
-        QVERIFY(!sessionA->IsSessionActive());
+        QVERIFY(!sessionA->Source().IsActive());
     }
 
     // A static tab beside a live-tail tab has independent mode,
     // source-waiting latch, streaming display
-    // label, and rotation-follow preference. `SetMode` /
-    // `SetSourceWaiting` on one tab must not project into the
+    // label, and rotation-follow preference. A change on one tab must not project into the
     // sibling.
 
     static void TestPausingALiveTailUpdatesTheTabLabel()
@@ -1796,23 +1797,20 @@ private slots:
         }
 
         // Both sessions start Idle with an empty streaming label.
-        QCOMPARE(staticSession->SessionMode(), LogSession::Mode::Idle);
-        QCOMPARE(liveSession->SessionMode(), LogSession::Mode::Idle);
-        QVERIFY(staticSession->StreamingFileName().isEmpty());
-        QVERIFY(liveSession->StreamingFileName().isEmpty());
+        QVERIFY(!staticSession->Source().IsActive());
+        QVERIFY(!liveSession->Source().IsActive());
+        QVERIFY(staticSession->Source().Name().isEmpty());
+        QVERIFY(liveSession->Source().Name().isEmpty());
 
-        staticSession->SetMode(LogSession::Mode::Static);
-        staticSession->SetStreamingFileName(QStringLiteral("static.log"));
+        FakeSource(*staticSession).StartFile({}, QStringLiteral("static.log"));
+        FakeSource(*liveSession).StartStream(QStringLiteral("live.log"));
 
-        liveSession->SetMode(LogSession::Mode::LiveTail);
-        liveSession->SetStreamingFileName(QStringLiteral("live.log"));
-
-        QCOMPARE(staticSession->SessionMode(), LogSession::Mode::Static);
-        QCOMPARE(liveSession->SessionMode(), LogSession::Mode::LiveTail);
-        QCOMPARE(staticSession->StreamingFileName(), QStringLiteral("static.log"));
-        QCOMPARE(liveSession->StreamingFileName(), QStringLiteral("live.log"));
-        QVERIFY(!staticSession->IsLiveTailSession());
-        QVERIFY(liveSession->IsLiveTailSession());
+        QCOMPARE(staticSession->Source().State(), SourceState::Loading);
+        QCOMPARE(liveSession->Source().State(), SourceState::Live);
+        QCOMPARE(staticSession->Source().Name(), QStringLiteral("static.log"));
+        QCOMPARE(liveSession->Source().Name(), QStringLiteral("live.log"));
+        QVERIFY(!staticSession->Source().IsLive());
+        QVERIFY(liveSession->Source().IsLive());
     }
 
     static void TestSourceWaitingLatchIsPerTab()
@@ -1828,17 +1826,17 @@ private slots:
             return;
         }
 
-        QVERIFY(!sessionA->IsSourceWaiting());
-        QVERIFY(!sessionB->IsSourceWaiting());
+        QVERIFY(!sessionA->Source().IsWaiting());
+        QVERIFY(!sessionB->Source().IsWaiting());
 
-        sessionA->SetSourceWaiting(true);
-        QVERIFY(sessionA->IsSourceWaiting());
-        QVERIFY2(!sessionB->IsSourceWaiting(), "SetSourceWaiting on tab A must not project onto tab B.");
+        FakeSource(*sessionA).SetWaiting(true);
+        QVERIFY(sessionA->Source().IsWaiting());
+        QVERIFY2(!sessionB->Source().IsWaiting(), "Waiting on tab A must not project onto tab B.");
 
-        sessionA->SetSourceWaiting(false);
-        sessionB->SetSourceWaiting(true);
-        QVERIFY(!sessionA->IsSourceWaiting());
-        QVERIFY(sessionB->IsSourceWaiting());
+        FakeSource(*sessionA).SetWaiting(false);
+        FakeSource(*sessionB).SetWaiting(true);
+        QVERIFY(!sessionA->Source().IsWaiting());
+        QVERIFY(sessionB->Source().IsWaiting());
     }
 
     static void TestTwoLiveTailTabsHaveIndependentIngestState()
@@ -1854,28 +1852,26 @@ private slots:
             return;
         }
 
-        tailA->SetMode(LogSession::Mode::LiveTail);
-        tailB->SetMode(LogSession::Mode::LiveTail);
-        tailA->SetStreamingFileName(QStringLiteral("/var/log/a.log"));
-        tailB->SetStreamingFileName(QStringLiteral("/var/log/b.log"));
+        FakeSource(*tailA).StartStream(QStringLiteral("/var/log/a.log"));
+        FakeSource(*tailB).StartStream(QStringLiteral("/var/log/b.log"));
 
         // Distinct rotation-history preferences per session.
         loglib::SourceDescriptor srcA;
         srcA.kind = loglib::SourceDescriptor::Kind::File;
         srcA.locators = {{.path = std::string{"/var/log/a.log"}, .key = std::string{"/var/log/a.log"}}};
         srcA.followRotationSiblings = true;
-        tailA->SetCurrentSource(srcA);
+        FakeSource(*tailA).Describe(srcA);
 
         loglib::SourceDescriptor srcB;
         srcB.kind = loglib::SourceDescriptor::Kind::File;
         srcB.locators = {{.path = std::string{"/var/log/b.log"}, .key = std::string{"/var/log/b.log"}}};
         srcB.followRotationSiblings = false;
-        tailB->SetCurrentSource(srcB);
+        FakeSource(*tailB).Describe(srcB);
 
-        QVERIFY(tailA->CurrentSource().has_value());
-        QVERIFY(tailB->CurrentSource().has_value());
-        QVERIFY(tailA->CurrentSource()->followRotationSiblings);
-        QVERIFY(!tailB->CurrentSource()->followRotationSiblings);
+        QVERIFY(tailA->Source().Descriptor().has_value());
+        QVERIFY(tailB->Source().Descriptor().has_value());
+        QVERIFY(tailA->Source().Descriptor()->followRotationSiblings);
+        QVERIFY(!tailB->Source().Descriptor()->followRotationSiblings);
     }
 
     // Background streaming completion settles the
@@ -1901,10 +1897,10 @@ private slots:
         QCOMPARE(window.activeSession(), sessionB);
 
         // Simulate Session A having an in-flight parse.
-        sessionA->SetMode(LogSession::Mode::Static);
-        sessionA->SetSourceWaiting(true);
-        QCOMPARE(sessionA->SessionMode(), LogSession::Mode::Static);
-        QVERIFY(sessionA->IsSourceWaiting());
+        FakeSource(*sessionA).StartOpening();
+        FakeSource(*sessionA).SetWaiting(true);
+        QCOMPARE(sessionA->Source().State(), SourceState::Loading);
+        QVERIFY(sessionA->Source().IsWaiting());
 
         // Emit the model's streaming-finished signal for the
         // BACKGROUND session. The persistent per-tab connection
@@ -1916,11 +1912,11 @@ private slots:
         emit modelA->streamingFinished(StreamingResult::Success);
 
         // Origin settled.
-        QCOMPARE(sessionA->SessionMode(), LogSession::Mode::Idle);
-        QVERIFY(!sessionA->IsSourceWaiting());
+        QVERIFY(!sessionA->Source().IsActive());
+        QVERIFY(!sessionA->Source().IsWaiting());
         // Sibling was not disturbed.
-        QCOMPARE(sessionB->SessionMode(), LogSession::Mode::Idle);
-        QVERIFY(!sessionB->IsSourceWaiting());
+        QVERIFY(!sessionB->Source().IsActive());
+        QVERIFY(!sessionB->Source().IsWaiting());
     }
 
     static void TestBackgroundTabLoadsAllItsFiles()
@@ -1938,10 +1934,10 @@ private slots:
         QCOMPARE(window.activeSession(), sessionB);
 
         QTRY_COMPARE_WITH_TIMEOUT(sessionA->Model()->rowCount(), 12, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Source().IsActive(), 60000);
         QCOMPARE(window.activeSession(), sessionB);
         QCOMPARE(sessionB->Model()->rowCount(), 0);
-        QVERIFY(!sessionB->IsSessionActive());
+        QVERIFY(!sessionB->Source().IsActive());
     }
 
     // Closing a tab with a queued follow-up file must not start that file
@@ -1973,7 +1969,7 @@ private slots:
 
         QCoreApplication::processEvents();
         QCOMPARE(started.count(), 0);
-        QCOMPARE(sessionB->SessionMode(), LogSession::Mode::Idle);
+        QVERIFY(!sessionB->Source().IsActive());
         QCOMPARE(sessionB->Model()->rowCount(), 0);
         QCOMPARE(viewB->IsContentEnabled(), viewBEnabled);
     }
@@ -1997,7 +1993,7 @@ private slots:
             {.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}},
             {.path = std::string{"C:/logs/app.log.1"}, .key = std::string{"C:/logs/app.log.1"}},
         };
-        session->SetCurrentSource(fileSource);
+        FakeSource(*session).Describe(fileSource);
         const SavedWindow captured = window.CaptureWindow();
         QVERIFY(!captured.tabs.empty());
         QCOMPARE(captured.tabs.front().title, QStringLiteral("app.log + 1 more"));
@@ -2017,7 +2013,7 @@ private slots:
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session->SetCurrentSource(fileSource);
+        FakeSource(*session).Describe(fileSource);
         window.Tabs()->SessionAt(0)->SetCustomTabLabel(QStringLiteral("Incident 42"));
         QCOMPARE(window.Tabs()->tabText(0), QStringLiteral("Incident 42"));
         QCOMPARE(session->CustomTabLabel(), QStringLiteral("Incident 42"));
@@ -2194,8 +2190,8 @@ private slots:
         QVERIFY(sessionA != nullptr && sessionA->Model() != nullptr && sessionA->FilterProxy() != nullptr);
         const int rowsA = sessionA->Model()->rowCount();
         const int filteredA = sessionA->FilterProxy()->rowCount();
-        QVERIFY(sessionA->CurrentSource().has_value());
-        const auto locatorsA = sessionA->CurrentSource()->locators;
+        QVERIFY(sessionA->Source().Descriptor().has_value());
+        const auto locatorsA = sessionA->Source().Descriptor()->locators;
         QVERIFY(!sessionA->Filters().ById().empty());
         QVERIFY(filteredA < rowsA);
 
@@ -2207,8 +2203,8 @@ private slots:
         QVERIFY(sessionB != nullptr && sessionB->Model() != nullptr && sessionB->FilterProxy() != nullptr);
         const int rowsB = sessionB->Model()->rowCount();
         const int filteredB = sessionB->FilterProxy()->rowCount();
-        QVERIFY(sessionB->CurrentSource().has_value());
-        const auto locatorsB = sessionB->CurrentSource()->locators;
+        QVERIFY(sessionB->Source().Descriptor().has_value());
+        const auto locatorsB = sessionB->Source().Descriptor()->locators;
         QVERIFY(!sessionB->Filters().ById().empty());
         QVERIFY(filteredB < rowsB);
 
@@ -2233,8 +2229,8 @@ private slots:
         QCOMPARE(sessionB->Model()->rowCount(), rowsB);
         QCOMPARE(sessionA->FilterProxy()->rowCount(), filteredA);
         QCOMPARE(sessionB->FilterProxy()->rowCount(), filteredB);
-        QCOMPARE(sessionA->CurrentSource()->locators, locatorsA);
-        QCOMPARE(sessionB->CurrentSource()->locators, locatorsB);
+        QCOMPARE(sessionA->Source().Descriptor()->locators, locatorsA);
+        QCOMPARE(sessionB->Source().Descriptor()->locators, locatorsB);
     }
 
     static void TestTabSwitchDefersHiddenHistogramRebuild()
@@ -2705,10 +2701,10 @@ private slots:
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
         QVERIFY2(
-            !sessionA->OpenFailures().empty(),
+            !sessionA->Loader()->OpenFailures().empty(),
             "A background decompression failure must be recorded on the originating session."
         );
-        QVERIFY(sessionB->OpenFailures().empty());
+        QVERIFY(sessionB->Loader()->OpenFailures().empty());
         QCOMPARE(sessionB->ParseErrors()->rowCount(), 0);
         QVERIFY(window.Tabs()->Notices().Of(sessionB->InstanceId()).IsEmpty());
     }
@@ -2917,11 +2913,9 @@ private slots:
         TestWindow window;
         LogSession *session = window.activeSession();
         QVERIFY(session != nullptr);
-        session->SetStreamingFileName(QStringLiteral("C:/very/long/path/to/application.log"));
-        session->SetMode(LogSession::Mode::LiveTail);
-        session->SetSourceWaiting(false);
+        FakeSource(*session).StartStream(QStringLiteral("C:/very/long/path/to/application.log"));
         session->MarkFiltersDirty();
-        session->SetStreamingErrorCount(3);
+        emit session->Model()->errorCountChanged(3);
 
         const QString tabText = window.Tabs()->tabText(0);
         QVERIFY(tabText.contains(QStringLiteral("application.log")));
@@ -2963,12 +2957,12 @@ private slots:
         const LogSession *const first = window.activeSession();
         window.Drop({pathA});
         QTRY_COMPARE_WITH_TIMEOUT(first->Model()->rowCount(), 4, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(!first->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!first->Source().IsActive(), 60000);
         QCOMPARE(window.Tabs()->count(), 1);
 
         window.Drop({pathB}, SessionOpener::Mode::AddToTab);
         QTRY_COMPARE_WITH_TIMEOUT(first->Model()->rowCount(), 10, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(!first->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!first->Source().IsActive(), 60000);
         QCOMPARE(window.Tabs()->count(), 1);
 
         window.Drop({pathB});
@@ -3062,13 +3056,13 @@ private slots:
             loglib::SourceDescriptor network;
             network.kind = loglib::SourceDescriptor::Kind::NetworkStream;
             network.locators = {{.path = std::string{"tcp://127.0.0.1:0"}, .key = std::string{"tcp://127.0.0.1:0"}}};
-            source.activeSession()->SetCurrentSource(network);
+            FakeSource(*source.activeSession()).Describe(network);
 
             source.Tabs()->AddTab();
             loglib::SourceDescriptor stdinSource;
             stdinSource.kind = loglib::SourceDescriptor::Kind::Stdin;
             stdinSource.locators = {{.path = std::string{"<stdin>"}, .key = std::string{"<stdin>"}}};
-            source.activeSession()->SetCurrentSource(stdinSource);
+            FakeSource(*source.activeSession()).Describe(stdinSource);
 
             source.Tabs()->setCurrentIndex(0);
             SaveTabs(source);
@@ -3094,25 +3088,25 @@ private slots:
         LogSession *restoredFile = restored.Tabs()->SessionAt(0);
         QVERIFY(restoredFile != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(restoredFile->Model() != nullptr && restoredFile->Model()->rowCount() > 0, 60000);
-        QVERIFY(!restoredFile->IsLiveTailSession());
+        QVERIFY(!restoredFile->Source().IsLive());
 
-        QVERIFY(!restored.Tabs()->SessionAt(1)->CurrentSource().has_value());
+        QVERIFY(!restored.Tabs()->SessionAt(1)->Source().Descriptor().has_value());
 
         LogSession *restoredTail = restored.Tabs()->SessionAt(2);
         QVERIFY(restoredTail != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(restoredTail->Model() != nullptr && restoredTail->Model()->rowCount() > 0, 60000);
-        QVERIFY(restoredTail->IsLiveTailSession());
-        QVERIFY(restoredTail->CurrentSource().has_value());
-        QCOMPARE(restoredTail->CurrentSource()->kind, loglib::SourceDescriptor::Kind::File);
+        QVERIFY(restoredTail->Source().IsLive());
+        QVERIFY(restoredTail->Source().Descriptor().has_value());
+        QCOMPARE(restoredTail->Source().Descriptor()->kind, loglib::SourceDescriptor::Kind::File);
 
         LogSession *restoredNetwork = restored.Tabs()->SessionAt(3);
         QVERIFY(restoredNetwork != nullptr);
-        QVERIFY(restoredNetwork->IsNetworkStream());
+        QVERIFY(restoredNetwork->Source().IsNetworkStream());
         QVERIFY(restoredNetwork->Model()->IsStreamingActive());
         QCOMPARE(restoredNetwork->Model()->rowCount(), 0);
 
-        QVERIFY(!restored.Tabs()->SessionAt(4)->CurrentSource().has_value());
-        QVERIFY(!restored.Tabs()->SessionAt(5)->CurrentSource().has_value());
+        QVERIFY(!restored.Tabs()->SessionAt(4)->Source().Descriptor().has_value());
+        QVERIFY(!restored.Tabs()->SessionAt(5)->Source().Descriptor().has_value());
     }
 
     static void TestClosedWindowReportsItsTabs()
@@ -3179,7 +3173,7 @@ private slots:
         TestWindow restored(nullptr, &state.sessions);
         QVERIFY(restored.RestoreWindow(closed).isEmpty());
         const LogSession *session = restored.activeSession();
-        QVERIFY(session->IsLiveTailSession());
+        QVERIFY(session->Source().IsLive());
         QCOMPARE(session->View().expression, view.expression);
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 4, 60000);
 
@@ -3210,9 +3204,9 @@ private slots:
             LogSession *rotated = source.activeSession();
             QVERIFY(rotated != nullptr);
             QTRY_VERIFY_WITH_TIMEOUT(
-                rotated->CurrentSource().has_value() && rotated->CurrentSource()->locators.size() >= 2, 8000
+                rotated->Source().Descriptor().has_value() && rotated->Source().Descriptor()->locators.size() >= 2, 8000
             );
-            QCOMPARE(rotated->CurrentSource()->kind, loglib::SourceDescriptor::Kind::File);
+            QCOMPARE(rotated->Source().Descriptor()->kind, loglib::SourceDescriptor::Kind::File);
 
             source.Tabs()->AddTab();
             LoadFileIntoActiveTab(source, sibling);
@@ -3232,9 +3226,9 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             restoredRotated->Model() != nullptr && restoredRotated->Model()->rowCount() >= 5, 8000
         );
-        QVERIFY(restoredRotated->CurrentSource().has_value());
+        QVERIFY(restoredRotated->Source().Descriptor().has_value());
         QVERIFY2(
-            restoredRotated->CurrentSource()->locators.size() >= 2,
+            restoredRotated->Source().Descriptor()->locators.size() >= 2,
             "restored rotation tab must reopen every companion locator"
         );
 
@@ -3316,7 +3310,7 @@ private slots:
         // A tail that ends in the background unlocks its own header, and its tab once it is shown.
         window.Tabs()->setCurrentIndex(1);
         window.Tabs()->SessionAt(0)->Model()->StopAndKeepRows();
-        QTRY_VERIFY_WITH_TIMEOUT(!window.Tabs()->SessionAt(0)->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!window.Tabs()->SessionAt(0)->Source().IsActive(), 60000);
         QVERIFY(header->sectionsMovable());
         window.Tabs()->setCurrentIndex(0);
         QVERIFY(save->isEnabled());
@@ -3408,7 +3402,7 @@ private slots:
         window.activeSession()->Loader()->OpenLiveTail(path);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 10000);
-        QVERIFY(session->IsLiveTailSession());
+        QVERIFY(session->Source().IsLive());
     }
 
     /** A failed switch from the rotated files to the live file leaves a finished session, not one that seems busy. */
@@ -3425,10 +3419,10 @@ private slots:
         QCOMPARE(session->Loader()->WaitingFiles().size(), 2);
         // The rotated file is opened first, so the tail finds its file gone.
         QVERIFY(QFile::remove(path));
-        QTRY_VERIFY_WITH_TIMEOUT(session->Loader()->WaitingFiles().isEmpty() && !session->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(session->Loader()->WaitingFiles().isEmpty() && !session->Source().IsActive(), 60000);
 
         QCOMPARE(session->Model()->rowCount(), 5);
-        QVERIFY(!session->IsSessionActive());
+        QVERIFY(!session->Source().IsActive());
         QVERIFY(window.findChild<QAction *>(QStringLiteral("actionSaveConfiguration"))->isEnabled());
     }
 
@@ -3446,8 +3440,8 @@ private slots:
 
         window.activeSession()->Loader()->OpenLiveTail(dir.filePath(QStringLiteral("missing.jsonl")));
         QVERIFY(!session->Model()->IsStreamingActive());
-        QVERIFY(!session->IsSessionActive());
-        QVERIFY(!session->CurrentSource().has_value());
+        QVERIFY(!session->Source().IsActive());
+        QVERIFY(!session->Source().Descriptor().has_value());
         QVERIFY(window.findChild<QAction *>(QStringLiteral("actionSaveConfiguration"))->isEnabled());
     }
 
@@ -3665,10 +3659,10 @@ private slots:
         QCOMPARE(session->StreamingErrorCount(), qsizetype{1});
 
         emit session->Model()->sourceStatusChanged(loglib::SourceStatus::Waiting);
-        QVERIFY(session->IsSourceWaiting());
-        QVERIFY(!window.activeSession()->IsSourceWaiting());
+        QVERIFY(session->Source().IsWaiting());
+        QVERIFY(!window.activeSession()->Source().IsWaiting());
         emit session->Model()->sourceStatusChanged(loglib::SourceStatus::Running);
-        QVERIFY(!session->IsSourceWaiting());
+        QVERIFY(!session->Source().IsWaiting());
     }
 
     static void TestPauseAndFollowBelongToATab()
@@ -3778,7 +3772,7 @@ private slots:
         // The model is reset right before the rows of the file arrive.
         bool changedWhileLoading = false;
         const QMetaObject::Connection onReset = connect(model, &LogModel::modelReset, &window, [&] {
-            changedWhileLoading = session->SessionMode() == LogSession::Mode::Static;
+            changedWhileLoading = session->Source().State() == SourceState::Loading;
             TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES);
         });
         LoadFileIntoActiveTab(window, first);
@@ -3789,7 +3783,7 @@ private slots:
         // The change also reaches the finished tab, and a file added to it later must stay complete.
         TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES + 1);
         window.Opener()->Open({second}, SessionOpener::Mode::AddToTab);
-        QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive() && model->rowCount() != ROWS, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->Source().IsActive() && model->rowCount() != ROWS, 60000);
         QCOMPARE(model->rowCount(), 2 * ROWS);
     }
 
@@ -3806,7 +3800,7 @@ private slots:
         QCOMPARE(session->Loader()->WaitingFiles().size(), 2);
 
         TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES);
-        QTRY_VERIFY_WITH_TIMEOUT(session->IsLiveTailSession(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(session->Source().IsLive(), 60000);
         QCOMPARE(session->Model()->RetentionCap(), loglib::MIN_RETENTION_LINES);
     }
 
@@ -3824,7 +3818,7 @@ private slots:
         const LogSession *const session = window.activeSession();
         window.Opener()->Open({log});
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->Source().IsActive(), 60000);
         AddContainsFilter(window, QStringLiteral("1"));
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
 
@@ -3856,7 +3850,7 @@ private slots:
         QVERIFY(TestPrompts().Questions().isEmpty());
         QCOMPARE(window.Tabs()->count(), 2);
         QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 7, 60000);
-        QVERIFY(session->IsLiveTailSession());
+        QVERIFY(session->Source().IsLive());
         QCOMPARE(session->Model()->rowCount(), 5);
         QCOMPARE(session->Filters().ById().size(), std::size_t{1});
     }
@@ -3919,8 +3913,8 @@ private slots:
             SessionOpener::Outcome::RejectedWhileReading
         );
         QCOMPARE(resets.count(), 0);
-        QVERIFY(session->CurrentSource().has_value());
-        QVERIFY(session->IsSessionActive());
+        QVERIFY(session->Source().Descriptor().has_value());
+        QVERIFY(session->Source().IsActive());
     }
 
     /** The choice to leave rotated files out belongs to the tab that opens the file, not to the tab that is shown. */
@@ -3937,8 +3931,8 @@ private slots:
         window.Opener()->Open({path}, SessionOpener::Mode::NewTab, SessionLoader::RotatedHistory::Off);
         window.Tabs()->setCurrentIndex(1);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
-        QVERIFY(session->CurrentSource().has_value());
-        QVERIFY(!session->CurrentSource()->followRotationSiblings);
+        QVERIFY(session->Source().Descriptor().has_value());
+        QVERIFY(!session->Source().Descriptor()->followRotationSiblings);
     }
 
     static void TestColumnsFitTheContentOfABackgroundTab()
@@ -4060,7 +4054,7 @@ private slots:
         QCOMPARE(window.Opener()->Open({path}, SessionOpener::Mode::AddToTab), SessionOpener::Outcome::Cancelled);
         window.Opener()->LoadConfiguration(path);
         QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
-        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QVERIFY(!window.activeSession()->Source().Descriptor().has_value());
     }
 
     /** The path only looks like one on another computer, so the test needs no network. */
@@ -4113,7 +4107,7 @@ private slots:
         TestWindow window;
         Trigger(window, "actionOpen");
         QCOMPARE(TestPrompts().FileChoices().size(), 1);
-        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QVERIFY(!window.activeSession()->Source().Descriptor().has_value());
 
         TestPrompts().ChooseNext({log});
         Trigger(window, "actionOpen");
@@ -4137,7 +4131,7 @@ private slots:
         TestPrompts().ChooseNext({followed});
         Trigger(window, "actionOpenLogStream");
         QCOMPARE(window.Tabs()->count(), 2);
-        QVERIFY(window.activeSession()->IsLiveTailSession());
+        QVERIFY(window.activeSession()->Source().IsLive());
         QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 3, 60000);
         QCOMPARE(window.Tabs()->SessionAt(0)->Model()->rowCount(), 5);
     }
@@ -4201,13 +4195,14 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
-        window.activeSession()->SetCurrentSource(
-            loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::Stdin,
-                .format = loglib::FormatSpec(),
-                .locators = {{.path = "<stdin>", .key = "<stdin>"}},
-            }
-        );
+        FakeSource(*window.activeSession())
+            .Describe(
+                loglib::SourceDescriptor{
+                    .kind = loglib::SourceDescriptor::Kind::Stdin,
+                    .format = loglib::FormatSpec(),
+                    .locators = {{.path = "<stdin>", .key = "<stdin>"}},
+                }
+            );
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         Trigger(window, "actionSaveSession");
         QCOMPARE(TestPrompts().Questions().size(), 1);
@@ -4348,7 +4343,7 @@ private slots:
             SessionOpener::Outcome::AppliedConfiguration
         );
         QCOMPARE(window.activeSession()->Model()->rowCount(), 5);
-        QVERIFY(loglib::HasLocators(window.activeSession()->CurrentSource()));
+        QVERIFY(loglib::HasLocators(window.activeSession()->Source().Descriptor()));
         QVERIFY(window.windowTitle().contains(QStringLiteral("log.jsonl")));
     }
 

@@ -748,7 +748,7 @@ private slots:
         cfg.port = 0;
 
         mWindow->Opener()->OpenNetworkStream(cfg, 1024 * 1024);
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         QCOMPARE(source->format.regex.pattern, tmpl.regex.pattern);
         QCOMPARE(source->format.continuation, userMode);
@@ -773,8 +773,8 @@ private slots:
         QVERIFY(!label->text().contains(QStringLiteral("bytes dropped")));
 
         const QRegularExpressionMatch portMatch =
-            QRegularExpression(QStringLiteral(R"(:(\d+)$)")).match(mWindow->activeSession()->StreamingFileName());
-        QVERIFY2(portMatch.hasMatch(), qPrintable(mWindow->activeSession()->StreamingFileName()));
+            QRegularExpression(QStringLiteral(R"(:(\d+)$)")).match(mWindow->activeSession()->Source().Name());
+        QVERIFY2(portMatch.hasMatch(), qPrintable(mWindow->activeSession()->Source().Name()));
         const auto port = static_cast<uint16_t>(portMatch.captured(1).toUInt());
 
         std::string blob;

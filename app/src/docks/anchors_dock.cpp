@@ -135,7 +135,7 @@ constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
     {
         return QString::fromStdString(locator);
     }
-    const auto &configurationSource = session->CurrentSource();
+    const auto &configurationSource = session->Source().Descriptor();
     if (!configurationSource.has_value())
     {
         return QString::fromStdString(locator);

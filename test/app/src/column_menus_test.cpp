@@ -4,6 +4,7 @@
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "models/log_filter_model.hpp"
+#include "session/session_loader.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/column_menus.hpp"
@@ -226,7 +227,7 @@ private slots:
         QVERIFY(mTab->Append(QStringLiteral("long.jsonl"), LinesWithTwoLongValues()));
         mTab->session.Loader()->ReplaceWithFiles({mTab->PathOf(QStringLiteral("long.jsonl"))});
         QTRY_VERIFY_WITH_TIMEOUT(
-            mTab->Model()->rowCount() == 400 && !mTab->session.IsSessionActive(), TestTab::TIMEOUT_MS
+            mTab->Model()->rowCount() == 400 && !mTab->session.Source().IsActive(), TestTab::TIMEOUT_MS
         );
         CheckWarnings({});
         QCOMPARE(TypeOf("note"), loglib::ColumnType::String);

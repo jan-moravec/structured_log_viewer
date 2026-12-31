@@ -12,6 +12,7 @@
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "fake_source.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
@@ -731,12 +732,13 @@ private slots:
         // -- before the fix the reset there would have wiped this
         // back to `nullopt` regardless.
         const std::string syntheticSource = "/test/source/path.log";
-        mWindow->activeSession()->SetCurrentSource(
-            loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::File,
-                .locators = {{.path = syntheticSource, .key = syntheticSource}},
-            }
-        );
+        FakeSource(*mWindow->activeSession())
+            .Describe(
+                loglib::SourceDescriptor{
+                    .kind = loglib::SourceDescriptor::Kind::File,
+                    .locators = {{.path = syntheticSource, .key = syntheticSource}},
+                }
+            );
 
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
@@ -2092,7 +2094,7 @@ private slots:
         QCOMPARE(wired->activeSession()->FilterProxy()->SortColumn(), 0);
         QCOMPARE(wired->activeSession()->FilterProxy()->SortOrder(), Qt::DescendingOrder);
 
-        const auto &source = wired->activeSession()->CurrentSource();
+        const auto &source = wired->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         QCOMPARE(source->kind, loglib::SourceDescriptor::Kind::File);
         QCOMPARE(source->locators.size(), static_cast<std::size_t>(1));
@@ -2240,9 +2242,9 @@ private slots:
         QCOMPARE(
             QString::fromStdString(wired->activeSession()->Model()->Layout().Columns().at(0).header), QString("Active")
         );
-        QVERIFY(wired->activeSession()->CurrentSource().has_value());
-        QCOMPARE(wired->activeSession()->CurrentSource()->kind, loglib::SourceDescriptor::Kind::File);
-        QCOMPARE(wired->activeSession()->CurrentSource()->locators.size(), static_cast<size_t>(2));
+        QVERIFY(wired->activeSession()->Source().Descriptor().has_value());
+        QCOMPARE(wired->activeSession()->Source().Descriptor()->kind, loglib::SourceDescriptor::Kind::File);
+        QCOMPARE(wired->activeSession()->Source().Descriptor()->locators.size(), static_cast<size_t>(2));
     }
 
     // A bundle of a live tail has the rows from its start. Rows that arrive meanwhile follow when it is written.
@@ -2255,8 +2257,8 @@ private slots:
         SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
-        auto restore = qScopeGuard([&wired] { wired->activeSession()->SetMode(LogSession::Mode::Idle); });
-        wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
+        auto restore = qScopeGuard([&wired] { FakeSource(*wired->activeSession()).Finish(); });
+        FakeSource(*wired->activeSession()).StartStream({});
 
         LogModel *const model = wired->activeSession()->Model();
         QVERIFY(model != nullptr);
@@ -2377,14 +2379,15 @@ private slots:
         // Case A: a followed file.
         {
             auto wired = std::make_unique<TestWindow>(mTheme, &manager);
-            wired->activeSession()->SetCurrentSource(
-                loglib::SourceDescriptor{
-                    .kind = loglib::SourceDescriptor::Kind::File,
-                    .locators = {{.path = "/tmp/live.log", .key = "/tmp/live.log"}},
-                    .follow = true,
-                }
-            );
-            wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
+            FakeSource(*wired->activeSession())
+                .Describe(
+                    loglib::SourceDescriptor{
+                        .kind = loglib::SourceDescriptor::Kind::File,
+                        .locators = {{.path = "/tmp/live.log", .key = "/tmp/live.log"}},
+                        .follow = true,
+                    }
+                );
+            FakeSource(*wired->activeSession()).StartStream({});
 
             wired->close();
             QCoreApplication::processEvents();
@@ -2396,13 +2399,14 @@ private slots:
         // Case B: a network stream.
         {
             auto wired = std::make_unique<TestWindow>(mTheme, &manager);
-            wired->activeSession()->SetCurrentSource(
-                loglib::SourceDescriptor{
-                    .kind = loglib::SourceDescriptor::Kind::NetworkStream,
-                    .locators = {{.path = "tcp://127.0.0.1:5170", .key = "tcp://127.0.0.1:5170"}},
-                }
-            );
-            wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
+            FakeSource(*wired->activeSession())
+                .Describe(
+                    loglib::SourceDescriptor{
+                        .kind = loglib::SourceDescriptor::Kind::NetworkStream,
+                        .locators = {{.path = "tcp://127.0.0.1:5170", .key = "tcp://127.0.0.1:5170"}},
+                    }
+                );
+            FakeSource(*wired->activeSession()).StartStream({});
 
             wired->close();
             QCoreApplication::processEvents();
@@ -2414,13 +2418,14 @@ private slots:
         // Case C: standard input, whose other end is gone.
         {
             auto wired = std::make_unique<TestWindow>(mTheme, &manager);
-            wired->activeSession()->SetCurrentSource(
-                loglib::SourceDescriptor{
-                    .kind = loglib::SourceDescriptor::Kind::Stdin,
-                    .locators = {{.path = "<stdin>", .key = "<stdin>"}},
-                }
-            );
-            wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
+            FakeSource(*wired->activeSession())
+                .Describe(
+                    loglib::SourceDescriptor{
+                        .kind = loglib::SourceDescriptor::Kind::Stdin,
+                        .locators = {{.path = "<stdin>", .key = "<stdin>"}},
+                    }
+                );
+            FakeSource(*wired->activeSession()).StartStream({});
 
             wired->close();
             QCoreApplication::processEvents();

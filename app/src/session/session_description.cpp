@@ -106,10 +106,10 @@ SessionActivity ActivityOf(const LogSession &session, bool hasFailureNotice)
     {
         return SessionActivity::Failed;
     }
-    const std::optional<loglib::SourceDescriptor> &source = session.CurrentSource();
+    const std::optional<loglib::SourceDescriptor> &source = session.Source().Descriptor();
     const bool isNetwork = source.has_value() && source->kind == loglib::SourceDescriptor::Kind::NetworkStream;
     const bool isStdin = source.has_value() && source->kind == loglib::SourceDescriptor::Kind::Stdin;
-    const bool waits = session.IsSourceWaiting();
+    const bool waits = session.Source().IsWaiting();
     // A network source only waits until the first bytes arrive, so nothing has connected yet.
     if (waits && isStdin)
     {
@@ -123,7 +123,7 @@ SessionActivity ActivityOf(const LogSession &session, bool hasFailureNotice)
     {
         return SessionActivity::Paused;
     }
-    if (session.SessionMode() == LogSession::Mode::LiveTail && !waits)
+    if (session.Source().IsLive() && !waits)
     {
         return SessionActivity::Live;
     }
@@ -135,7 +135,8 @@ SessionActivity ActivityOf(const LogSession &session, bool hasFailureNotice)
     {
         return SessionActivity::Exporting;
     }
-    if (session.SessionMode() == LogSession::Mode::Static && !session.FirstStreamingBatchSeen())
+    // Parsing is shown until the last row is read.
+    if (session.Source().State() == SourceState::Loading)
     {
         return SessionActivity::Parsing;
     }
@@ -145,8 +146,8 @@ SessionActivity ActivityOf(const LogSession &session, bool hasFailureNotice)
 SessionLabels LabelsOf(const LogSession &session)
 {
     SessionLabels labels;
-    const std::optional<loglib::SourceDescriptor> &source = session.CurrentSource();
-    const QString streamingFileName = session.StreamingFileName();
+    const std::optional<loglib::SourceDescriptor> &source = session.Source().Descriptor();
+    const QString streamingFileName = session.Source().Name();
     const bool hasLocators = source.has_value() && !source->locators.empty();
 
     // The tab has no room for the path. Files get the same name as in Recent Sessions.
@@ -154,7 +155,7 @@ SessionLabels LabelsOf(const LogSession &session)
     {
         loglib::LogConfiguration named;
         // The name of a followed file must not change with every rotated file that loads before it.
-        named.source = source->follow ? session.SourceWithWaitingFiles() : *source;
+        named.source = source->follow ? session.Loader()->SourceWithWaitingFiles() : *source;
         labels.shortLabel = logapp::LabelOf(named.source);
         labels.tooltip = QString::fromStdString(MainLocatorOf(*named.source).path);
         if (labels.tooltip.isEmpty())

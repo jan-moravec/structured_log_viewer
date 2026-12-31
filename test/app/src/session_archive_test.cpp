@@ -1,5 +1,6 @@
 /** Tests for what happens to sessions when they are closed, saved and restored. */
 
+#include "fake_source.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
@@ -26,7 +27,7 @@ private:
     /** Lets a tab look as if it had shown something from standard input. */
     static void ShowStandardInput(LogSession *session)
     {
-        session->SetCurrentSource(
+        FakeSource(*session).Describe(
             loglib::SourceDescriptor{.kind = loglib::SourceDescriptor::Kind::Stdin, .locators = {{.path = "stdin"}}}
         );
         session->MarkFiltersDirty();
@@ -106,7 +107,7 @@ private slots:
         LogSession *const session = mTest->tabs->ActiveSession();
         session->Loader()->OpenFiles({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
         QVERIFY(TestSessionTabs::WaitForRows(session, 3));
-        QTRY_VERIFY(!session->IsSessionActive());
+        QTRY_VERIFY(!session->Source().IsActive());
         const QString name = QStringLiteral("view.json");
         QVERIFY(mTest->archive->PrepareConfiguration(session, name));
         QVERIFY(TestPrompts().Questions().isEmpty());
@@ -137,7 +138,7 @@ private slots:
         LogSession *const session = mTest->tabs->ActiveSession();
         session->Loader()->OpenFiles({mTest->WriteLog(QStringLiteral("a.jsonl"), 3)});
         QVERIFY(TestSessionTabs::WaitForRows(session, 3));
-        QTRY_VERIFY(!session->IsSessionActive());
+        QTRY_VERIFY(!session->Source().IsActive());
 
         session->SetHighlightRules({{.name = "rule"}});
         QVERIFY(session->Highlights()->Rules().empty());

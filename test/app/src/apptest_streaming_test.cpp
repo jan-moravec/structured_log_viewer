@@ -12,6 +12,7 @@
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "fake_source.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
@@ -1681,8 +1682,8 @@ private slots:
         // The host slot gates the Follow re-engage on
         // `IsLiveTailSession()`; production sets the mode in
         // `OpenLogStream`, so tests must opt in explicitly.
-        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
-        mWindow->activeSession()->SetMode(LogSession::Mode::LiveTail);
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
+        FakeSource(*mWindow->activeSession()).StartStream({});
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -1745,8 +1746,8 @@ private slots:
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
 
-        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
-        mWindow->activeSession()->SetMode(LogSession::Mode::LiveTail);
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
+        FakeSource(*mWindow->activeSession()).StartStream({});
         mWindow->show();
         QVERIFY(QTest::qWaitForWindowExposed(mWindow));
 
@@ -1988,8 +1989,8 @@ private slots:
         const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
-        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
-        mWindow->activeSession()->SetMode(LogSession::Mode::LiveTail);
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
+        FakeSource(*mWindow->activeSession()).StartStream({});
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -2038,8 +2039,8 @@ private slots:
         const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
-        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
-        mWindow->activeSession()->SetMode(LogSession::Mode::LiveTail);
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
+        FakeSource(*mWindow->activeSession()).StartStream({});
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -2102,8 +2103,8 @@ private slots:
         // Static session keeps Follow newest out of the picture:
         // live-tail's auto re-engage would drain the tally as a
         // side effect and mask the regression.
-        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
-        mWindow->activeSession()->SetMode(LogSession::Mode::Static);
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
+        FakeSource(*mWindow->activeSession()).StartOpening();
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStaticSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -2285,13 +2286,13 @@ private slots:
         const bool originalNewestFirst = TestSettings().StreamNewestFirst();
         auto restoreNewestFirst = qScopeGuard([this, originalNewestFirst]() {
             TestSettings().SetStreamNewestFirst(originalNewestFirst);
-            mWindow->activeSession()->SetMode(LogSession::Mode::Idle);
+            FakeSource(*mWindow->activeSession()).Finish();
         });
 
         // Stage a stream-mode session so `ApplyDisplayOrder` consults
         // `StreamNewestFirst()` (and not `FileNewestFirst()`).
         static_cast<void>(BeginSyntheticStreamSession(*model));
-        mWindow->activeSession()->SetMode(LogSession::Mode::LiveTail);
+        FakeSource(*mWindow->activeSession()).StartStream({});
 
         TestSettings().SetStreamNewestFirst(false);
         QVERIFY2(
@@ -2432,11 +2433,11 @@ private slots:
         auto restore = qScopeGuard([this, originalStream, originalStatic]() {
             TestSettings().SetStreamNewestFirst(originalStream);
             TestSettings().SetFileNewestFirst(originalStatic);
-            mWindow->activeSession()->SetMode(LogSession::Mode::Idle);
+            FakeSource(*mWindow->activeSession()).Finish();
         });
 
         BeginSyntheticStaticSession(*model);
-        mWindow->activeSession()->SetMode(LogSession::Mode::Static);
+        FakeSource(*mWindow->activeSession()).StartOpening();
 
         // Stream-mode flag has no effect on a static session: with
         // the stream flag ON and the static flag OFF, the proxy
@@ -2488,7 +2489,7 @@ private slots:
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
 
-        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
 
         // Static session, with `actionFollowTail` left in its startup
         // baseline (checked). Production users never see this toggle
@@ -2496,7 +2497,7 @@ private slots:
         // disabled), but the *value* persists across sessions and is
         // what the buggy auto-scroll path was reading.
         loglib::StreamLineSource &streamSource = BeginSyntheticStaticSession(*model);
-        mWindow->activeSession()->SetMode(LogSession::Mode::Static);
+        FakeSource(*mWindow->activeSession()).StartOpening();
         QVERIFY(followAction->isChecked());
 
         QtStreamingLogSink *sink = model->Sink();
@@ -2582,10 +2583,10 @@ private slots:
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
 
-        auto restore = qScopeGuard([this] { mWindow->activeSession()->SetMode(LogSession::Mode::Idle); });
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
 
         BeginSyntheticStaticSession(*model);
-        mWindow->activeSession()->SetMode(LogSession::Mode::Static);
+        FakeSource(*mWindow->activeSession()).StartOpening();
 
         // Force the action *unchecked* so the re-arm path has a
         // visible state transition to attempt.
@@ -2627,7 +2628,7 @@ private slots:
         auto restore = qScopeGuard([this, originalStream, originalStatic]() {
             TestSettings().SetStreamNewestFirst(originalStream);
             TestSettings().SetFileNewestFirst(originalStatic);
-            mWindow->activeSession()->SetMode(LogSession::Mode::Idle);
+            FakeSource(*mWindow->activeSession()).Finish();
         });
 
         // Both ON: every session orientation should land reversed.
@@ -2635,14 +2636,14 @@ private slots:
         TestSettings().SetFileNewestFirst(true);
 
         BeginSyntheticStaticSession(*model);
-        mWindow->activeSession()->SetMode(LogSession::Mode::Static);
+        FakeSource(*mWindow->activeSession()).StartOpening();
         QVERIFY(rowOrderProxy->IsReversed());
 
         // End the static session and start a stream one; the proxy
         // must stay reversed because the stream-mode flag is also ON.
         model->EndStreaming(false);
         static_cast<void>(BeginSyntheticStreamSession(*model));
-        mWindow->activeSession()->SetMode(LogSession::Mode::LiveTail);
+        FakeSource(*mWindow->activeSession()).StartStream({});
         QVERIFY(rowOrderProxy->IsReversed());
 
         // Asymmetric: only the static-mode flag is ON. The proxy must
@@ -2655,7 +2656,7 @@ private slots:
 
         model->EndStreaming(false);
         BeginSyntheticStaticSession(*model);
-        mWindow->activeSession()->SetMode(LogSession::Mode::Static);
+        FakeSource(*mWindow->activeSession()).StartOpening();
         QVERIFY2(
             rowOrderProxy->IsReversed(),
             "static session must follow the static-mode flag even when the stream-mode flag is OFF"
@@ -3135,11 +3136,11 @@ private slots:
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
 
         // Streaming-armed: gate fires on every open path.
-        mWindow->activeSession()->SetMode(LogSession::Mode::Static);
+        FakeSource(*mWindow->activeSession()).StartOpening();
         QVERIFY2(!header->sectionsMovable(), "drag must be disabled while rows arrive");
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
 
-        mWindow->activeSession()->SetMode(LogSession::Mode::Idle);
+        FakeSource(*mWindow->activeSession()).Finish();
         QVERIFY2(header->sectionsMovable(), "drag must be possible again at the end");
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
     }
@@ -3192,7 +3193,7 @@ private slots:
         }
         LogSession *const session = mWindow->activeSession();
         session->Loader()->OpenLiveTail(followed);
-        QTRY_VERIFY_WITH_TIMEOUT(session->IsLiveTailSession() && session->Model()->rowCount() == 1, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(session->Source().IsLive() && session->Model()->rowCount() == 1, 60000);
         errors->Clear();
         errors->Append(QStringLiteral("Seed"), seed);
         QCoreApplication::processEvents();

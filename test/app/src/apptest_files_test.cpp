@@ -11,6 +11,7 @@
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "fake_source.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
@@ -610,7 +611,7 @@ private slots:
         QCOMPARE(FailureText().count(QStringLiteral("was not recognized")), 1);
         QCOMPARE(errors->rowCount(), 0);
         QVERIFY(mWindow->activeSession()->Model()->StreamingErrors().empty());
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         QCOMPARE(source->locators.size(), static_cast<std::size_t>(1));
     }
@@ -835,7 +836,7 @@ private slots:
         // The option ends with the files that it was given for.
         (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::NewTab, SessionLoader::RotatedHistory::Off);
         QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Source().IsActive(), 60000);
         mWindow->activeSession()->Clear();
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
@@ -877,21 +878,21 @@ private slots:
         QCoreApplication::processEvents();
 
         {
-            const auto &source = mWindow->activeSession()->CurrentSource();
+            const auto &source = mWindow->activeSession()->Source().Descriptor();
             QVERIFY(source.has_value());
             QVERIFY(source->followRotationSiblings);
         }
 
         mWindow->Trigger("actionAutoDetectRotationHistory");
         {
-            const auto &source = mWindow->activeSession()->CurrentSource();
+            const auto &source = mWindow->activeSession()->Source().Descriptor();
             QVERIFY(source.has_value());
             QVERIFY2(!source->followRotationSiblings, "menu toggle OFF must mirror onto the session source");
         }
 
         mWindow->Trigger("actionAutoDetectRotationHistory");
         {
-            const auto &source = mWindow->activeSession()->CurrentSource();
+            const auto &source = mWindow->activeSession()->Source().Descriptor();
             QVERIFY(source.has_value());
             QVERIFY2(source->followRotationSiblings, "menu toggle ON must re-enable the session-scope flag");
         }
@@ -976,7 +977,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 2);
         {
-            const auto &source = mWindow->activeSession()->CurrentSource();
+            const auto &source = mWindow->activeSession()->Source().Descriptor();
             QVERIFY(source.has_value());
             QCOMPARE(source->locators.size(), static_cast<std::size_t>(2));
         }
@@ -1031,18 +1032,18 @@ private slots:
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
 
         QVERIFY(PumpUntilStreamingActive(model));
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::Static);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Loading);
         QVERIFY(!mWindow->activeSession()->Loader()->WaitingFiles().isEmpty());
 
         model->StopAndKeepRows();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
         QVERIFY2(
             mWindow->activeSession()->Loader()->WaitingFiles().isEmpty(),
             "pending live-tail slots must be consumed by the promotion"
         );
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         const std::string primaryKey = logapp::PathKeyOf(primaryPath);
         const bool sawPrimary = loglib::ContainsPathKey(*source, primaryKey);
@@ -1090,7 +1091,7 @@ private slots:
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
 
         QVERIFY(PumpUntilStreamingActive(model));
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::Static);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Loading);
         QVERIFY(!mWindow->activeSession()->Loader()->WaitingFiles().isEmpty());
 
         // Do not pump GUI events; worker completion must remain queued for Stop. The worker's completion is
@@ -1101,7 +1102,7 @@ private slots:
         model->StopAndKeepRows();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
         QVERIFY2(
             mWindow->activeSession()->Loader()->WaitingFiles().isEmpty(),
             "pending live-tail slots must be consumed by the deferred promotion"
@@ -1112,7 +1113,7 @@ private slots:
             "would have clobbered mStreamingActive via a spurious streamingFinished(Cancelled)"
         );
 
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         const std::string primaryKey = logapp::PathKeyOf(primaryPath);
         const bool sawPrimary = loglib::ContainsPathKey(*source, primaryKey);
@@ -1180,7 +1181,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 2);
 
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         const std::string primaryKey = logapp::PathKeyOf(primaryPath);
         const std::string otherKey = logapp::PathKeyOf(otherPath);
@@ -1211,7 +1212,7 @@ private slots:
         QVERIFY2(header->sectionsMovable(), "precondition: header drag must be armed before the tail");
 
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
-        QTRY_COMPARE_WITH_TIMEOUT(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail, 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(mWindow->activeSession()->Source().State(), SourceState::Live, 60000);
         QCoreApplication::processEvents();
 
         QVERIFY2(!header->sectionsMovable(), "a live tail must disable header drag");
@@ -1421,7 +1422,7 @@ private slots:
         mWindow->Trigger("actionNewSession");
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 0);
-        QVERIFY(!mWindow->activeSession()->CurrentSource().has_value());
+        QVERIFY(!mWindow->activeSession()->Source().Descriptor().has_value());
 
         finishedSpy.clear();
         const SessionOpener::Outcome outcome = mWindow->Opener()->Open({sessionPath, primaryPath});
@@ -1503,7 +1504,7 @@ private slots:
         pipe.Write(bytes.toStdString());
         QVERIFY(WaitForLineCount(*model, 2, DEFAULT_EVENT_WAIT_DEADLINE));
         QVERIFY(model->StreamingErrors().empty());
-        const auto &source = mWindow->Tabs()->SessionAt(0)->CurrentSource();
+        const auto &source = mWindow->Tabs()->SessionAt(0)->Source().Descriptor();
         QVERIFY(source.has_value());
         QCOMPARE(source->kind, loglib::SourceDescriptor::Kind::Stdin);
         QCOMPARE(source->format.format, format);
@@ -1620,14 +1621,14 @@ private slots:
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
         QVERIFY2(finishedSpy.wait(60000), "sibling drain must finish before the tail attaches");
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
         QVERIFY(mWindow->Action("actionUndoRotationExpansion")->isEnabled());
 
         finishedSpy.clear();
         mWindow->Trigger("actionUndoRotationExpansion");
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
         QVERIFY(!mWindow->Action("actionUndoRotationExpansion")->isEnabled());
         QVERIFY(mWindow->activeSession()->Loader()->WaitingFiles().isEmpty());
 
@@ -1678,10 +1679,10 @@ private slots:
         }
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
-        QCOMPARE(mWindow->activeSession()->StreamingFileName(), QStringLiteral("app.log"));
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
+        QCOMPARE(mWindow->activeSession()->Source().Name(), QStringLiteral("app.log"));
 
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         const std::string primaryKey = logapp::PathKeyOf(primaryPath);
         const std::string olderKey = logapp::PathKeyOf(olderPath);
@@ -1738,17 +1739,17 @@ private slots:
                 {{.path = logapp::CanonicalDisplayPath(otherPath).toStdString(), .key = logapp::PathKeyOf(otherPath)}},
             .followRotationSiblings = false,
         };
-        mWindow->activeSession()->SetCurrentSource(optedOut);
+        FakeSource(*mWindow->activeSession()).Describe(optedOut);
 
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
         QVERIFY2(
             !mWindow->Action("actionUndoRotationExpansion")->isEnabled(),
             "session opt-out must suppress Stream Mode sibling expansion"
         );
 
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         QCOMPARE(source->locators.size(), static_cast<std::size_t>(1));
         QCOMPARE(source->locators.front().key, logapp::PathKeyOf(primaryPath));

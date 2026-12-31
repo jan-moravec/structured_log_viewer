@@ -71,7 +71,8 @@ public:
     [[nodiscard]] static bool WaitForRows(const LogSession *session, int rows)
     {
         return QTest::qWaitFor(
-            [session, rows] { return session->Model()->rowCount() == rows && !session->IsSessionActive(); }, TIMEOUT_MS
+            [session, rows] { return session->Model()->rowCount() == rows && !session->Source().IsActive(); },
+            TIMEOUT_MS
         );
     }
 };

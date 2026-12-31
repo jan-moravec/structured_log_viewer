@@ -73,7 +73,7 @@ private:
         LogSession *const session = mWindow->activeSession();
         session->Loader()->OpenFiles({file.fileName()});
         return QTest::qWaitFor(
-            [session] { return session->Model()->rowCount() > 0 && !session->IsSessionActive(); }, TIMEOUT_MS
+            [session] { return session->Model()->rowCount() > 0 && !session->Source().IsActive(); }, TIMEOUT_MS
         );
     }
 
@@ -373,7 +373,7 @@ private slots:
 
         LogSession *const session = mWindow->activeSession();
         session->Loader()->ReplaceWithFiles({mDir->filePath(QStringLiteral("other.jsonl"))});
-        QTRY_VERIFY_WITH_TIMEOUT(session->Model()->rowCount() == 5 && !session->IsSessionActive(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(session->Model()->rowCount() == 5 && !session->Source().IsActive(), TIMEOUT_MS);
         QVERIFY(!UndoButton()->isVisible());
         QVERIFY(!mWindow->findChild<QAction *>(QStringLiteral("actionUndoRemoveAnchors"))->isEnabled());
         QVERIFY(Anchors()->Empty());

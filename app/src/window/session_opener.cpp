@@ -65,25 +65,24 @@ LogSession &SessionOpener::Session() const
 
 bool SessionOpener::HasNoLogToKeep(const LogSession &session)
 {
-    return session.HasNoLog() && !session.Loader()->IsOpeningFile();
+    return session.Source().HasNoLog();
 }
 
 bool SessionOpener::IsTabEmpty() const
 {
-    return !Session().CurrentSource().has_value() && Session().Model()->rowCount() == 0 &&
-           !Session().Loader()->IsOpeningFile();
+    return Session().Source().State() == SourceState::None;
 }
 
 bool SessionOpener::TakesMoreFiles(const LogSession &session)
 {
     // A saved session of standard input has only columns, so its tab can still take a file.
-    return !session.IsLiveTailSession() && !session.IsNetworkStream() &&
-           (!session.SavesColumnsOnly() || session.HasNoLog());
+    return !session.Source().IsLive() && !session.Source().IsNetworkStream() &&
+           (!session.SavesColumnsOnly() || session.Source().HasNoLog());
 }
 
 bool SessionOpener::TakesStream() const
 {
-    return Session().HasNoLog() && !Session().Loader()->IsOpeningFile();
+    return Session().Source().HasNoLog();
 }
 
 void SessionOpener::AskBeforeListening(loglib::LogConfiguration &session)
@@ -192,9 +191,9 @@ SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path
     {
         // A session of the logs that this tab shows only changes how they look, unless they are followed.
         const LogSession &session = Session();
-        const bool hasRows = session.Model()->rowCount() > 0 || session.IsSessionActive();
-        const bool isLiveTail = session.IsFileTail() || files->follow;
-        if (!hasRows || isLiveTail || !NamesSameFiles(session.CurrentSource(), configuration->source))
+        const bool hasRows = session.Model()->rowCount() > 0 || session.Source().IsActive();
+        const bool isLiveTail = session.Source().IsFileTail() || files->follow;
+        if (!hasRows || isLiveTail || !NamesSameFiles(session.Source().Descriptor(), configuration->source))
         {
             return OpenSessionWithLogs(std::move(*configuration), path, history);
         }
@@ -203,7 +202,7 @@ SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path
     {
         return OpenSessionWithLogs(std::move(*configuration), path, history);
     }
-    if (Session().IsSessionActive())
+    if (Session().Source().IsActive())
     {
         Session().ShowStatus(tr("'%1' was not applied, because this tab is still reading its log. Stop the stream or "
                                 "wait for the file to load first.")
@@ -212,8 +211,8 @@ SessionOpener::Outcome SessionOpener::OpenConfigurationAlone(const QString &path
     }
     // An open log keeps its rows, and its view is what the configuration replaces. An empty tab can have unsaved
     // filters.
-    if (Session().HasNoLog() ? !mArchive->PrepareClose(&Session())
-                             : !mArchive->PrepareConfiguration(&Session(), QFileInfo(path).fileName()))
+    if (Session().Source().HasNoLog() ? !mArchive->PrepareClose(&Session())
+                                      : !mArchive->PrepareConfiguration(&Session(), QFileInfo(path).fileName()))
     {
         return Outcome::Cancelled;
     }
@@ -251,23 +250,23 @@ void SessionOpener::OpenLogs(const QStringList &files, Mode mode, SessionLoader:
     Session().Loader()->OpenFiles(files, history);
     if (std::vector<QStringList> logs = GroupByLog(files); offersTabs && logs.size() > 1)
     {
-        Session().SetMergedLogs(std::move(logs));
+        Session().Loader()->SetMergedLogs(std::move(logs));
     }
     else
     {
-        Session().DismissMergedLogs();
+        Session().Loader()->DismissMergedLogs();
     }
 }
 
 void SessionOpener::OpenInSeparateTabs(LogSession *session)
 {
     const int first = mTabs->IndexOf(session);
-    if (first < 0 || session->MergedLogs().size() < 2)
+    if (first < 0 || session->Loader()->MergedLogs().size() < 2)
     {
         return;
     }
     // A copy, because clearing the tab ends the offer.
-    const std::vector<QStringList> logs = session->MergedLogs();
+    const std::vector<QStringList> logs = session->Loader()->MergedLogs();
     if (!mArchive->PrepareClose(session))
     {
         return;
@@ -497,7 +496,7 @@ void SessionOpener::ChooseNetworkStream()
 
 void SessionOpener::ChangeFailedAddress()
 {
-    const std::vector<OpenFailure> &failures = Session().OpenFailures();
+    const std::vector<OpenFailure> &failures = Session().Loader()->OpenFailures();
     const auto failed = std::ranges::find(failures, OpenFailure::Kind::Listener, &OpenFailure::kind);
     // A copy, because opening clears the failures.
     const std::optional<NetworkStreamConfig> listener = failed != failures.end() ? failed->listener : std::nullopt;
@@ -517,14 +516,14 @@ void SessionOpener::ChangeFailedAddress()
 void SessionOpener::ChangeAddress()
 {
     const LogSession &session = Session();
-    if (!session.IsNetworkStream())
+    if (!session.Source().IsNetworkStream())
     {
         return;
     }
     NetworkStreamDialog dialog(mServices.prompts, mServices.remembered, mServices.templates, mWindow);
     dialog.setWindowTitle(tr("Change Address"));
     if (const std::optional<NetworkStreamConfig> config =
-            ListenerConfigOf(session.CurrentSource().value_or(loglib::SourceDescriptor()));
+            ListenerConfigOf(session.Source().Descriptor().value_or(loglib::SourceDescriptor()));
         config.has_value())
     {
         dialog.ShowConfiguration(*config);
@@ -571,17 +570,17 @@ void SessionOpener::OpenStandardInput()
     // Reading from a terminal would wait for the user to type.
     if (loglib::IsStdinInteractive())
     {
-        Session().ClearOpenFailures();
+        Session().Loader()->ClearOpenFailures();
         OpenFailure failure = OpenFailure::OfStandardInput(
             tr("it is a terminal, not a pipe or a redirected file. Pipe log data into the viewer (e.g. `mysvc | "
                "StructuredLogViewer -`) or redirect from a file (`StructuredLogViewer --stdin < mylog.log`)")
         );
-        Session().AddOpenFailures({std::move(failure)});
+        Session().Loader()->AddOpenFailures({std::move(failure)});
         return;
     }
     // At the start of the program, standard input replaces a file that is still being opened.
     const bool opened = OpenLiveStream(
-        Session().HasNoLog(),
+        Session().Source().HasNoLog() || (Session().Loader()->IsOpeningFile() && Session().Model()->rowCount() == 0),
         [](const jspdlog::json_logger &logger) { return ::OpenStandardInput(logger); },
         [](const std::exception &error) { return OpenFailure::OfStandardInput(QString::fromUtf8(error.what())); }
     );
@@ -597,7 +596,7 @@ bool SessionOpener::OpenLiveStream(
     const std::function<OpenFailure(const std::exception &)> &describeFailure
 )
 {
-    Session().ClearOpenFailures();
+    Session().Loader()->ClearOpenFailures();
     // The stream logs under the identity of its session, which may not exist yet.
     const SessionInstanceId id = reusesTab ? Session().InstanceId() : SessionInstanceId::Next();
     LiveStream stream;
@@ -611,7 +610,7 @@ bool SessionOpener::OpenLiveStream(
         mServices.session.loggers.app.warn(
             std::runtime_error(failure.Text().toStdString()), "opening the stream failed"
         );
-        Session().AddOpenFailures({std::move(failure)});
+        Session().Loader()->AddOpenFailures({std::move(failure)});
         return false;
     }
     if (!reusesTab)

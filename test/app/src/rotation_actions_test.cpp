@@ -63,12 +63,12 @@ private slots:
         file.write("{\"n\":1}\n");
         file.close();
         session->Loader()->OpenFiles({path}, SessionLoader::RotatedHistory::Off);
-        QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive() && session->Model()->rowCount() == 1, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->Source().IsActive() && session->Model()->rowCount() == 1, 60000);
         QVERIFY(!mAdd->isChecked());
         // The preference is on all the time, and choosing it again still ends the exception.
         mAdd->trigger();
         QVERIFY(mAdd->isChecked());
-        QVERIFY(session->CurrentSource()->followRotationSiblings);
+        QVERIFY(session->Source().Descriptor()->followRotationSiblings);
         mAdd->trigger();
         QVERIFY(!mAdd->isChecked());
         QVERIFY(!TestSettings().AutoDetectRotatedHistory());
@@ -97,7 +97,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 8, TestSessionTabs::TIMEOUT_MS);
         mUndo->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 3, TestSessionTabs::TIMEOUT_MS);
-        QVERIFY(session->IsLiveTailSession());
+        QVERIFY(session->Source().IsLive());
         QCOMPARE(mTest->sessions.Recent().size(), 1);
         QCOMPARE(mTest->sessions.Recent().front().kind, RecentSession::Kind::FollowedFile);
         const QString uuid = mTest->sessions.Recent().front().id;

@@ -575,10 +575,10 @@ void MainWindow::UpdateActions()
 {
     // The parser works with a copy of the columns, so they are neither replaced nor saved before it ends.
     QString reason;
-    if (activeSession()->IsSessionActive())
+    if (activeSession()->Source().IsActive())
     {
-        reason = activeSession()->IsLiveTailSession() ? tr("Stop the stream first.")
-                                                      : tr("Wait until the log has been read.");
+        reason =
+            activeSession()->Source().IsLive() ? tr("Stop the stream first.") : tr("Wait until the log has been read.");
     }
     for (QAction *const action : {mUi->actionLoadConfiguration, mUi->actionSaveConfiguration})
     {
@@ -586,13 +586,13 @@ void MainWindow::UpdateActions()
     }
     // A tab without a log can still have a loaded configuration with changed filters.
     QString saveReason = reason;
-    if (saveReason.isEmpty() && !activeSession()->CurrentSource().has_value() &&
+    if (saveReason.isEmpty() && !activeSession()->Source().Descriptor().has_value() &&
         activeSession()->Model()->columnCount() == 0 && !activeSession()->HasUnsavedChanges())
     {
         saveReason = tr("There is nothing to save.");
     }
     logapp::SetDisabledReason(mUi->actionSaveSession, saveReason);
-    const QString noLog = activeSession()->HasNoLog() ? tr("This tab has no log.") : QString();
+    const QString noLog = activeSession()->Source().HasNoLog() ? tr("This tab has no log.") : QString();
     for (QAction *const action :
          {mUi->actionCopy, mUi->actionCopyCell, mUi->actionSelectAll, mUi->actionFindNext, mUi->actionFindPrevious})
     {
@@ -603,14 +603,14 @@ void MainWindow::UpdateActions()
     {
         addReason = tr("A stream cannot take more files.");
     }
-    else if (activeSession()->HasNoLog() && !activeSession()->Loader()->IsOpeningFile())
+    else if (activeSession()->Source().HasNoLog())
     {
         addReason = tr("This tab has no log to add to. Use Open instead.");
     }
     logapp::SetDisabledReason(mUi->actionAddToThisTab, addReason);
     logapp::SetDisabledReason(
         mUi->actionChangeAddress,
-        activeSession()->IsNetworkStream() ? QString() : tr("This tab does not listen on an address.")
+        activeSession()->Source().IsNetworkStream() ? QString() : tr("This tab does not listen on an address.")
     );
 }
 

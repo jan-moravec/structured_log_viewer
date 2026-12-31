@@ -14,6 +14,7 @@
 #include "session/log_session_presentation.hpp"
 #include "session/open_failure.hpp"
 #include "session/session_services.hpp"
+#include "session/session_source.hpp"
 #include "session/session_store.hpp"
 #include "support/diagnostics_loggers.hpp"
 
@@ -23,7 +24,6 @@
 
 #include <jspdlog/jspdlog.h>
 
-#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -33,7 +33,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <optional>
 #include <string>
 #include <utility>
@@ -67,14 +66,6 @@ class LogSession : public QObject
     Q_OBJECT
 
 public:
-    /** @brief Whether rows are arriving, and from what. */
-    enum class Mode : int
-    {
-        Idle,
-        Static,
-        LiveTail,
-    };
-
     /**
      * @brief Creates an empty session with its models.
      *
@@ -124,27 +115,8 @@ public:
      */
     [[nodiscard]] bool IsBlank() const;
 
-    /**
-     * @brief Whether no log was opened here yet, or none that is still described.
-     *
-     * The session may have columns, filters and a source, which then come from a configuration. A stream that opens
-     * here keeps them.
-     */
-    [[nodiscard]] bool HasNoLog() const;
-
-    /** @brief Whether the source is a network stream, which may be running or not. */
-    [[nodiscard]] bool IsNetworkStream() const noexcept;
-
     /** @brief Whether the session names a network stream that does not run and has no rows, so it can be started. */
     [[nodiscard]] bool CanStartListening() const;
-
-    /** @brief Why listening failed the last time. Empty if it did not. */
-    [[nodiscard]] const QString &ListenError() const noexcept
-    {
-        return mListenError;
-    }
-
-    void SetListenError(QString error);
 
     [[nodiscard]] AnchorManager *Anchors() const noexcept;
 
@@ -160,6 +132,9 @@ public:
     [[nodiscard]] RowOrderProxyModel *RowOrderProxy() const noexcept;
     /** @brief The model that the table shows, with the filters and the sort applied. */
     [[nodiscard]] LogFilterModel *FilterProxy() const noexcept;
+
+    /** @brief What this session has open, and in which state. Only the loader can change it. */
+    [[nodiscard]] const SessionSource &Source() const noexcept;
 
     /** @brief Opens files and streams in this session. */
     [[nodiscard]] SessionLoader *Loader() const noexcept
@@ -235,40 +210,9 @@ public:
     void ForgetRows();
 
     /**
-     * @brief The logs that were opened together into this tab, each with its files. Empty if nothing is to be offered.
-     *
-     * While it is not empty, the tab offers to open each log in a tab of its own.
-     */
-    [[nodiscard]] const std::vector<QStringList> &MergedLogs() const noexcept
-    {
-        return mMergedLogs;
-    }
-
-    /** @brief Offers separate tabs for these logs. */
-    void SetMergedLogs(std::vector<QStringList> logs);
-
-    /** @brief Ends the offer, for example because the user did something that opening the logs again would lose. */
-    void DismissMergedLogs();
-
-    /** @brief Takes the logs that were not opened out of the offer. It ends if fewer than two are left. */
-    void KeepOpenedMergedLogs();
-
-    /**
      * @brief Whether the tab has a filter, sort, anchor, highlight rule, name or column that clearing it would lose.
      */
     [[nodiscard]] bool HasViewToLose() const;
-
-    /** @brief The logs of the last attempt that could not be opened. */
-    [[nodiscard]] const std::vector<OpenFailure> &OpenFailures() const noexcept
-    {
-        return mOpenFailures;
-    }
-
-    /** @brief Adds failures and emits openFailuresChanged once, because a screen reader speaks each change. */
-    void AddOpenFailures(std::vector<OpenFailure> failures);
-
-    /** @brief Forgets the failures, because something else is opened, the tab is cleared or the user read them. */
-    void ClearOpenFailures();
 
     /** @brief The filters of the Filters menu and of the advanced editor. */
     [[nodiscard]] SessionFilters &Filters() const noexcept
@@ -374,53 +318,11 @@ public:
      */
     void SaveToFile(const QString &path, loglib::SaveScope scope);
 
-    /** @brief Whether this session follows a file, will do so after its rotated files, or did so until it stopped. */
-    [[nodiscard]] bool IsFileTail() const noexcept;
-
-    [[nodiscard]] Mode SessionMode() const noexcept
-    {
-        return mMode;
-    }
-
-    /** @brief The mode that ended last. Idle if nothing was opened yet. */
-    [[nodiscard]] Mode LastTerminalMode() const noexcept
-    {
-        return mLastTerminalMode;
-    }
-
-    /**
-     * @brief The current mode, or the one that ended last. A stopped live tail still counts as a live tail this way.
-     */
-    [[nodiscard]] Mode EffectiveTerminalMode() const noexcept
-    {
-        return (mMode != Mode::Idle) ? mMode : mLastTerminalMode;
-    }
-
-    /** @brief Whether rows are arriving or may still arrive. */
-    [[nodiscard]] bool IsSessionActive() const noexcept
-    {
-        return mMode != Mode::Idle;
-    }
-
-    /** @brief Whether a live source is running. False after it stopped, see EffectiveTerminalMode. */
-    [[nodiscard]] bool IsLiveTailSession() const noexcept
-    {
-        return mMode == Mode::LiveTail;
-    }
-
-    /** @brief Changes the mode. Going to Idle remembers the mode that ended. */
-    void SetMode(Mode mode);
-
-    /** @brief Goes back to Idle and also forgets the mode that ended, as if nothing had been opened. */
-    void ResetMode();
-
     /** @brief The number of rows, as the model reported it last. */
     [[nodiscard]] qsizetype StreamingLineCount() const noexcept
     {
         return mStreamingLineCount;
     }
-
-    void SetStreamingLineCount(qsizetype count) noexcept;
 
     /** @brief The number of parse errors, as the model reported it last. */
     [[nodiscard]] qsizetype StreamingErrorCount() const noexcept
@@ -428,33 +330,8 @@ public:
         return mStreamingErrorCount;
     }
 
-    void SetStreamingErrorCount(qsizetype count);
-
-    /** @brief Whether the current source has delivered a row. Until then, a static file counts as being parsed. */
-    [[nodiscard]] bool FirstStreamingBatchSeen() const noexcept
-    {
-        return mFirstStreamingBatchSeen;
-    }
-
-    void SetFirstStreamingBatchSeen(bool seen);
-
-    /** @brief Whether the source is currently not available, for example because a followed file was deleted. */
-    [[nodiscard]] bool IsSourceWaiting() const noexcept
-    {
-        return mSourceWaiting;
-    }
-
-    void SetSourceWaiting(bool waiting);
-
-    /** @brief The name of the source for the user, such as a path or an address. */
-    [[nodiscard]] const QString &StreamingFileName() const noexcept
-    {
-        return mStreamingFileName;
-    }
-
-    void SetStreamingFileName(QString fileName);
-
-    void ClearStreamingFileName();
+    /** @brief Starts the counts again, for a new stream or a new log. */
+    void ResetStreamingCounters();
 
     /** @brief Sets the title for a tab without a source, such as one of a saved window that read standard input. */
     void SetFallbackTabLabel(QString label);
@@ -479,47 +356,6 @@ public:
 
     /** @brief The longest title a user can give a tab. */
     static constexpr int MAX_TAB_LABEL_LENGTH = 256;
-
-    /** @brief The source with the files that are not loaded yet. The session needs one. */
-    [[nodiscard]] loglib::SourceDescriptor SourceWithWaitingFiles() const;
-
-    /** @brief What is open, and how to open it again. Not set for an empty tab. */
-    [[nodiscard]] const std::optional<loglib::SourceDescriptor> &CurrentSource() const noexcept
-    {
-        return mCurrentSource;
-    }
-
-    void SetCurrentSource(std::optional<loglib::SourceDescriptor> source);
-
-    /** @brief Forgets the source, and the fallback title with it. */
-    void ResetCurrentSource();
-
-    /**
-     * @brief Makes a newly opened file the source of this session.
-     *
-     *
-     * @param path Path as the user sees it.
-     * @param key Path key that detects a file opened twice.
-     * @param followsRotatedFiles Whether opening the saved session looks for rotated files.
-     */
-    void SetFileSource(loglib::FormatSpec format, std::string path, std::string key, bool followsRotatedFiles);
-
-    /**
-     * @brief Adds one more file to the source, unless it is already part of it.
-     *
-     * Does nothing when the source is not a set of files.
-     */
-    void AddSourceFile(const std::string &path, const std::string &key);
-
-    /**
-     * @brief Sets whether the last file of the source is followed, now or when the session is opened again.
-     *
-     * Does nothing when the source is not a set of files.
-     */
-    void SetFollowsFile(bool follows);
-
-    /** @brief Records in a source whether to look for rotated files when it is opened again. */
-    void SetFollowsRotatedFiles(bool follows);
 
     /** @brief Pauses or resumes the running stream. Does nothing when there is none. */
     void SetPaused(bool paused);
@@ -546,12 +382,6 @@ public:
 
     /** @brief Adds errors to ParseErrors and emits errorsReported. No errors do nothing. */
     void ReportErrors(const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source = {});
-
-    /** @brief Reports that a file could not be followed. */
-    void ReportFailedTail(const QString &path, const std::exception &error);
-
-    /** @brief Keeps why the program could not listen on the address of this session as ListenError. */
-    void ReportFailedListener(const QString &address, const QString &reason);
 
     /** @brief Shows a message in the status bar, by emitting statusMessage. */
     void ShowStatus(const QString &message);
@@ -606,34 +436,14 @@ public:
         return mIsRestoring;
     }
 
-    /** @brief Whether the preference allows to look for rotated files, and the source of this session does too. */
-    [[nodiscard]] bool EffectiveAutoDetectRotationHistory() const;
-
     /** @brief Returns how much a network stream lost because it was read too slowly. It is 0 for any other source. */
     [[nodiscard]] std::size_t NetworkDroppedBytes() const;
 
     /** @brief Tells the user why NetworkDroppedBytes is not 0. */
     [[nodiscard]] static QString NetworkDropExplanation();
 
-    /** @brief Runs since the live tail started. */
-    [[nodiscard]] const QElapsedTimer &LiveTailElapsedTimer() const noexcept
-    {
-        return mLiveTailElapsedTimer;
-    }
-
-    void StartLiveTailElapsedTimer() noexcept
-    {
-        mLiveTailElapsedTimer.start();
-    }
-
     /** @brief The column with exactly these keys, or -1. */
     [[nodiscard]] int FindColumnIndexByKeys(const std::vector<std::string> &keys) const;
-
-    /** @brief Forgets the counts, the status and the name of the last source, before another one opens. */
-    void ResetStreamingCountersAndFileName();
-
-    /** @brief Resets the counts for a new stream and follows its new rows. The name of the source stays. */
-    void ResetStreamingProgress();
 
     /** @brief Identifies this session while the program runs. The id of the saved session is SessionId. */
     [[nodiscard]] SessionInstanceId InstanceId() const noexcept
@@ -690,12 +500,6 @@ signals:
      */
     void errorsReported(const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source);
 
-    /** @brief MergedLogs changed. */
-    void mergedLogsChanged();
-
-    /** @brief OpenFailures changed. */
-    void openFailuresChanged();
-
     /** @brief Clear emptied the session, so what a view kept about its columns no longer applies. */
     void cleared();
 
@@ -723,11 +527,19 @@ private:
     /** @brief Follows the preferences. */
     void ConnectSettings();
 
+    /** @brief Whether the rows of the source are those of files, which have their own preference for the order. */
+    [[nodiscard]] bool HoldsFiles() const;
+
     /** @brief Shows the newest row at the end that the user prefers for this kind of source. */
     void ApplyDisplayOrder();
 
     /** @brief Takes over the number of rows, and notices the first rows of a live stream. */
     void OnLineCountChanged(qsizetype count);
+
+    void SetStreamingErrorCount(qsizetype count);
+
+    /** @brief Follows a change of the source or of its state. */
+    void OnSourceChanged(bool savedPart);
 
     /** @brief Saves and announces filters that SessionFilters has just applied. */
     void OnFiltersChanged(bool byUser);
@@ -757,32 +569,21 @@ private:
     SessionLoader *mLoader = nullptr;
 
     bool mFiltersDirty = false;
-    std::vector<QStringList> mMergedLogs;
-
-    /** @brief Ends the offer of separate tabs on the changes that no function of this class makes. */
-    void ConnectMergedLogs();
-
     // The sort of the last configuration is applied after its files are loaded.
     bool mSortWaits = false;
 
     SessionFilters *mFilters = nullptr;
     FindMatches *mFindMatches = nullptr;
 
-    Mode mMode = Mode::Idle;
-    Mode mLastTerminalMode = Mode::Idle;
-
     qsizetype mStreamingLineCount = 0;
     qsizetype mStreamingErrorCount = 0;
-    bool mFirstStreamingBatchSeen = false;
-    bool mSourceWaiting = false;
-
-    QString mStreamingFileName;
-
+    // Set once the running stream has delivered rows.
+    bool mLiveRowsArrived = false;
+    // Whether the source was being read, and whether it was a file, when the order of the rows was last set.
+    std::pair<SourceState, bool> mOrderedFor{SourceState::None, false};
     QString mFallbackTabLabel;
 
     QString mCustomTabLabel;
-
-    std::optional<loglib::SourceDescriptor> mCurrentSource;
 
     loglib::SessionView mView;
 
@@ -795,17 +596,11 @@ private:
     // How long matching took the last time. A large log gets a longer pause, so that typing stays smooth.
     std::chrono::milliseconds mHighlightDuration{0};
 
-    QString mListenError;
-
-    std::vector<OpenFailure> mOpenFailures;
-
     SavedSession mSaved;
     bool mHasChangesToSave = false;
     /** @brief A save that should have moved the entry in Recent Sessions failed. */
     bool mIsListingDue = false;
     bool mIsRestoring = false;
-
-    QElapsedTimer mLiveTailElapsedTimer;
 
     SessionInstanceId mInstanceId;
     jspdlog::json_logger mAppLogger;

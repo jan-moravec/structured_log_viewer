@@ -206,7 +206,7 @@ void FindController::JumpWhileTyping(const FindQuery &query)
         return;
     }
     // The next rows would scroll back to the newest one at once.
-    if (mSession->IsLiveTailSession() && mView->FollowsNewest())
+    if (mSession->Source().IsLive() && mView->FollowsNewest())
     {
         return;
     }

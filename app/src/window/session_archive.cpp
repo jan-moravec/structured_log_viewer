@@ -144,21 +144,21 @@ bool SessionArchive::PrepareCloseAll()
 
 QString SessionArchive::CloseExplanation(const LogSession &session)
 {
-    if (session.IsFileTail())
+    if (session.Source().IsFileTail())
     {
         return tr(
             "Save writes the columns, the filters and the highlights, and which file to follow. The lines are read "
             "from the file again when the session is opened."
         );
     }
-    if (session.IsNetworkStream())
+    if (session.Source().IsNetworkStream())
     {
         return tr(
             "Save writes the columns, the filters and the highlights, and where to listen. The lines are not "
             "saved. To keep them, export the session as a bundle."
         );
     }
-    if (loglib::CanReopen(session.CurrentSource()))
+    if (loglib::CanReopen(session.Source().Descriptor()))
     {
         return {};
     }

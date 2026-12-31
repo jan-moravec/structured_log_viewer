@@ -61,7 +61,7 @@ constexpr int MANY_ROWS = 200000;
 [[nodiscard]] QStringList FailuresOf(const LogSession &session)
 {
     QStringList texts;
-    for (const OpenFailure &failure : session.OpenFailures())
+    for (const OpenFailure &failure : session.Loader()->OpenFailures())
     {
         texts.append(failure.Text());
     }
@@ -141,9 +141,9 @@ private:
     [[nodiscard]] static QStringList SourceFiles(const LogSession &session)
     {
         QStringList files;
-        if (session.CurrentSource().has_value())
+        if (session.Source().Descriptor().has_value())
         {
-            for (const loglib::SourceLocator &locator : session.CurrentSource()->locators)
+            for (const loglib::SourceLocator &locator : session.Source().Descriptor()->locators)
             {
                 files.append(QString::fromStdString(locator.path));
             }
@@ -153,7 +153,7 @@ private:
 
     [[nodiscard]] static bool IsDone(const LogSession &session)
     {
-        return !session.Loader()->IsOpeningFile() && !session.IsSessionActive();
+        return !session.Loader()->IsOpeningFile() && !session.Source().IsActive();
     }
 
     std::optional<QTemporaryDir> mDir;
@@ -218,7 +218,7 @@ private slots:
         LogSession session(Services().Session());
         const Reports reports(session);
         session.Loader()->OpenFiles({mDir->filePath(QStringLiteral("missing.jsonl"))});
-        QTRY_COMPARE_WITH_TIMEOUT(session.OpenFailures().size(), std::size_t{1}, TIMEOUT_MS);
+        QTRY_COMPARE_WITH_TIMEOUT(session.Loader()->OpenFailures().size(), std::size_t{1}, TIMEOUT_MS);
         QVERIFY(IsDone(session));
         QVERIFY(session.IsBlank());
         QVERIFY(!session.Loader()->HasOpenErrors());
@@ -227,7 +227,7 @@ private slots:
 
         // The next attempt forgets the failure.
         session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), Lines(0, 1))});
-        QVERIFY(session.OpenFailures().empty());
+        QVERIFY(session.Loader()->OpenFailures().empty());
     }
 
     void TestParseErrorsNameTheirFile()
@@ -397,7 +397,7 @@ private slots:
         QVERIFY(session.Loader()->WasLiveTailBeforeRotation());
         session.Loader()->OpenFiles({Write(QStringLiteral("other.jsonl"), Lines(10, 1))});
         QVERIFY(!session.Loader()->WasLiveTailBeforeRotation());
-        QTRY_VERIFY_WITH_TIMEOUT(session.IsLiveTailSession(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(session.Source().IsLive(), TIMEOUT_MS);
 
         session.Loader()->UndoRotatedFiles();
         QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
@@ -410,11 +410,11 @@ private slots:
         const QString log = Write(QStringLiteral("app.log"), Lines(2, 1));
         QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(1, 1)).isEmpty());
         session.Loader()->OpenLiveTail(log);
-        QVERIFY(!session.IsLiveTailSession());
+        QVERIFY(!session.Source().IsLive());
         QCOMPARE(session.Loader()->WaitingFiles().size(), 2);
 
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 2, TIMEOUT_MS);
-        QVERIFY(session.IsLiveTailSession());
+        QVERIFY(session.Source().IsLive());
         QCOMPARE(Numbers(session), QList<int>({1, 2}));
         QCOMPARE(SourceFiles(session).size(), 2);
 
@@ -437,9 +437,9 @@ private slots:
         QVERIFY(!Write(QStringLiteral("app.log.1"), "no known format\nat all\n").isEmpty());
         session.Loader()->OpenLiveTail(log);
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 1, TIMEOUT_MS);
-        QVERIFY(session.IsLiveTailSession());
-        QCOMPARE(session.OpenFailures().size(), std::size_t{1});
-        QCOMPARE(session.OpenFailures().front().name, QStringLiteral("app.log.1"));
+        QVERIFY(session.Source().IsLive());
+        QCOMPARE(session.Loader()->OpenFailures().size(), std::size_t{1});
+        QCOMPARE(session.Loader()->OpenFailures().front().name, QStringLiteral("app.log.1"));
     }
 
     void TestAnotherSourceForgetsTheFileToFollow()
@@ -481,7 +481,7 @@ private slots:
         QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(0, LIMIT + 1)).isEmpty());
         session.Loader()->OpenLiveTail(log);
         TestSettings().SetRetentionLines(LIMIT);
-        QTRY_VERIFY_WITH_TIMEOUT(session.IsLiveTailSession(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(session.Source().IsLive(), TIMEOUT_MS);
         // The system locale decides how the number is written.
         const QString limit = QLocale().toString(static_cast<qulonglong>(loglib::MIN_RETENTION_LINES));
         QVERIFY(reports.HasStatus(QStringLiteral("exceeds the stream retention cap (%1)").arg(limit)));
@@ -530,7 +530,7 @@ private slots:
             QStringList{QStringLiteral("Could not follow \"missing.log\": the file does not exist.")}
         );
         QVERIFY(IsDone(session));
-        QVERIFY(!session.CurrentSource().has_value());
+        QVERIFY(!session.Source().Descriptor().has_value());
     }
 
     void TestASavedLiveTailIsFollowedAgain()
@@ -554,7 +554,7 @@ private slots:
         session.Loader()->OpenSession(saved, QStringLiteral("saved.json"));
         QVERIFY(session.BuildConfiguration().source.value().follow);
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 2, TIMEOUT_MS);
-        QVERIFY(session.IsLiveTailSession());
+        QVERIFY(session.Source().IsLive());
         QCOMPARE(Numbers(session), QList<int>({1, 2}));
         QCOMPARE(session.FilterProxy()->SortColumn(), 0);
         QCOMPARE(session.FilterProxy()->SortOrder(), Qt::DescendingOrder);
@@ -604,7 +604,7 @@ private slots:
         const Reports reports(session);
         bool changedWhileLoading = false;
         connect(session.Model(), &QAbstractItemModel::rowsInserted, &session, [&session, &changedWhileLoading] {
-            changedWhileLoading = changedWhileLoading || session.SessionMode() == LogSession::Mode::Static;
+            changedWhileLoading = changedWhileLoading || session.Source().State() == SourceState::Loading;
             TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES);
         });
         session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), Lines(0, ROWS))});

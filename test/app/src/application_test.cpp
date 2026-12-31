@@ -79,7 +79,7 @@ QList<QStringList> NamesOf(const std::vector<MainWindow *> &windows)
 bool WaitForRows(const LogSession *session, int rows)
 {
     return QTest::qWaitFor(
-        [session, rows] { return session->Model()->rowCount() == rows && !session->IsSessionActive(); }, TIMEOUT_MS
+        [session, rows] { return session->Model()->rowCount() == rows && !session->Source().IsActive(); }, TIMEOUT_MS
     );
 }
 
@@ -242,7 +242,7 @@ private slots:
         QCOMPARE(Windows().size(), std::size_t{1});
         QVERIFY(Windows().front()->isVisible());
         QCOMPARE(Windows().front()->Tabs()->count(), 1);
-        QVERIFY(!Windows().front()->activeSession()->CurrentSource().has_value());
+        QVERIFY(!Windows().front()->activeSession()->Source().Descriptor().has_value());
         QVERIFY(mPrompts->Messages().isEmpty());
     }
 
@@ -356,7 +356,7 @@ private slots:
         Start({.files = {WriteLog(QStringLiteral("b.jsonl"), 5)}, .disableRotationHistory = true});
         QCOMPARE(Windows().size(), std::size_t{1});
         QVERIFY(WaitForRows(Windows().front()->activeSession(), 5));
-        QVERIFY(!Windows().front()->activeSession()->CurrentSource()->followRotationSiblings);
+        QVERIFY(!Windows().front()->activeSession()->Source().Descriptor()->followRotationSiblings);
         QCOMPARE(mProgram->Sessions().Recent().size(), 2);
     }
 
@@ -464,8 +464,8 @@ private slots:
         QCOMPARE(Windows().size(), std::size_t{2});
         const LogSession *const tail = Windows()[0]->activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(tail->Model()->rowCount(), 3, TIMEOUT_MS);
-        QVERIFY(tail->IsLiveTailSession());
-        QVERIFY(Windows()[1]->activeSession()->IsNetworkStream());
+        QVERIFY(tail->Source().IsLive());
+        QVERIFY(Windows()[1]->activeSession()->Source().IsNetworkStream());
         QVERIFY(Windows()[1]->activeSession()->Model()->IsStreamingActive());
         QCOMPARE(mProgram->Sessions().Recent().size(), 2);
     }
@@ -482,7 +482,7 @@ private slots:
 
         Start();
         QCOMPARE(Windows().size(), std::size_t{1});
-        QVERIFY(!Windows().front()->activeSession()->CurrentSource().has_value());
+        QVERIFY(!Windows().front()->activeSession()->Source().Descriptor().has_value());
         QCOMPARE(mPrompts->Messages().size(), 1);
         QCOMPARE(mPrompts->Messages().front().title, QStringLiteral("Windows Not Restored"));
         QCOMPARE(mProgram->Sessions().Recent().size(), 5);
@@ -551,7 +551,7 @@ private slots:
         QuitAndStartAgain();
         LogSession *const session = Windows().front()->activeSession();
         QVERIFY(session->CanStartListening());
-        QVERIFY(session->ListenError().isEmpty());
+        QVERIFY(session->Loader()->ListenError().isEmpty());
         // A tab that waits for the user does not count as loading.
         QTRY_COMPARE(Saved(QStringLiteral("SELECT restoring FROM state")).toInt(), 0);
         // Quitting without having started it must not lose the address.
@@ -715,13 +715,13 @@ private slots:
         mPrompts->AnswerNext(RecordingPrompts::Answer::Cancel);
         emit window->Tabs()->tabCloseRequested(0);
         QCOMPARE(mPrompts->Questions().size(), 1);
-        QVERIFY(window->activeSession()->CurrentSource().has_value());
+        QVERIFY(window->activeSession()->Source().Descriptor().has_value());
 
         // The answer is enough. The start has already said that nothing is saved.
         mPrompts->AnswerNext(RecordingPrompts::Answer::Discard);
         emit window->Tabs()->tabCloseRequested(0);
         QCOMPARE(mPrompts->Questions().size(), 2);
-        QVERIFY(!window->activeSession()->CurrentSource().has_value());
+        QVERIFY(!window->activeSession()->Source().Descriptor().has_value());
     }
 
     void TestAStartNamesADamagedDatabase()
@@ -754,9 +754,9 @@ private slots:
         QCOMPARE(window->Tabs()->currentIndex(), 1);
         QVERIFY(window->statusBar()->currentMessage().contains(QStringLiteral("2 additional files were dropped")));
         QVERIFY(WaitForRows(window->activeSession(), 5));
-        QVERIFY(!window->activeSession()->CurrentSource()->followRotationSiblings);
+        QVERIFY(!window->activeSession()->Source().Descriptor()->followRotationSiblings);
         QCOMPARE(window->Tabs()->SessionAt(0)->Model()->rowCount(), 3);
-        QVERIFY(window->Tabs()->SessionAt(0)->CurrentSource()->followRotationSiblings);
+        QVERIFY(window->Tabs()->SessionAt(0)->Source().Descriptor()->followRotationSiblings);
     }
 
     void TestFilesGoToTheActiveWindow()

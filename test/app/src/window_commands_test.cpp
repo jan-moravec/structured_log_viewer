@@ -149,7 +149,7 @@ private:
         LogSession *const session = mWindow->activeSession();
         session->Loader()->OpenFiles({file.fileName()});
         return QTest::qWaitFor(
-            [session] { return session->Model()->rowCount() > 0 && !session->IsSessionActive(); }, TIMEOUT_MS
+            [session] { return session->Model()->rowCount() > 0 && !session->Source().IsActive(); }, TIMEOUT_MS
         );
     }
 
@@ -752,7 +752,7 @@ private slots:
         mWindow->Trigger("actionPauseStream");
         mWindow->Trigger("actionNewTab");
         mWindow->Trigger("actionPreviousTab");
-        QVERIFY(mWindow->activeSession()->IsLiveTailSession());
+        QVERIFY(mWindow->activeSession()->Source().IsLive());
         QVERIFY(toolbar->isHidden());
         QVERIFY(!TestSettings().ShowStreamToolbar());
 
@@ -760,7 +760,7 @@ private slots:
         QVERIFY(!toolbar->isHidden());
         // The program hides the toolbar here, which must not count as a choice.
         mWindow->Trigger("actionStopStream");
-        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->IsSessionActive(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Source().IsActive(), TIMEOUT_MS);
         QVERIFY(toolbar->isHidden());
         QVERIFY(TestSettings().ShowStreamToolbar());
     }
@@ -1102,7 +1102,7 @@ private slots:
         menu->close();
 
         mWindow->Trigger("actionStopStream");
-        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->IsSessionActive(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Source().IsActive(), TIMEOUT_MS);
         QVERIFY(save->isEnabled());
         // The reason is gone from the tool tip as well.
         QVERIFY(!save->toolTip().contains(QStringLiteral("Stop the stream first.")));
@@ -1135,14 +1135,14 @@ private slots:
         }
         mWindow->Drop(logs);
         auto *const tabs = mWindow->findChild<SessionTabs *>();
-        QTRY_VERIFY(!tabs->ActiveSession()->IsSessionActive());
+        QTRY_VERIFY(!tabs->ActiveSession()->Source().IsActive());
         auto *const split = tabs->ActiveView()->findChild<QPushButton *>(QStringLiteral("mergedLogsSplitButton"));
         QVERIFY(split != nullptr);
         split->click();
         QCOMPARE(tabs->count(), 2);
         for (int i = 0; i < 2; ++i)
         {
-            QTRY_VERIFY(!tabs->SessionAt(i)->IsSessionActive());
+            QTRY_VERIFY(!tabs->SessionAt(i)->Source().IsActive());
         }
     }
 

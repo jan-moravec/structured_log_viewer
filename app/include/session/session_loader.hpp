@@ -1,9 +1,10 @@
 /**
  * @brief Brings rows into a session, from files and from live streams.
  *
- * SessionLoader belongs to a LogSession and is the only place that opens a source for it. It keeps the files that still
- * wait, unpacks and parses one after another, follows a live file after its rotated files, and settles the session at
- * the end. So a tab in the background loads the same way as the selected one.
+ * SessionLoader belongs to a LogSession and is the only place that opens a source for it, so it owns the SessionSource
+ * that says what is open. It keeps the files that still wait, unpacks and parses one after another, follows a live file
+ * after its rotated files, and settles the session at the end. So a tab in the background loads the same way as the
+ * selected one. It also keeps what went wrong, and the offer to read several logs in tabs of their own.
  *
  * It asks no questions and shows nothing. The window first asks about unsaved changes, and it learns what happens from
  * the signals here and in LogSession.
@@ -12,6 +13,7 @@
 
 #include "session/live_stream.hpp"
 #include "session/open_failure.hpp"
+#include "session/session_source.hpp"
 #include "session/session_store.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -30,6 +32,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -82,6 +85,51 @@ public:
     SessionLoader &operator=(const SessionLoader &) = delete;
     SessionLoader(SessionLoader &&) = delete;
     SessionLoader &operator=(SessionLoader &&) = delete;
+
+    /** @brief What this session has open, and in which state. */
+    [[nodiscard]] const SessionSource &Source() const noexcept
+    {
+        return *mSource;
+    }
+
+    /** @brief The source with the files that are not loaded yet. It is empty if there is none. */
+    [[nodiscard]] loglib::SourceDescriptor SourceWithWaitingFiles() const;
+
+    /** @brief Whether the preference allows to look for rotated files, and the source of this session does too. */
+    [[nodiscard]] bool FollowsRotatedFiles() const;
+
+    /** @brief The sources that could not be opened, until the user has read about them. */
+    [[nodiscard]] const std::vector<OpenFailure> &OpenFailures() const noexcept
+    {
+        return mOpenFailures;
+    }
+
+    /** @brief Adds failures and emits openFailuresChanged once, because a screen reader speaks each change. */
+    void AddOpenFailures(std::vector<OpenFailure> failures);
+
+    /** @brief Forgets the failures, because something else is opened, the tab is cleared or the user read them. */
+    void ClearOpenFailures();
+
+    /** @brief Why the program could not listen on the address of this session. Empty if it did not try or could. */
+    [[nodiscard]] const QString &ListenError() const noexcept
+    {
+        return mListenError;
+    }
+
+    /**
+     * @brief The files of each log that was opened into this one table, if the user can still open them in separate
+     * tabs instead. Otherwise empty.
+     */
+    [[nodiscard]] const std::vector<QStringList> &MergedLogs() const noexcept
+    {
+        return mMergedLogs;
+    }
+
+    /** @brief Offers to open these logs in separate tabs. */
+    void SetMergedLogs(std::vector<QStringList> logs);
+
+    /** @brief Ends the offer, because the user turned it down or started to work with the table. */
+    void DismissMergedLogs();
 
     /**
      * @brief Stops everything that runs in this session and removes its rows, with all that describes them.
@@ -231,7 +279,7 @@ public:
     /** @brief Whether files could not be opened and the user was not told yet, because others are still loading. */
     [[nodiscard]] bool HasOpenErrors() const noexcept
     {
-        return !mOpenFailures.empty();
+        return !mPendingFailures.empty();
     }
 
 signals:
@@ -247,6 +295,12 @@ signals:
     /** @brief All files are loaded, or the stream ended. The session is idle again. */
     void loadingFinished();
 
+    /** @brief OpenFailures changed. */
+    void openFailuresChanged();
+
+    /** @brief MergedLogs changed. */
+    void mergedLogsChanged();
+
 private:
     /** @brief What the worker returns. It catches its own exceptions, because a future would lose their message. */
     struct OpenResult
@@ -260,7 +314,27 @@ private:
     [[nodiscard]] const loglib::RegexTemplateCatalog &Templates() const noexcept;
 
     /** @brief Whether the source of a file that is opened now looks for rotated files later. */
-    [[nodiscard]] bool FollowsRotatedFiles() const;
+    [[nodiscard]] bool RemembersRotatedFiles() const;
+
+    /** @brief Ends the offer of separate tabs on the changes of the table that the user makes. */
+    void ConnectMergedLogs();
+
+    /** @brief Ends the offer if none of its logs, or only one, could be opened. */
+    void KeepOpenedMergedLogs();
+
+    /** @brief Forgets the rows of the session and everything that describes them. The source stays named. */
+    void ForgetRows();
+
+    /** @brief The source that a newly opened file makes up. */
+    [[nodiscard]] loglib::SourceDescriptor FileSource(
+        loglib::FormatSpec format, std::string path, std::string key
+    ) const;
+
+    /** @brief Keeps and logs why a file could not be followed. */
+    void ReportFailedTail(const QString &path, const std::exception &error);
+
+    /** @brief Keeps and logs why the program could not listen on the address of this session. */
+    void ReportFailedListener(const QString &address, const QString &reason);
 
     /** @brief The options for a parser that fits the columns and the time zone of the model. */
     [[nodiscard]] loglib::ParserOptions MakeParserOptions() const;
@@ -351,12 +425,19 @@ private:
 
     LogSession &mSession;
     LogModel &mModel;
+    SessionSource *mSource = nullptr;
 
     // Set while the model is reset, because the end of the old source needs no handling then.
     bool mResetting = false;
 
     QStringList mWaitingFiles;
+    // Set once the model holds rows of this load, so that the next file adds to them.
+    bool mAddsToRows = false;
+    // Failures that wait until the other files have loaded, and those that the user can read.
+    std::vector<OpenFailure> mPendingFailures;
     std::vector<OpenFailure> mOpenFailures;
+    QString mListenError;
+    std::vector<QStringList> mMergedLogs;
     // How many errors of the model are reported. The next file starts after them.
     std::size_t mReportedErrors = 0;
     QString mBundleWithView;

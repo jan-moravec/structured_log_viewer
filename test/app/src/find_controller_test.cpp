@@ -333,7 +333,7 @@ private slots:
         connect(&tail.view, &LogSessionView::followTailDisengageRequested, &tail.session, [&tail] {
             tail.view.SetFollowsNewest(false);
         });
-        QVERIFY(tail.session.IsLiveTailSession() && tail.view.FollowsNewest());
+        QVERIFY(tail.session.Source().IsLive() && tail.view.FollowsNewest());
 
         Type(QStringLiteral("error"));
         QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));

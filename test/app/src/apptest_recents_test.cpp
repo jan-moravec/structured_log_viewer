@@ -12,6 +12,7 @@
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "fake_source.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
@@ -427,14 +428,15 @@ private slots:
         SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
-        wired->activeSession()->SetCurrentSource(
-            loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::File,
-                .locators = {{.path = "/tmp/livetail-finished.log", .key = "/tmp/livetail-finished.log"}},
-                .follow = true,
-            }
-        );
-        wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
+        FakeSource(*wired->activeSession())
+            .Describe(
+                loglib::SourceDescriptor{
+                    .kind = loglib::SourceDescriptor::Kind::File,
+                    .locators = {{.path = "/tmp/livetail-finished.log", .key = "/tmp/livetail-finished.log"}},
+                    .follow = true,
+                }
+            );
+        FakeSource(*wired->activeSession()).StartStream({});
 
         // Drive a real `streamingFinished`.
         auto *model = wired->activeSession()->Model();

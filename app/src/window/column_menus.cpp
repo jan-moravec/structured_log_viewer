@@ -258,10 +258,10 @@ void ColumnMenus::ShowDiagnostics()
 
 QString ColumnMenus::ReasonNotToEdit() const
 {
-    if (mSession->IsSessionActive())
+    if (mSession->Source().IsActive())
     {
-        return mSession->IsLiveTailSession() ? tr("Stop the stream to change a column.")
-                                             : tr("Wait until the log has been read.");
+        return mSession->Source().IsLive() ? tr("Stop the stream to change a column.")
+                                           : tr("Wait until the log has been read.");
     }
     return mSession->Exporter()->IsRunning() ? tr("Wait until the export has finished.") : QString();
 }

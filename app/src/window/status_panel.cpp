@@ -8,6 +8,7 @@
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
 #include "session/session_filters.hpp"
+#include "session/session_loader.hpp"
 #include "support/column_labels.hpp"
 
 #include <loglib/query/filter_compile.hpp>
@@ -57,17 +58,17 @@ QString FormatCount(qlonglong count)
 /** Says what a session with a running source does. */
 QString DescribeSource(const LogSession &session)
 {
-    const QString &name = session.StreamingFileName();
+    const QString &name = session.Source().Name();
     const QString lines = FormatCount(session.StreamingLineCount());
     const QString errors = FormatCount(session.StreamingErrorCount());
-    if (!session.IsLiveTailSession())
+    if (!session.Source().IsLive())
     {
         return StatusPanel::tr("Parsing %1 - %2 lines, %3 errors").arg(name, lines, errors);
     }
     // A source that is gone matters more than a pause.
-    if (session.IsSourceWaiting())
+    if (session.Source().IsWaiting())
     {
-        const auto &source = session.CurrentSource();
+        const auto &source = session.Source().Descriptor();
         const bool isNetwork = source.has_value() && source->kind == loglib::SourceDescriptor::Kind::NetworkStream;
         return isNetwork ? StatusPanel::tr("Listening on %1 - waiting for the first sender").arg(name)
                          : StatusPanel::tr("Source unavailable - last seen %1 - %2 lines, %3 errors")
@@ -96,9 +97,9 @@ QString DescribeLiveTail(const LogSession &session)
     {
         text += StatusPanel::tr(", %1 bytes dropped").arg(FormatCount(static_cast<qlonglong>(dropped)));
     }
-    if (session.LiveTailElapsedTimer().isValid())
+    if (session.Source().LiveTime().isValid())
     {
-        text += StatusPanel::tr(" - %1 since start").arg(FormatElapsed(session.LiveTailElapsedTimer().elapsed()));
+        text += StatusPanel::tr(" - %1 since start").arg(FormatElapsed(session.Source().LiveTime().elapsed()));
     }
     return text;
 }
@@ -240,7 +241,10 @@ void StatusPanel::RefreshRemovedAnchors()
 
 void StatusPanel::RefreshSource()
 {
-    if (mSession.isNull() || !mSession->IsSessionActive())
+    // There is nothing to say while the first file is only being opened. The progress bar shows that.
+    const bool isOpeningFirst = !mSession.isNull() && mSession->Source().Name().isEmpty() &&
+                                mSession->StreamingLineCount() == 0 && mSession->Loader()->IsOpeningFile();
+    if (mSession.isNull() || !mSession->Source().IsActive() || isOpeningFirst)
     {
         mSourceLabel->clear();
         mSourceLabel->hide();
@@ -248,7 +252,7 @@ void StatusPanel::RefreshSource()
     }
     QString text = DescribeSource(*mSession);
     QString toolTip;
-    if (mSession->IsLiveTailSession())
+    if (mSession->Source().IsLive())
     {
         text += DescribeLiveTail(*mSession);
         if (mRotationNotice.isActive())
@@ -283,7 +287,7 @@ void StatusPanel::RefreshRows()
     {
         text = tr("%1 of %2 shown").arg(FormatCount(shownRows), FormatCount(allRows));
     }
-    else if (!mSession->IsSessionActive())
+    else if (!mSession->Source().IsActive())
     {
         // Until then, RefreshSource shows the same number.
         text = tr("%Ln lines", nullptr, allRows);

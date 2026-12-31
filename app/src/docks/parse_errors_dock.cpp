@@ -128,7 +128,7 @@ void ParseErrorsDock::Bind(const SessionBindContext &context)
         // user is already at the end of the list.
         mConnections += connect(model, &ParseErrorModel::aboutToAppend, this, [this] {
             const QScrollBar *const bar = mList->verticalScrollBar();
-            mFollowsAppend = mSession != nullptr && mSession->IsLiveTailSession() &&
+            mFollowsAppend = mSession != nullptr && mSession->Source().IsLive() &&
                              (bar->maximum() - bar->value()) <= AUTO_FOLLOW_TAIL_SLACK_PX;
         });
         mConnections += connect(model, &ParseErrorModel::appended, this, [this] {

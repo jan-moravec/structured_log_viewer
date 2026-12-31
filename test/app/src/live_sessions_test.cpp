@@ -1,6 +1,7 @@
 /** Tests for sessions of followed files and network streams that are saved and opened again. */
 
 #include "dialogs/network_stream_dialog.hpp"
+#include "fake_source.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/parse_error_model.hpp"
 #include "session/live_stream.hpp"
@@ -196,7 +197,7 @@ private slots:
         mOpener->OpenRecent(entry.id);
         QCOMPARE(mTest->tabs->count(), 1);
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 6, TIMEOUT_MS);
-        QTRY_VERIFY_WITH_TIMEOUT(Session()->IsLiveTailSession(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(Session()->Source().IsLive(), TIMEOUT_MS);
         QCOMPARE(Session()->View().expression, view.expression);
         QCOMPARE(Session()->View().highlightRules, view.highlightRules);
         QCOMPARE(Session()->FilterProxy()->SortOrder(), Qt::DescendingOrder);
@@ -287,12 +288,13 @@ private slots:
 
     void TestStandardInputIsNotListed()
     {
-        Session()->SetCurrentSource(
-            loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::Stdin,
-                .locators = {{.path = "<stdin>", .key = "<stdin>"}},
-            }
-        );
+        FakeSource(*Session())
+            .Describe(
+                loglib::SourceDescriptor{
+                    .kind = loglib::SourceDescriptor::Kind::Stdin,
+                    .locators = {{.path = "<stdin>", .key = "<stdin>"}},
+                }
+            );
         QVERIFY(Session()->SaveSnapshot(SessionStore::Listing::MoveToTop));
         QVERIFY(Entries().isEmpty());
     }
@@ -401,7 +403,7 @@ private slots:
         };
         QVERIFY(!ListenerConfigOf(*saved.source).has_value());
         Session()->Loader()->OpenSession(saved, QStringLiteral("saved.json"));
-        QVERIFY(!Session()->ListenError().isEmpty());
+        QVERIFY(!Session()->Loader()->ListenError().isEmpty());
         QVERIFY(Session()->CanStartListening());
     }
 
@@ -425,14 +427,14 @@ private slots:
         saved.source->locators = {{.path = "tcp+tls://127.0.0.1:0", .key = "tcp+tls://127.0.0.1:0"}};
         Session()->Loader()->OpenSession(saved, QStringLiteral("saved.json"));
         QVERIFY(!Session()->Model()->IsStreamingActive());
-        QVERIFY(!Session()->ListenError().isEmpty());
+        QVERIFY(!Session()->Loader()->ListenError().isEmpty());
 
         // The same is true if only the settings say that the stream is encrypted.
         saved.source->locators = {{.path = "tcp://127.0.0.1:0", .key = "tcp://127.0.0.1:0"}};
         saved.source->listener = loglib::ListenerSettings{.tls = loglib::ListenerTls{}};
         Session()->Loader()->OpenSession(saved, QStringLiteral("saved.json"));
         QVERIFY(!Session()->Model()->IsStreamingActive());
-        QVERIFY(!Session()->ListenError().isEmpty());
+        QVERIFY(!Session()->Loader()->ListenError().isEmpty());
     }
 
     void TestTwoTabsOfTheSameFileAreSavedApart()
@@ -479,10 +481,10 @@ private slots:
 
         QVERIFY(write(QIODevice::WriteOnly, ""));
         mOpener->OpenRecent(Entries().first().id);
-        QVERIFY(Session()->IsLiveTailSession());
+        QVERIFY(Session()->Source().IsLive());
         QVERIFY(write(QIODevice::Append, "level=info n=3\n"));
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 1, TIMEOUT_MS);
-        QCOMPARE(Session()->CurrentSource()->format.format, loglib::LogFormat::Logfmt);
+        QCOMPARE(Session()->Source().Descriptor()->format.format, loglib::LogFormat::Logfmt);
         QCOMPARE(Session()->ParseErrors()->rowCount(), 0);
     }
 
@@ -496,8 +498,8 @@ private slots:
         QVERIFY(QFile::remove(log));
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 2));
         QTRY_VERIFY_WITH_TIMEOUT(Session()->Loader()->FileToFollow().isEmpty(), TIMEOUT_MS);
-        QVERIFY(Session()->IsFileTail());
-        QCOMPARE(Session()->CurrentSource()->locators.size(), std::size_t{2});
+        QVERIFY(Session()->Source().IsFileTail());
+        QCOMPARE(Session()->Source().Descriptor()->locators.size(), std::size_t{2});
         QCOMPARE(Entries().size(), 1);
         QCOMPARE(Entries().first().label, QStringLiteral("app.log"));
     }
@@ -506,7 +508,7 @@ private slots:
     {
         mOpener->ChangeAddress();
         QVERIFY(!Session()->Loader()->StartListening());
-        QVERIFY(!Session()->CurrentSource().has_value());
+        QVERIFY(!Session()->Source().Descriptor().has_value());
         QVERIFY(TestPrompts().Messages().isEmpty());
     }
 
@@ -524,7 +526,7 @@ private slots:
 
         mOpener->OpenRecent(uuid);
         QVERIFY(!Session()->Model()->IsStreamingActive());
-        QVERIFY(!Session()->ListenError().isEmpty());
+        QVERIFY(!Session()->Loader()->ListenError().isEmpty());
         QCOMPARE(Session()->Filters().ById().size(), std::size_t{1});
         QCOMPARE(Entries().size(), 1);
         QCOMPARE(Session()->SessionId(), uuid);
@@ -549,12 +551,12 @@ private slots:
         const LogSessionView *const view = mTest->tabs->ActiveView();
         const auto *const label = view->findChild<QLabel *>(QStringLiteral("listenLabel"));
         QVERIFY(label != nullptr && !label->isHidden());
-        QVERIFY(label->text().contains(Session()->ListenError()));
-        QVERIFY(!Session()->ListenError().isEmpty());
+        QVERIFY(label->text().contains(Session()->Loader()->ListenError()));
+        QVERIFY(!Session()->Loader()->ListenError().isEmpty());
 
         other = nullptr;
         QVERIFY(Session()->Loader()->StartListening());
-        QVERIFY(Session()->ListenError().isEmpty());
+        QVERIFY(Session()->Loader()->ListenError().isEmpty());
         QVERIFY(view->findChild<QWidget *>(QStringLiteral("listenStrip"))->isHidden());
         QVERIFY(SendAndWait(Session(), config, R"({"n":5})"));
         QCOMPARE(Session()->SessionId(), uuid);
@@ -632,12 +634,12 @@ private slots:
         // A file that cannot be opened changes nothing.
         mOpener->Open({mTest->Path(QStringLiteral("missing.log"))});
         QTRY_VERIFY_WITH_TIMEOUT(!Session()->Loader()->IsOpeningFile(), TIMEOUT_MS);
-        QVERIFY(Session()->IsFileTail());
+        QVERIFY(Session()->Source().IsFileTail());
         QCOMPARE(Session()->SessionId(), followed);
 
         mOpener->Open({mTest->WriteLog(QStringLiteral("other.log"), 2)});
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 2));
-        QVERIFY(!Session()->IsFileTail());
+        QVERIFY(!Session()->Source().IsFileTail());
         QVERIFY(Session()->SessionId() != followed);
         QCOMPARE(Entries().size(), 2);
         QCOMPARE(Entries().last().id, followed);
@@ -650,7 +652,7 @@ private slots:
         saved.source = DescribeListener(config);
         const QString stream = SaveListedSession(mTest->sessions, saved);
         mOpener->OpenRecent(stream);
-        QVERIFY(!Session()->ListenError().isEmpty());
+        QVERIFY(!Session()->Loader()->ListenError().isEmpty());
         mOpener->Open({mTest->Path(QStringLiteral("other.log"))});
         QVERIFY(TestSessionTabs::WaitForRows(Session(), 2));
         QVERIFY(Session()->SessionId() != stream);
@@ -713,7 +715,7 @@ private slots:
         ChangeView(Session());
         config.bindAddress = QStringLiteral("not an address");
         QVERIFY(!Session()->Loader()->Listen(config));
-        QVERIFY(!Session()->ListenError().isEmpty());
+        QVERIFY(!Session()->Loader()->ListenError().isEmpty());
         QCOMPARE(Session()->Filters().ById().size(), std::size_t{1});
         QVERIFY(Session()->CanStartListening());
         QCOMPARE(Entries().size(), 1);
@@ -726,8 +728,8 @@ private slots:
         QVERIFY(other->bind(QHostAddress::LocalHost, config.port, QUdpSocket::DontShareAddress));
         mOpener->OpenNetworkStream(config);
 
-        QCOMPARE(Session()->OpenFailures().size(), std::size_t{1});
-        const QString text = Session()->OpenFailures().front().Text();
+        QCOMPARE(Session()->Loader()->OpenFailures().size(), std::size_t{1});
+        const QString text = Session()->Loader()->OpenFailures().front().Text();
         QVERIFY2(text.contains(QString::number(config.port)), qPrintable(text));
         QVERIFY2(text.contains(QStringLiteral("another program uses this port")), qPrintable(text));
         QVERIFY2(!text.contains(QStringLiteral("Producer")), qPrintable(text));
@@ -744,7 +746,7 @@ private slots:
         });
         mOpener->ChangeFailedAddress();
         QCOMPARE(shownPort, config.port);
-        QVERIFY(Session()->OpenFailures().empty());
+        QVERIFY(Session()->Loader()->OpenFailures().empty());
         QVERIFY(SendAndWait(Session(), next, R"({"n":1})"));
     }
 
@@ -754,12 +756,12 @@ private slots:
         const NetworkStreamConfig own = LocalStream(Protocol::Udp, FreePort(Protocol::Udp));
         mOpener->OpenNetworkStream(own);
         const LogSession *const session = Session();
-        QVERIFY(session->IsLiveTailSession());
+        QVERIFY(session->Source().IsLive());
         QUdpSocket other;
         QVERIFY(other.bind(QHostAddress::LocalHost, 0, QUdpSocket::DontShareAddress));
         mOpener->OpenNetworkStream(LocalStream(Protocol::Udp, other.localPort()));
         QCOMPARE(Session(), session);
-        QCOMPARE(session->OpenFailures().size(), std::size_t{1});
+        QCOMPARE(session->Loader()->OpenFailures().size(), std::size_t{1});
 
         std::uint16_t shownPort = 0;
         const auto readPort = [&shownPort](QDialog &dialog) {

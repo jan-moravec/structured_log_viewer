@@ -80,74 +80,12 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
     // After ConnectModel, so that the session is up to date when they hear from the model.
     mExporter = new SessionExporter(*this);
     mLoader = new SessionLoader(*this);
+    connect(&mLoader->Source(), &SessionSource::changed, this, &LogSession::OnSourceChanged);
     connect(mExporter, &SessionExporter::runningChanged, this, &LogSession::presentationChanged);
     connect(mLoader, &SessionLoader::stateChanged, this, &LogSession::presentationChanged);
     ConnectSettings();
     mHighlightTimer.setSingleShot(true);
     connect(&mHighlightTimer, &QTimer::timeout, this, &LogSession::ApplyHighlightRules);
-    ConnectMergedLogs();
-}
-
-void LogSession::ConnectMergedLogs()
-{
-    connect(mAnchors, &AnchorManager::anchorChanged, this, [this] {
-        if (!mAnchors->Entries().empty())
-        {
-            DismissMergedLogs();
-        }
-    });
-    connect(mModel, &LogModel::columnEdited, this, &LogSession::DismissMergedLogs);
-    connect(mModel, &QAbstractItemModel::columnsMoved, this, [this] {
-        // While a log loads, the columns move on their own, and the user cannot move them.
-        if (!IsSessionActive())
-        {
-            DismissMergedLogs();
-        }
-    });
-}
-
-void LogSession::SetMergedLogs(std::vector<QStringList> logs)
-{
-    mMergedLogs = std::move(logs);
-    emit mergedLogsChanged();
-}
-
-void LogSession::DismissMergedLogs()
-{
-    if (!mMergedLogs.empty())
-    {
-        SetMergedLogs({});
-    }
-}
-
-void LogSession::KeepOpenedMergedLogs()
-{
-    if (mMergedLogs.empty())
-    {
-        return;
-    }
-    std::unordered_set<std::string> opened;
-    if (mCurrentSource.has_value())
-    {
-        for (const loglib::SourceLocator &locator : mCurrentSource->locators)
-        {
-            opened.insert(locator.key);
-        }
-    }
-    std::vector<QStringList> logs = mMergedLogs;
-    const auto removed = std::erase_if(logs, [&opened](const QStringList &files) {
-        return std::ranges::none_of(files, [&opened](const QString &file) {
-            return opened.contains(logapp::PathKeyOf(file));
-        });
-    });
-    if (logs.size() < 2)
-    {
-        logs.clear();
-    }
-    if (removed > 0)
-    {
-        SetMergedLogs(std::move(logs));
-    }
 }
 
 bool LogSession::HasViewToLose() const
@@ -165,12 +103,42 @@ void LogSession::ConnectSettings()
     connect(&mSettings, &AppSettings::fileNewestFirstChanged, this, &LogSession::ApplyDisplayOrder);
 }
 
+const SessionSource &LogSession::Source() const noexcept
+{
+    return mLoader->Source();
+}
+
+bool LogSession::HoldsFiles() const
+{
+    // Before the first file is parsed, nothing describes the source, but only files are opened that way.
+    const SessionSource &source = Source();
+    // While the rotated files of a followed file load, they are already the start of a stream.
+    return mLoader->FileToFollow().isEmpty() && !source.IsStream() &&
+           (source.Descriptor().has_value() || source.State() == SourceState::Loading);
+}
+
 void LogSession::ApplyDisplayOrder()
 {
     // A file that is loaded completely still follows the preference for files.
-    const bool isFile = EffectiveTerminalMode() == Mode::Static;
-    mRowOrderProxyModel->SetReversed(isFile ? mSettings.FileNewestFirst() : mSettings.StreamNewestFirst());
+    mRowOrderProxyModel->SetReversed(HoldsFiles() ? mSettings.FileNewestFirst() : mSettings.StreamNewestFirst());
     emit displayOrderApplied();
+}
+
+void LogSession::OnSourceChanged(bool savedPart)
+{
+    const SessionSource &source = Source();
+    const std::pair order{source.State(), HoldsFiles()};
+    // Only when rows start to arrive or are of another kind, because the table scrolls then.
+    if (source.IsActive() && order != mOrderedFor)
+    {
+        ApplyDisplayOrder();
+    }
+    mOrderedFor = order;
+    emit presentationChanged();
+    if (savedPart)
+    {
+        MarkUnsaved();
+    }
 }
 
 void LogSession::ConnectModel()
@@ -198,20 +166,8 @@ void LogSession::ConnectModel()
     // The rules hold column positions and look at column types, so both changes make them stale.
     connect(mModel, &QAbstractItemModel::columnsMoved, this, rebindHighlights);
     connect(mModel, &LogModel::enumColumnsChanged, this, rebindHighlights);
-    // The source of a stream with auto-detection is saved with the format that was found.
-    connect(mModel, &LogModel::streamFormatDetected, this, [this](const loglib::FormatSpec &detected) {
-        if (mCurrentSource.has_value())
-        {
-            mCurrentSource->format = detected;
-        }
-    });
-
     connect(mModel, &LogModel::lineCountChanged, this, &LogSession::OnLineCountChanged);
     connect(mModel, &LogModel::errorCountChanged, this, &LogSession::SetStreamingErrorCount);
-    connect(mModel, &LogModel::sourceStatusChanged, this, [this](loglib::SourceStatus status) {
-        // It stays set until the source is back, so the status keeps saying that it is unavailable.
-        SetSourceWaiting(status == loglib::SourceStatus::Waiting);
-    });
 
     const auto changed = [this] { MarkUnsaved(); };
     connect(mAnchors, &AnchorManager::anchorChanged, this, changed);
@@ -224,10 +180,11 @@ void LogSession::ConnectModel()
 
 void LogSession::OnLineCountChanged(qsizetype count)
 {
-    SetStreamingLineCount(count);
-    if (mMode == Mode::LiveTail && !mFirstStreamingBatchSeen && count > 0)
+    // The description asks the model for its rows, so there is nothing to announce.
+    mStreamingLineCount = count;
+    if (Source().IsLive() && !mLiveRowsArrived && count > 0)
     {
-        SetFirstStreamingBatchSeen(true);
+        mLiveRowsArrived = true;
         emit firstLiveRowsArrived();
     }
 }
@@ -259,12 +216,6 @@ LogSession::~LogSession()
     mAnchors = nullptr;
 }
 
-bool LogSession::IsFileTail() const noexcept
-{
-    return mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File &&
-           mCurrentSource->follow;
-}
-
 SessionCloseDecision LogSession::CloseDecision() const noexcept
 {
     if (!HasUnsavedChanges())
@@ -276,38 +227,17 @@ SessionCloseDecision LogSession::CloseDecision() const noexcept
 
 bool LogSession::IsBlank() const
 {
-    // A loaded configuration sets the source without opening it. Only an opened source leaves a mode behind.
-    if (mCurrentSource.has_value() && (mMode != Mode::Idle || mLastTerminalMode != Mode::Idle))
+    // A loaded configuration names a source without opening it.
+    if (const SessionSource &source = Source(); source.Descriptor().has_value() && !source.HasNoLog())
     {
         return false;
     }
     return ActivityOf(*this) == SessionActivity::Idle && mModel->rowCount() == 0 && mStreamingErrorCount == 0;
 }
 
-bool LogSession::HasNoLog() const
-{
-    return mModel->rowCount() == 0 && mMode == Mode::Idle &&
-           (!mCurrentSource.has_value() || mLastTerminalMode == Mode::Idle);
-}
-
-bool LogSession::IsNetworkStream() const noexcept
-{
-    return mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::NetworkStream;
-}
-
 bool LogSession::CanStartListening() const
 {
-    return IsNetworkStream() && mMode == Mode::Idle && mModel->rowCount() == 0;
-}
-
-void LogSession::SetListenError(QString error)
-{
-    if (mListenError == error)
-    {
-        return;
-    }
-    mListenError = std::move(error);
-    emit presentationChanged();
+    return Source().IsNetworkStream() && !Source().IsActive() && mModel->rowCount() == 0;
 }
 
 AnchorManager *LogSession::Anchors() const noexcept
@@ -396,7 +326,7 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
     {
         ShowStatus(tr("%n highlight rules inactive against the loaded columns.", nullptr, static_cast<int>(inactive)));
     }
-    DismissMergedLogs();
+    mLoader->DismissMergedLogs();
     emit configurationApplied();
     if (!dropped.empty())
     {
@@ -440,30 +370,38 @@ void LogSession::ForgetSource()
     ForgetSavedSession();
     mSortWaits = false;
     mFilters->Reset();
-    ResetCurrentSource();
     SetFallbackTabLabel({});
-    ForgetRows();
 }
 
 void LogSession::ForgetRows()
 {
-    DismissMergedLogs();
     mAnchorRemovals->Forget();
     mAnchors->ClearAll();
     mParseErrors->Reset();
-    SetListenError({});
-    ClearOpenFailures();
-    ResetMode();
-    ResetStreamingCountersAndFileName();
+    ResetStreamingCounters();
     // The compiled filters refer to values of the rows that are gone.
     mFilters->Recompile();
+}
+
+void LogSession::ResetStreamingCounters()
+{
+    // Announce all changes at once.
+    const bool changed = mStreamingLineCount != 0 || mStreamingErrorCount != 0 || mLiveRowsArrived;
+    mStreamingLineCount = 0;
+    mStreamingErrorCount = 0;
+    mLiveRowsArrived = false;
+    emit streamingProgressReset();
+    if (changed)
+    {
+        emit presentationChanged();
+    }
 }
 
 void LogSession::OnFiltersChanged(bool byUser)
 {
     if (mFilters->HasAny())
     {
-        DismissMergedLogs();
+        mLoader->DismissMergedLogs();
     }
     MarkUnsaved();
     if (byUser)
@@ -481,7 +419,7 @@ void LogSession::SetHighlightRules(std::vector<loglib::HighlightRule> rules)
     mView.highlightRules = std::move(rules);
     if (!mView.highlightRules.empty())
     {
-        DismissMergedLogs();
+        mLoader->DismissMergedLogs();
     }
     mHighlightTimer.start(std::max(HIGHLIGHT_PAUSE, 3 * mHighlightDuration));
     MarkFiltersDirty();
@@ -548,35 +486,18 @@ loglib::LogConfiguration LogSession::BuildConfiguration()
     loglib::LogConfiguration configuration;
     configuration.columns = mModel->Layout().Columns();
     configuration.view = mView;
-    if (!mCurrentSource.has_value() || !loglib::HasLocators(mCurrentSource))
+    if (!loglib::HasLocators(Source().Descriptor()))
     {
         return configuration;
     }
-    configuration.source = SourceWithWaitingFiles();
+    configuration.source = mLoader->SourceWithWaitingFiles();
     return configuration;
-}
-
-loglib::SourceDescriptor LogSession::SourceWithWaitingFiles() const
-{
-    // The callers have checked that there is a source.
-    loglib::SourceDescriptor source = mCurrentSource.value_or(loglib::SourceDescriptor());
-    if (source.kind == loglib::SourceDescriptor::Kind::File)
-    {
-        const QStringList waiting = mLoader->WaitingFiles();
-        for (const QString &file : waiting)
-        {
-            if (!loglib::ContainsPathKey(source, logapp::PathKeyOf(file)))
-            {
-                loglib::AppendLocator(source, logapp::CanonicalDisplayPath(file).toStdString());
-            }
-        }
-    }
-    return source;
 }
 
 bool LogSession::SavesColumnsOnly() const noexcept
 {
-    return mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::Stdin;
+    const std::optional<loglib::SourceDescriptor> &source = Source().Descriptor();
+    return source.has_value() && source->kind == loglib::SourceDescriptor::Kind::Stdin;
 }
 
 void LogSession::SaveToFile(const QString &path, loglib::SaveScope scope)
@@ -637,7 +558,7 @@ void LogSession::MarkUnsaved(SessionStore::Listing listing)
 
 bool LogSession::CanBeSaved() const noexcept
 {
-    return loglib::CanReopen(mCurrentSource);
+    return loglib::CanReopen(Source().Descriptor());
 }
 
 void LogSession::SetSavedSession(SavedSession saved)
@@ -667,7 +588,7 @@ void LogSession::AwaitRestore()
 
 void LogSession::CheckRestore()
 {
-    if (!mLoader->IsOpeningFile() && mLoader->FileToFollow().isEmpty() && mMode != Mode::Static)
+    if (!mLoader->IsOpeningFile() && mLoader->FileToFollow().isEmpty() && Source().State() != SourceState::Loading)
     {
         EndRestore();
     }
@@ -686,41 +607,6 @@ void LogSession::EndRestore()
     }
 }
 
-void LogSession::SetMode(Mode mode)
-{
-    if (mMode == mode)
-    {
-        return;
-    }
-    if (mode == Mode::Idle && mMode != Mode::Idle)
-    {
-        mLastTerminalMode = mMode;
-    }
-    mMode = mode;
-    if (mode != Mode::Idle)
-    {
-        ApplyDisplayOrder();
-    }
-    emit presentationChanged();
-}
-
-void LogSession::ResetMode()
-{
-    const bool changed = (mMode != Mode::Idle) || (mLastTerminalMode != Mode::Idle);
-    mMode = Mode::Idle;
-    mLastTerminalMode = Mode::Idle;
-    if (changed)
-    {
-        emit presentationChanged();
-    }
-}
-
-void LogSession::SetStreamingLineCount(qsizetype count) noexcept
-{
-    // The snapshot asks the model for its rows, so there is nothing to announce.
-    mStreamingLineCount = count;
-}
-
 void LogSession::SetStreamingErrorCount(qsizetype count)
 {
     if (mStreamingErrorCount == count)
@@ -728,46 +614,6 @@ void LogSession::SetStreamingErrorCount(qsizetype count)
         return;
     }
     mStreamingErrorCount = count;
-    emit presentationChanged();
-}
-
-void LogSession::SetFirstStreamingBatchSeen(bool seen)
-{
-    if (mFirstStreamingBatchSeen == seen)
-    {
-        return;
-    }
-    mFirstStreamingBatchSeen = seen;
-    emit presentationChanged();
-}
-
-void LogSession::SetSourceWaiting(bool waiting)
-{
-    if (mSourceWaiting == waiting)
-    {
-        return;
-    }
-    mSourceWaiting = waiting;
-    emit presentationChanged();
-}
-
-void LogSession::SetStreamingFileName(QString fileName)
-{
-    if (mStreamingFileName == fileName)
-    {
-        return;
-    }
-    mStreamingFileName = std::move(fileName);
-    emit presentationChanged();
-}
-
-void LogSession::ClearStreamingFileName()
-{
-    if (mStreamingFileName.isEmpty())
-    {
-        return;
-    }
-    mStreamingFileName.clear();
     emit presentationChanged();
 }
 
@@ -794,114 +640,10 @@ void LogSession::SetCustomTabLabel(QString label)
     mCustomTabLabel = std::move(label);
     if (!mCustomTabLabel.isEmpty())
     {
-        DismissMergedLogs();
+        mLoader->DismissMergedLogs();
     }
     emit presentationChanged();
     emit savedStateChanged();
-}
-
-void LogSession::ResetStreamingCountersAndFileName()
-{
-    // Announce all changes at once.
-    const bool changed = !mStreamingFileName.isEmpty() || mStreamingLineCount != 0 || mStreamingErrorCount != 0 ||
-                         mFirstStreamingBatchSeen || mSourceWaiting;
-    mStreamingFileName.clear();
-    mStreamingLineCount = 0;
-    mStreamingErrorCount = 0;
-    mFirstStreamingBatchSeen = false;
-    mSourceWaiting = false;
-    emit streamingProgressReset();
-    if (changed)
-    {
-        emit presentationChanged();
-    }
-}
-
-void LogSession::ResetStreamingProgress()
-{
-    // Announce all changes at once.
-    const bool changed = mStreamingLineCount != 0 || mStreamingErrorCount != 0 || mFirstStreamingBatchSeen;
-    mStreamingLineCount = 0;
-    mStreamingErrorCount = 0;
-    mFirstStreamingBatchSeen = false;
-    emit streamingProgressReset();
-    if (changed)
-    {
-        emit presentationChanged();
-    }
-}
-
-void LogSession::SetCurrentSource(std::optional<loglib::SourceDescriptor> source)
-{
-    // Sources cannot be compared, so every new one counts as a change.
-    const bool hadValue = mCurrentSource.has_value();
-    mCurrentSource = std::move(source);
-    const bool hasValue = mCurrentSource.has_value();
-    if (hadValue || hasValue)
-    {
-        emit presentationChanged();
-        MarkUnsaved();
-    }
-}
-
-void LogSession::ResetCurrentSource()
-{
-    if (!mCurrentSource.has_value())
-    {
-        return;
-    }
-    mCurrentSource.reset();
-    mFallbackTabLabel.clear();
-    emit presentationChanged();
-}
-
-void LogSession::SetFileSource(loglib::FormatSpec format, std::string path, std::string key, bool followsRotatedFiles)
-{
-    // A saved session already names all of its files. One that cannot be opened now must stay in it.
-    const bool isNamed = mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File &&
-                         !mCurrentSource->follow && loglib::ContainsPathKey(*mCurrentSource, key);
-    loglib::SourceDescriptor source{
-        .kind = loglib::SourceDescriptor::Kind::File,
-        .format = std::move(format),
-        .locators = {{.path = std::move(path), .key = std::move(key)}},
-    };
-    if (isNamed)
-    {
-        source.locators = mCurrentSource->locators;
-    }
-    source.followRotationSiblings = followsRotatedFiles;
-    SetCurrentSource(std::move(source));
-}
-
-void LogSession::AddSourceFile(const std::string &path, const std::string &key)
-{
-    if (!mCurrentSource.has_value() || mCurrentSource->kind != loglib::SourceDescriptor::Kind::File ||
-        loglib::ContainsPathKey(*mCurrentSource, key))
-    {
-        return;
-    }
-    loglib::AppendLocator(*mCurrentSource, path);
-    emit presentationChanged();
-    MarkUnsaved();
-}
-
-void LogSession::SetFollowsFile(bool follows)
-{
-    if (mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File)
-    {
-        mCurrentSource->follow = follows;
-        MarkUnsaved();
-    }
-}
-
-void LogSession::SetFollowsRotatedFiles(bool follows)
-{
-    if (mCurrentSource.has_value())
-    {
-        mCurrentSource->followRotationSiblings = follows;
-        MarkUnsaved();
-    }
-    emit presentationChanged();
 }
 
 void LogSession::SetPaused(bool paused)
@@ -923,7 +665,7 @@ void LogSession::SetPaused(bool paused)
 
 std::optional<std::uint64_t> LogSession::HoldRows()
 {
-    if (!IsLiveTailSession() || !mModel->IsStreamingActive())
+    if (!Source().IsLive() || !mModel->IsStreamingActive())
     {
         return std::nullopt;
     }
@@ -976,41 +718,6 @@ void LogSession::ReportErrors(
     }
 }
 
-void LogSession::AddOpenFailures(std::vector<OpenFailure> failures)
-{
-    if (failures.empty())
-    {
-        return;
-    }
-    std::ranges::move(failures, std::back_inserter(mOpenFailures));
-    emit openFailuresChanged();
-    // The loader marks the session as failed until it has handed the failures over.
-    emit presentationChanged();
-}
-
-void LogSession::ClearOpenFailures()
-{
-    if (mOpenFailures.empty())
-    {
-        return;
-    }
-    mOpenFailures.clear();
-    emit openFailuresChanged();
-}
-
-void LogSession::ReportFailedTail(const QString &path, const std::exception &error)
-{
-    mAppLogger.warn(error, {loglib::field::INPUT, path.toStdString()}, "opening the tail failed");
-    AddOpenFailures({OpenFailure::OfFile(OpenFailure::Kind::FollowedFile, path, QString::fromUtf8(error.what()))});
-}
-
-void LogSession::ReportFailedListener(const QString &address, const QString &reason)
-{
-    const std::string message = "Failed to listen on " + address.toStdString() + ": " + reason.toStdString();
-    mAppLogger.warn(std::runtime_error(message), "opening the stream failed");
-    SetListenError(reason);
-}
-
 void LogSession::ShowStatus(const QString &message)
 {
     emit statusMessage(message);
@@ -1021,20 +728,9 @@ void LogSession::ShowFailure(const QString &title, const QString &message)
     emit failed(title, message);
 }
 
-bool LogSession::EffectiveAutoDetectRotationHistory() const
-{
-    if (!mSettings.AutoDetectRotatedHistory())
-    {
-        return false;
-    }
-    return !mCurrentSource.has_value() || mCurrentSource->followRotationSiblings;
-}
-
 std::size_t LogSession::NetworkDroppedBytes() const
 {
-    const bool isNetwork =
-        mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::NetworkStream;
-    return isNetwork ? mModel->DroppedByteCount() : 0;
+    return Source().IsNetworkStream() ? mModel->DroppedByteCount() : 0;
 }
 
 QString LogSession::NetworkDropExplanation()

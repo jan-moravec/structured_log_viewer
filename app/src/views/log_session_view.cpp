@@ -163,8 +163,8 @@ void LogSessionView::Initialise()
     });
     connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
     connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
-    connect(mSession, &LogSession::openFailuresChanged, this, &LogSessionView::UpdateOpenFailures);
-    connect(mSession, &LogSession::mergedLogsChanged, this, &LogSessionView::UpdateMergedLogsNotice);
+    connect(mSession->Loader(), &SessionLoader::openFailuresChanged, this, &LogSessionView::UpdateOpenFailures);
+    connect(mSession->Loader(), &SessionLoader::mergedLogsChanged, this, &LogSessionView::UpdateMergedLogsNotice);
     // Opening a log without valid rows changes no rows, but it changes the presentation.
     connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateStartPage);
     connect(filterProxy, &QAbstractItemModel::rowsInserted, this, &LogSessionView::UpdateStartPage);
@@ -222,7 +222,7 @@ void LogSessionView::Initialise()
     }
 
     const auto setCellFont = [this, theme] {
-        const bool follows = mSession->IsLiveTailSession() && mFollowsNewest;
+        const bool follows = mSession->Source().IsLive() && mFollowsNewest;
         mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
         ReadChosenWidthsAgain();
     };
@@ -265,7 +265,7 @@ void LogSessionView::ConnectAppearance()
 
     const AppSettings &settings = mSession->Settings();
     const auto setCompactRows = [this](bool compact) {
-        mTableView->SetCompactRows(compact, mSession->IsLiveTailSession() && mFollowsNewest);
+        mTableView->SetCompactRows(compact, mSession->Source().IsLive() && mFollowsNewest);
     };
     connect(&settings, &AppSettings::compactRowsChanged, this, setCompactRows);
     setCompactRows(settings.CompactRows());
@@ -456,7 +456,7 @@ void LogSessionView::ConnectColumns()
     connect(header, &QHeaderView::sortIndicatorChanged, this, [this](int column) {
         if (column >= 0)
         {
-            mSession->DismissMergedLogs();
+            mSession->Loader()->DismissMergedLogs();
         }
     });
     if (const auto *const logHeader = qobject_cast<LogHeaderView *>(header); logHeader != nullptr)
@@ -472,7 +472,7 @@ void LogSessionView::ConnectColumns()
     header->setContextMenuPolicy(Qt::CustomContextMenu);
     // The parser reads a copy of the columns while a log loads, so they cannot be moved then. The menu of the header
     // stays, because it can still hide, filter and sort.
-    const auto lockColumns = [this, header] { header->setSectionsMovable(!mSession->IsSessionActive()); };
+    const auto lockColumns = [this, header] { header->setSectionsMovable(!mSession->Source().IsActive()); };
     connect(mSession, &LogSession::presentationChanged, this, lockColumns);
     lockColumns();
 }
@@ -521,7 +521,7 @@ void LogSessionView::SetColumnVisible(int column, bool visible)
         return;
     }
     model->Table().SetColumnVisible(static_cast<std::size_t>(column), visible);
-    mSession->DismissMergedLogs();
+    mSession->Loader()->DismissMergedLogs();
     QHeaderView *const header = mTableView->horizontalHeader();
     header->setSectionHidden(column, !visible);
     // Nothing in the table would show that the rows are still sorted.
@@ -1253,7 +1253,7 @@ void LogSessionView::UpdateOpenFailures()
     }
     if (mFailureStrip == nullptr)
     {
-        if (mSession->OpenFailures().empty())
+        if (mSession->Loader()->OpenFailures().empty())
         {
             return;
         }
@@ -1270,16 +1270,18 @@ void LogSessionView::UpdateOpenFailures()
             this,
             &LogSessionView::changeFailedAddressRequested
         );
-        connect(mFailureStrip, &OpenFailureStrip::closeRequested, mSession, &LogSession::ClearOpenFailures);
+        connect(
+            mFailureStrip, &OpenFailureStrip::closeRequested, mSession->Loader(), &SessionLoader::ClearOpenFailures
+        );
         mLayout->insertWidget(0, mFailureStrip);
     }
-    mFailureStrip->Show(mSession->OpenFailures());
+    mFailureStrip->Show(mSession->Loader()->OpenFailures());
     UpdateListenStrip();
 }
 
 void LogSessionView::UpdateMergedLogsNotice()
 {
-    const auto count = static_cast<int>(mSession->MergedLogs().size());
+    const auto count = static_cast<int>(mSession->Loader()->MergedLogs().size());
     if (mMergedLogsNotice == nullptr)
     {
         if (count == 0)
@@ -1288,7 +1290,9 @@ void LogSessionView::UpdateMergedLogsNotice()
         }
         mMergedLogsNotice = new MergedLogsNotice(this);
         connect(mMergedLogsNotice, &MergedLogsNotice::splitRequested, this, &LogSessionView::separateTabsRequested);
-        connect(mMergedLogsNotice, &MergedLogsNotice::closeRequested, mSession, &LogSession::DismissMergedLogs);
+        connect(
+            mMergedLogsNotice, &MergedLogsNotice::closeRequested, mSession->Loader(), &SessionLoader::DismissMergedLogs
+        );
         // Directly over the table, so that a line about a failure is above it.
         mLayout->insertWidget(mLayout->indexOf(mTableView), mMergedLogsNotice);
     }
@@ -1299,7 +1303,7 @@ void LogSessionView::UpdateMergedLogsNotice()
 void LogSessionView::UpdateListenStrip()
 {
     // The strip about a failed attempt takes its place until the user closes it or opens something.
-    if (mSession == nullptr || !mSession->CanStartListening() || !mSession->OpenFailures().empty())
+    if (mSession == nullptr || !mSession->CanStartListening() || !mSession->Loader()->OpenFailures().empty())
     {
         if (mListenStrip != nullptr)
         {
@@ -1309,7 +1313,7 @@ void LogSessionView::UpdateListenStrip()
     }
     EnsureListenStrip();
     const QString address = LabelsOf(*mSession).sourceLabel;
-    const QString &error = mSession->ListenError();
+    const QString &error = mSession->Loader()->ListenError();
     mListenLabel->setText(
         error.isEmpty() ? tr("This tab is not listening on %1.").arg(address)
                         : tr("Could not listen on %1: %2").arg(address, error)

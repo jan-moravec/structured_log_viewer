@@ -92,7 +92,7 @@ private:
     {
         const LogSession *const session = mWindow->activeSession();
         return QTest::qWaitFor(
-            [session] { return session->Model()->rowCount() == 2 && !session->IsSessionActive(); }, TIMEOUT_MS
+            [session] { return session->Model()->rowCount() == 2 && !session->Source().IsActive(); }, TIMEOUT_MS
         );
     }
 
@@ -337,7 +337,7 @@ private slots:
         file.close();
         LogSession *const session = mWindow->activeSession();
         session->Loader()->OpenFiles({path});
-        QTRY_VERIFY_WITH_TIMEOUT(!session->OpenFailures().empty(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->Loader()->OpenFailures().empty(), TIMEOUT_MS);
 
         const auto *const strip =
             mWindow->activeSessionView()->findChild<QWidget *>(QStringLiteral("openFailureStrip"));
@@ -357,7 +357,7 @@ private slots:
         session->Loader()->OpenFiles(
             {mDir->filePath(QStringLiteral("missing.log")), mDir->filePath(QStringLiteral("gone.log"))}
         );
-        QTRY_COMPARE_WITH_TIMEOUT(session->OpenFailures().size(), std::size_t{2}, TIMEOUT_MS);
+        QTRY_COMPARE_WITH_TIMEOUT(session->Loader()->OpenFailures().size(), std::size_t{2}, TIMEOUT_MS);
         QCOMPARE(mWindow->Tabs()->tabText(0), QStringLiteral("Untitled"));
         QVERIFY(mWindow->activeSessionView()->TableView()->ShowsStartPage());
         QVERIFY(Page()->isVisible());
@@ -365,8 +365,8 @@ private slots:
         // The logs that did open are not a failed tab either.
         const QString log = WriteLog(QStringLiteral("good.jsonl"));
         session->Loader()->OpenFiles({mDir->filePath(QStringLiteral("missing.log")), log});
-        QTRY_VERIFY_WITH_TIMEOUT(session->Model()->rowCount() > 0 && !session->IsSessionActive(), TIMEOUT_MS);
-        QCOMPARE(session->OpenFailures().size(), std::size_t{1});
+        QTRY_VERIFY_WITH_TIMEOUT(session->Model()->rowCount() > 0 && !session->Source().IsActive(), TIMEOUT_MS);
+        QCOMPARE(session->Loader()->OpenFailures().size(), std::size_t{1});
         QCOMPARE(mWindow->Tabs()->tabText(0), QStringLiteral("good.jsonl"));
     }
 
@@ -399,7 +399,7 @@ private slots:
         }
         LogSession *const session = mWindow->activeSession();
         session->Loader()->OpenFiles({path});
-        QTRY_VERIFY_WITH_TIMEOUT(!session->OpenFailures().empty(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->Loader()->OpenFailures().empty(), TIMEOUT_MS);
 
         const auto *const label = mWindow->activeSessionView()->findChild<QLabel *>(QStringLiteral("openFailureLabel"));
         QVERIFY(label != nullptr);
