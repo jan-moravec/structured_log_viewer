@@ -5,7 +5,6 @@
 #include "dialogs/preferences_editor.hpp"
 #include "dialogs/regex_templates_editor.hpp"
 #include "dialogs/shortcuts_dialog.hpp"
-#include "docks/parse_errors_dock.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
@@ -219,7 +218,6 @@ void MainWindow::ConnectParts()
     connect(mStatusPanel, &StatusPanel::mismatchedColumnsClicked, mColumnMenus, &ColumnMenus::ShowDiagnostics);
     connect(mStatusPanel, &StatusPanel::undoRemovalClicked, mRowActions, &RowActions::UndoRemoval);
     connect(mStatusPanel, &StatusPanel::parseErrorsClicked, mDocks, &WindowDocks::RevealParseErrors);
-    connect(mDocks->ParseErrors(), &ParseErrorsDock::countChanged, mStatusPanel, &StatusPanel::ShowParseErrorCount);
 
     connect(&mServices.theme, &ThemeControl::themeChanged, this, [this] { mIcons->Refresh(); });
 }
@@ -405,16 +403,12 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     connect(session, &LogSession::failed, this, [this, session](const QString &title, const QString &message) {
         ShowFailure(session, title, message);
     });
-    connect(
-        session,
-        &LogSession::errorsReported,
-        this,
-        [this, session](const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source) {
-            mDocks->ShowParseErrors(session, title, errors, source);
+    connect(session, &LogSession::errorsReported, this, [this, session] {
+        // The panel shows the errors of the selected tab by itself. Another tab offers them when it is selected.
+        if (session != activeSession())
+        {
+            session->QueueParseErrorsRaise();
         }
-    );
-    connect(session->Loader(), &SessionLoader::sourceReset, this, [this, session] {
-        mDocks->ForgetParseErrors(session);
     });
 
     connect(view, &LogSessionView::statusMessageRequested, this, [this, session](const QString &message) {

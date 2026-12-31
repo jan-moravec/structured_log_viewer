@@ -17,6 +17,7 @@
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "row_rules.hpp"
@@ -88,8 +89,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
-#include <QListWidget>
-#include <QListWidgetItem>
 #include <QLocalSocket>
 #include <QLockFile>
 #include <QMenu>
@@ -3144,400 +3143,18 @@ private slots:
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
     }
 
-    // `ParseErrorsDock::AppendErrors` must:
-    //   - track Count() / DroppedCount() correctly across batches,
-    //   - emit `countChanged(count, droppedCount)` on every change,
-    //   - emit `firstBatchArrived()` exactly once per session (i.e.
-    //     not on subsequent batches after the first).
-    void TestParseErrorsDockTracksCountsAndFirstBatchSignal()
-    {
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
-        // `ResetSessionState` (not `ClearErrors`) re-arms the
-        // first-batch latch, so this test can observe
-        // `firstBatchArrived` regardless of prior test state.
-        dock->ResetSessionState();
-
-        QSignalSpy countSpy(dock, &ParseErrorsDock::countChanged);
-        const QSignalSpy firstBatchSpy(dock, &ParseErrorsDock::firstBatchArrived);
-        QVERIFY(countSpy.isValid());
-        QVERIFY(firstBatchSpy.isValid());
-
-        QCOMPARE(dock->Count(), 0);
-        QCOMPARE(dock->DroppedCount(), 0);
-
-        dock->AppendErrors(QStringLiteral("First batch"), {"a", "b", "c"});
-        QCOMPARE(dock->Count(), 3);
-        QCOMPARE(dock->DroppedCount(), 0);
-        QCOMPARE(firstBatchSpy.count(), 1);
-        // countChanged carries (count, droppedCount) -- two ints.
-        QVERIFY2(countSpy.count() >= 1, "countChanged must fire on append");
-        QCOMPARE(countSpy.last().at(0).toInt(), 3);
-        QCOMPARE(countSpy.last().at(1).toInt(), 0);
-
-        dock->AppendErrors(QStringLiteral("Second batch"), {"d", "e"});
-        QCOMPARE(dock->Count(), 5);
-        QCOMPARE(dock->DroppedCount(), 0);
-        QCOMPARE(firstBatchSpy.count(),
-                 1); // No second emit until a session boundary re-arms the latch.
-        QCOMPARE(countSpy.last().at(0).toInt(), 5);
-
-        // Clear zeroes the counters but leaves the first-batch latch
-        // SET, so a streaming hiccup right after a manual Clear can't
-        // re-pop the dock the user just dismissed.
-        dock->ClearErrors();
-        QCOMPARE(dock->Count(), 0);
-        QCOMPARE(dock->DroppedCount(), 0);
-        QCOMPARE(countSpy.last().at(0).toInt(), 0);
-        QCOMPARE(countSpy.last().at(1).toInt(), 0);
-
-        dock->AppendErrors(QStringLiteral("After clear"), {"x"});
-        QCOMPARE(dock->Count(), 1);
-        QCOMPARE(firstBatchSpy.count(), 1); // ClearErrors does NOT re-arm.
-
-        // `ResetSessionState` is the canonical session boundary
-        // and DOES re-arm the latch.
-        dock->ResetSessionState();
-        QCOMPARE(dock->Count(), 0);
-        QCOMPARE(dock->DroppedCount(), 0);
-        dock->AppendErrors(QStringLiteral("New session"), {"y"});
-        QCOMPARE(dock->Count(), 1);
-        QCOMPARE(firstBatchSpy.count(), 2); // Re-armed -> second emit.
-    }
-
-    // Regression: pre-fix, clicking Clear reset the
-    // `firstBatchOfSession` heuristic (it keyed on the counters
-    // being zero), so the next streamed batch fired
-    // `firstBatchArrived` again and re-raised the dock the user
-    // had just dismissed.
-    void TestParseErrorsDockClearDoesNotReArmFirstBatchSignal()
-    {
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
-        dock->ResetSessionState();
-
-        const QSignalSpy firstBatchSpy(dock, &ParseErrorsDock::firstBatchArrived);
-        QVERIFY(firstBatchSpy.isValid());
-
-        dock->AppendErrors(QStringLiteral("Initial batch"), {"a"});
-        QCOMPARE(firstBatchSpy.count(), 1);
-
-        dock->ClearErrors();
-        QCOMPARE(dock->Count(), 0);
-        QCOMPARE(dock->DroppedCount(), 0);
-
-        // Simulated streaming hiccup after a manual Clear. The latch
-        // must stay set so MainWindow does not auto-raise the dock.
-        dock->AppendErrors(QStringLiteral("Post-clear hiccup"), {"b"});
-        QCOMPARE(dock->Count(), 1);
-        QCOMPARE(firstBatchSpy.count(), 1); // Still 1 -- Clear did NOT re-arm.
-
-        // Inverse: a real session boundary DOES re-arm.
-        dock->ResetSessionState();
-        dock->AppendErrors(QStringLiteral("Real new session"), {"c"});
-        QCOMPARE(firstBatchSpy.count(), 2);
-    }
-
-    // A single batch larger than the cap must pre-trim the input
-    // and still surface the in-list overflow footer.
-    //
-    // Regression: when `mErrorCount` landed exactly at the cap
-    // after pre-trim, the old `TrimToCap` short-circuited and
-    // skipped appending the footer, leaving the "N dropped"
-    // summary and the list view out of sync.
-    void TestParseErrorsDockTrimsToCapAndAddsOverflowFooter()
-    {
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
-        dock->ClearErrors();
-
-        const int cap = ParseErrorsDock::MAX_DISPLAYED_ERRORS;
-        std::vector<std::string> huge;
-        huge.reserve(static_cast<size_t>(cap) + 25);
-        for (int i = 0; i < cap + 25; ++i)
-        {
-            huge.emplace_back(std::string("err ") + std::to_string(i));
-        }
-        dock->AppendErrors(QStringLiteral("Huge"), huge);
-        QCOMPARE(dock->Count(), cap);
-        QCOMPARE(dock->DroppedCount(), 25);
-
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        QVERIFY2(list != nullptr, "ParseErrorsDock must expose its internal QListWidget");
-
-        // Footer must be the last item and the only one flagged
-        // with `Qt::UserRole + 1` (so we'd also catch a stale
-        // footer left somewhere in the middle).
-        const QListWidgetItem *footer = nullptr;
-        int footerIndex = -1;
-        int footerHits = 0;
-        const int footerRole = Qt::UserRole + 1;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            const QListWidgetItem *item = list->item(i);
-            if (item != nullptr && item->data(footerRole).toBool())
-            {
-                ++footerHits;
-                footer = item;
-                footerIndex = i;
-            }
-        }
-        QCOMPARE(footerHits, 1);
-        QCOMPARE(footerIndex, list->count() - 1);
-        QVERIFY2(footer != nullptr, "footer item lookup must succeed");
-        QVERIFY2(
-            footer->text().contains(QStringLiteral("dropped"), Qt::CaseInsensitive),
-            qPrintable(QStringLiteral("footer must read like an overflow notice; got: %1").arg(footer->text()))
-        );
-        // Non-selectable so arrow-key navigation and Ctrl+A don't
-        // pull the footer into the user's selection.
-        QVERIFY2(!footer->flags().testFlag(Qt::ItemIsSelectable), "overflow footer must not be user-selectable");
-    }
-
-    // Streaming-style overflow: many small batches sum past the
-    // cap. Exercises `TrimToCap`'s walk-from-the-top path (the
-    // single-batch test above covers the pre-trim path); the
-    // footer must surface here too and track `mDroppedCount`.
-    void TestParseErrorsDockOverflowFooterTracksMultipleBatches()
-    {
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
-        dock->ClearErrors();
-
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        QVERIFY2(list != nullptr, "ParseErrorsDock must expose its internal QListWidget");
-        const int footerRole = Qt::UserRole + 1;
-
-        const int cap = ParseErrorsDock::MAX_DISPLAYED_ERRORS;
-        // Fill exactly to the cap -- no overflow yet, no footer.
-        std::vector<std::string> first;
-        first.reserve(static_cast<size_t>(cap));
-        for (int i = 0; i < cap; ++i)
-        {
-            first.emplace_back(std::string("a-") + std::to_string(i));
-        }
-        dock->AppendErrors(QStringLiteral("A"), first);
-        QCOMPARE(dock->DroppedCount(), 0);
-        for (int i = 0; i < list->count(); ++i)
-        {
-            const QListWidgetItem *item = list->item(i);
-            QVERIFY2(item == nullptr || !item->data(footerRole).toBool(), "no footer when nothing has been dropped");
-        }
-
-        // Tip past the cap; walk eviction kicks in, footer surfaces.
-        const int overflow = 50;
-        std::vector<std::string> second;
-        second.reserve(static_cast<size_t>(overflow));
-        for (int i = 0; i < overflow; ++i)
-        {
-            second.emplace_back(std::string("b-") + std::to_string(i));
-        }
-        dock->AppendErrors(QStringLiteral("B"), second);
-        QCOMPARE(dock->Count(), cap);
-        QCOMPARE(dock->DroppedCount(), overflow);
-        const QListWidgetItem *tail = list->item(list->count() - 1);
-        QVERIFY2(
-            tail != nullptr && tail->data(footerRole).toBool(),
-            "overflow footer must be the trailing item after eviction"
-        );
-
-        // Third batch grows the drop count; footer text must update
-        // and the dock must not accumulate stale footers.
-        std::vector<std::string> third;
-        third.reserve(static_cast<size_t>(overflow));
-        for (int i = 0; i < overflow; ++i)
-        {
-            third.emplace_back(std::string("c-") + std::to_string(i));
-        }
-        dock->AppendErrors(QStringLiteral("C"), third);
-        QCOMPARE(dock->DroppedCount(), overflow * 2);
-        int footerHits = 0;
-        const QListWidgetItem *latestFooter = nullptr;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            const QListWidgetItem *item = list->item(i);
-            if (item != nullptr && item->data(footerRole).toBool())
-            {
-                ++footerHits;
-                latestFooter = item;
-            }
-        }
-        QCOMPARE(footerHits, 1);
-        QVERIFY2(latestFooter != nullptr, "footer lookup must succeed after third batch");
-        QVERIFY2(
-            latestFooter->text().contains(QString::number(overflow * 2)) ||
-                latestFooter->text().contains(QLocale::system().toString(static_cast<qlonglong>(overflow * 2))),
-            qPrintable(QStringLiteral("footer must surface the running drop count; got: %1").arg(latestFooter->text()))
-        );
-    }
-
-    // `CopySelection` must synthesise group headers and the
-    // overflow footer around the selection so the pasted block
-    // reads coherently. Headers / footer are non-selectable.
-    void TestParseErrorsDockCopySelectionIncludesHeaderAndFooter()
-    {
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
-        dock->ClearErrors();
-
-        // Two batches -> two headers; cap-overflow forces a footer.
-        const int cap = ParseErrorsDock::MAX_DISPLAYED_ERRORS;
-        std::vector<std::string> batchA;
-        batchA.reserve(static_cast<size_t>(cap - 5));
-        for (int i = 0; i < cap - 5; ++i)
-        {
-            batchA.emplace_back("A-" + std::to_string(i));
-        }
-        const std::vector<std::string> batchB{"B-0", "B-1", "B-2", "B-3", "B-4", "B-5", "B-6"};
-
-        dock->AppendErrors(QStringLiteral("Batch A"), batchA);
-        dock->AppendErrors(QStringLiteral("Batch B"), batchB);
-        QVERIFY2(dock->DroppedCount() > 0, "cap overflow must mint an overflow footer");
-
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        QVERIFY2(list != nullptr, "ParseErrorsDock must expose its internal QListWidget");
-
-        // Find Batch B's header + first error row.
-        int batchBHeaderRow = -1;
-        int firstBRow = -1;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            const QListWidgetItem *item = list->item(i);
-            if (item == nullptr)
-            {
-                continue;
-            }
-            if (item->text() == QStringLiteral("Batch B") && !item->flags().testFlag(Qt::ItemIsSelectable))
-            {
-                batchBHeaderRow = i;
-            }
-            if (item->text().startsWith(QStringLiteral("B-")) && item->flags().testFlag(Qt::ItemIsSelectable))
-            {
-                if (firstBRow < 0)
-                {
-                    firstBRow = i;
-                }
-            }
-        }
-        QVERIFY2(batchBHeaderRow >= 0, "Batch B header must survive trimming (its rows did)");
-        QVERIFY2(firstBRow > batchBHeaderRow, "Batch B's first error row must follow its header");
-
-        list->clearSelection();
-        list->item(firstBRow)->setSelected(true);
-
-        auto *clipboard = QGuiApplication::clipboard();
-        clipboard->clear();
-
-        // `CopySelection` is private; trigger the Ctrl+C shortcut
-        // instead. It's parented on the dock content widget (so it
-        // stays live even when focus is on the Clear button), so
-        // search the whole dock subtree.
-        QShortcut *copyShortcut = nullptr;
-        const QList<QShortcut *> shortcuts = dock->findChildren<QShortcut *>();
-        for (QShortcut *s : shortcuts)
-        {
-            if (s->key() == QKeySequence(QKeySequence::Copy))
-            {
-                copyShortcut = s;
-                break;
-            }
-        }
-        QVERIFY2(copyShortcut != nullptr, "ParseErrorsDock must wire Ctrl+C somewhere in its subtree");
-        emit copyShortcut->activated();
-        QCoreApplication::processEvents();
-
-        const QString clip = clipboard->text();
-        QVERIFY2(!clip.isEmpty(), "CopySelection must populate the clipboard");
-        QVERIFY2(
-            clip.contains(QStringLiteral("Batch B")),
-            qPrintable(QStringLiteral("clipboard must include the group header; got:\n%1").arg(clip))
-        );
-        QVERIFY2(
-            clip.contains(QStringLiteral("B-0")),
-            qPrintable(QStringLiteral("clipboard must include the selected error row; got:\n%1").arg(clip))
-        );
-        // Footer is `tr()`-rendered, so match the locale-stable
-        // "dropped" hint rather than the full string.
-        QVERIFY2(
-            clip.contains(QStringLiteral("dropped"), Qt::CaseInsensitive),
-            qPrintable(QStringLiteral("clipboard must include the overflow footer; got:\n%1").arg(clip))
-        );
-    }
-
-    // Regression: trimming evicted the first batch's group header
-    // along with some rows, leaving the surviving rows headerless
-    // above the next batch's title. Fix re-mints the evicted header
-    // above the survivors.
-    void TestParseErrorsDockTrimPreservesSurvivingBatchHeader()
-    {
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
-        dock->ClearErrors();
-
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        QVERIFY2(list != nullptr, "ParseErrorsDock must expose its internal QListWidget");
-
-        const int cap = ParseErrorsDock::MAX_DISPLAYED_ERRORS;
-        // Batch A fills most of the cap; batch B tips us over,
-        // evicting A's header plus a chunk of its rows.
-        const int batchAStart = cap - 200;
-        std::vector<std::string> batchA;
-        batchA.reserve(static_cast<size_t>(batchAStart));
-        for (int i = 0; i < batchAStart; ++i)
-        {
-            batchA.emplace_back("A-" + std::to_string(i));
-        }
-        std::vector<std::string> batchB;
-        batchB.reserve(300);
-        for (int i = 0; i < 300; ++i)
-        {
-            batchB.emplace_back("B-" + std::to_string(i));
-        }
-        dock->AppendErrors(QStringLiteral("Batch A"), batchA);
-        dock->AppendErrors(QStringLiteral("Batch B"), batchB);
-
-        QVERIFY2(dock->DroppedCount() > 0, "second batch must have evicted some of batch A");
-
-        // First surviving row must be an `A-...` entry, with a
-        // "Batch A" header immediately above it (not "Batch B"
-        // floating above orphan A rows).
-        int firstSelectableRow = -1;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            const QListWidgetItem *item = list->item(i);
-            if (item != nullptr && item->flags().testFlag(Qt::ItemIsSelectable))
-            {
-                firstSelectableRow = i;
-                break;
-            }
-        }
-        QVERIFY2(firstSelectableRow > 0, "surviving error rows must follow at least one header");
-        const QListWidgetItem *firstError = list->item(firstSelectableRow);
-        QVERIFY2(firstError != nullptr, "first selectable row lookup must succeed");
-        QVERIFY2(
-            firstError->text().startsWith(QStringLiteral("A-")),
-            qPrintable(QStringLiteral("first survivor must be from batch A; got: %1").arg(firstError->text()))
-        );
-        const QListWidgetItem *headerAbove = list->item(firstSelectableRow - 1);
-        QVERIFY2(headerAbove != nullptr, "row above first survivor must exist");
-        QVERIFY2(
-            !headerAbove->flags().testFlag(Qt::ItemIsSelectable),
-            "row above first survivor must be a group header (non-selectable)"
-        );
-        QCOMPARE(headerAbove->text(), QStringLiteral("Batch A"));
-    }
-
-    // Regression: `AppendErrors` used to `scrollToBottom()` on every
-    // append, yanking the user back to the tail mid-read. Chat/log
+    // Regression: every append used to scroll to the bottom,
+    // yanking the user back to the tail mid-read. Chat/log
     // convention: auto-follow only when already at the tail.
     void TestParseErrorsDockAutoFollowOnlyWhenAtTail()
     {
         auto *dock = mWindow->findChild<ParseErrorsDock *>();
         QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
-        dock->ClearErrors();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
 
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        QVERIFY2(list != nullptr, "ParseErrorsDock must expose its internal QListWidget");
+        auto *list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
+        QVERIFY2(list != nullptr, "ParseErrorsDock must list the errors");
 
         // Realise the dock so the scrollbar has a real viewport.
         // Offscreen QPA still pumps min/max/value updates as long
@@ -3549,18 +3166,19 @@ private slots:
         QCoreApplication::processEvents();
 
         // Seed enough entries that the list scrolls.
-        std::vector<std::string> seed;
-        seed.reserve(200);
+        std::vector<std::string> seedMessages;
+        seedMessages.reserve(200);
         for (int i = 0; i < 200; ++i)
         {
-            seed.emplace_back(std::string("seed-") + std::to_string(i));
+            seedMessages.emplace_back(std::string("seed-") + std::to_string(i));
         }
+        const std::vector<loglib::ParseError> seed = MessagesAsParseErrors(seedMessages);
 
         // The errors of a file are read from the first one.
-        dock->AppendErrors(QStringLiteral("Seed"), seed);
+        errors->Append(QStringLiteral("Seed"), seed);
         QCoreApplication::processEvents();
         QCOMPARE(list->verticalScrollBar()->value(), list->verticalScrollBar()->minimum());
-        dock->AppendErrors(QStringLiteral("More"), {"more"});
+        errors->Append(QStringLiteral("More"), MessagesAsParseErrors({"more"}));
         QCoreApplication::processEvents();
         QCOMPARE(list->verticalScrollBar()->value(), list->verticalScrollBar()->minimum());
 
@@ -3574,12 +3192,12 @@ private slots:
         LogSession *const session = mWindow->activeSession();
         session->Loader()->OpenLiveTail(followed);
         QTRY_VERIFY_WITH_TIMEOUT(session->IsLiveTailSession() && session->Model()->rowCount() == 1, 60000);
-        dock->ClearErrors();
-        dock->AppendErrors(QStringLiteral("Seed"), seed);
+        errors->Clear();
+        errors->Append(QStringLiteral("Seed"), seed);
         QCoreApplication::processEvents();
 
         QScrollBar *vBar = list->verticalScrollBar();
-        QVERIFY2(vBar != nullptr, "QListWidget must have a vertical scrollbar");
+        QVERIFY2(vBar != nullptr, "the list must have a vertical scrollbar");
         // If offscreen geometry leaves `maximum() == minimum()`
         // we can't distinguish "still at tail" from "moved by us",
         // so the test is meaningless on this platform.
@@ -3595,8 +3213,9 @@ private slots:
         QCOMPARE(vBar->value(), parkedPosition);
 
         // New batch mid-read must leave the scrollbar parked.
-        const std::vector<std::string> later{"late-0", "late-1", "late-2", "late-3", "late-4"};
-        dock->AppendErrors(QStringLiteral("Later"), later);
+        errors->Append(
+            QStringLiteral("Later"), MessagesAsParseErrors({"late-0", "late-1", "late-2", "late-3", "late-4"})
+        );
         QCoreApplication::processEvents();
         QVERIFY2(
             vBar->value() == parkedPosition,
@@ -3614,8 +3233,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(vBar->value(), vBar->maximum());
 
-        const std::vector<std::string> trailing{"tail-0", "tail-1", "tail-2"};
-        dock->AppendErrors(QStringLiteral("Trailing"), trailing);
+        errors->Append(QStringLiteral("Trailing"), MessagesAsParseErrors({"tail-0", "tail-1", "tail-2"}));
         QCoreApplication::processEvents();
         // After more items land `maximum()` grew; auto-follow
         // must have moved `value` along with it.
@@ -3636,14 +3254,13 @@ private slots:
     // dropped count inline when non-zero.
     void TestParseErrorsStatusButtonShowsDroppedHint()
     {
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
         auto *statusButton = mWindow->findChild<QPushButton *>(QStringLiteral("parseErrorsStatusButton"));
         QVERIFY2(statusButton != nullptr, "MainWindow must own the parse-errors status button");
-        dock->ClearErrors();
+        errors->Reset();
 
         // No drops yet: button uses the plain "%n errors" form.
-        dock->AppendErrors(QStringLiteral("First"), {"a", "b", "c"});
+        errors->Append(QStringLiteral("First"), MessagesAsParseErrors({"a", "b", "c"}));
         QCoreApplication::processEvents();
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         QVERIFY2(
@@ -3654,16 +3271,16 @@ private slots:
 
         // Force an overflow so `droppedCount > 0`. A batch larger
         // than the cap pre-trims to mint a dropped count.
-        const int cap = ParseErrorsDock::MAX_DISPLAYED_ERRORS;
+        const int cap = ParseErrorModel::MAX_ERRORS;
         std::vector<std::string> huge;
         huge.reserve(static_cast<size_t>(cap) + 50);
         for (int i = 0; i < cap + 50; ++i)
         {
             huge.emplace_back(std::string("err-") + std::to_string(i));
         }
-        dock->AppendErrors(QStringLiteral("Huge"), huge);
+        errors->Append(QStringLiteral("Huge"), MessagesAsParseErrors(huge));
         QCoreApplication::processEvents();
-        QVERIFY2(dock->DroppedCount() > 0, "fixture must produce a non-zero dropped count");
+        QVERIFY2(errors->DroppedCount() > 0, "fixture must produce a non-zero dropped count");
 
         // Button must now surface the dropped hint so the user can
         // tell from the status bar that the visible total isn't

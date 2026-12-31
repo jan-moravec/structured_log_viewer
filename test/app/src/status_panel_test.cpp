@@ -1,6 +1,7 @@
 /** Tests for what the status bar of a window says about the selected tab. */
 
 #include "models/log_filter_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "session/stream_pause_scope.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
@@ -9,6 +10,7 @@
 #include <loglib/config/filter_expression.hpp>
 
 #include <QLabel>
+#include <QLocale>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QStatusBar>
@@ -212,12 +214,23 @@ private slots:
 
     void TestDroppedParseErrorsAreCountedSeparately()
     {
-        mPanel->ShowParseErrorCount(3, 0);
+        ParseErrorModel *const errors = mFirst->session.ParseErrors();
+        const std::vector<loglib::ParseError> three{{.message = "a"}, {.message = "b"}, {.message = "c"}};
+        mPanel->Bind(&mFirst->session);
+        QVERIFY(Button("parseErrorsStatusButton")->isHidden());
+        errors->Append(QStringLiteral("Errors"), three);
         QVERIFY(!Button("parseErrorsStatusButton")->isHidden());
-        QVERIFY(Button("parseErrorsStatusButton")->text().startsWith(QStringLiteral("3 parse error")));
-        mPanel->ShowParseErrorCount(3, 2);
-        QCOMPARE(Button("parseErrorsStatusButton")->text(), QStringLiteral("3 parse errors (+2 dropped)"));
-        mPanel->ShowParseErrorCount(0, 0);
+        QCOMPARE(Button("parseErrorsStatusButton")->text(), QStringLiteral("3 parse errors"));
+        errors->Append(
+            QStringLiteral("More"),
+            std::vector<loglib::ParseError>(static_cast<std::size_t>(ParseErrorModel::MAX_ERRORS) - 1, {.message = "d"})
+        );
+        QCOMPARE(
+            Button("parseErrorsStatusButton")->text(),
+            QStringLiteral("%1 parse errors (+2 dropped)").arg(QLocale().toString(ParseErrorModel::MAX_ERRORS))
+        );
+        // Another tab has errors of its own.
+        mPanel->Bind(&mSecond->session);
         QVERIFY(Button("parseErrorsStatusButton")->isHidden());
     }
 };

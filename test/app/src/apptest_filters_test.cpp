@@ -19,6 +19,7 @@
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "row_rules.hpp"
@@ -96,8 +97,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
-#include <QListWidget>
-#include <QListWidgetItem>
 #include <QLocalSocket>
 #include <QLockFile>
 #include <QMenu>
@@ -168,6 +167,19 @@ namespace
 loglib::TimeCondition SubmittedTimes(const QSignalSpy &spy)
 {
     return std::get<loglib::TimeCondition>(spy.at(0).at(1).value<loglib::FilterCondition>().test);
+}
+
+/** The first row of the list whose text holds the part, or an invalid index. */
+QModelIndex RowContaining(const ParseErrorModel &errors, const QString &part)
+{
+    for (int row = 0; row < errors.rowCount(); ++row)
+    {
+        if (errors.index(row).data().toString().contains(part))
+        {
+            return errors.index(row);
+        }
+    }
+    return {};
 }
 
 } // namespace
@@ -443,7 +455,8 @@ private slots:
         auto *view = mWindow->findChild<LogTableView *>();
         auto *dock = mWindow->findChild<ParseErrorsDock *>();
         QVERIFY(model != nullptr && view != nullptr && dock != nullptr);
-        dock->ResetSessionState();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
 
         QStringList lines;
         for (int i = 1; i <= 10; ++i)
@@ -457,32 +470,21 @@ private slots:
             return model->rowCount() == 10 && !model->IsStreamingActive();
         }));
 
-        dock->AppendParseErrors(
+        mWindow->activeSession()->ReportErrors(
             QStringLiteral("Test errors"),
             {
                 loglib::ParseError{.firstLine = 5, .lastLine = 5, .message = "bad value"},
                 loglib::ParseError{.firstLine = 99, .lastLine = 99, .message = "gone"},
             }
         );
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
+        auto *list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
         QVERIFY(list != nullptr);
-        QListWidgetItem *lineFive = nullptr;
-        QListWidgetItem *lineGone = nullptr;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            if (list->item(i)->text().contains(QStringLiteral("bad value")))
-            {
-                lineFive = list->item(i);
-            }
-            if (list->item(i)->text().contains(QStringLiteral("gone")))
-            {
-                lineGone = list->item(i);
-            }
-        }
-        QVERIFY(lineFive != nullptr && lineGone != nullptr);
+        const QModelIndex lineFive = RowContaining(*errors, QStringLiteral("bad value"));
+        const QModelIndex lineGone = RowContaining(*errors, QStringLiteral("gone"));
+        QVERIFY(lineFive.isValid() && lineGone.isValid());
 
         view->selectionModel()->clearSelection();
-        emit list->itemActivated(lineFive);
+        emit list->activated(lineFive);
         QCoreApplication::processEvents();
         const QModelIndexList selected = view->selectionModel()->selectedRows();
         QCOMPARE(selected.size(), 1);
@@ -490,7 +492,7 @@ private slots:
 
         view->selectionModel()->clearSelection();
         mWindow->statusBar()->clearMessage();
-        emit list->itemActivated(lineGone);
+        emit list->activated(lineGone);
         QCoreApplication::processEvents();
         QVERIFY(view->selectionModel()->selectedRows().isEmpty());
         QVERIFY(mWindow->statusBar()->currentMessage().contains(QStringLiteral("99")));
@@ -500,9 +502,8 @@ private slots:
     // as one error without a line, titled with the configuration file.
     void TestConfigurationWithBadPrintFormatShowsOneWarning()
     {
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY(dock != nullptr);
-        dock->ResetSessionState();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
 
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -515,25 +516,23 @@ private slots:
         mWindow->UseConfiguration(configPath);
         QCoreApplication::processEvents();
 
-        QCOMPARE(dock->Count(), 1);
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        QVERIFY(list != nullptr);
+        QCOMPARE(errors->ErrorCount(), 1);
         QStringList texts;
-        for (int i = 0; i < list->count(); ++i)
+        for (int i = 0; i < errors->rowCount(); ++i)
         {
-            texts.append(list->item(i)->text());
+            texts.append(errors->index(i).data().toString());
         }
         const QString all = texts.join(QChar::fromLatin1('\n'));
         QVERIFY2(all.contains(QStringLiteral("bad_format.json")), qPrintable(all));
         QVERIFY2(all.contains(QStringLiteral("{:q}")), qPrintable(all));
 
         // Applying the same file again as a lone configuration shows its warning too.
-        dock->ResetSessionState();
+        errors->Reset();
         mWindow->activeSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(configPath)), configPath
         );
         QCoreApplication::processEvents();
-        QCOMPARE(dock->Count(), 1);
+        QCOMPARE(errors->ErrorCount(), 1);
     }
 
     // The dialog returns the picked template's pattern with its continuation settings, and for a custom pattern the
@@ -802,7 +801,8 @@ private slots:
         auto *view = mWindow->findChild<LogTableView *>();
         auto *dock = mWindow->findChild<ParseErrorsDock *>();
         QVERIFY(model != nullptr && view != nullptr && dock != nullptr);
-        dock->ResetSessionState();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
 
         const TempJsonFile first({
             QStringLiteral(R"({"msg": "a-1"})"),
@@ -815,49 +815,34 @@ private slots:
         mWindow->Opener()->Open({first.Path(), second.Path()});
         QVERIFY(test_common::WaitUntil([&] {
             QCoreApplication::processEvents();
-            return model->rowCount() == 5 && !model->IsStreamingActive() && dock->Count() > 0;
+            return model->rowCount() == 5 && !model->IsStreamingActive() && errors->ErrorCount() > 0;
         }));
 
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
+        auto *list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
         QVERIFY(list != nullptr);
-        QListWidgetItem *lineTwo = nullptr;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            if (list->item(i)->text().contains(QStringLiteral("line 2")))
-            {
-                lineTwo = list->item(i);
-            }
-        }
-        QVERIFY(lineTwo != nullptr);
+        const QModelIndex lineTwo = RowContaining(*errors, QStringLiteral("line 2"));
+        QVERIFY(lineTwo.isValid());
 
         // Line 2 of the second file did not parse, so it has no row. The jump goes to the row after it, the second
         // file's line 3, which is the fifth row. The first file's line 2 must not be selected.
         view->selectionModel()->clearSelection();
-        emit list->itemActivated(lineTwo);
+        emit list->activated(lineTwo);
         QCoreApplication::processEvents();
         const QModelIndexList selected = view->selectionModel()->selectedRows();
         QCOMPARE(selected.size(), 1);
         QCOMPARE(selected.front().row(), 4);
 
         // No row of the second file is at or after line 9, even though the jump could have gone to another file.
-        dock->AppendParseErrorsForSession(
-            nullptr,
+        mWindow->activeSession()->ReportErrors(
             QStringLiteral("Second file"),
             {loglib::ParseError{.firstLine = 9, .lastLine = 9, .message = "past the end"}},
             second.Path()
         );
-        QListWidgetItem *pastEnd = nullptr;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            if (list->item(i)->text().contains(QStringLiteral("past the end")))
-            {
-                pastEnd = list->item(i);
-            }
-        }
-        QVERIFY(pastEnd != nullptr);
+        const QModelIndex pastEnd = RowContaining(*errors, QStringLiteral("past the end"));
+        QVERIFY(pastEnd.isValid());
         view->selectionModel()->clearSelection();
         mWindow->statusBar()->clearMessage();
-        emit list->itemActivated(pastEnd);
+        emit list->activated(pastEnd);
         QCoreApplication::processEvents();
         QVERIFY(view->selectionModel()->selectedRows().isEmpty());
         QVERIFY(mWindow->statusBar()->currentMessage().contains(QStringLiteral("No row at or after line 9")));

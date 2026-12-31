@@ -15,6 +15,7 @@
 #include "models/histogram_model.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
@@ -2748,7 +2749,7 @@ private slots:
             "A background decompression failure must be recorded on the originating session."
         );
         QVERIFY(sessionB->OpenFailures().empty());
-        QVERIFY(sessionB->ParseErrorLog().batches.empty());
+        QCOMPARE(sessionB->ParseErrors()->rowCount(), 0);
         QVERIFY(sessionB->PendingPresentation().isEmpty());
     }
 

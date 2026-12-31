@@ -183,7 +183,6 @@ set(PROJECT_SOURCES
     include/session/stream_pause_scope.hpp
     src/session/log_session.cpp
     include/session/log_session.hpp
-    src/session/log_session_presentation.cpp
     src/session/open_failure.cpp
     include/session/log_session_presentation.hpp
     include/session/open_failure.hpp
@@ -216,6 +215,8 @@ set(PROJECT_SOURCES
     include/models/log_filter_model.hpp
     src/models/log_model.cpp
     include/models/log_model.hpp
+    src/models/parse_error_model.cpp
+    include/models/parse_error_model.hpp
     src/models/overview_rail_model.cpp
     include/models/overview_rail_model.hpp
     src/models/qt_streaming_log_sink.cpp

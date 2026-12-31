@@ -673,16 +673,17 @@ private slots:
     void TestTheMenuOfParseErrorsCopies()
     {
         auto *const dock = mWindow->findChild<ParseErrorsDock *>();
-        dock->AppendErrors(QStringLiteral("Title"), {std::string("broken")});
-        auto *const list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        list->setCurrentRow(1);
-        emit list->customContextMenuRequested(list->visualItemRect(list->item(0)).center());
+        mWindow->activeSession()->ReportErrors(QStringLiteral("Title"), MessagesAsParseErrors({"broken"}));
+        auto *const list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
+        const auto row = [list](int number) { return list->model()->index(number, 0); };
+        list->setCurrentIndex(row(1));
+        emit list->customContextMenuRequested(list->visualRect(row(0)).center());
         QVERIFY(QApplication::activePopupWidget() == nullptr);
-        emit list->customContextMenuRequested(list->visualItemRect(list->item(1)).center());
+        emit list->customContextMenuRequested(list->visualRect(row(1)).center());
         auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         QVERIFY(menu != nullptr);
         menu->actions().at(0)->trigger();
-        QVERIFY(QApplication::clipboard()->text().endsWith(list->item(1)->text()));
+        QVERIFY(QApplication::clipboard()->text().endsWith(row(1).data().toString()));
         // This error is not about a line.
         QVERIFY(!menu->actions().at(1)->isEnabled());
         menu->close();
@@ -691,11 +692,13 @@ private slots:
     void TestTheMenuOfParseErrorsGoesToTheLine()
     {
         auto *const dock = mWindow->findChild<ParseErrorsDock *>();
-        dock->AppendParseErrors(QStringLiteral("Title"), {{.firstLine = 12, .lastLine = 12, .message = "broken"}});
-        auto *const list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
+        mWindow->activeSession()->ReportErrors(
+            QStringLiteral("Title"), {{.firstLine = 12, .lastLine = 12, .message = "broken"}}
+        );
+        auto *const list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
         const QSignalSpy activated(dock, &ParseErrorsDock::errorActivated);
-        list->setCurrentRow(1);
-        emit list->customContextMenuRequested(list->visualItemRect(list->item(1)).center());
+        list->setCurrentIndex(list->model()->index(1, 0));
+        emit list->customContextMenuRequested(list->visualRect(list->model()->index(1, 0)).center());
         auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         QVERIFY(menu != nullptr);
         QVERIFY(menu->actions().at(1)->isEnabled());
@@ -1242,10 +1245,9 @@ private slots:
         QCOMPARE(mismatch("msg"), QStringLiteral("1 column mismatch"));
         QCOMPARE(mismatch("n"), QStringLiteral("2 column mismatches"));
 
-        auto *const errors = mWindow->findChild<ParseErrorsDock *>();
         const auto report = [&] {
-            errors->AppendParseErrorsForSession(
-                mWindow->activeSession(), QStringLiteral("Error"), {loglib::ParseError{.message = "bad line"}}, {}
+            mWindow->activeSession()->ReportErrors(
+                QStringLiteral("Error"), {loglib::ParseError{.message = "bad line"}}
             );
             return Button("parseErrorsStatusButton")->text();
         };

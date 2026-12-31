@@ -3,6 +3,7 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
@@ -184,6 +185,8 @@ void StatusPanel::Bind(LogSession *session)
         RefreshRows();
     });
     mConnections += connect(session, &LogSession::rotationFlashChanged, this, &StatusPanel::RefreshSource);
+    mConnections +=
+        connect(session->ParseErrors(), &ParseErrorModel::countsChanged, this, &StatusPanel::ShowParseErrorCount);
     mConnections += connect(model, &LogModel::errorCountChanged, this, &StatusPanel::RefreshSource);
     mConnections += connect(model, &LogModel::sourceStatusChanged, this, &StatusPanel::RefreshSource);
     mConnections += connect(model, &LogModel::lineCountChanged, this, &StatusPanel::RefreshSource);
@@ -212,6 +215,7 @@ void StatusPanel::Bind(LogSession *session)
     RefreshSort();
     RefreshMismatchedColumns();
     RefreshRemovedAnchors();
+    ShowParseErrorCount(session->ParseErrors()->ErrorCount(), session->ParseErrors()->DroppedCount());
 }
 
 void StatusPanel::RefreshRemovedAnchors()

@@ -10,13 +10,13 @@
 #include "dialogs/record_detail_window.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
@@ -91,8 +91,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
-#include <QListWidget>
-#include <QListWidgetItem>
 #include <QLocalSocket>
 #include <QLockFile>
 #include <QMenu>
@@ -601,10 +599,7 @@ private slots:
         const QString known = dir.filePath(QStringLiteral("known.jsonl"));
         WriteBinaryForTest(known, QByteArrayLiteral("{\"n\":1}\n{\"n\":2}\n"));
 
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY(dock != nullptr);
-        auto *list = dock->findChild<QListWidget *>();
-        QVERIFY(list != nullptr);
+        const ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
 
         // The rest of the drop still loads.
         mWindow->Drop({unknown, known});
@@ -612,7 +607,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!FailureText().isEmpty(), 10000);
 
         QCOMPARE(FailureText().count(QStringLiteral("was not recognized")), 1);
-        QCOMPARE(list->count(), 0);
+        QCOMPARE(errors->rowCount(), 0);
         QVERIFY(mWindow->activeSession()->Model()->StreamingErrors().empty());
         const auto &source = mWindow->activeSession()->CurrentSource();
         QVERIFY(source.has_value());
@@ -645,10 +640,7 @@ private slots:
     {
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY(dock != nullptr);
-        auto *list = dock->findChild<QListWidget *>();
-        QVERIFY(list != nullptr);
+        const ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
 
         const QList<QByteArray> contents{
             QByteArray(),
@@ -665,9 +657,9 @@ private slots:
             QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 10000);
             QCOMPARE(mWindow->activeSession()->Model()->rowCount(), 0);
             // The JSON parser may still report a line that holds only spaces or the byte order mark.
-            for (int row = 0; row < list->count(); ++row)
+            for (int row = 0; row < errors->rowCount(); ++row)
             {
-                const QString text = list->item(row)->text();
+                const QString text = errors->index(row).data().toString();
                 QVERIFY2(!text.contains(QStringLiteral("was not recognized")), qPrintable(text));
             }
         }
@@ -2366,9 +2358,8 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY(dock != nullptr);
-        dock->ResetSessionState();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
 
         const QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
@@ -2377,14 +2368,14 @@ private slots:
 
         const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         mWindow->Opener()->Open({bundlePath});
-        QVERIFY(test_common::WaitUntil([this, dock] {
+        QVERIFY(test_common::WaitUntil([this] {
             QCoreApplication::processEvents();
             return !mWindow->activeSession()->Loader()->IsOpeningFile() && !FailureText().isEmpty();
         }));
 
         QCOMPARE(model->rowCount(), 0);
         QCOMPARE(finishedSpy.count(), 0);
-        QCOMPARE(dock->Count(), 0);
+        QCOMPARE(errors->ErrorCount(), 0);
         const QString text = FailureText();
         QVERIFY2(text.startsWith(QStringLiteral("Could not open \"plain.slvbundle\": ")), qPrintable(text));
         QVERIFY2(text.contains(QStringLiteral("is not a valid session bundle")), qPrintable(text));
@@ -2405,10 +2396,9 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
-        dock->ResetSessionState();
-        const int startingErrorCount = dock->Count();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
+        const int startingErrorCount = errors->ErrorCount();
 
         // 500-line uncompressed fixture so its parse is still
         // running when the corrupt .gz Append lands (short fixtures
@@ -2463,7 +2453,7 @@ private slots:
         QCOMPARE(model->rowCount(), uncompressedLines.size());
 
         // The failure names the file, and is not a parse error.
-        QCOMPARE(dock->Count(), startingErrorCount);
+        QCOMPARE(errors->ErrorCount(), startingErrorCount);
         const QString text = FailureText();
         QVERIFY2(text.contains(QStringLiteral("chain_terminal_corrupt.jsonl.gz")), qPrintable(text));
 

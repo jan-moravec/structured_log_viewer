@@ -1508,32 +1508,6 @@ private slots:
         QCOMPARE(spy.count(), 2);
     }
 
-    static void TestStoredParseErrorsKeepTheNewestUpToTheLimit()
-    {
-        const auto batch = [](int count) {
-            return std::vector<loglib::ParseError>(static_cast<std::size_t>(count), {.message = "broken"});
-        };
-        LogSession session(Services().Session());
-        session.AppendParseErrors(QStringLiteral("none"), {}, {});
-        QVERIFY(session.ParseErrorLog().batches.empty());
-
-        session.AppendParseErrors(QStringLiteral("first"), {}, batch(10));
-        session.AppendParseErrors(QStringLiteral("second"), {}, batch(SessionParseErrorLog::MAX_ERRORS - 5));
-        QCOMPARE(session.ParseErrorLog().droppedCount, 5);
-        QCOMPARE(session.ParseErrorLog().batches.front().errors.size(), std::size_t{5});
-
-        session.AppendParseErrors(QStringLiteral("third"), {}, batch(SessionParseErrorLog::MAX_ERRORS + 1));
-        QCOMPARE(session.ParseErrorLog().batches.size(), std::size_t{1});
-        QCOMPARE(session.ParseErrorLog().batches.front().title, QStringLiteral("third"));
-        QCOMPARE(session.ParseErrorLog().batches.front().errors.size(), std::size_t{SessionParseErrorLog::MAX_ERRORS});
-        QCOMPARE(session.ParseErrorLog().droppedCount, SessionParseErrorLog::MAX_ERRORS + 6);
-
-        session.ClearParseErrors();
-        QVERIFY(session.ParseErrorLog().batches.empty());
-        QCOMPARE(session.ParseErrorLog().droppedCount, 0);
-        QVERIFY2(session.ParseErrorLog().hasSeenFirstBatch, "the next error must not raise the dock again");
-    }
-
     static void TestResetStreamingProgressCoalescesSignalOnRealChange()
     {
         // `ResetStreamingProgress()` is called at the start of every

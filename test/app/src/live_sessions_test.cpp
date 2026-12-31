@@ -2,6 +2,7 @@
 
 #include "dialogs/network_stream_dialog.hpp"
 #include "models/log_filter_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "session/live_stream.hpp"
 #include "session/session_database.hpp"
 #include "session/session_loader.hpp"
@@ -481,7 +482,7 @@ private slots:
         QVERIFY(write(QIODevice::Append, "level=info n=3\n"));
         QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 1, TIMEOUT_MS);
         QCOMPARE(Session()->CurrentSource()->format.format, loglib::LogFormat::Logfmt);
-        QVERIFY(Session()->ParseErrorLog().batches.empty());
+        QCOMPARE(Session()->ParseErrors()->rowCount(), 0);
     }
 
     /** The rotated files stay open, and the next time the program tries to follow the log again. */

@@ -113,18 +113,6 @@ struct HighlightRulesEditorDraft
     }
 };
 
-/** @brief Errors that the parse errors dock shows under one heading. */
-struct SessionParseErrorBatch
-{
-    QString title;
-    /**
-     * @brief Path of the source the lines of the errors belong to, as LineSource reports it. Empty if there is no
-     * single one. A jump to a line then searches every source.
-     */
-    QString source;
-    std::vector<loglib::ParseError> errors;
-};
-
 /** @brief Wraps plain messages as errors without a line, for failures that do not belong to a parsed line. */
 [[nodiscard]] inline std::vector<loglib::ParseError> MessagesAsParseErrors(const std::vector<std::string> &messages)
 {
@@ -136,24 +124,6 @@ struct SessionParseErrorBatch
     }
     return errors;
 }
-
-/** @brief The content of the parse errors dock for one session. */
-struct SessionParseErrorLog
-{
-    /** @brief Number of errors kept for a session. Older ones are dropped and only counted. */
-    static constexpr int MAX_ERRORS = 1000;
-
-    std::vector<SessionParseErrorBatch> batches;
-
-    /** @brief How many errors were left out because of the limit. */
-    int droppedCount = 0;
-
-    /** @brief Whether the dock already came to the front for the first error. It does so only once per source. */
-    bool hasSeenFirstBatch = false;
-
-    /** @brief Adds a batch and drops the oldest errors beyond the limit. */
-    void Append(SessionParseErrorBatch batch);
-};
 
 /** @brief The bucket size that the user chose in the histogram. */
 struct SessionHistogramState

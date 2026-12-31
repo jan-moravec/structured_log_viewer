@@ -12,6 +12,7 @@
 #include "models/histogram_model.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
@@ -29,6 +30,7 @@
 #include <loglib/query/time_histogram.hpp>
 
 #include <QItemSelectionModel>
+#include <QListView>
 #include <QObject>
 #include <QSignalSpy>
 #include <QString>
@@ -326,14 +328,24 @@ private slots:
         QVERIFY(!ctxB.model.isNull());
     }
 
-    // ParseErrorsDock save-outgoing and restore-incoming behavior.
-    // The round-trip through the bound session's
-    // `SessionParseErrorLog`: append two batches under session A,
-    // rebind to session B (A's shadow moves into A's log; B's log
-    // replays into the dock -- initially empty), append one batch
-    // under B, rebind back to A (B's shadow saves into B's log; A's
-    // log replays). At the end the visible list matches A's original
-    // two batches exactly and A's log contains the mirror.
+    // The parse errors dock shows the list that the bound session keeps.
+
+    static QListView *ListOf(const ParseErrorsDock &dock)
+    {
+        return dock.findChild<QListView *>(QStringLiteral("parseErrorsList"));
+    }
+
+    /** The number of rows that the dock shows: headings, errors and the count of dropped errors. */
+    static int RowsOf(const ParseErrorsDock &dock)
+    {
+        const QAbstractItemModel *const model = ListOf(dock)->model();
+        return model != nullptr ? model->rowCount() : 0;
+    }
+
+    static void Report(LogSession &session, const QString &title, const std::vector<std::string> &errors)
+    {
+        session.ReportErrors(title, MessagesAsParseErrors(errors));
+    }
 
     static void TestParseErrorsDockBindRoundTripsPerSessionState()
     {
@@ -344,51 +356,23 @@ private slots:
 
         ParseErrorsDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.BoundSession(), sessionA.get());
-        QCOMPARE(dock.Count(), 0);
+        QCOMPARE(RowsOf(dock), 0);
 
-        const std::vector<std::string> firstBatch{"a1", "a2"};
-        const std::vector<std::string> secondBatch{"a3"};
-        dock.AppendErrors(QStringLiteral("A#1"), firstBatch);
-        dock.AppendErrors(QStringLiteral("A#2"), secondBatch);
-        QCOMPARE(dock.Count(), 3);
+        Report(*sessionA, QStringLiteral("A#1"), {"a1", "a2"});
+        Report(*sessionA, QStringLiteral("A#2"), {"a3"});
+        QCOMPARE(RowsOf(dock), 5);
+        QCOMPARE(dock.windowTitle(), QStringLiteral("Parse Errors (3)"));
 
-        // Switch to session B: A's state saves; B's (empty) state loads.
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
-        QCOMPARE(dock.BoundSession(), sessionB.get());
-        QCOMPARE(dock.Count(), 0);
-        QCOMPARE(sessionA->ParseErrorLog().batches.size(), static_cast<size_t>(2));
-        QCOMPARE(sessionA->ParseErrorLog().batches[0].title, QStringLiteral("A#1"));
-        QCOMPARE(sessionA->ParseErrorLog().batches[1].title, QStringLiteral("A#2"));
-        QCOMPARE(sessionA->ParseErrorLog().batches[0].errors.size(), static_cast<size_t>(2));
-        QCOMPARE(sessionA->ParseErrorLog().batches[1].errors.size(), static_cast<size_t>(1));
+        QCOMPARE(RowsOf(dock), 0);
+        QCOMPARE(dock.windowTitle(), QStringLiteral("Parse Errors"));
 
-        // Append to session B and switch back to A.
-        dock.AppendErrors(QStringLiteral("B#1"), {"b1"});
-        QCOMPARE(dock.Count(), 1);
+        Report(*sessionB, QStringLiteral("B#1"), {"b1"});
+        QCOMPARE(RowsOf(dock), 2);
 
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.BoundSession(), sessionA.get());
-        QCOMPARE(dock.Count(), 3);
-        QCOMPARE(sessionB->ParseErrorLog().batches.size(), static_cast<size_t>(1));
-        QCOMPARE(sessionB->ParseErrorLog().batches[0].title, QStringLiteral("B#1"));
-    }
-
-    static void TestParseErrorsDockUnbindClearsVisibleAndSavesState()
-    {
-        auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
-
-        ParseErrorsDock dock;
-        dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        dock.AppendErrors(QStringLiteral("only"), {"e1", "e2"});
-        QCOMPARE(dock.Count(), 2);
-
-        dock.Unbind();
-        QCOMPARE(dock.BoundSession(), nullptr);
-        QCOMPARE(dock.Count(), 0);
-        QCOMPARE(session->ParseErrorLog().batches.size(), static_cast<size_t>(1));
-        QCOMPARE(session->ParseErrorLog().batches[0].errors.size(), static_cast<size_t>(2));
+        QCOMPARE(RowsOf(dock), 5);
+        QCOMPARE(dock.windowTitle(), QStringLiteral("Parse Errors (3)"));
     }
 
     static void TestParseErrorsDockIdempotentBindOnSameSession()
@@ -399,14 +383,13 @@ private slots:
 
         ParseErrorsDock dock;
         dock.Bind(context);
-        dock.AppendErrors(QStringLiteral("t"), {"only"});
-        QCOMPARE(dock.Count(), 1);
+        Report(*session, QStringLiteral("t"), {"only"});
 
-        // Re-bind to the same session: visible state must not clear
-        // and no spurious firstBatchArrived emit occurs.
+        // A second bind to the same session keeps the selection, so the list was not filled again.
+        ListOf(dock)->setCurrentIndex(ListOf(dock)->model()->index(1, 0));
         const QSignalSpy spy(&dock, &ParseErrorsDock::firstBatchArrived);
         dock.Bind(context);
-        QCOMPARE(dock.Count(), 1);
+        QCOMPARE(ListOf(dock)->currentIndex().row(), 1);
         QCOMPARE(spy.count(), 0);
     }
 
@@ -417,13 +400,28 @@ private slots:
 
         ParseErrorsDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        dock.AppendErrors(QStringLiteral("t"), {"e"});
-        QCOMPARE(dock.Count(), 1);
+        Report(*session, QStringLiteral("t"), {"e"});
 
         dock.Bind(SessionBindContext::MakeUnbound());
-        QCOMPARE(dock.BoundSession(), nullptr);
-        QCOMPARE(dock.Count(), 0);
-        QCOMPARE(session->ParseErrorLog().batches.size(), static_cast<size_t>(1));
+        QCOMPARE(RowsOf(dock), 0);
+        QCOMPARE(dock.windowTitle(), QStringLiteral("Parse Errors"));
+        QCOMPARE(session->ParseErrors()->ErrorCount(), 1);
+    }
+
+    static void TestParseErrorsDockAnnouncesOnlyTheFirstErrorsOfTheShownSession()
+    {
+        auto shown = std::make_unique<LogSession>(Services().Session());
+        auto view = std::make_unique<LogSessionView>(shown.get());
+        auto other = std::make_unique<LogSession>(Services().Session());
+
+        ParseErrorsDock dock;
+        dock.Bind(SessionBindContext::FromSessionAndView(shown.get(), view.get()));
+        const QSignalSpy first(&dock, &ParseErrorsDock::firstBatchArrived);
+        Report(*other, QStringLiteral("t"), {"e"});
+        QCOMPARE(first.count(), 0);
+        Report(*shown, QStringLiteral("t"), {"e"});
+        Report(*shown, QStringLiteral("t"), {"e"});
+        QCOMPARE(first.count(), 1);
     }
 
     // FindBar saves outgoing query state and restores incoming state.
@@ -939,72 +937,6 @@ private slots:
         QCOMPARE(model->Index().Buckets().size(), bucketCount);
     }
 
-    // `AppendErrorsForSession(originating, ...)` must:
-    //   * write to visible list + shadow + counters when
-    //     `originating == boundSession` OR `originating == nullptr`;
-    //   * write ONLY into `originating`'s log when it is a different
-    //     background session -- the visible list, shadow, counters,
-    //     and first-batch latch stay untouched;
-    //   * on a subsequent Bind to `originating`, replay the
-    //     background-buffered log into the visible list.
-
-    static void TestParseErrorsAppendForBackgroundSessionMirrorsIntoLogOnly()
-    {
-        auto sessionActive = std::make_unique<LogSession>(Services().Session());
-        auto viewActive = std::make_unique<LogSessionView>(sessionActive.get());
-        auto sessionBackground = std::make_unique<LogSession>(Services().Session());
-
-        ParseErrorsDock dock;
-        dock.Bind(SessionBindContext::FromSessionAndView(sessionActive.get(), viewActive.get()));
-        QCOMPARE(dock.BoundSession(), sessionActive.get());
-
-        // Batch attributed to the background session: visible list
-        // stays empty; the background session's log carries the
-        // batch (mirrors + count).
-        const std::vector<std::string> errors = {"err1", "err2", "err3"};
-        dock.AppendErrorsForSession(sessionBackground.get(), QStringLiteral("Background Batch"), errors);
-
-        QCOMPARE(dock.Count(), 0);
-        QCOMPARE(dock.DroppedCount(), 0);
-        const SessionParseErrorLog &bgLog = sessionBackground->ParseErrorLog();
-        QCOMPARE(bgLog.batches.size(), size_t{1});
-        QCOMPARE(bgLog.batches.front().title, QStringLiteral("Background Batch"));
-        QCOMPARE(bgLog.batches.front().errors.size(), size_t{3});
-        QVERIFY(bgLog.hasSeenFirstBatch);
-
-        // The active session's log stays empty.
-        QVERIFY(sessionActive->ParseErrorLog().batches.empty());
-        QCOMPARE(sessionActive->ParseErrorLog().droppedCount, 0);
-        QVERIFY(!sessionActive->ParseErrorLog().hasSeenFirstBatch);
-
-        // Batch attributed to the currently-bound session: visible
-        // list + shadow + counters update as before.
-        const std::vector<std::string> activeErrors = {"active1"};
-        dock.AppendErrorsForSession(sessionActive.get(), QStringLiteral("Active Batch"), activeErrors);
-        QCOMPARE(dock.Count(), 1);
-
-        // Rebind to the background session; the log's replay
-        // populates the visible list with the buffered batch.
-        auto viewBackground = std::make_unique<LogSessionView>(sessionBackground.get());
-        dock.Bind(SessionBindContext::FromSessionAndView(sessionBackground.get(), viewBackground.get()));
-        QCOMPARE(dock.BoundSession(), sessionBackground.get());
-        QCOMPARE(dock.Count(), 3);
-    }
-
-    static void TestParseErrorsAppendWithNullOriginatingWritesToBoundSession()
-    {
-        // A null origin routes to the currently bound session.
-        auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
-
-        ParseErrorsDock dock;
-        dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-
-        const std::vector<std::string> errors = {"a", "b"};
-        dock.AppendErrors(QStringLiteral("Batch"), errors);
-        QCOMPARE(dock.Count(), 2);
-    }
-
     // A background tab that lost leading rows to eviction while
     // inactive must restore the pinned record via the persisted
     // `AnchorManager::Key`, not via its stale row number.
@@ -1069,14 +1001,15 @@ private slots:
         auto view = std::make_unique<LogSessionView>(session.get());
         ParseErrorsDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        dock.AppendErrors(QStringLiteral("Batch"), std::vector<std::string>{"a", "b", "c"});
-        QCOMPARE(dock.Count(), 3);
+        Report(*session, QStringLiteral("Batch"), {"a", "b", "c"});
+        QCOMPARE(RowsOf(dock), 4);
 
-        // Destroy the session so `mBoundSession` auto-nulls.
+        // The dock's QPointer on the session's list is null now.
+        view.reset();
         session.reset();
-        // Bind(MakeUnbound()) must still clear the visible list.
         dock.Bind(SessionBindContext::MakeUnbound());
-        QCOMPARE(dock.Count(), 0);
+        QCOMPARE(RowsOf(dock), 0);
+        QCOMPARE(dock.windowTitle(), QStringLiteral("Parse Errors"));
     }
 
     // `SessionAnchorsSelection` preserves and resets its stable key.

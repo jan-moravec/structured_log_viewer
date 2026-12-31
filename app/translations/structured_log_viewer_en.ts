@@ -140,7 +140,7 @@
     </message>
 </context>
 <context>
-    <name>ParseErrorsDock</name>
+    <name>ParseErrorModel</name>
     <message numerus="yes">
         <source>(… %Ln earlier errors dropped)</source>
         <translation>
@@ -148,6 +148,9 @@
             <numerusform>(… %Ln earlier errors dropped)</numerusform>
         </translation>
     </message>
+</context>
+<context>
+    <name>ParseErrorsDock</name>
     <message numerus="yes">
         <source>%Ln errors; %L1 earlier dropped.</source>
         <translation>

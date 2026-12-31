@@ -41,9 +41,6 @@ public:
     /** @brief Shows how many columns have values of another type than the configured one. */
     void RefreshMismatchedColumns();
 
-    /** @brief Shows how many parse errors are listed, and how many older ones were dropped from the list. */
-    void ShowParseErrorCount(int count, int droppedCount);
-
 signals:
     void clearFiltersClicked();
     void clearSortClicked();
@@ -52,6 +49,9 @@ signals:
     void undoRemovalClicked();
 
 private:
+    /** @brief Shows how many parse errors are listed, and how many older ones were dropped from the list. */
+    void ShowParseErrorCount(int count, int droppedCount);
+
     void RefreshRows();
     void RefreshFilterProblem();
     void RefreshSort();

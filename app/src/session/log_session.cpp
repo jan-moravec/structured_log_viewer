@@ -4,6 +4,7 @@
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/input_files.hpp"
@@ -204,7 +205,8 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
       mModel(new LogModel(services.theme, this, mAnchors, mHighlights)),
       mRowOrderProxyModel(new RowOrderProxyModel(this)),
       mSortFilterProxyModel(new LogFilterModel(this)),
-      mAnchorRemovals(new RemovedAnchors(mAnchors, mModel, this))
+      mAnchorRemovals(new RemovedAnchors(mAnchors, mModel, this)),
+      mParseErrors(new ParseErrorModel(this))
 {
     mInstanceId = id.isValid() ? id : SessionInstanceId::Next();
     mAppLogger = services.loggers.app.with({loglib::field::SESSION, mInstanceId.value()});
@@ -841,7 +843,7 @@ void LogSession::ForgetRows()
     DismissMergedLogs();
     mAnchorRemovals->Forget();
     mAnchors->ClearAll();
-    ResetParseErrorLog();
+    mParseErrors->Reset();
     SetListenError({});
     ClearOpenFailures();
     ResetMode();
@@ -1542,6 +1544,7 @@ void LogSession::ReportErrors(
 {
     if (!errors.empty())
     {
+        mParseErrors->Append(title, errors, source);
         emit errorsReported(title, errors, source);
     }
 }
@@ -1589,34 +1592,6 @@ void LogSession::ShowStatus(const QString &message)
 void LogSession::ShowFailure(const QString &title, const QString &message)
 {
     emit failed(title, message);
-}
-
-void LogSession::ResetParseErrorLog() noexcept
-{
-    mParseErrorLog.batches.clear();
-    mParseErrorLog.droppedCount = 0;
-    mParseErrorLog.hasSeenFirstBatch = false;
-}
-
-void LogSession::SetParseErrorLog(SessionParseErrorLog log) noexcept
-{
-    mParseErrorLog = std::move(log);
-}
-
-void LogSession::AppendParseErrors(QString title, QString source, const std::vector<loglib::ParseError> &errors)
-{
-    if (errors.empty())
-    {
-        return;
-    }
-    mParseErrorLog.Append({.title = std::move(title), .source = std::move(source), .errors = errors});
-    mParseErrorLog.hasSeenFirstBatch = true;
-}
-
-void LogSession::ClearParseErrors() noexcept
-{
-    mParseErrorLog.batches.clear();
-    mParseErrorLog.droppedCount = 0;
 }
 
 void LogSession::SetLastFindQuery(FindQuery query) noexcept

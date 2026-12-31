@@ -48,6 +48,7 @@ class AppSettings;
 class HighlightRuleSet;
 class LogFilterModel;
 class LogModel;
+class ParseErrorModel;
 class RemovedAnchors;
 class RowOrderProxyModel;
 class SessionExporter;
@@ -645,7 +646,7 @@ public:
      */
     void StopStreaming();
 
-    /** @brief Shows errors in the parse errors dock, by emitting errorsReported. No errors show nothing. */
+    /** @brief Adds errors to ParseErrors and emits errorsReported. No errors do nothing. */
     void ReportErrors(const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source = {});
 
     /** @brief Reports that a file could not be followed. */
@@ -660,32 +661,11 @@ public:
     /** @brief Shows a warning dialog, by emitting failed. */
     void ShowFailure(const QString &title, const QString &message);
 
-    /** @brief The errors for the parse errors dock, while it shows another session. */
-    [[nodiscard]] const SessionParseErrorLog &ParseErrorLog() const noexcept
+    /** @brief The parse and open errors of this session, for the parse errors dock. */
+    [[nodiscard]] ParseErrorModel *ParseErrors() const noexcept
     {
-        return mParseErrorLog;
+        return mParseErrors;
     }
-
-    /** @brief Stores what the parse errors dock shows for this session, so it can show it again later. */
-    void SetParseErrorLog(SessionParseErrorLog log) noexcept;
-
-    /**
-     * @brief Adds a batch of errors while the parse errors dock shows another session.
-     *
-     * @param title Heading of the batch.
-     * @param source Path of the file the errors belong to, or empty.
-     */
-    void AppendParseErrors(QString title, QString source, const std::vector<loglib::ParseError> &errors);
-
-    /**
-     * @brief Forgets the stored errors after the user cleared them.
-     *
-     * The dock still counts as shown once, so the next error does not raise it again.
-     */
-    void ClearParseErrors() noexcept;
-
-    /** @brief Forgets the stored errors for a new source. The dock may come to the front again for its first error. */
-    void ResetParseErrorLog() noexcept;
 
     [[nodiscard]] const SessionPendingPresentation &PendingPresentation() const noexcept
     {
@@ -1028,6 +1008,7 @@ private:
     RowOrderProxyModel *mRowOrderProxyModel = nullptr;
     LogFilterModel *mSortFilterProxyModel = nullptr;
     RemovedAnchors *mAnchorRemovals = nullptr;
+    ParseErrorModel *mParseErrors = nullptr;
     SessionExporter *mExporter = nullptr;
     SessionLoader *mLoader = nullptr;
 
@@ -1075,7 +1056,6 @@ private:
 
     loglib::SessionView mView;
 
-    SessionParseErrorLog mParseErrorLog;
     SessionPendingPresentation mPendingPresentation;
     FindQuery mFindQuery;
     std::optional<HighlightRulesEditorDraft> mHighlightEditorDraft;
