@@ -21,6 +21,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QFile>
+#include <QGuiApplication>
 #include <QImage>
 #include <QLabel>
 #include <QLayout>
@@ -54,6 +55,25 @@ void WriteUserTheme(const QDir &dir, const QString &fileName, const QString &jso
     QTextStream stream(&file);
     stream << json;
 }
+
+/** Keeps the events of one type from everyone until it ends. */
+class EventBlocker : public QObject
+{
+public:
+    explicit EventBlocker(QEvent::Type type)
+        : mType(type)
+    {
+        qApp->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject * /*watched*/, QEvent *event) override
+    {
+        return event->type() == mType;
+    }
+
+private:
+    QEvent::Type mType;
+};
 
 /** The lowest contrast that WCAG accepts for text of normal size. */
 constexpr double TEXT_CONTRAST = 4.5;
@@ -192,6 +212,29 @@ private slots:
         QCOMPARE(QApplication::font().pointSize(), desktop.pointSize());
         QCOMPARE(mTheme->LogFont().pointSize(), usualLog);
         QCOMPARE(mTheme->TableFont().pointSize(), usualTable);
+    }
+
+    /** Qt takes over a new font of the desktop without telling the widgets. */
+    void TestANewFontOfTheDesktopReachesTheWindows()
+    {
+        const TestWindow window(&*mTheme);
+        QCoreApplication::processEvents();
+        QFont bigger = QApplication::font();
+        bigger.setPointSize(bigger.pointSize() + 6);
+        {
+            const EventBlocker blocker(QEvent::ApplicationFontChange);
+            QGuiApplication::setFont(bigger);
+        }
+        QVERIFY(window.font().pointSize() != bigger.pointSize());
+
+        QEvent change(QEvent::ThemeChange);
+        QCoreApplication::sendEvent(qApp, &change);
+        // The check waits for the event loop, and then the windows get their own events.
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+
+        QCOMPARE(window.font().pointSize(), bigger.pointSize());
+        QCOMPARE(mTheme->ApplicationFont().pointSize(), bigger.pointSize());
     }
 
     /** A theme with a font keeps it when the desktop changes its own. */

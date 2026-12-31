@@ -7,6 +7,7 @@
 #include <loglib/support/theme.hpp>
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QEvent>
 #include <QIcon>
 #include <QMetaObject>
@@ -95,6 +96,10 @@ void ApplicationAppearance::CheckDesktop()
     if (const QFont font = QApplication::font(); font != mFont)
     {
         mTheme.SetDesktopFont(font);
+        // Qt does not tell the widgets about a new font of the desktop. This is the event that it sends after setFont,
+        // which cannot be used here, because Qt then keeps that font and ignores the next one of the desktop.
+        QEvent change(QEvent::ApplicationFontChange);
+        QCoreApplication::sendEvent(qApp, &change);
     }
     // Does nothing if the theme stays the same.
     mTheme.Reevaluate();
