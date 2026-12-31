@@ -21,6 +21,7 @@
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
 #include "session/session_database.hpp"
+#include "session/session_description.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
@@ -438,16 +439,6 @@ private slots:
     {
         ResetServices();
         TestPrompts().Clear();
-    }
-
-    static void TestSessionOperationStateFlagsPack()
-    {
-        // Compact indicators combine independent operation-state bits.
-        const std::uint32_t combined = static_cast<std::uint32_t>(SessionOperationState::Ingesting) |
-                                       static_cast<std::uint32_t>(SessionOperationState::Paused);
-        QVERIFY((combined & static_cast<std::uint32_t>(SessionOperationState::Ingesting)) != 0U);
-        QVERIFY((combined & static_cast<std::uint32_t>(SessionOperationState::Paused)) != 0U);
-        QVERIFY((combined & static_cast<std::uint32_t>(SessionOperationState::Exporting)) == 0U);
     }
 
     // Active-session accessors return the constructed pair.
@@ -3691,9 +3682,6 @@ private slots:
         QVERIFY(!window.activeSession()->IsSourceWaiting());
         emit session->Model()->sourceStatusChanged(loglib::SourceStatus::Running);
         QVERIFY(!session->IsSourceWaiting());
-        emit session->Model()->rotationDetected();
-        QVERIFY(session->IsRotationFlashActive());
-        QVERIFY(!window.activeSession()->IsRotationFlashActive());
     }
 
     static void TestPauseAndFollowBelongToATab()
@@ -4037,7 +4025,7 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0)->Model()->rowCount(), 3);
         QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(1)->Model()->rowCount(), 5, 60000);
-        QCOMPARE(QFileInfo(window.Tabs()->SessionAt(1)->PresentationSnapshot().sourceLabel).fileName(), "second.jsonl");
+        QCOMPARE(QFileInfo(LabelsOf(*window.Tabs()->SessionAt(1)).sourceLabel).fileName(), "second.jsonl");
     }
 
     static void TestLoadingASessionAsksAboutUnsavedChanges()

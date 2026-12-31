@@ -3,6 +3,7 @@
 #include "models/anchor_manager.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
+#include "session/session_description.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "settings/app_settings.hpp"
@@ -69,8 +70,7 @@ bool SessionArchive::AskToCloseUnsaved(const LogSession &session) const
         {
             .severity = UserPrompts::Severity::Warning,
             .title = tr("Could Not Save Session"),
-            .text = tr("The session \"%1\" could not be saved. Close it anyway?")
-                        .arg(session.PresentationSnapshot().shortLabel),
+            .text = tr("The session \"%1\" could not be saved. Close it anyway?").arg(LabelsOf(session).shortLabel),
             .explanation =
                 tr("Its last changes will be lost. To keep them, cancel, check that the folder of the "
                    "program's data is writable and that the disk is not full, and try again."),
@@ -172,8 +172,8 @@ QString SessionArchive::CloseExplanation(const LogSession &session)
 
 bool SessionArchive::AskBeforeClose(LogSession *session)
 {
-    const SessionPresentationSnapshot snapshot = session->PresentationSnapshot();
-    QString name = snapshot.sourceLabel.isEmpty() ? snapshot.shortLabel : snapshot.sourceLabel;
+    const SessionLabels labels = LabelsOf(*session);
+    QString name = labels.sourceLabel.isEmpty() ? labels.shortLabel : labels.sourceLabel;
     if (name.isEmpty())
     {
         name = tr("this session");
@@ -285,7 +285,7 @@ std::vector<SavedTab> SessionArchive::CaptureTabs() const
     {
         tabs.push_back({
             .session = session->SessionId(),
-            .title = session->PresentationSnapshot().shortLabel,
+            .title = LabelsOf(*session).shortLabel,
             .customTitle = session->CustomTabLabel(),
         });
     }

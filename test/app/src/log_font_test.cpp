@@ -523,7 +523,7 @@ private slots:
     {
         QVERIFY(mTab->Follow(Lines(10)));
         QTRY_COMPARE(mTab->Model()->rowCount(), 10);
-        QVERIFY(mTab->session.FollowsNewest());
+        QVERIFY(mTab->view.FollowsNewest());
         const QScrollBar *const bar = Table()->verticalScrollBar();
         QTRY_COMPARE(bar->maximum(), 0);
         ChangeApplicationFont(Resized(mAppFont, 32));

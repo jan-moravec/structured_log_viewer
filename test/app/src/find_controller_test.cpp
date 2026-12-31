@@ -329,9 +329,9 @@ private slots:
         QTRY_COMPARE(tail.Model()->rowCount(), 5);
         mFind->Bind(&tail.session, &tail.view);
         connect(&tail.view, &LogSessionView::followTailDisengageRequested, &tail.session, [&tail] {
-            tail.session.SetFollowsNewest(false);
+            tail.view.SetFollowsNewest(false);
         });
-        QVERIFY(tail.session.IsLiveTailSession() && tail.session.FollowsNewest());
+        QVERIFY(tail.session.IsLiveTailSession() && tail.view.FollowsNewest());
 
         Type(QStringLiteral("error"));
         QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
@@ -339,7 +339,7 @@ private slots:
 
         QTest::keyClick(Part<QLineEdit>("findEdit"), Qt::Key_F3);
         QTest::keyClick(Part<QLineEdit>("findEdit"), Qt::Key_Return);
-        QVERIFY(!tail.session.FollowsNewest());
+        QVERIFY(!tail.view.FollowsNewest());
         QCOMPARE(tail.Table()->currentIndex().row(), 1);
         mFind->Bind(&mFirst->session, &mFirst->view);
     }

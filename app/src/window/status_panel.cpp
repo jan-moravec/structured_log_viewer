@@ -99,10 +99,6 @@ QString DescribeLiveTail(const LogSession &session)
     {
         text += StatusPanel::tr(" - %1 since start").arg(FormatElapsed(session.LiveTailElapsedTimer().elapsed()));
     }
-    if (session.IsRotationFlashActive())
-    {
-        text += StatusPanel::tr(" - rotated");
-    }
     return text;
 }
 
@@ -164,11 +160,19 @@ StatusPanel::StatusPanel(QStatusBar *bar)
     mParseErrorsButton = addButton(
         QStringLiteral("parseErrorsStatusButton"), QStyle::SP_MessageBoxWarning, &StatusPanel::parseErrorsClicked
     );
+
+    mRotationNotice.setSingleShot(true);
+    connect(&mRotationNotice, &QTimer::timeout, this, &StatusPanel::RefreshSource);
 }
 
 void StatusPanel::Bind(LogSession *session)
 {
     mConnections.Clear();
+    // The notice belongs to the session that was shown when the file was rotated.
+    if (session != mSession)
+    {
+        mRotationNotice.stop();
+    }
     mSession = session;
     if (session == nullptr)
     {
@@ -184,7 +188,11 @@ void StatusPanel::Bind(LogSession *session)
         // The end of a stream brings the count back.
         RefreshRows();
     });
-    mConnections += connect(session, &LogSession::rotationFlashChanged, this, &StatusPanel::RefreshSource);
+    mConnections += connect(model, &LogModel::rotationDetected, this, [this] {
+        // A later rotation starts the time again.
+        mRotationNotice.start(ROTATION_NOTICE_TIME);
+        RefreshSource();
+    });
     mConnections +=
         connect(session->ParseErrors(), &ParseErrorModel::countsChanged, this, &StatusPanel::ShowParseErrorCount);
     mConnections += connect(model, &LogModel::errorCountChanged, this, &StatusPanel::RefreshSource);
@@ -242,6 +250,10 @@ void StatusPanel::RefreshSource()
     if (mSession->IsLiveTailSession())
     {
         text += DescribeLiveTail(*mSession);
+        if (mRotationNotice.isActive())
+        {
+            text += tr(" - rotated");
+        }
         if (mSession->NetworkDroppedBytes() > 0)
         {
             toolTip = LogSession::NetworkDropExplanation();

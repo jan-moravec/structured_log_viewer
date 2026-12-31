@@ -60,6 +60,22 @@ public:
      */
     [[nodiscard]] LogSession *Session() const noexcept;
 
+    /**
+     * @brief Whether the table of a live stream scrolls to new rows.
+     *
+     * Each tab has its own value, so scrolling back in one does not stop another from following. A new stream turns it
+     * on.
+     */
+    [[nodiscard]] bool FollowsNewest() const noexcept
+    {
+        return mFollowsNewest;
+    }
+
+    void SetFollowsNewest(bool follows) noexcept
+    {
+        mFollowsNewest = follows;
+    }
+
     /** @brief What the panels of the window remember for this tab. */
     [[nodiscard]] TabUiState &UiState() noexcept
     {
@@ -385,6 +401,7 @@ private:
 
     QPointer<LogSession> mSession;
     TabUiState mUiState;
+    bool mFollowsNewest = true;
     LogTableView *mTableView = nullptr;
     OverviewRailModel *mOverviewRailModel = nullptr;
     OverviewRailWidget *mOverviewRailWidget = nullptr;

@@ -7,6 +7,7 @@
 #include "session/filter_title.hpp"
 #include "session/filter_validation.hpp"
 #include "session/log_session.hpp"
+#include "session/session_description.hpp"
 #include "support/column_labels.hpp"
 #include "support/menu_text.hpp"
 #include "theme/theme_control.hpp"
@@ -140,7 +141,7 @@ void FilterController::OpenEditor(
             session->SetFilter(filterId.toStdString(), {.condition = submitted, .hidesMatches = hides});
         }
     );
-    if (const QString label = session->PresentationSnapshot().shortLabel; !label.isEmpty())
+    if (const QString label = LabelsOf(*session).shortLabel; !label.isEmpty())
     {
         editor->setWindowTitle(tr("Filter Editor — %1").arg(label));
     }

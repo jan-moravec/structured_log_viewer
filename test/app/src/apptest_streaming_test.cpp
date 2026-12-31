@@ -2368,7 +2368,7 @@ private slots:
     // proxy concern; the binary search still returns the source
     // row in file order. `SelectSourceRow` handles the mapping
     // to the reversed display position.
-    void TestFindFirstRowAtOrAfterHonoursNewestFirstDisplay()
+    void TestFindRowAtOrAfterHonoursNewestFirstDisplay()
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
@@ -2392,7 +2392,7 @@ private slots:
         const auto *table = &model->Table();
         const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros), 1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *midMicros), 1);
 
         // And `SelectSourceRow` must land the view on the reversed
         // proxy position (source row 1 in a 3-row reversed view

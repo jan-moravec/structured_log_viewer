@@ -68,7 +68,7 @@ StreamControls::StreamControls(const Actions &actions, AppSettings &settings, Th
     connect(actions.follow, &QAction::toggled, this, [this](bool follows) {
         if (!mSession.isNull() && !mView.isNull())
         {
-            mSession->SetFollowsNewest(follows);
+            mView->SetFollowsNewest(follows);
             mView->TableView()->SetPendingNewRowsSuppressed(follows);
         }
     });
@@ -145,7 +145,7 @@ void StreamControls::Refresh()
         const QSignalBlocker blocker(mActions.pause);
         mActions.pause->setChecked(isLiveTail && sink != nullptr && sink->IsPausedByUser());
     }
-    const bool follows = mSession->FollowsNewest();
+    const bool follows = !mView.isNull() && mView->FollowsNewest();
     {
         const QSignalBlocker blocker(mActions.follow);
         mActions.follow->setChecked(follows);

@@ -168,11 +168,34 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             LabelText("streamingStatusLabel").startsWith(QStringLiteral("Paused")), TestTab::TIMEOUT_MS
         );
-        mFirst->session.TriggerRotationFlash();
+        emit mFirst->Model()->rotationDetected();
         QVERIFY(LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")));
 
         mFirst->session.StopStreaming();
         QTRY_VERIFY_WITH_TIMEOUT(LabelText("streamingStatusLabel").isEmpty(), TestTab::TIMEOUT_MS);
+    }
+
+    void TestTheNoticeAboutARotationGoesAfterAWhile()
+    {
+        QVERIFY(mFirst->Follow("{\"n\":0}\n"));
+        QTRY_VERIFY_WITH_TIMEOUT(!LabelText("streamingStatusLabel").isEmpty(), TestTab::TIMEOUT_MS);
+
+        emit mFirst->Model()->rotationDetected();
+        QVERIFY(LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")), TestTab::TIMEOUT_MS
+        );
+    }
+
+    void TestTheNoticeAboutARotationStaysWithItsTab()
+    {
+        QVERIFY(mFirst->Follow("{\"n\":0}\n"));
+        QVERIFY(mSecond->Follow("{\"n\":0}\n"));
+        emit mFirst->Model()->rotationDetected();
+        QVERIFY(LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")));
+
+        mPanel->Bind(&mSecond->session);
+        QVERIFY(!LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")));
     }
 
     void TestThePauseOfAnExportIsNamed()

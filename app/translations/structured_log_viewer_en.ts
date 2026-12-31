@@ -241,7 +241,7 @@ Configurations:
     </message>
 </context>
 <context>
-    <name>SessionTabs</name>
+    <name>SessionDescription</name>
     <message numerus="yes">
         <source>%n parse errors</source>
         <translation>

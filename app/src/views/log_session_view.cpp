@@ -7,6 +7,7 @@
 #include "models/overview_rail_model.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_description.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "support/keyboard_menu.hpp"
@@ -111,6 +112,7 @@ LogSessionView::LogSessionView(LogSession *session, QWidget *parent)
     };
     connect(mSession, &LogSession::configurationApplied, this, takeRules);
     connect(mSession, &LogSession::cleared, this, takeRules);
+    connect(mSession, &LogSession::streamingProgressReset, this, [this] { mFollowsNewest = true; });
 }
 
 LogSessionView::~LogSessionView() = default;
@@ -219,7 +221,7 @@ void LogSessionView::Initialise()
     }
 
     const auto setCellFont = [this, theme] {
-        const bool follows = mSession->IsLiveTailSession() && mSession->FollowsNewest();
+        const bool follows = mSession->IsLiveTailSession() && mFollowsNewest;
         mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
         ReadChosenWidthsAgain();
     };
@@ -262,7 +264,7 @@ void LogSessionView::ConnectAppearance()
 
     const AppSettings &settings = mSession->Settings();
     const auto setCompactRows = [this](bool compact) {
-        mTableView->SetCompactRows(compact, mSession->IsLiveTailSession() && mSession->FollowsNewest());
+        mTableView->SetCompactRows(compact, mSession->IsLiveTailSession() && mFollowsNewest);
     };
     connect(&settings, &AppSettings::compactRowsChanged, this, setCompactRows);
     setCompactRows(settings.CompactRows());
@@ -899,7 +901,7 @@ void LogSessionView::ExecuteGotoTimestamp(const QString &input, std::chrono::sys
     // `TimeZoneContext::LocalToUtc` handles DST edge cases.
     const int64_t targetMicros = parsed->isNaive ? model->TimeZone().LocalToUtc(parsed->micros) : parsed->micros;
 
-    const int sourceRow = mSession->FindFirstRowAtOrAfterTimestamp(timeCol, targetMicros);
+    const int sourceRow = FindRowAtOrAfter(*mSession->FilterProxy(), timeCol, targetMicros);
     if (sourceRow < 0)
     {
         emit statusMessageRequested(tr("No visible row at or after that time."));
@@ -1305,7 +1307,7 @@ void LogSessionView::UpdateListenStrip()
         return;
     }
     EnsureListenStrip();
-    const QString address = mSession->PresentationSnapshot().sourceLabel;
+    const QString address = LabelsOf(*mSession).sourceLabel;
     const QString &error = mSession->ListenError();
     mListenLabel->setText(
         error.isEmpty() ? tr("This tab is not listening on %1.").arg(address)

@@ -1020,7 +1020,7 @@ private slots:
     // Goto Timestamp binary search: no user sort active. The
     // fixture streams three timestamps 1 s apart; the query
     // targets the middle row exactly.
-    void TestFindFirstRowAtOrAfterBinarySearchesWhenUnsorted()
+    void TestFindRowAtOrAfterBinarySearchesWhenUnsorted()
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
@@ -1034,15 +1034,15 @@ private slots:
         const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
 
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros), 1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *midMicros), 1);
 
         // A tick earlier still lands on the middle row.
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros - 1), 1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *midMicros - 1), 1);
 
         // Way past the last timestamp: no row qualifies.
         const auto lastMicros = loglib::AsEpochMicroseconds(table->ValueAt(2, static_cast<std::size_t>(timeCol)));
         QVERIFY(lastMicros.has_value());
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *lastMicros + 1), -1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *lastMicros + 1), -1);
     }
 
     // Regression pin: a mid-file *missing* timestamp must not
@@ -1050,7 +1050,7 @@ private slots:
     // `timestamp` key entirely. Covers every boundary: before /
     // at-first, between valid rows (skip the missing one), at /
     // past last.
-    void TestFindFirstRowAtOrAfterHandlesInterleavedMissingTimestamps()
+    void TestFindRowAtOrAfterHandlesInterleavedMissingTimestamps()
     {
         auto *model = mWindow->activeSession()->Model();
         Q_ASSERT(model != nullptr);
@@ -1090,22 +1090,22 @@ private slots:
 
         // Before the earliest timestamp -> row 0 (row 1 is missing
         // and must be skipped over, not treated as a match).
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *firstMicros - 1'000'000), 0);
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *firstMicros), 0);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *firstMicros - 1'000'000), 0);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *firstMicros), 0);
 
         // Between the two valid timestamps -> row 2 (row 1 is
         // missing; must NOT be returned).
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *firstMicros + 1), 2);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *firstMicros + 1), 2);
 
         // Exactly-last / past-last.
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *lastMicros), 2);
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *lastMicros + 1), -1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *lastMicros), 2);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *lastMicros + 1), -1);
     }
 
     // Regression pin: with a filter that hides source rows 0 and 1
     // (keeps only row 2), the fast path must jump forward to the
     // visible row rather than returning the hidden one.
-    void TestFindFirstRowAtOrAfterSkipsFilterHiddenRowsInFastPath()
+    void TestFindRowAtOrAfterSkipsFilterHiddenRowsInFastPath()
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
@@ -1138,14 +1138,14 @@ private slots:
         const auto *table = &model->Table();
         const auto firstMicros = loglib::AsEpochMicroseconds(table->ValueAt(0, static_cast<std::size_t>(timeCol)));
         QVERIFY(firstMicros.has_value());
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *firstMicros - 1'000'000), 2);
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *firstMicros), 2);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *firstMicros - 1'000'000), 2);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *firstMicros), 2);
 
         // Target past the only visible row's ts: no live row
         // qualifies -- must be -1, not a hidden row further down.
         const auto lastMicros = loglib::AsEpochMicroseconds(table->ValueAt(2, static_cast<std::size_t>(timeCol)));
         QVERIFY(lastMicros.has_value());
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *lastMicros + 1), -1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *lastMicros + 1), -1);
 
         // Restore the pristine "no filter" state so downstream
         // tests in this suite see the fixture unchanged.
@@ -1157,7 +1157,7 @@ private slots:
     // permutation. The scan walks proxy rows in display order,
     // so the "first" qualifying row is the last-in-file
     // ("third", source row 2).
-    void TestFindFirstRowAtOrAfterLinearScansWhenUserSortActive()
+    void TestFindRowAtOrAfterLinearScansWhenUserSortActive()
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
@@ -1177,7 +1177,7 @@ private slots:
         // *first* row in display order, which under `msg DESC` is
         // source row 2 ("third").
         const int found =
-            mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, std::numeric_limits<int64_t>::min());
+            FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, std::numeric_limits<int64_t>::min());
         QCOMPARE(found, 2);
     }
 
@@ -1311,7 +1311,7 @@ private slots:
     // Timestamps out of order: a binary search would be wrong here.
     // The jump picks the earliest timestamp at or after the target,
     // wherever its row is.
-    void TestFindFirstRowAtOrAfterUsesProxyIterationWhenNonMonotonic()
+    void TestFindRowAtOrAfterUsesProxyIterationWhenNonMonotonic()
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests({2, 1, 3});
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
@@ -1323,11 +1323,11 @@ private slots:
             return loglib::AsEpochMicroseconds(table.ValueAt(row, static_cast<std::size_t>(timeCol))).value_or(0);
         };
         QVERIFY(timestampOf(0) > timestampOf(1));
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(0)), 0);
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(0) - 1), 0);
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(1)), 1);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), timeCol, timestampOf(0)), 0);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), timeCol, timestampOf(0) - 1), 0);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), timeCol, timestampOf(1)), 1);
         // Past the last row -> -1.
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(2) + 1), -1);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), timeCol, timestampOf(2) + 1), -1);
     }
 
     // Streaming path: the monotonicity flag flips false when a

@@ -2,6 +2,7 @@
 
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_description.hpp"
 #include "session/session_loader.hpp"
 #include "support/menu_text.hpp"
 #include "views/log_session_view.hpp"
@@ -11,129 +12,15 @@
 #include <QKeyEvent>
 #include <QLatin1Char>
 #include <QLineEdit>
-#include <QLocale>
 #include <QStackedWidget>
 #include <QStringList>
 #include <QStyle>
 #include <QTabBar>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
-#include <cstdint>
 #include <iterator>
 #include <utility>
-
-namespace
-{
-
-/** How a tab shows what its session is doing. */
-struct OperationMark
-{
-    SessionOperationState state;
-    const char *symbol;
-    const char *word;
-};
-
-/** The first one that applies is shown, so the ones that need attention come first. */
-constexpr std::array OPERATION_MARKS = {
-    OperationMark{
-        .state = SessionOperationState::Failed,
-        .symbol = "\u26A0",
-        .word = QT_TRANSLATE_NOOP("SessionTabs", "Failed"),
-    },
-    OperationMark{
-        .state = SessionOperationState::Disconnected,
-        .symbol = "\u2205",
-        .word = QT_TRANSLATE_NOOP("SessionTabs", "Disconnected"),
-    },
-    OperationMark{
-        .state = SessionOperationState::Listening,
-        .symbol = "\u25CB",
-        .word = QT_TRANSLATE_NOOP("SessionTabs", "Listening"),
-    },
-    OperationMark{
-        .state = SessionOperationState::Paused,
-        .symbol = "\u23F8",
-        .word = QT_TRANSLATE_NOOP("SessionTabs", "Paused"),
-    },
-    OperationMark{
-        .state = SessionOperationState::Ingesting,
-        .symbol = "\u25B6",
-        .word = QT_TRANSLATE_NOOP("SessionTabs", "Live"),
-    },
-    OperationMark{
-        .state = SessionOperationState::Decompressing,
-        .symbol = "\u21BB",
-        .word = QT_TRANSLATE_NOOP("SessionTabs", "Decompressing"),
-    },
-    OperationMark{
-        .state = SessionOperationState::Exporting,
-        .symbol = "\u21E7",
-        .word = QT_TRANSLATE_NOOP("SessionTabs", "Exporting"),
-    },
-    OperationMark{
-        .state = SessionOperationState::Parsing,
-        .symbol = "\u2026",
-        .word = QT_TRANSLATE_NOOP("SessionTabs", "Parsing"),
-    },
-    OperationMark{
-        .state = SessionOperationState::SourceWaiting,
-        .symbol = "\u29D6",
-        .word = QT_TRANSLATE_NOOP("SessionTabs", "Waiting"),
-    },
-};
-
-QString NameOf(const SessionPresentationSnapshot &snapshot)
-{
-    return snapshot.shortLabel.isEmpty() ? SessionTabs::tr("Untitled") : snapshot.shortLabel;
-}
-
-QString TabTitle(const LogSession &session, const SessionPresentationSnapshot &snapshot)
-{
-    QString title = NameOf(snapshot);
-    // The iterator of an array is a pointer only in some standard libraries.
-    // NOLINTNEXTLINE(readability-qualified-auto)
-    const auto mark = std::ranges::find_if(OPERATION_MARKS, [&snapshot](const OperationMark &candidate) {
-        return (snapshot.operations & static_cast<std::uint32_t>(candidate.state)) != 0;
-    });
-    if (mark != OPERATION_MARKS.end())
-    {
-        title =
-            QStringLiteral("%1 %2 \u2014 %3").arg(QString::fromUtf8(mark->symbol), title, SessionTabs::tr(mark->word));
-    }
-    if (session.HasUnsavedChanges())
-    {
-        title += QStringLiteral(" \u25CF");
-    }
-    return title;
-}
-
-QString TabToolTip(const LogSession &session, const SessionPresentationSnapshot &snapshot)
-{
-    QStringList lines;
-    lines << (snapshot.tooltip.isEmpty() ? NameOf(snapshot) : snapshot.tooltip);
-    lines << (snapshot.statusSummary.isEmpty() ? SessionTabs::tr("Idle") : snapshot.statusSummary);
-    if (session.HasUnsavedChanges())
-    {
-        lines << SessionTabs::tr("Unsaved changes");
-    }
-    if (snapshot.errorCount > 0)
-    {
-        lines << SessionTabs::tr("%n parse errors", nullptr, static_cast<int>(snapshot.errorCount));
-    }
-    if (const std::size_t dropped = session.NetworkDroppedBytes(); dropped > 0)
-    {
-        lines << SessionTabs::tr("%1 bytes dropped. %2")
-                     .arg(
-                         QLocale::system().toString(static_cast<qlonglong>(dropped)),
-                         LogSession::NetworkDropExplanation()
-                     );
-    }
-    return lines.join(QLatin1Char('\n'));
-}
-
-} // namespace
 
 SessionTabs::SessionTabs(WindowServices services, QWidget *parent)
     : QTabWidget(parent), mServices(std::move(services))
@@ -279,11 +166,10 @@ void SessionTabs::RefreshTab(const LogSession *session)
     {
         return;
     }
-    const SessionPresentationSnapshot snapshot =
-        session->PresentationSnapshot(mNotices.Of(session->InstanceId()).HasFailure());
-    setTabText(index, logapp::LiteralMenuText(TabTitle(*session, snapshot)));
-    setTabToolTip(index, TabToolTip(*session, snapshot));
-    setTabIcon(index, snapshot.errorCount > 0 ? style()->standardIcon(QStyle::SP_MessageBoxWarning) : QIcon());
+    const SessionDescription description = DescribeSession(*session, mNotices.Of(session->InstanceId()).HasFailure());
+    setTabText(index, logapp::LiteralMenuText(description.title));
+    setTabToolTip(index, description.tooltip);
+    setTabIcon(index, description.hasParseErrors ? style()->standardIcon(QStyle::SP_MessageBoxWarning) : QIcon());
     UpdateStripVisibility();
 }
 
@@ -292,7 +178,7 @@ void SessionTabs::UpdateStripVisibility()
     const LogSession *const session = SessionAt(0);
     // A tab with a failure that nobody has seen must not look empty.
     const bool onlyBlank = count() == 1 && session->IsBlank() && !mNotices.Of(session->InstanceId()).HasFailure() &&
-                           !session->HasUnsavedChanges() && session->PresentationSnapshot().shortLabel.isEmpty();
+                           !session->HasUnsavedChanges() && LabelsOf(*session).shortLabel.isEmpty();
     tabBar()->setVisible(!mRenameEditor.isNull() || !onlyBlank);
 }
 
@@ -350,7 +236,7 @@ void SessionTabs::StartRename(int index)
     }
     mRenamedSession = session;
     const QString customName = session->CustomTabLabel();
-    mRenameSeed = customName.isEmpty() ? NameOf(session->PresentationSnapshot()) : customName;
+    mRenameSeed = customName.isEmpty() ? NameOf(*session) : customName;
     mRenameEditor = new QLineEdit(strip);
     mRenameEditor->setObjectName(QStringLiteral("tabRenameEditor"));
     mRenameEditor->setMaxLength(LogSession::MAX_TAB_LABEL_LENGTH);

@@ -9,6 +9,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/input_files.hpp"
 #include "session/removed_anchors.hpp"
+#include "session/session_description.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
 #include "session/source_label.hpp"
@@ -372,7 +373,6 @@ void LogSession::ConnectModel()
 
     connect(mModel, &LogModel::lineCountChanged, this, &LogSession::OnLineCountChanged);
     connect(mModel, &LogModel::errorCountChanged, this, &LogSession::SetStreamingErrorCount);
-    connect(mModel, &LogModel::rotationDetected, this, &LogSession::TriggerRotationFlash);
     connect(mModel, &LogModel::sourceStatusChanged, this, [this](loglib::SourceStatus status) {
         // It stays set until the source is back, so the status keeps saying that it is unavailable.
         SetSourceWaiting(status == loglib::SourceStatus::Waiting);
@@ -497,155 +497,6 @@ SessionCloseDecision LogSession::CloseDecision() const noexcept
     return CanBeSaved() && mStore.IsAvailable() ? SessionCloseDecision::Autosave : SessionCloseDecision::Prompt;
 }
 
-SessionPresentationSnapshot LogSession::PresentationSnapshot(bool hasFailureNotice) const
-{
-    SessionPresentationSnapshot snapshot;
-
-    std::uint32_t ops = 0;
-    if (mLoader->IsOpeningFile())
-    {
-        ops |= static_cast<std::uint32_t>(SessionOperationState::Decompressing);
-    }
-    if (mExporter->IsRunning())
-    {
-        ops |= static_cast<std::uint32_t>(SessionOperationState::Exporting);
-    }
-    const bool isNetwork =
-        mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::NetworkStream;
-    const bool isStdin = mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::Stdin;
-    if (mSourceWaiting)
-    {
-        // A network source only waits until the first bytes arrive, so nothing has connected yet.
-        if (isNetwork)
-        {
-            ops |= static_cast<std::uint32_t>(SessionOperationState::Listening);
-        }
-        else if (isStdin)
-        {
-            ops |= static_cast<std::uint32_t>(SessionOperationState::Disconnected);
-        }
-        else
-        {
-            ops |= static_cast<std::uint32_t>(SessionOperationState::SourceWaiting);
-        }
-    }
-    if (mMode == Mode::Static && !mFirstStreamingBatchSeen)
-    {
-        // A live tail that has no rows yet is ingesting, not parsing.
-        ops |= static_cast<std::uint32_t>(SessionOperationState::Parsing);
-    }
-    if (mMode == Mode::LiveTail && !mSourceWaiting)
-    {
-        ops |= static_cast<std::uint32_t>(SessionOperationState::Ingesting);
-    }
-    if (const QtStreamingLogSink *sink = mModel->Sink(); sink != nullptr && sink->IsPaused())
-    {
-        ops |= static_cast<std::uint32_t>(SessionOperationState::Paused);
-    }
-    if (hasFailureNotice || mLoader->HasOpenErrors())
-    {
-        ops |= static_cast<std::uint32_t>(SessionOperationState::Failed);
-    }
-    snapshot.operations = ops;
-
-    const auto hasOp = [ops](SessionOperationState bit) { return (ops & static_cast<std::uint32_t>(bit)) != 0; };
-    if (hasOp(SessionOperationState::Failed))
-    {
-        snapshot.statusSummary = tr("Failed");
-    }
-    else if (hasOp(SessionOperationState::Disconnected))
-    {
-        snapshot.statusSummary = tr("Disconnected");
-    }
-    else if (hasOp(SessionOperationState::Listening))
-    {
-        snapshot.statusSummary = tr("Listening");
-    }
-    else if (hasOp(SessionOperationState::Paused))
-    {
-        snapshot.statusSummary = tr("Paused");
-    }
-    else if (hasOp(SessionOperationState::Ingesting))
-    {
-        snapshot.statusSummary = tr("Live");
-    }
-    else if (hasOp(SessionOperationState::Decompressing))
-    {
-        snapshot.statusSummary = tr("Decompressing");
-    }
-    else if (hasOp(SessionOperationState::Exporting))
-    {
-        snapshot.statusSummary = tr("Exporting");
-    }
-    else if (hasOp(SessionOperationState::Parsing))
-    {
-        snapshot.statusSummary = tr("Parsing");
-    }
-    else if (hasOp(SessionOperationState::SourceWaiting))
-    {
-        snapshot.statusSummary = tr("Waiting");
-    }
-    else
-    {
-        snapshot.statusSummary = tr("Idle");
-    }
-
-    // The tab has no room for the path. Files get the same name as in Recent Sessions.
-    if (mCurrentSource.has_value() && !mCurrentSource->locators.empty() &&
-        mCurrentSource->kind == loglib::SourceDescriptor::Kind::File)
-    {
-        loglib::LogConfiguration named;
-        // The name of a followed file must not change with every rotated file that loads before it.
-        named.source = mCurrentSource->follow ? SourceWithWaitingFiles() : *mCurrentSource;
-        snapshot.shortLabel = logapp::LabelOf(named.source);
-        snapshot.tooltip = QString::fromStdString(MainLocatorOf(*named.source).path);
-        snapshot.sourceLabel = snapshot.tooltip;
-        if (snapshot.tooltip.isEmpty() && !mStreamingFileName.isEmpty())
-        {
-            snapshot.tooltip = mStreamingFileName;
-            snapshot.sourceLabel = mStreamingFileName;
-        }
-    }
-    else if (!mStreamingFileName.isEmpty())
-    {
-        snapshot.tooltip = mStreamingFileName;
-        snapshot.sourceLabel = mStreamingFileName;
-        const QString basename = QFileInfo(mStreamingFileName).fileName();
-        // A path that ends in a separator has no file name.
-        snapshot.shortLabel = basename.isEmpty() ? mStreamingFileName : basename;
-    }
-    else if (mCurrentSource.has_value() && !mCurrentSource->locators.empty())
-    {
-        snapshot.shortLabel = logapp::LabelOf(mCurrentSource);
-        snapshot.tooltip = snapshot.shortLabel;
-        snapshot.sourceLabel = snapshot.shortLabel;
-    }
-    else if (!mFallbackTabLabel.isEmpty())
-    {
-        snapshot.shortLabel = mFallbackTabLabel;
-        snapshot.tooltip = mFallbackTabLabel;
-        snapshot.sourceLabel = mFallbackTabLabel;
-    }
-
-    if (!mCustomTabLabel.isEmpty())
-    {
-        snapshot.shortLabel = mCustomTabLabel;
-        if (snapshot.tooltip.isEmpty())
-        {
-            snapshot.tooltip = mCustomTabLabel;
-        }
-        if (snapshot.sourceLabel.isEmpty())
-        {
-            snapshot.sourceLabel = mCustomTabLabel;
-        }
-    }
-
-    snapshot.rowCount = mModel->rowCount();
-    snapshot.errorCount = mStreamingErrorCount;
-
-    return snapshot;
-}
-
 bool LogSession::IsBlank() const
 {
     // A loaded configuration sets the source without opening it. Only an opened source leaves a mode behind.
@@ -653,8 +504,7 @@ bool LogSession::IsBlank() const
     {
         return false;
     }
-    const SessionPresentationSnapshot snapshot = PresentationSnapshot();
-    return snapshot.operations == 0 && snapshot.rowCount == 0 && snapshot.errorCount == 0;
+    return ActivityOf(*this) == SessionActivity::Idle && mModel->rowCount() == 0 && mStreamingErrorCount == 0;
 }
 
 bool LogSession::HasNoLog() const
@@ -1301,26 +1151,6 @@ void LogSession::SetSourceWaiting(bool waiting)
     emit presentationChanged();
 }
 
-void LogSession::TriggerRotationFlash()
-{
-    const bool wasActive = mRotationFlashActive;
-    mRotationFlashActive = true;
-    if (!wasActive)
-    {
-        emit rotationFlashChanged(true);
-    }
-    const std::uint64_t generation = ++mRotationFlashGeneration;
-    QTimer::singleShot(ROTATION_FLASH_DURATION_MS, this, [this, generation] {
-        // A later rotation has its own timer.
-        if (mRotationFlashGeneration != generation)
-        {
-            return;
-        }
-        mRotationFlashActive = false;
-        emit rotationFlashChanged(false);
-    });
-}
-
 void LogSession::SetStreamingFileName(QString fileName)
 {
     if (mStreamingFileName == fileName)
@@ -1380,6 +1210,7 @@ void LogSession::ResetStreamingCountersAndFileName()
     mStreamingErrorCount = 0;
     mFirstStreamingBatchSeen = false;
     mSourceWaiting = false;
+    emit streamingProgressReset();
     if (changed)
     {
         emit presentationChanged();
@@ -1389,12 +1220,11 @@ void LogSession::ResetStreamingCountersAndFileName()
 void LogSession::ResetStreamingProgress()
 {
     // Announce all changes at once.
-    const bool changed =
-        mStreamingLineCount != 0 || mStreamingErrorCount != 0 || mFirstStreamingBatchSeen || !mFollowsNewest;
+    const bool changed = mStreamingLineCount != 0 || mStreamingErrorCount != 0 || mFirstStreamingBatchSeen;
     mStreamingLineCount = 0;
     mStreamingErrorCount = 0;
     mFirstStreamingBatchSeen = false;
-    mFollowsNewest = true;
+    emit streamingProgressReset();
     if (changed)
     {
         emit presentationChanged();
@@ -1630,168 +1460,6 @@ bool LogSession::EffectiveAutoDetectRotationHistory() const
         return false;
     }
     return !mCurrentSource.has_value() || mCurrentSource->followRotationSiblings;
-}
-
-int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetMicros) const
-{
-    const int sourceRowCount = mModel->rowCount();
-    if (timeCol < 0 || sourceRowCount == 0)
-    {
-        return -1;
-    }
-
-    // Rows without a timestamp are skipped. Treating them as very old or very new would break the binary search.
-    const auto tsFor = [this, timeCol](int sourceRow) -> std::optional<std::int64_t> {
-        return loglib::AsEpochMicroseconds(
-            mModel->Table().ValueAt(static_cast<std::size_t>(sourceRow), static_cast<std::size_t>(timeCol))
-        );
-    };
-
-    const auto isVisible = [this](int sourceRow) -> bool {
-        const QModelIndex sourceIdx = mModel->index(sourceRow, 0);
-        const QModelIndex midIdx = mRowOrderProxyModel->mapFromSource(sourceIdx);
-        if (!midIdx.isValid())
-        {
-            return false;
-        }
-        return mSortFilterProxyModel->mapFromSource(midIdx).isValid();
-    };
-
-    // Gives -1 while the proxies are being rearranged.
-    const auto proxyRowToSource = [this](int proxyRow) -> int {
-        const QModelIndex proxyIdx = mSortFilterProxyModel->index(proxyRow, 0);
-        const QModelIndex midIdx = mSortFilterProxyModel->mapToSource(proxyIdx);
-        if (!midIdx.isValid())
-        {
-            return -1;
-        }
-        const QModelIndex sourceIdx = mRowOrderProxyModel->mapToSource(midIdx);
-        return sourceIdx.isValid() ? sourceIdx.row() : -1;
-    };
-
-    const int userSortColumn = mSortFilterProxyModel->SortColumn();
-    const bool timestampsMonotonic = mModel->TimestampsAreMonotonic();
-
-    if (userSortColumn < 0 && timestampsMonotonic)
-    {
-        // Search the rows directly, because an index of them would cost about 40 MiB for 10 million rows.
-        //
-        // A row without a timestamp says nothing about the order, so each step walks forward to the next row that has
-        // one. Before lo, every row is too early or has no timestamp. From hi on, every row is late enough or has no
-        // timestamp.
-        int lo = 0;
-        int hi = sourceRowCount;
-        while (lo < hi)
-        {
-            const int mid = lo + ((hi - lo) / 2);
-            int probe = mid;
-            std::int64_t probeTsValue = 0;
-            bool probeHasTs = false;
-            for (; probe < hi; ++probe)
-            {
-                if (const auto probeTs = tsFor(probe); probeTs.has_value())
-                {
-                    probeTsValue = *probeTs;
-                    probeHasTs = true;
-                    break;
-                }
-            }
-            if (!probeHasTs)
-            {
-                // No row from mid to hi has a timestamp.
-                hi = mid;
-            }
-            else if (probeTsValue < targetMicros)
-            {
-                lo = probe + 1;
-            }
-            else
-            {
-                hi = probe;
-            }
-        }
-
-        if (lo >= sourceRowCount)
-        {
-            return -1;
-        }
-
-        // Without a filter this row is usually visible, so the walk below is not needed.
-        {
-            const auto ts = tsFor(lo);
-            if (ts.has_value() && *ts >= targetMicros && isVisible(lo))
-            {
-                return lo;
-            }
-        }
-
-        // Every later row with a timestamp is late enough, so take the first visible one. Walk the visible rows,
-        // because a strict filter leaves only a few of them.
-        int best = -1;
-        const int proxyRowCount = mSortFilterProxyModel->rowCount();
-        for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
-        {
-            const int sourceRow = proxyRowToSource(proxyRow);
-            if (sourceRow < lo)
-            {
-                continue;
-            }
-            const auto ts = tsFor(sourceRow);
-            if (!ts.has_value() || *ts < targetMicros)
-            {
-                continue;
-            }
-            if (best < 0 || sourceRow < best)
-            {
-                best = sourceRow;
-            }
-        }
-        return best;
-    }
-
-    if (userSortColumn < 0)
-    {
-        // The times are not in order, so look at every visible row for the earliest one that is late enough.
-        int best = -1;
-        std::int64_t bestTs = std::numeric_limits<std::int64_t>::max();
-        const int proxyRowCount = mSortFilterProxyModel->rowCount();
-        for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
-        {
-            const int sourceRow = proxyRowToSource(proxyRow);
-            if (sourceRow < 0)
-            {
-                continue;
-            }
-            const auto ts = tsFor(sourceRow);
-            if (!ts.has_value() || *ts < targetMicros)
-            {
-                continue;
-            }
-            if (*ts < bestTs)
-            {
-                bestTs = *ts;
-                best = sourceRow;
-            }
-        }
-        return best;
-    }
-
-    // With a user sort, the first row on the screen counts, even if it is not the earliest one.
-    const int proxyRowCount = mSortFilterProxyModel->rowCount();
-    for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
-    {
-        const int sourceRow = proxyRowToSource(proxyRow);
-        if (sourceRow < 0)
-        {
-            continue;
-        }
-        const auto ts = tsFor(sourceRow);
-        if (ts.has_value() && *ts >= targetMicros)
-        {
-            return sourceRow;
-        }
-    }
-    return -1;
 }
 
 std::size_t LogSession::NetworkDroppedBytes() const

@@ -58,28 +58,6 @@ private:
     Value mValue = 0;
 };
 
-/** @brief What a session is doing. Several of these can be true at once, so they are bits. */
-enum class SessionOperationState : std::uint32_t
-{
-    Idle = 0,
-    /** @brief A file is being read and has not delivered a row yet. */
-    Parsing = 1U << 0,
-    /** @brief A worker is opening a file. */
-    Decompressing = 1U << 1,
-    Exporting = 1U << 2,
-    /** @brief A live source is running and available. */
-    Ingesting = 1U << 3,
-    Paused = 1U << 4,
-    /** @brief A followed file is not there at the moment. */
-    SourceWaiting = 1U << 5,
-    /** @brief The program that wrote to the standard input is gone. */
-    Disconnected = 1U << 6,
-    /** @brief Something failed and the user has not seen the message yet. */
-    Failed = 1U << 7,
-    /** @brief A port is open and nothing has connected yet. */
-    Listening = 1U << 8,
-};
-
 /** @brief What has to happen before a session is closed or replaced. */
 enum class SessionCloseDecision : std::uint8_t
 {
@@ -102,23 +80,3 @@ enum class SessionCloseDecision : std::uint8_t
     }
     return errors;
 }
-
-/** @brief What a tab shows about its session. LogSession puts it together on request. */
-struct SessionPresentationSnapshot
-{
-    /** @brief The SessionOperationState bits. */
-    std::uint32_t operations = 0;
-
-    /** @brief The title of the tab, without a path. Empty for a new tab. */
-    QString shortLabel;
-    /** @brief The full path or address. */
-    QString tooltip;
-    /** @brief Like tooltip. The question before closing uses it to name the source. */
-    QString sourceLabel;
-    /** @brief The most important operation in words. */
-    QString statusSummary;
-
-    /** @brief The number of rows, including the filtered ones. */
-    qsizetype rowCount = 0;
-    qsizetype errorCount = 0;
-};

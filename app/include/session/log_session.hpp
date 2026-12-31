@@ -120,14 +120,6 @@ public:
     }
 
     /**
-     * @brief Collects everything that a tab title, its tooltip and the window title show about this session.
-     *
-     * The title of the tab is the first of these that is set: the name the user gave, the name of the opened file, the
-     * name of the stream, and the name from a saved window.
-     */
-    [[nodiscard]] SessionPresentationSnapshot PresentationSnapshot(bool hasFailureNotice = false) const;
-
-    /**
      * @brief Whether nothing is open in this session.
      *
      * A log without a single valid row still counts as open. A tab restored without its stream does not, and neither
@@ -481,22 +473,6 @@ public:
     /** @brief Goes back to Idle and also forgets the mode that ended, as if nothing had been opened. */
     void ResetMode();
 
-    /**
-     * @brief Whether the view of a live stream scrolls to new rows.
-     *
-     * Each session has its own value, so scrolling back in one tab does not stop another tab from following.
-     */
-    [[nodiscard]] bool FollowsNewest() const noexcept
-    {
-        return mFollowsNewest;
-    }
-
-    /** @brief Turns following new rows on or off. ResetStreamingProgress turns it on for a new stream. */
-    void SetFollowsNewest(bool follows) noexcept
-    {
-        mFollowsNewest = follows;
-    }
-
     /** @brief The number of rows, as the model reported it last. */
     [[nodiscard]] qsizetype StreamingLineCount() const noexcept
     {
@@ -529,18 +505,6 @@ public:
 
     void SetSourceWaiting(bool waiting);
 
-    /** @brief Whether the status should mention that the followed file was just rotated. */
-    [[nodiscard]] bool IsRotationFlashActive() const noexcept
-    {
-        return mRotationFlashActive;
-    }
-
-    /** @brief Starts the notice about a rotation, or shows it longer if it is already on. */
-    void TriggerRotationFlash();
-
-    /** @brief How long the notice about a rotation stays. */
-    static constexpr int ROTATION_FLASH_DURATION_MS = 3000;
-
     /** @brief The name of the source for the user, such as a path or an address. */
     [[nodiscard]] const QString &StreamingFileName() const noexcept
     {
@@ -553,6 +517,12 @@ public:
 
     /** @brief Sets the title for a tab without a source, such as one of a saved window that read standard input. */
     void SetFallbackTabLabel(QString label);
+
+    /** @brief The name that a restored tab keeps while it has no source. */
+    [[nodiscard]] const QString &FallbackTabLabel() const noexcept
+    {
+        return mFallbackTabLabel;
+    }
 
     /**
      * @brief Sets the title the user gave this tab. An empty one brings the automatic title back.
@@ -568,6 +538,9 @@ public:
 
     /** @brief The longest title a user can give a tab. */
     static constexpr int MAX_TAB_LABEL_LENGTH = 256;
+
+    /** @brief The source with the files that are not loaded yet. The session needs one. */
+    [[nodiscard]] loglib::SourceDescriptor SourceWithWaitingFiles() const;
 
     /** @brief What is open, and how to open it again. Not set for an empty tab. */
     [[nodiscard]] const std::optional<loglib::SourceDescriptor> &CurrentSource() const noexcept
@@ -738,18 +711,6 @@ public:
         mLiveTailElapsedTimer.start();
     }
 
-    /**
-     * @brief Finds the visible row to jump to for a point in time.
-     *
-     * Without a user sort this is the earliest row at or after the time, and with one the first such row in the order
-     * on screen. Rows without a timestamp are skipped.
-     *
-     * @param timeCol Column with the timestamps.
-     * @param targetMicros Microseconds since the epoch.
-     * @return Row of the source model, or -1 if there is none.
-     */
-    [[nodiscard]] int FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetMicros) const;
-
     /** @brief The column with exactly these keys, or -1. */
     [[nodiscard]] int FindColumnIndexByKeys(const std::vector<std::string> &keys) const;
 
@@ -839,8 +800,8 @@ signals:
     /** @brief HasUnsavedChanges may have changed. */
     void filtersDirtyChanged(bool dirty);
 
-    /** @brief The notice about a rotation came or went. */
-    void rotationFlashChanged(bool active);
+    /** @brief The counters of the source started again, as for a new log. */
+    void streamingProgressReset();
 
     /** @brief The set of filters changed. A menu that lists them has to be built again. */
     void filtersChanged();
@@ -907,9 +868,6 @@ private:
     /** @brief Removes a filter from the ones the Filters menu lists. */
     void EraseFilter(const std::string &id);
 
-    /** @brief The source with the files that are not loaded yet. The session needs one. */
-    [[nodiscard]] loglib::SourceDescriptor SourceWithWaitingFiles() const;
-
     /** @brief Ends the restore if nothing loads any more. */
     void CheckRestore();
 
@@ -959,7 +917,6 @@ private:
     bool mApplyingEnumRebuild = false;
     // The filter was compiled while one of its columns did not exist, so it has to be compiled again for new columns.
     bool mFilterMissesColumns = false;
-    bool mFollowsNewest = true;
 
     Mode mMode = Mode::Idle;
     Mode mLastTerminalMode = Mode::Idle;
@@ -968,11 +925,6 @@ private:
     qsizetype mStreamingErrorCount = 0;
     bool mFirstStreamingBatchSeen = false;
     bool mSourceWaiting = false;
-
-    bool mRotationFlashActive = false;
-
-    // Counts the rotations, so that only the timer of the last one ends the flash.
-    std::uint64_t mRotationFlashGeneration = 0;
 
     QString mStreamingFileName;
 

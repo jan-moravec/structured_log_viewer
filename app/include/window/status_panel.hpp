@@ -12,6 +12,7 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 
 #include <chrono>
 
@@ -28,6 +29,9 @@ class StatusPanel : public QObject
 public:
     /** @brief How long a message about something that just happened stays in the status bar. */
     static constexpr std::chrono::milliseconds MESSAGE_TIMEOUT{5000};
+
+    /** @brief How long the panel mentions that a followed file was rotated. */
+    static constexpr std::chrono::milliseconds ROTATION_NOTICE_TIME{3000};
 
     /** @brief Adds the labels and buttons to the bar, which also becomes the parent. They are hidden until Bind. */
     explicit StatusPanel(QStatusBar *bar);
@@ -71,4 +75,7 @@ private:
 
     QPointer<LogSession> mSession;
     ScopedConnections mConnections;
+
+    /** @brief Runs while the panel mentions a rotation of the shown session. */
+    QTimer mRotationNotice;
 };

@@ -88,7 +88,7 @@ private slots:
         mActions.pause->setChecked(true);
         mActions.follow->setChecked(false);
         QVERIFY(mFirst->Model()->Sink()->IsPaused());
-        QVERIFY(!mFirst->session.FollowsNewest());
+        QVERIFY(!mFirst->view.FollowsNewest());
 
         mControls->Bind(&mSecond->session, &mSecond->view);
         QVERIFY(!mActions.pause->isChecked());
