@@ -1,6 +1,7 @@
 Qt 6 is dynamically linked into the binary and bundled into the
 distribution by linuxdeploy / windeployqt / macdeployqt. The Qt 6
-Open Source modules used here (QtCore, QtGui, QtWidgets) are
+Open Source modules used here (QtCore, QtGui, QtWidgets,
+QtNetwork, QtSql, QtSvg) are
 licensed under the GNU Lesser General Public License, version 3
 (LGPL-3.0-only) with the Qt Company's per-version exceptions:
 

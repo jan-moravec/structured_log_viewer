@@ -141,6 +141,9 @@ function(bundle_third_party_licenses target_name)
         "GPL-3.0 (Qt LGPL incorporates)" "${_BUNDLE_LICENSES_DIR}/license_snippets/gpl-3.0.txt" LICENSE_ENTRIES
     )
 
+    # Part of Qt's SQLite driver.
+    _bundle_collect_entry("SQLite (public domain)" "${_BUNDLE_LICENSES_DIR}/license_snippets/sqlite.txt" LICENSE_ENTRIES)
+
     # Lucide ships SVG icons used by the primary toolbar
     # (`resources/icons/*.svg`). ISC + MIT (the MIT half is for the
     # Feather-derived icons; both texts are in the same snippet).

@@ -13,6 +13,8 @@ hdiutil attach "$APP_NAME.dmg" -mountpoint "$MOUNT" -nobrowse -quiet
 trap 'hdiutil detach "$MOUNT" -quiet || true' EXIT
 test -x "$MOUNT/slp"
 test -d "$MOUNT/$APP_NAME.app"
+# Without the driver the app starts, but cannot save sessions.
+test "$(ls "$MOUNT/$APP_NAME.app/Contents/PlugIns/sqldrivers")" = "libqsqlite.dylib"
 test -f "$MOUNT/THIRD_PARTY_LICENSES.txt"
 if [ -e "$MOUNT/$APP_NAME.app/Contents/MacOS/slp" ]; then
     echo "slp must not be inside the .app bundle" >&2
