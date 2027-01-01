@@ -12,7 +12,7 @@
 #include "docks/anchors_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/histogram_model.hpp"
 #include "models/log_model.hpp"
@@ -46,6 +46,8 @@
 #include <ranges>
 #include <span>
 #include <vector>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -88,7 +90,7 @@ void WriteJsonlFixture(const QString &path, int rowCount)
 
 void LoadFileIntoActiveTab(MainWindow &window, const QString &path)
 {
-    LogModel *model = window.activeSession() != nullptr ? window.activeSession()->Model() : nullptr;
+    LogModel *model = window.ActiveSession() != nullptr ? window.ActiveSession()->Model() : nullptr;
     QVERIFY(model != nullptr);
     const QSignalSpy spy(model, &LogModel::streamingFinished);
     window.Opener()->Open({path});
@@ -186,7 +188,7 @@ private slots:
         auto *findBar = window.findChild<FindBar *>();
         auto *anchors = ShowDock<AnchorsDock>(window);
         auto *parseErrors = ShowDock<ParseErrorsDock>(window);
-        auto *recordDetail = ShowDock<RecordDetailDock>(window);
+        auto *recordDetail = ShowDock<RecordDetailsDock>(window);
         QVERIFY(
             histogram != nullptr && findBar != nullptr && anchors != nullptr && parseErrors != nullptr &&
             recordDetail != nullptr

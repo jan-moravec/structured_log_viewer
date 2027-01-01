@@ -10,8 +10,6 @@
 #include <cstdint>
 #include <optional>
 
-class FieldNameColumn;
-class LogModel;
 class QCheckBox;
 class QLabel;
 class QMenu;
@@ -22,13 +20,19 @@ class QResizeEvent;
 class QTableWidget;
 class QTimer;
 class QVBoxLayout;
+
+namespace logapp
+{
+
+class FieldNameColumn;
+class LogModel;
 class RememberedState;
 
 /// Item-data role flagging the muted em-dash "empty value"
 /// placeholder so consumers can tell a synthetic placeholder from a
 /// real value that happens to be an em-dash. Exported so tests don't
 /// hand-spell `Qt::UserRole + 1`.
-constexpr int RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE = Qt::UserRole + 1;
+constexpr int RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE = Qt::UserRole + 1;
 
 /// Data for one record-detail view. `valid == false` means the view
 /// shows `placeholderText` instead.
@@ -44,7 +48,7 @@ constexpr int RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE = Qt::UserRole + 1;
 ///   - `anchorNote`                  : one-line note (empty if unset).
 ///
 /// Live vs. snapshot: the on-screen dock re-runs
-/// `BuildRecordDetailContent` on every anchor signal, so its
+/// `BuildRecordDetailsContent` on every anchor signal, so its
 /// subline and "Copy as key/value" payload track the manager in
 /// real time. Popped-out snapshot windows hold a frozen copy by
 /// design (they're for side-by-side comparison), so their subline
@@ -52,7 +56,7 @@ constexpr int RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE = Qt::UserRole + 1;
 ///
 /// All strings are owned, so a snapshot keeps rendering after the
 /// underlying `LogModel` mutates or goes away.
-struct RecordDetailContent
+struct RecordDetailsContent
 {
     QString summary;
     QList<QPair<QString, QString>> fields;
@@ -66,11 +70,11 @@ struct RecordDetailContent
 
 /// Snapshot @p sourceRow of @p model. Out-of-range rows produce an
 /// invalid content with `placeholderText` set.
-[[nodiscard]] RecordDetailContent BuildRecordDetailContent(const LogModel &model, int sourceRow);
+[[nodiscard]] RecordDetailsContent BuildRecordDetailsContent(const LogModel &model, int sourceRow);
 
 /// Default "select a row" placeholder. Single source of truth so the
 /// three call sites (dock, snapshot window, builder) stay in sync.
-[[nodiscard]] QString DefaultRecordDetailPlaceholder();
+[[nodiscard]] QString DefaultRecordDetailsPlaceholder();
 
 /// Placeholder for a pinned record that has been evicted from the
 /// model (streaming FIFO). Distinct from the default placeholder so
@@ -78,22 +82,22 @@ struct RecordDetailContent
 /// gone".
 [[nodiscard]] QString EvictedRecordPlaceholder();
 
-/// Renders one `RecordDetailContent` as a summary label, a key/value
+/// Renders one `RecordDetailsContent` as a summary label, a key/value
 /// table, and the raw JSON that a check box shows. The widget itself knows
 /// nothing about `LogModel`: the dock refreshes it on selection
 /// change, snapshot windows feed it a frozen content, and tests can
 /// drive it with a hand-built one.
-class RecordDetailWidget : public QWidget
+class RecordDetailsWidget : public QWidget
 {
     Q_OBJECT
 
 public:
-    explicit RecordDetailWidget(RememberedState &remembered, QWidget *parent = nullptr);
+    explicit RecordDetailsWidget(RememberedState &remembered, QWidget *parent = nullptr);
 
     /// Replace the displayed content. Idempotent.
-    void SetContent(const RecordDetailContent &content);
+    void SetContent(const RecordDetailsContent &content);
 
-    [[nodiscard]] const RecordDetailContent &Content() const noexcept
+    [[nodiscard]] const RecordDetailsContent &Content() const noexcept
     {
         return mContent;
     }
@@ -121,7 +125,7 @@ public:
 
 signals:
     /// User clicked "Open in new window". The owner builds a snapshot
-    /// `RecordDetailWindow`.
+    /// `RecordDetailsWindow`.
     void openInNewWindowRequested();
 
     /** @brief The menu of a field opens. Listeners can add entries. The fields are in the order of the columns. */
@@ -174,7 +178,7 @@ private:
     /// and from `RefreshPalette` so the colour tracks theme flips.
     void ApplyAnchorNoteLabelPalette();
 
-    RecordDetailContent mContent;
+    RecordDetailsContent mContent;
 
     /** @brief The font of log text. It is the font of the menus until SetLogFont is called. */
     QFont mLogFont;
@@ -207,3 +211,5 @@ private:
     /// frame. Single-shot per resize burst.
     QTimer *mResizeReflowTimer = nullptr;
 };
+
+} // namespace logapp

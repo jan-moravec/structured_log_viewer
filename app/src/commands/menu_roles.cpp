@@ -5,6 +5,9 @@
 #include <QEvent>
 #include <QMenu>
 
+namespace logapp
+{
+
 // NOLINTNEXTLINE(misc-no-recursion): menus are nested only a few levels deep.
 void MenuRoles::Watch(QWidget *menu)
 {
@@ -39,3 +42,5 @@ void MenuRoles::Settle(QAction *entry)
     }
     Watch(entry->menu());
 }
+
+} // namespace logapp

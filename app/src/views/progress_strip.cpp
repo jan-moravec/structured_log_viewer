@@ -8,6 +8,9 @@
 
 #include <algorithm>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -69,3 +72,5 @@ void ProgressStrip::HideProgress()
     mBar->setValue(0);
     mLabel->clear();
 }
+
+} // namespace logapp

@@ -16,6 +16,9 @@
 
 #include <algorithm>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -37,12 +40,11 @@ void DrawCloseButton(const QStyleOption &option, QPainter &painter)
 {
     const bool pointedAt =
         option.state.testFlag(QStyle::State_MouseOver) && option.state.testFlag(QStyle::State_Enabled);
-    const QColor color = pointedAt ? QColor(logapp::ErrorTextColorHex(option.palette.color(QPalette::Window)))
-                                   : MutedTextColor(option.palette);
+    const QColor color =
+        pointedAt ? QColor(ErrorTextColorHex(option.palette.color(QPalette::Window))) : MutedTextColor(option.palette);
     const int size = std::min(option.rect.width(), option.rect.height());
-    const QPixmap cross = icon_loader::MakeThemedPixmap(
-        QStringLiteral(":/icons/x.svg"), color, size, painter.device()->devicePixelRatioF()
-    );
+    const QPixmap cross =
+        MakeThemedPixmap(QStringLiteral(":/icons/x.svg"), color, size, painter.device()->devicePixelRatioF());
     QRect target(0, 0, size, size);
     target.moveCenter(option.rect.center());
     painter.drawPixmap(target, cross);
@@ -95,3 +97,5 @@ QString StyleName(const QStyle *style)
     }
     return style != nullptr ? style->name() : QString();
 }
+
+} // namespace logapp

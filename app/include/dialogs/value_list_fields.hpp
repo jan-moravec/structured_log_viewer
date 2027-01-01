@@ -15,13 +15,17 @@
 #include <string>
 #include <vector>
 
-class LogModel;
 class QLabel;
 class QLineEdit;
 class QListView;
 class QPushButton;
 class QSortFilterProxyModel;
 class QStandardItemModel;
+
+namespace logapp
+{
+
+class LogModel;
 
 /** @brief A list with check boxes, a field to search it, and buttons that tick or untick all that it shows. */
 class ValueListFields : public QWidget
@@ -80,3 +84,5 @@ private:
     // Set while the list is filled, or while many entries change at once.
     bool mLoading = false;
 };
+
+} // namespace logapp

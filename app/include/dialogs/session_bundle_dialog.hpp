@@ -11,6 +11,10 @@ class QLineEdit;
 class QPushButton;
 class QSpinBox;
 class QWidget;
+
+namespace logapp
+{
+
 class RememberedState;
 class UserPrompts;
 
@@ -68,3 +72,5 @@ private:
     QLabel *mPreviewLabel = nullptr;
     QLabel *mLiveTailNote = nullptr;
 };
+
+} // namespace logapp

@@ -42,6 +42,8 @@
 #include <cstdint>
 #include <optional>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace

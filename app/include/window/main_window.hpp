@@ -30,13 +30,17 @@ namespace Ui
 class MainWindow;
 }
 QT_END_NAMESPACE
+class QDragMoveEvent;
+
+namespace logapp
+{
 
 class ColumnMenus;
 class ExportActions;
 class FilterController;
 class FindBar;
 class FindController;
-class HighlightRulesDialog;
+class HighlightRulesController;
 class LogSession;
 class LogSessionView;
 class PaneNavigator;
@@ -47,7 +51,6 @@ class RotationActions;
 class RowActions;
 class SessionArchive;
 class DropAreas;
-class QDragMoveEvent;
 class SessionOpener;
 class SessionTabs;
 class ShortcutsDialog;
@@ -97,8 +100,8 @@ public:
     }
 
     /** @brief The session of the selected tab. */
-    [[nodiscard]] LogSession *activeSession() const;
-    [[nodiscard]] LogSessionView *activeSessionView() const;
+    [[nodiscard]] LogSession *ActiveSession() const;
+    [[nodiscard]] LogSessionView *ActiveView() const;
 
     /** @brief Applies the size and the docks of the window that was closed last. */
     void RestoreWindowChrome();
@@ -225,7 +228,7 @@ private:
     RowActions *mRowActions = nullptr;
     RotationActions *mRotationActions = nullptr;
     ExportActions *mExportActions = nullptr;
-    HighlightRulesDialog *mHighlightRules = nullptr;
+    HighlightRulesController *mHighlightRules = nullptr;
     StatusPanel *mStatusPanel = nullptr;
     QAction *mToggleToolbar = nullptr;
 
@@ -234,3 +237,5 @@ private:
     RegexTemplatesEditor *mRegexTemplatesEditor = nullptr;
     ShortcutsDialog *mShortcutsDialog = nullptr;
 };
+
+} // namespace logapp

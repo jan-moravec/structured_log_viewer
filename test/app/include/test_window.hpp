@@ -23,9 +23,15 @@
 
 class QAction;
 class QSettings;
+
+namespace logapp
+{
 class RegexTemplateRegistry;
 class SessionStore;
 class ThemeControl;
+} // namespace logapp
+
+using namespace logapp;
 
 namespace apptest_support
 {

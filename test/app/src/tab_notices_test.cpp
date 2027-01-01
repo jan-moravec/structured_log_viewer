@@ -6,6 +6,8 @@
 #include <QString>
 #include <QTest>
 
+using namespace logapp;
+
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class TabNoticesTest : public QObject
 {

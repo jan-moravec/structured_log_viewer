@@ -14,6 +14,9 @@
 #include <optional>
 #include <vector>
 
+namespace logapp
+{
+
 /** @brief The choices of the user in the panels, for one tab. */
 struct TabUiState
 {
@@ -32,3 +35,5 @@ struct TabUiState
     /** @brief The highlight rules that Undo Changes goes back to. Set only while the editor is open. */
     std::optional<std::vector<loglib::HighlightRule>> rulesBeforeEditing;
 };
+
+} // namespace logapp

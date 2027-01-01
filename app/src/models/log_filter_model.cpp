@@ -25,6 +25,9 @@
 #include <span>
 #include <utility>
 
+namespace logapp
+{
+
 LogFilterModel::LogFilterModel(RowOrderProxyModel &rows, QObject *parent)
     : QAbstractProxyModel{parent}, mRowOrder(rows), mLogModel(rows.Log())
 {
@@ -1078,3 +1081,5 @@ int FindRowAtOrAfter(const LogFilterModel &proxy, int column, std::int64_t time)
     }
     return FirstVisibleLateRowFrom(search, first);
 }
+
+} // namespace logapp

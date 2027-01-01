@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <cmath>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -25,7 +28,7 @@ double RelativeLuminance(const QColor &color) noexcept
 
 } // namespace
 
-bool logapp::IsDarkColor(const QColor &color) noexcept
+bool IsDarkColor(const QColor &color) noexcept
 {
     // ITU-R BT.601 luma (0.299*R + 0.587*G + 0.114*B) against mid-gray.
     constexpr int RED_WEIGHT = 299;
@@ -39,21 +42,21 @@ bool logapp::IsDarkColor(const QColor &color) noexcept
     return brightness < MID_GRAY_BRIGHTNESS;
 }
 
-double logapp::ContrastRatio(const QColor &first, const QColor &second) noexcept
+double ContrastRatio(const QColor &first, const QColor &second) noexcept
 {
     constexpr double AMBIENT_LIGHT = 0.05;
     const auto [darker, lighter] = std::minmax({RelativeLuminance(first), RelativeLuminance(second)});
     return (lighter + AMBIENT_LIGHT) / (darker + AMBIENT_LIGHT);
 }
 
-QColor logapp::ReadableTextOn(const QColor &background) noexcept
+QColor ReadableTextOn(const QColor &background) noexcept
 {
     const QColor black(Qt::black);
     const QColor white(Qt::white);
     return ContrastRatio(black, background) > ContrastRatio(white, background) ? black : white;
 }
 
-QColor logapp::WithContrast(const QColor &color, const QColor &surface, double contrast)
+QColor WithContrast(const QColor &color, const QColor &surface, double contrast)
 {
     // Compare what is painted, which has eight bits for each channel.
     QColor result(color.rgb());
@@ -70,14 +73,16 @@ QColor logapp::WithContrast(const QColor &color, const QColor &surface, double c
     return ContrastRatio(result, surface) >= contrast ? result : ReadableTextOn(surface);
 }
 
-QString logapp::ErrorTextColorHex(const QColor &surface)
+QString ErrorTextColorHex(const QColor &surface)
 {
     return IsDarkColor(surface) ? QStringLiteral("#FF8A80") : QStringLiteral("#C62828");
 }
 
-logapp::MatchColors logapp::MatchColorsFor(const QColor &surface)
+MatchColors MatchColorsFor(const QColor &surface)
 {
     // A light surface needs a stronger color, because yellow is close to white.
     const auto *const background = IsDarkColor(surface) ? "#FFD54F" : "#FFC107";
     return {.background = QColor(QLatin1String(background)), .text = QColor(QStringLiteral("#1A1A1A"))};
 }
+
+} // namespace logapp

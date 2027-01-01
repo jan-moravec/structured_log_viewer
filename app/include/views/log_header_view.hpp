@@ -13,6 +13,9 @@
 
 #include <vector>
 
+namespace logapp
+{
+
 /**
  * @brief A header that keeps its icons and reports the widths that the user chose.
  *
@@ -68,3 +71,5 @@ private:
     /** @brief The widths at the last press of a mouse button. Empty if the press moved a column. */
     std::vector<int> mWidthsAtPress;
 };
+
+} // namespace logapp

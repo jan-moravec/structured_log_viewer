@@ -9,6 +9,10 @@
 #include <QString>
 
 class QMenu;
+
+namespace logapp
+{
+
 class SessionStore;
 
 /** @brief The Recent Sessions menu of a window. */
@@ -32,3 +36,5 @@ private:
     QMenu *mMenu;
     SessionStore *mStore;
 };
+
+} // namespace logapp

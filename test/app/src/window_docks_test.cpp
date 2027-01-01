@@ -1,11 +1,11 @@
 /** Tests for the docks of a window and the actions that show and hide them. */
 
 #include "commands/filter_controller.hpp"
-#include "commands/record_details.hpp"
-#include "dialogs/record_detail_window.hpp"
+#include "commands/record_details_controller.hpp"
+#include "dialogs/record_details_window.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "models/histogram_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_filters.hpp"
@@ -26,6 +26,8 @@
 
 #include <optional>
 #include <vector>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -148,7 +150,7 @@ private slots:
         QVERIFY(Find<HistogramDock>()->isVisible());
         QCOMPARE(mWindow->dockWidgetArea(Find<HistogramDock>()), Qt::TopDockWidgetArea);
         QCOMPARE(mWindow->dockWidgetArea(Find<ParseErrorsDock>()), Qt::BottomDockWidgetArea);
-        QVERIFY(Find<RecordDetailDock>()->isHidden());
+        QVERIFY(Find<RecordDetailsDock>()->isHidden());
         QVERIFY(Toggle(QStringLiteral("actionToggleParseErrors"))->isChecked());
     }
 
@@ -218,7 +220,7 @@ private slots:
     void TestRecordDetailsFollowTheSelection()
     {
         Show();
-        auto *const dock = Find<RecordDetailDock>();
+        auto *const dock = Find<RecordDetailsDock>();
         mTab->Table()->selectRow(1);
         QCOMPARE(dock->CurrentSourceRow(), -1);
         // Opening the dock shows the row that is already selected.
@@ -237,14 +239,14 @@ private slots:
 
     void TestARowGetsAWindowOfItsOwn()
     {
-        auto *const details = Find<RecordDetails>();
+        auto *const details = Find<RecordDetailsController>();
         details->OpenWindow(1);
         details->OpenWindow(3);
         details->OpenWindow(-1);
-        QCOMPARE(mWindow->findChildren<RecordDetailWindow *>().size(), 1);
+        QCOMPARE(mWindow->findChildren<RecordDetailsWindow *>().size(), 1);
         mDocks->Bind(nullptr, nullptr);
         details->OpenWindow(1);
-        QCOMPARE(mWindow->findChildren<RecordDetailWindow *>().size(), 1);
+        QCOMPARE(mWindow->findChildren<RecordDetailsWindow *>().size(), 1);
     }
 };
 

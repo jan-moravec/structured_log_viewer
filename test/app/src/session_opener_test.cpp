@@ -26,6 +26,8 @@
 #include <optional>
 #include <system_error>
 
+using namespace logapp;
+
 using namespace apptest_support;
 using Mode = SessionOpener::Mode;
 using Outcome = SessionOpener::Outcome;

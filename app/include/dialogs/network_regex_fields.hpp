@@ -17,6 +17,10 @@
 
 class QComboBox;
 class QLineEdit;
+
+namespace logapp
+{
+
 class RegexTemplateRegistry;
 
 /** @brief A group of fields for a regular expression. */
@@ -59,3 +63,5 @@ private:
     QComboBox *mContinuation = nullptr;
     QLineEdit *mHeaderAnchor = nullptr;
 };
+
+} // namespace logapp

@@ -14,6 +14,9 @@
 
 #include <map>
 
+namespace logapp
+{
+
 /** @brief What one tab has to tell the user when it is selected. */
 struct TabNotice
 {
@@ -70,3 +73,5 @@ signals:
 private:
     std::map<SessionInstanceId, TabNotice> mNotices;
 };
+
+} // namespace logapp

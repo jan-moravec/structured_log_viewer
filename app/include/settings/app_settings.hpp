@@ -21,6 +21,9 @@
 
 class QSettings;
 
+namespace logapp
+{
+
 /** @brief How wide the overview rail beside the table is. */
 enum class OverviewRailWidthMode
 {
@@ -177,3 +180,5 @@ private:
 
     QSettings &mStore;
 };
+
+} // namespace logapp

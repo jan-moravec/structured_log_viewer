@@ -47,6 +47,9 @@
 #include <unordered_set>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -224,7 +227,7 @@ void PopulateAnchorCellForEntry(
                                              : AnchorsDock::tr("line %1 - %2").arg(lineNumber).arg(filename);
     const QString noteText = QString::fromStdString(entry.note);
 
-    item->setIcon(COLUMN_ANCHOR, logapp::AnchorColorIcon(theme, entry.colorIndex, swatchPx));
+    item->setIcon(COLUMN_ANCHOR, AnchorColorIcon(theme, entry.colorIndex, swatchPx));
     item->setText(COLUMN_ANCHOR, label);
     item->setData(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE, QString::fromStdString(entry.pathKey));
     item->setData(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE, QVariant::fromValue<qulonglong>(entry.lineId));
@@ -417,7 +420,7 @@ AnchorsDock::AnchorsDock(const ThemeControl &theme, QWidget *parent)
     connect(mTree, &QTreeWidget::itemChanged, this, &AnchorsDock::OnItemChanged);
     connect(mTree, &QTreeWidget::currentItemChanged, this, &AnchorsDock::RememberCurrent);
     connect(mTree, &QWidget::customContextMenuRequested, this, &AnchorsDock::OnContextMenuRequested);
-    logapp::OpenMenuWithKeys(mTree);
+    OpenMenuWithKeys(mTree);
     connect(mClearAllButton, &QPushButton::clicked, this, &AnchorsDock::OnClearAllClicked);
 
     // F2 edits a note here, although it is a shortcut of the window too.
@@ -749,7 +752,7 @@ void AnchorsDock::OnContextMenuRequested(const QPoint &pos)
     });
     menu->addAction(tr("Edit Note\u2026"), this, [this, key] { EditNoteOf(key); });
     const QList<QAction *> colors =
-        logapp::AppendAnchorColors(menu->addMenu(tr("Set Color")), *mTheme, mAnchors->ColorFor(key));
+        AppendAnchorColors(menu->addMenu(tr("Set Color")), *mTheme, mAnchors->ColorFor(key));
     for (qsizetype color = 0; color < colors.size(); ++color)
     {
         connect(colors[color], &QAction::triggered, this, [this, keys, color] {
@@ -1001,3 +1004,5 @@ void AnchorsDock::BeginEditingCurrentNote()
     mTree->setCurrentItem(item, COLUMN_NOTE);
     mTree->editItem(item, COLUMN_NOTE);
 }
+
+} // namespace logapp

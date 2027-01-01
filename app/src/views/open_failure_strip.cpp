@@ -14,6 +14,9 @@
 #include <algorithm>
 #include <cstddef>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -43,9 +46,9 @@ OpenFailureStrip::OpenFailureStrip(const OpenFailureCommands &commands, QWidget 
     mTemplates->setObjectName(QStringLiteral("openFailureTemplatesButton"));
     mOpenFile->setObjectName(QStringLiteral("openFailureOpenButton"));
     mChangeAddress->setObjectName(QStringLiteral("openFailureAddressButton"));
-    logapp::TriggerOnClick(mTemplates, commands.regexTemplates);
-    logapp::TriggerOnClick(mOpenFile, commands.open);
-    logapp::TriggerOnClick(mChangeAddress, commands.changeAddress);
+    TriggerOnClick(mTemplates, commands.regexTemplates);
+    TriggerOnClick(mOpenFile, commands.open);
+    TriggerOnClick(mChangeAddress, commands.changeAddress);
 
     // The log of the tab can go on, so nothing else may ever take the strip away.
     auto *const close = new QToolButton(this);
@@ -112,3 +115,5 @@ void OpenFailureStrip::Show(const std::vector<OpenFailure> &failures)
         QAccessible::updateAccessibility(&event);
     }
 }
+
+} // namespace logapp

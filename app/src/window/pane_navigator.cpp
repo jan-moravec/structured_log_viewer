@@ -17,6 +17,9 @@
 #include <iterator>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -123,3 +126,5 @@ bool PaneNavigator::Focus(QWidget *pane)
     target->setFocus(REASON);
     return true;
 }
+
+} // namespace logapp

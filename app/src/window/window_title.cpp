@@ -11,6 +11,9 @@
 #include <QLocale>
 #include <QWidget>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -40,13 +43,10 @@ QString SourceName(const LogSession &session)
 
 QString Translate(const char *text)
 {
-    return QCoreApplication::translate("MainWindow", text);
+    return QCoreApplication::translate("WindowTitle", text);
 }
 
 } // namespace
-
-namespace logapp
-{
 
 QString WindowTitle(const LogSession &session)
 {

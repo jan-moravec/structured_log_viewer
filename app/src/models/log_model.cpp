@@ -40,6 +40,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 LogModel::LogModel(const ThemeControl &theme, QObject *parent, AnchorManager *anchors, HighlightRuleSet *highlights)
     : LogModel(theme, parent, QtStreamingLogSink::PENDING_CAPACITY_DEFAULT, anchors, highlights)
 {
@@ -1356,3 +1359,5 @@ int FindColumnByKeys(const LogModel &model, const std::vector<std::string> &keys
     }
     return -1;
 }
+
+} // namespace logapp

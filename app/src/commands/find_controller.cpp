@@ -26,6 +26,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 FindController::FindController(FindBar *bar, QWidget *window)
     : QObject(window), mBar(bar), mToggleAction(new QAction(tr("&Find Bar"), window))
 {
@@ -443,3 +446,5 @@ void FindController::ClearMarks()
         mView->TableView()->SetFindMatcher({});
     }
 }
+
+} // namespace logapp

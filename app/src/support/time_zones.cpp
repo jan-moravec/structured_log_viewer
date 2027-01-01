@@ -15,6 +15,9 @@
 #include <stdexcept>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -26,7 +29,7 @@ QString NotFoundMessage(const std::vector<std::filesystem::path> &searched)
     lines << QStringLiteral("Searched the following candidate locations (in order):");
     for (const std::filesystem::path &path : searched)
     {
-        lines << QStringLiteral("  - %1").arg(logapp::FsPathToQString(path));
+        lines << QStringLiteral("  - %1").arg(FsPathToQString(path));
     }
     lines << QString();
     lines << QStringLiteral(
@@ -42,7 +45,7 @@ loglib::TimeZoneContext LoadDatabase()
 {
     std::vector<std::filesystem::path> searched;
     const std::filesystem::path folder = loglib::FindTzdataDirectory(
-        loglib::DefaultTzdataSearchRoots(logapp::QStringToFsPath(QCoreApplication::applicationDirPath())), searched
+        loglib::DefaultTzdataSearchRoots(QStringToFsPath(QCoreApplication::applicationDirPath())), searched
     );
     if (folder.empty())
     {
@@ -55,14 +58,11 @@ loglib::TimeZoneContext LoadDatabase()
     catch (const std::exception &error)
     {
         const QString text = QStringLiteral("Failed to load the timezone database at %1: %2");
-        throw std::runtime_error(text.arg(logapp::FsPathToQString(folder), error.what()).toStdString());
+        throw std::runtime_error(text.arg(FsPathToQString(folder), error.what()).toStdString());
     }
 }
 
 } // namespace
-
-namespace logapp
-{
 
 bool InitializeTimeZones()
 {

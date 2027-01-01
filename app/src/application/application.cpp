@@ -22,6 +22,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -59,7 +62,7 @@ Application::Application(Environment environment)
 
 Application::~Application() = default;
 
-void Application::Start(const logapp::ParsedCli &commandLine)
+void Application::Start(const ParsedCli &commandLine)
 {
     mIsStarting = true;
     MainWindow &first = *CreateWindow(MainWindow::ChromeRestore::Deferred);
@@ -348,3 +351,5 @@ MainWindow *Application::ShowNewWindow()
     window->activateWindow();
     return window;
 }
+
+} // namespace logapp

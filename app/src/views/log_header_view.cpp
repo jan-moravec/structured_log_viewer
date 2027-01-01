@@ -12,6 +12,9 @@
 #include <algorithm>
 #include <cstddef>
 
+namespace logapp
+{
+
 LogHeaderView::LogHeaderView(Qt::Orientation orientation, QWidget *parent)
     : QHeaderView(orientation, parent)
 {
@@ -167,3 +170,5 @@ int LogHeaderView::Margin() const
 {
     return style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, this);
 }
+
+} // namespace logapp

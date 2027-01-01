@@ -31,6 +31,9 @@
 #include <string>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -474,7 +477,7 @@ std::optional<loglib::LogConfiguration> SessionOpener::Read(const QString &path)
 {
     try
     {
-        return loglib::LoadConfiguration(logapp::QStringToFsPath(path));
+        return loglib::LoadConfiguration(QStringToFsPath(path));
     }
     catch (const std::exception &error)
     {
@@ -581,7 +584,7 @@ void SessionOpener::OpenStandardInput()
     // At the start of the program, standard input replaces a file that is still being opened.
     const bool opened = OpenLiveStream(
         Session().Source().HasNoLog() || (Session().Loader()->IsOpeningFile() && Session().Model()->rowCount() == 0),
-        [](const jspdlog::json_logger &logger) { return ::OpenStandardInput(logger); },
+        [](const jspdlog::json_logger &logger) { return logapp::OpenStandardInput(logger); },
         [](const std::exception &error) { return OpenFailure::OfStandardInput(QString::fromUtf8(error.what())); }
     );
     if (opened)
@@ -620,3 +623,5 @@ bool SessionOpener::OpenLiveStream(
     Session().Loader()->OpenLiveStream(std::move(stream));
     return true;
 }
+
+} // namespace logapp

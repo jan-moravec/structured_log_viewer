@@ -11,7 +11,7 @@
 
 #include "apptest_wait.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "docks/session_bind_context.hpp"
 #include "models/log_model.hpp"
 #include "session/session_store.hpp"
@@ -53,6 +53,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+using namespace logapp;
 
 namespace apptest_support
 {
@@ -97,10 +99,10 @@ void LoadLayoutForTest(LogModel &model, const std::string &path);
 
 /// Replaces what the dock shows, so that a test can tell whether the
 /// dock fills in its record again.
-void MarkRecordDetails(const RecordDetailDock &dock);
+void MarkRecordDetails(const RecordDetailsDock &dock);
 
 /// Whether the dock still shows what `MarkRecordDetails` put there.
-[[nodiscard]] bool AreRecordDetailsMarked(const RecordDetailDock &dock);
+[[nodiscard]] bool AreRecordDetailsMarked(const RecordDetailsDock &dock);
 
 /// Collect every `FilterCondition` in the tree, at any depth. Needed where
 /// `WireLeavesOf`'s top-level-only view is too shallow -- e.g. a leaf
@@ -464,7 +466,7 @@ loglib::RowBatch MakeSyntheticBatch(
 // generic Qt API.
 QAction *FindActionByObjectName(QMainWindow *window, const QString &name);
 
-// Tests drive `RecordDetailDock` visibility via `emit
+// Tests drive `RecordDetailsDock` visibility via `emit
 // visibilityChanged(...)` instead of `dock.show()` / `dock.hide()`
 // because the dock's refresh gate keys off `mPerceivedVisible`, which
 // is fed by the `visibilityChanged` signal -- this lets tests simulate

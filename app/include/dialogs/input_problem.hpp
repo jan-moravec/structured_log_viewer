@@ -9,6 +9,9 @@
 
 class QWidget;
 
+namespace logapp
+{
+
 /** @brief An input that cannot be used. */
 struct InputProblem
 {
@@ -16,3 +19,5 @@ struct InputProblem
     QWidget *input = nullptr;
     QString reason;
 };
+
+} // namespace logapp

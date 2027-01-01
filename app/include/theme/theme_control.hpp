@@ -22,6 +22,9 @@
 #include <memory>
 #include <optional>
 
+namespace logapp
+{
+
 class AppSettings;
 
 /**
@@ -182,3 +185,5 @@ private:
     /** @brief Tells Auto the scheme of the desktop. The application palette cannot, because it has the theme colors. */
     std::unique_ptr<SystemColorScheme> mSystemColorScheme;
 };
+
+} // namespace logapp

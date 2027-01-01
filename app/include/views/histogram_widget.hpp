@@ -12,13 +12,17 @@
 #include <cstddef>
 #include <optional>
 
-class HistogramModel;
-class ThemeControl;
 class QContextMenuEvent;
 class QKeyEvent;
 class QMouseEvent;
 class QPaintEvent;
 class QWheelEvent;
+
+namespace logapp
+{
+
+class HistogramModel;
+class ThemeControl;
 
 /// Bar-chart strip that renders `HistogramModel::Bars()` and drives
 /// two interactions:
@@ -150,3 +154,5 @@ private:
 
     static constexpr int DRAG_THRESHOLD_PIXELS = 3;
 };
+
+} // namespace logapp

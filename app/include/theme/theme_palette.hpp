@@ -13,6 +13,9 @@ namespace loglib
 struct Theme;
 } // namespace loglib
 
+namespace logapp
+{
+
 /**
  * @brief Returns the base palette with the colors of a theme put on it.
  *
@@ -20,3 +23,5 @@ struct Theme;
  * the desktop on a surface of the theme.
  */
 [[nodiscard]] QPalette ThemePalette(const loglib::Theme &theme, const QPalette &base);
+
+} // namespace logapp

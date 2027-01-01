@@ -11,6 +11,9 @@
 
 class QTableView;
 
+namespace logapp
+{
+
 /** @brief Scales the columns of one table. */
 class ColumnWidthScaler
 {
@@ -48,3 +51,5 @@ private:
     QTableView *mTable;
     QHash<int, Scaled> mColumns;
 };
+
+} // namespace logapp

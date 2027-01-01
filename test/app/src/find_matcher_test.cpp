@@ -4,6 +4,8 @@
 
 #include <QTest>
 
+using namespace logapp;
+
 Q_DECLARE_METATYPE(FindMatcher::Span)
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.

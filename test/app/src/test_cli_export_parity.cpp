@@ -29,6 +29,8 @@
 #include <string_view>
 #include <vector>
 
+using namespace logapp;
+
 #ifndef SLP_EXECUTABLE
 #error "SLP_EXECUTABLE must be defined to the built slp binary"
 #endif

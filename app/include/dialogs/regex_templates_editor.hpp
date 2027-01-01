@@ -18,6 +18,10 @@ class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
 class QTimer;
+
+namespace logapp
+{
+
 class RegexTemplateRegistry;
 class UserPrompts;
 
@@ -197,3 +201,5 @@ private:
 
     bool mSizedToContent = false;
 };
+
+} // namespace logapp

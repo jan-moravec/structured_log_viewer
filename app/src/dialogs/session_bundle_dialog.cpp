@@ -21,6 +21,9 @@
 
 #include <algorithm>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -256,3 +259,5 @@ void SessionBundleDialog::OnAccept()
     mDestinationEdit->setText(dest);
     accept();
 }
+
+} // namespace logapp

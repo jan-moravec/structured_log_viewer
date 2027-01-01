@@ -9,6 +9,9 @@
 
 #include "session/session_services.hpp"
 
+namespace logapp
+{
+
 class RegexTemplateRegistry;
 class RememberedState;
 class ThemeControl;
@@ -29,3 +32,5 @@ struct WindowServices
     RegexTemplateRegistry &templates;
     // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 };
+
+} // namespace logapp

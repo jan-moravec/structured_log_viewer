@@ -12,6 +12,10 @@
 class QComboBox;
 class QLabel;
 class QTimer;
+
+namespace logapp
+{
+
 class ThemeControl;
 class UserPrompts;
 
@@ -53,3 +57,5 @@ private:
     QLabel *mStatus = nullptr;
     QTimer *mStatusTimer = nullptr;
 };
+
+} // namespace logapp

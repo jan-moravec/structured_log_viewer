@@ -17,6 +17,10 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QSpinBox;
+
+namespace logapp
+{
+
 class ThemeControl;
 
 /** @brief Shows and changes the choice of the log font. */
@@ -63,3 +67,5 @@ private:
     QCheckBox *mShowAllCheck;
     QLabel *mSample;
 };
+
+} // namespace logapp

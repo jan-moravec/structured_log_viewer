@@ -1,11 +1,11 @@
 #include "window/window_docks.hpp"
 
 #include "commands/filter_controller.hpp"
-#include "commands/record_details.hpp"
+#include "commands/record_details_controller.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "docks/session_bind_context.hpp"
 #include "models/histogram_model.hpp"
 #include "session/log_session.hpp"
@@ -26,6 +26,9 @@
 
 #include <algorithm>
 #include <cstddef>
+
+namespace logapp
+{
 
 namespace
 {
@@ -134,14 +137,14 @@ void WindowDocks::CreateParseErrors()
 
 void WindowDocks::CreateRecordDetails(FilterController *filters)
 {
-    mRecordDetails = new RecordDetailDock(mRemembered, mWindow);
-    mWindow->addDockWidget(Qt::RightDockWidgetArea, mRecordDetails);
-    mDetails = new RecordDetails(mRecordDetails, filters, *mTheme, mRemembered, mWindow);
+    mRecordDetailsController = new RecordDetailsDock(mRemembered, mWindow);
+    mWindow->addDockWidget(Qt::RightDockWidgetArea, mRecordDetailsController);
+    mDetails = new RecordDetailsController(mRecordDetailsController, filters, *mTheme, mRemembered, mWindow);
     // The shortcut works only after the action was added to a widget, and the View menu is empty until it is opened.
     mWindow->addAction(mToggleRecordDetails);
-    Connect(mRecordDetails, mToggleRecordDetails, &RecordDetailDock::closed);
+    Connect(mRecordDetailsController, mToggleRecordDetails, &RecordDetailsDock::closed);
     // The dock is not updated while nobody can see it.
-    connect(mRecordDetails, &QDockWidget::visibilityChanged, mDetails, [this](bool visible) {
+    connect(mRecordDetailsController, &QDockWidget::visibilityChanged, mDetails, [this](bool visible) {
         if (visible)
         {
             mDetails->FollowSelection();
@@ -215,13 +218,13 @@ void WindowDocks::Bind(LogSession *session, LogSessionView *view)
     const SessionBindContext context = SessionBindContext::FromSessionAndView(session, view);
     mParseErrors->Bind(context);
     mHistogram->Bind(context);
-    mRecordDetails->Bind(context);
+    mRecordDetailsController->Bind(context);
     mAnchors->Bind(context);
 }
 
 QList<QDockWidget *> WindowDocks::Panels() const
 {
-    return {mRecordDetails, mAnchors, mParseErrors, mHistogram};
+    return {mRecordDetailsController, mAnchors, mParseErrors, mHistogram};
 }
 
 bool WindowDocks::eventFilter(QObject *watched, QEvent *event)
@@ -241,7 +244,7 @@ bool WindowDocks::eventFilter(QObject *watched, QEvent *event)
 
 void WindowDocks::ArrangeByDefault()
 {
-    mWindow->tabifyDockWidget(mAnchors, mRecordDetails);
+    mWindow->tabifyDockWidget(mAnchors, mRecordDetailsController);
     mWindow->tabifyDockWidget(mHistogram, mParseErrors);
 }
 
@@ -315,3 +318,5 @@ void WindowDocks::SelectRow(int sourceRow)
         mView->Navigator().SelectSourceRow(sourceRow);
     }
 }
+
+} // namespace logapp

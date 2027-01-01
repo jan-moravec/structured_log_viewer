@@ -12,6 +12,9 @@
 #include <array>
 #include <functional>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -90,13 +93,13 @@ void ViewActions::Zoom(bool larger)
 
 void ViewActions::ShowZoom(int percent) const
 {
-    logapp::SetDisabledReason(
+    SetDisabledReason(
         mActions.zoomIn, percent < AppSettings::HIGHEST_TABLE_ZOOM ? QString() : tr("The text has its largest size.")
     );
-    logapp::SetDisabledReason(
+    SetDisabledReason(
         mActions.zoomOut, percent > AppSettings::LOWEST_TABLE_ZOOM ? QString() : tr("The text has its smallest size.")
     );
-    logapp::SetDisabledReason(
-        mActions.resetZoom, percent != ACTUAL_SIZE ? QString() : tr("The text has its normal size.")
-    );
+    SetDisabledReason(mActions.resetZoom, percent != ACTUAL_SIZE ? QString() : tr("The text has its normal size."));
 }
+
+} // namespace logapp

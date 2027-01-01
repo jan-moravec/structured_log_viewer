@@ -7,6 +7,9 @@ class QString;
 class QColor;
 class QWidget;
 
+namespace logapp
+{
+
 /// Small helpers for loading vector icons (`.svg` resources) and
 /// tinting them to follow the active palette. Built for the
 /// primary toolbar's Lucide icon set but reusable from any widget
@@ -26,8 +29,6 @@ class QWidget;
 /// Anything that fails to load is returned as an empty `QIcon` /
 /// `QPixmap` rather than asserting -- a missing icon should
 /// degrade to a text-only button, not crash the toolbar.
-namespace icon_loader
-{
 
 /// Resolved parameters for one themed-icon render: the tint colour
 /// pulled from the anchor's palette, the rasterisation edge length
@@ -90,4 +91,4 @@ struct IconRenderParams
 /// the application palette / DPR / style.
 [[nodiscard]] QIcon MakeThemedIcon(const QString &resourcePath, const QWidget *anchor);
 
-} // namespace icon_loader
+} // namespace logapp

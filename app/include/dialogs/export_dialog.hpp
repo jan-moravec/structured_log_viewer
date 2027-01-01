@@ -16,6 +16,10 @@ class QFormLayout;
 class QLineEdit;
 class QVBoxLayout;
 class QPushButton;
+
+namespace logapp
+{
+
 class UserPrompts;
 
 /// Modal-per-window dialog for **File -> Export Filtered Rows...**.
@@ -123,3 +127,5 @@ private:
     QLabel *mLiveTailNote = nullptr;
     QLabel *mRowSizeWarning = nullptr;
 };
+
+} // namespace logapp

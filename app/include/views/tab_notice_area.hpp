@@ -12,13 +12,17 @@
 #include <QPointer>
 #include <QWidget>
 
+class QLabel;
+class QVBoxLayout;
+
+namespace logapp
+{
+
 class LogSession;
 class LogTableView;
 class MergedLogsNotice;
 class NoRowsNotice;
 class OpenFailureStrip;
-class QLabel;
-class QVBoxLayout;
 
 /** @brief Holds the table of one tab and shows the notices that fit it. */
 class TabNoticeArea : public QWidget
@@ -98,3 +102,5 @@ private:
     // What has the focus in the place of the table or the start page while an operation disables the table.
     QPointer<QWidget> mFocusDuringOperation;
 };
+
+} // namespace logapp

@@ -65,8 +65,8 @@ set(PROJECT_SOURCES
     include/dialogs/theme_fields.hpp
     src/dialogs/preferences_editor.cpp
     include/dialogs/preferences_editor.hpp
-    src/dialogs/record_detail_window.cpp
-    include/dialogs/record_detail_window.hpp
+    src/dialogs/record_details_window.cpp
+    include/dialogs/record_details_window.hpp
     src/dialogs/regex_templates_editor.cpp
     include/dialogs/regex_templates_editor.hpp
     src/dialogs/session_bundle_dialog.cpp
@@ -79,8 +79,8 @@ set(PROJECT_SOURCES
     include/docks/histogram_dock.hpp
     src/docks/parse_errors_dock.cpp
     include/docks/parse_errors_dock.hpp
-    src/docks/record_detail_dock.cpp
-    include/docks/record_detail_dock.hpp
+    src/docks/record_details_dock.cpp
+    include/docks/record_details_dock.hpp
     src/docks/session_bind_context.cpp
     include/docks/session_bind_context.hpp
     src/views/column_view.cpp
@@ -124,8 +124,8 @@ set(PROJECT_SOURCES
     include/views/tab_commands.hpp
     include/views/tab_notice_area.hpp
     include/views/overview_rail_widget.hpp
-    src/views/record_detail_widget.cpp
-    include/views/record_detail_widget.hpp
+    src/views/record_details_widget.cpp
+    include/views/record_details_widget.hpp
     src/views/start_page.cpp
     include/views/start_page.hpp
     include/views/tab_ui_state.hpp
@@ -296,14 +296,14 @@ set(PROJECT_SOURCES
     include/commands/find_controller.hpp
     src/commands/help_actions.cpp
     include/commands/help_actions.hpp
-    src/commands/highlight_rules_dialog.cpp
-    include/commands/highlight_rules_dialog.hpp
+    src/commands/highlight_rules_controller.cpp
+    include/commands/highlight_rules_controller.hpp
     src/commands/menu_roles.cpp
     include/commands/menu_roles.hpp
     src/commands/recent_sessions_menu.cpp
     include/commands/recent_sessions_menu.hpp
-    src/commands/record_details.cpp
-    include/commands/record_details.hpp
+    src/commands/record_details_controller.cpp
+    include/commands/record_details_controller.hpp
     src/commands/rotation_actions.cpp
     include/commands/rotation_actions.hpp
     src/commands/row_actions.cpp

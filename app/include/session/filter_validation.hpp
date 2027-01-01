@@ -20,6 +20,9 @@ namespace loglib
 class LogTable;
 }
 
+namespace logapp
+{
+
 /** @brief Why a filter does not fit the columns. */
 enum class FilterValidationReason
 {
@@ -58,3 +61,5 @@ struct FilterValidationFailure
 [[nodiscard]] std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
     const loglib::FilterCondition &filter, const loglib::LogTable &table
 );
+
+} // namespace logapp

@@ -22,13 +22,16 @@ namespace loglib
 {
 class LogTable;
 } // namespace loglib
-
-class LogModel;
 class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
 class QStackedWidget;
+
+namespace logapp
+{
+
+class LogModel;
 class TimeRangeFields;
 class ValueListFields;
 
@@ -147,3 +150,5 @@ private:
 
     QList<QLabel *> mLabels;
 };
+
+} // namespace logapp

@@ -13,6 +13,9 @@ class QDialogButtonBox;
 class QLabel;
 class QLineEdit;
 
+namespace logapp
+{
+
 /// Modal dialog for editing one column's `header`, `type`,
 /// `autoDetect`, and `visible` fields. `keys` are shown read-only
 /// (owned by the parser). The type combo folds `Type::Any +
@@ -60,3 +63,5 @@ private:
     /// `autoDetect=false` on accept.
     int mInitialTypeChoiceIndex = -1;
 };
+
+} // namespace logapp

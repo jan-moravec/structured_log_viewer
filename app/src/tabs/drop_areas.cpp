@@ -15,6 +15,9 @@
 #include <initializer_list>
 #include <limits>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -200,3 +203,5 @@ void DropAreas::Highlight(const Area *target)
     paint(mOpen);
     paint(mAdd);
 }
+
+} // namespace logapp

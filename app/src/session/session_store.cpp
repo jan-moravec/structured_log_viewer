@@ -15,6 +15,9 @@
 #include <exception>
 #include <string>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -128,7 +131,7 @@ QList<RecentSession> SessionStore::Recent() const
     }
     catch (const SessionDatabaseError &error)
     {
-        logapp::LogWarning() << "Recent sessions could not be read:" << error.what();
+        LogWarning() << "Recent sessions could not be read:" << error.what();
     }
     return mLastRecent;
 }
@@ -160,7 +163,7 @@ bool SessionStore::Save(const loglib::LogConfiguration &configuration, SavedSess
 {
     return Write(SessionDatabase::LONG_WAIT, [&] {
         const std::optional<loglib::SourceDescriptor> &source = configuration.source;
-        const QString liveKey = logapp::LiveKeyOf(source);
+        const QString liveKey = LiveKeyOf(source);
         QString id = session.Id();
         if (id.isEmpty() && !liveKey.isEmpty())
         {
@@ -197,7 +200,7 @@ bool SessionStore::Save(const loglib::LogConfiguration &configuration, SavedSess
             {
                 id,
                 QString::fromStdString(loglib::SerializeConfiguration(configuration, loglib::SaveScope::Full)),
-                Text(logapp::LabelOf(source)),
+                Text(LabelOf(source)),
                 Text(hasLocators ? QString::fromStdString(MainLocatorOf(*source).path) : QString()),
                 hasLocators ? static_cast<int>(source->locators.size()) : 0,
                 KindText(source),
@@ -226,7 +229,7 @@ bool SessionStore::Has(const QString &id) const
     }
     catch (const SessionDatabaseError &error)
     {
-        logapp::LogWarning() << "A saved session could not be looked up:" << error.what();
+        LogWarning() << "A saved session could not be looked up:" << error.what();
         return false;
     }
 }
@@ -382,7 +385,7 @@ std::optional<SessionStore::Restore> SessionStore::StartRestore()
     {
         return restore;
     }
-    logapp::LogWarning() << "The windows are restored without protection against a crash loop.";
+    LogWarning() << "The windows are restored without protection against a crash loop.";
     try
     {
         mDatabase.SetWait(SessionDatabase::LONG_WAIT);
@@ -390,7 +393,7 @@ std::optional<SessionStore::Restore> SessionStore::StartRestore()
     }
     catch (const SessionDatabaseError &error)
     {
-        logapp::LogWarning() << "The saved windows could not be read:" << error.what();
+        LogWarning() << "The saved windows could not be read:" << error.what();
         return std::nullopt;
     }
 }
@@ -431,3 +434,5 @@ bool SessionStore::DropWindows()
         return true;
     });
 }
+
+} // namespace logapp

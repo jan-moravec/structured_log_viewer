@@ -6,6 +6,9 @@
 
 #include <algorithm>
 
+namespace logapp
+{
+
 LevelColumn::LevelColumn(const loglib::LogTable &table, const ThemeControl &theme)
     : mTable(table), mTheme(&theme)
 {
@@ -36,3 +39,5 @@ bool LevelColumn::ShowsIconsIn(int column) const noexcept
 {
     return ShowsIcons() && column >= 0 && column == Index();
 }
+
+} // namespace logapp

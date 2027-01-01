@@ -13,19 +13,23 @@
 #include <QObject>
 #include <QPointer>
 
+class QWidget;
+
+namespace logapp
+{
+
 class HighlightRulesEditor;
 class LogSession;
 class LogSessionView;
-class QWidget;
 class ThemeControl;
 
 /** @brief The highlight rules editor of a window. */
-class HighlightRulesDialog : public QObject
+class HighlightRulesController : public QObject
 {
     Q_OBJECT
 
 public:
-    HighlightRulesDialog(const ThemeControl &theme, QWidget *window);
+    HighlightRulesController(const ThemeControl &theme, QWidget *window);
 
     /** @brief Edits the rules of a tab until the next call. Both are null if there is no tab. */
     void Bind(LogSession *session, LogSessionView *view);
@@ -52,3 +56,5 @@ private:
     /** @brief The views that hold rules for Undo Changes. */
     QList<QPointer<LogSessionView>> mViewsWithRules;
 };
+
+} // namespace logapp

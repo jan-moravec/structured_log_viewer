@@ -28,6 +28,9 @@
 
 #include <optional>
 
+namespace logapp
+{
+
 namespace
 {
 /** Every message starts with this, followed by the version in one byte. */
@@ -159,9 +162,9 @@ std::optional<QByteArray> ForwardPayload(
     // Without files, the other instance opens an empty window. That is wrong only if there were files at first.
     if (payload.size() > MAX_PAYLOAD_BYTES || (!forwardFiles.isEmpty() && trimmed.isEmpty()))
     {
-        logapp::LogWarning() << "SingleInstanceGuard: forward payload" << payload.size() << "bytes exceeds cap"
-                             << MAX_PAYLOAD_BYTES
-                             << "even after tail trim; falling through to listen so the user still gets a window.";
+        LogWarning() << "SingleInstanceGuard: forward payload" << payload.size() << "bytes exceeds cap"
+                     << MAX_PAYLOAD_BYTES
+                     << "even after tail trim; falling through to listen so the user still gets a window.";
         return std::nullopt;
     }
     return payload;
@@ -173,8 +176,8 @@ bool SendPayload(QLocalSocket &socket, const QByteArray &payload)
     const qint64 written = socket.write(payload);
     if (written != payload.size())
     {
-        logapp::LogWarning() << "SingleInstanceGuard: short write forwarding to primary; wrote" << written << "of"
-                             << payload.size() << "bytes; error:" << socket.error() << socket.errorString();
+        LogWarning() << "SingleInstanceGuard: short write forwarding to primary; wrote" << written << "of"
+                     << payload.size() << "bytes; error:" << socket.error() << socket.errorString();
         return false;
     }
     // The result does not matter. On Windows it can be false although everything was sent.
@@ -184,8 +187,8 @@ bool SendPayload(QLocalSocket &socket, const QByteArray &payload)
     const bool ack = socket.waitForDisconnected(WRITE_TIMEOUT_MS);
     if (!ack && socket.state() == QLocalSocket::ConnectedState && socket.bytesToWrite() > 0)
     {
-        logapp::LogWarning() << "SingleInstanceGuard: forward stalled with" << socket.bytesToWrite()
-                             << "bytes still pending; error:" << socket.error() << socket.errorString();
+        LogWarning() << "SingleInstanceGuard: forward stalled with" << socket.bytesToWrite()
+                     << "bytes still pending; error:" << socket.error() << socket.errorString();
         return false;
     }
     return true;
@@ -221,7 +224,7 @@ bool IsFromStranger(const QByteArray &buffer)
     {
         return false;
     }
-    logapp::LogWarning() << "SingleInstanceGuard: rejecting peer with bad magic or unsupported version" << version;
+    LogWarning() << "SingleInstanceGuard: rejecting peer with bad magic or unsupported version" << version;
     return true;
 }
 
@@ -312,7 +315,7 @@ bool SingleInstanceGuard::TryAcquire(
     takeover.setStaleLockTime(0);
     if (!takeover.tryLock(TAKEOVER_LOCK_TIMEOUT_MS))
     {
-        logapp::LogWarning() << "SingleInstanceGuard: takeover lock contended; retrying forward path";
+        LogWarning() << "SingleInstanceGuard: takeover lock contended; retrying forward path";
         // Running without coordination is better than waiting any longer.
         return !TryForward(mSocketName, payload).value_or(false);
     }
@@ -330,8 +333,8 @@ bool SingleInstanceGuard::TryAcquire(
         if (!forwarded.has_value())
         {
             // Nobody listens either. The path of the socket is probably too long, as the limit is about 100 bytes.
-            logapp::LogWarning() << "SingleInstanceGuard: listen on" << mSocketName << "failed:" << listenError
-                                 << "-- running uncoordinated (no primary).";
+            LogWarning() << "SingleInstanceGuard: listen on" << mSocketName << "failed:" << listenError
+                         << "-- running uncoordinated (no primary).";
         }
         mServer.reset();
         takeover.unlock();
@@ -408,7 +411,7 @@ void SingleInstanceGuard::ReadMessage(QLocalSocket *socket)
     buffer.append(socket->readAll());
     if (buffer.size() > MAX_PAYLOAD_BYTES)
     {
-        logapp::LogWarning() << "SingleInstanceGuard: dropping peer that exceeded MAX_PAYLOAD_BYTES";
+        LogWarning() << "SingleInstanceGuard: dropping peer that exceeded MAX_PAYLOAD_BYTES";
         socket->disconnectFromServer();
         return;
     }
@@ -451,3 +454,5 @@ QString SingleInstanceGuard::DefaultSocketName()
     const QByteArray digest = QCryptographicHash::hash(salt, QCryptographicHash::Sha1).toHex().left(16);
     return QStringLiteral("structured-log-viewer.") + QString::fromLatin1(digest);
 }
+
+} // namespace logapp

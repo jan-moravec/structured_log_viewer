@@ -11,9 +11,13 @@
 #include <QObject>
 #include <QPointer>
 
+class QAction;
+
+namespace logapp
+{
+
 class AppSettings;
 class LogSession;
-class QAction;
 class SessionArchive;
 
 /** @brief Keeps the actions in line with the selected tab. */
@@ -43,3 +47,5 @@ private:
     QPointer<LogSession> mSession;
     ScopedConnections mConnections;
 };
+
+} // namespace logapp

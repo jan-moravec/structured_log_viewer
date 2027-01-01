@@ -7,12 +7,15 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
-std::vector<logapp::UserFileLibrary<loglib::RegexTemplate>::Item> BuiltinTemplates()
+std::vector<UserFileLibrary<loglib::RegexTemplate>::Item> BuiltinTemplates()
 {
-    std::vector<logapp::UserFileLibrary<loglib::RegexTemplate>::Item> templates;
+    std::vector<UserFileLibrary<loglib::RegexTemplate>::Item> templates;
     for (const loglib::RegexTemplate &tmpl : loglib::RegexTemplateCatalog::Builtin().Builtins())
     {
         templates.push_back({.entry = tmpl, .fromUser = false, .path = {}});
@@ -20,7 +23,7 @@ std::vector<logapp::UserFileLibrary<loglib::RegexTemplate>::Item> BuiltinTemplat
     return templates;
 }
 
-logapp::UserFileLibrary<loglib::RegexTemplate>::Format TemplateFormat()
+UserFileLibrary<loglib::RegexTemplate>::Format TemplateFormat()
 {
     return {
         .kind = QStringLiteral("regex template"),
@@ -68,7 +71,7 @@ QDir RegexTemplateRegistry::UserTemplatesDir() const
 
 bool RegexTemplateRegistry::RevealUserTemplatesDir() const
 {
-    return logapp::RevealFolder(mTemplates.Folder());
+    return RevealFolder(mTemplates.Folder());
 }
 
 void RegexTemplateRegistry::SaveUserTemplate(const QString &name, loglib::RegexTemplate tmpl)
@@ -119,3 +122,5 @@ void RegexTemplateRegistry::RebuildCatalog()
     }
     mCatalog = loglib::RegexTemplateCatalog::Builtin().WithExtras(std::move(extras));
 }
+
+} // namespace logapp

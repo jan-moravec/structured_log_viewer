@@ -26,9 +26,13 @@
 #include <functional>
 #include <optional>
 
-class LogSession;
 class QMimeData;
 class QWidget;
+
+namespace logapp
+{
+
+class LogSession;
 class SessionArchive;
 class SessionTabs;
 
@@ -210,3 +214,5 @@ private:
     WindowServices mServices;
     QWidget *mWindow;
 };
+
+} // namespace logapp

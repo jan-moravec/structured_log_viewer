@@ -15,6 +15,9 @@
 #include <QStyle>
 #include <QStyleFactory>
 
+namespace logapp
+{
+
 ApplicationAppearance::ApplicationAppearance(ThemeControl &theme, QObject *parent)
     : QObject(parent), mTheme(theme), mStartupStyle(StyleName(QApplication::style()))
 {
@@ -106,3 +109,5 @@ void ApplicationAppearance::CheckDesktop()
     // A theme with a font of its own keeps it over a new font of the desktop.
     ApplyFont();
 }
+
+} // namespace logapp

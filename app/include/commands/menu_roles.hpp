@@ -12,6 +12,9 @@
 class QAction;
 class QWidget;
 
+namespace logapp
+{
+
 /** @brief Gives the entries of menus the role NoRole, unless they already have another one. */
 class MenuRoles : public QObject
 {
@@ -29,3 +32,5 @@ public:
 private:
     void Settle(QAction *entry);
 };
+
+} // namespace logapp

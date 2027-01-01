@@ -11,11 +11,11 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "dialogs/filter_editor.hpp"
 #include "dialogs/preferences_editor.hpp"
-#include "dialogs/record_detail_window.hpp"
+#include "dialogs/record_details_window.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/find_matcher.hpp"
@@ -45,7 +45,7 @@
 #include "views/level_cell_delegate.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 #include "window/main_window.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
@@ -167,6 +167,8 @@
 #include <variant>
 #include <vector>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace
@@ -186,7 +188,7 @@ QStringList ShownLevels(const LogFilterModel &rows, int column)
 /** Shows only the rows with one of the values. */
 void SubmitEnumFilter(MainWindow *window, int column, const QStringList &values)
 {
-    SetFilter(window->activeSession(), QStringLiteral("level-stream-filter"), column, Values(values));
+    SetFilter(window->ActiveSession(), QStringLiteral("level-stream-filter"), column, Values(values));
     QCoreApplication::processEvents();
 }
 
@@ -240,7 +242,7 @@ private slots:
     void TestCollectExportSourceRowsRespectsColumnSort()
     {
         auto *model = mWindow->findChild<LogModel *>();
-        auto *filterProxy = mWindow->activeSession()->FilterProxy();
+        auto *filterProxy = mWindow->ActiveSession()->FilterProxy();
         QVERIFY(model != nullptr);
         QVERIFY(filterProxy != nullptr);
 
@@ -262,7 +264,7 @@ private slots:
         filterProxy->sort(valueColumn, Qt::DescendingOrder);
         QCoreApplication::processEvents();
 
-        const std::vector<std::size_t> collected = mWindow->activeSessionView()->SourceRows(/*selectionOnly=*/false);
+        const std::vector<std::size_t> collected = mWindow->ActiveView()->SourceRows(/*selectionOnly=*/false);
         QCOMPARE(collected.size(), std::size_t(5));
         const std::vector<std::size_t> expected = {4, 3, 2, 1, 0};
         QCOMPARE(collected, expected);
@@ -270,7 +272,7 @@ private slots:
         // Ascending: reverts to source order.
         filterProxy->sort(valueColumn, Qt::AscendingOrder);
         QCoreApplication::processEvents();
-        const std::vector<std::size_t> ascending = mWindow->activeSessionView()->SourceRows(/*selectionOnly=*/false);
+        const std::vector<std::size_t> ascending = mWindow->ActiveView()->SourceRows(/*selectionOnly=*/false);
         const std::vector<std::size_t> ascendingExpected = {0, 1, 2, 3, 4};
         QCOMPARE(ascending, ascendingExpected);
 
@@ -321,9 +323,9 @@ private slots:
     // the inline editor.
     void TestAnchorsDockDoubleClickAnchorColumnJumps()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->findChild<QTreeWidget *>();
@@ -421,7 +423,7 @@ private slots:
     // Seam: bail-out branch when the log has no time column.
     void TestExecuteGotoTimestampSeamHintsWhenNoTimeColumn()
     {
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY(model != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -436,7 +438,7 @@ private slots:
         QVERIFY(!loglib::FirstTimeColumnIndex(model->Layout()).has_value());
 
         mWindow->statusBar()->clearMessage();
-        mWindow->activeSessionView()->Navigator().ExecuteGotoTimestamp(
+        mWindow->ActiveView()->Navigator().ExecuteGotoTimestamp(
             QStringLiteral("2024-04-28T10:00:02+00:00"), std::chrono::system_clock::now()
         );
         QCoreApplication::processEvents();
@@ -458,9 +460,9 @@ private slots:
     // `editItem` on the anchor column).
     void TestAnchorsDockAnchorColumnRefusesEditor()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->findChild<QTreeWidget *>();
@@ -541,7 +543,7 @@ private slots:
     // The key edits the note from both columns. Without an anchor it renames the tab.
     void TestAnchorsDockKeepsF2OnEitherColumn()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -1002,7 +1004,7 @@ private slots:
         loglib::SaveConfiguration(cfg, cfgPath.toStdString(), loglib::SaveScope::Full);
 
         // Step 2: load through MainWindow so the filter UI rebuilds.
-        mWindow->activeSession()->Loader()->ApplyConfiguration(
+        mWindow->ActiveSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(cfgPath)), cfgPath
         );
         QCoreApplication::processEvents();
@@ -1041,12 +1043,12 @@ private slots:
         // `MainWindow::UpdateFilters` expands `"Info"` to every raw
         // dict entry resolving to `LogLevel::Info` via `LevelRankCache`.
         const QString filterId = QStringLiteral("level-mapping-info-only");
-        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("Info")}));
+        SetFilter(mWindow->ActiveSession(), filterId, levelCol, Values({QStringLiteral("Info")}));
         QCoreApplication::processEvents();
 
         // Step 5: only `NOTICE` (override) and `info` (built-in)
         // resolve to `Info` and survive. `PANIC`/`WARN`/`qux` drop out.
-        const LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
         QCOMPARE(filterModel->rowCount(), 2);
 
@@ -1099,9 +1101,9 @@ private slots:
         const QString tooltip = model->headerData(flagCol, Qt::Horizontal, Qt::ToolTipRole).toString();
         QVERIFY2(tooltip.contains(QStringLiteral("type: Any (mixed values)")), qPrintable(tooltip));
 
-        SetFilter(mWindow->activeSession(), QStringLiteral("number"), flagCol, loglib::NumberCondition{.min = 0.0});
+        SetFilter(mWindow->ActiveSession(), QStringLiteral("number"), flagCol, loglib::NumberCondition{.min = 0.0});
         mWindow->findChild<FilterController *>()->EditFilter(QStringLiteral("number"));
-        QVERIFY(mWindow->activeSession()->Filters().ById().empty());
+        QVERIFY(mWindow->ActiveSession()->Filters().ById().empty());
 
         for (QWidget *widget : QApplication::topLevelWidgets())
         {
@@ -1420,10 +1422,10 @@ private slots:
         // Submit `Info` through FilterEditor. Only the two `info`
         // rows out of three should survive.
         const QString filterId = QStringLiteral("level-demote-translation");
-        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("Info")}));
+        SetFilter(mWindow->ActiveSession(), filterId, levelCol, Values({QStringLiteral("Info")}));
         QCoreApplication::processEvents();
 
-        const LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
         QCOMPARE(filterModel->rowCount(), 2);
 
@@ -1467,7 +1469,7 @@ private slots:
         stream.Append({"info", "INFO", "warn"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Level);
         SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")});
-        const LogFilterModel *rows = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *rows = mWindow->ActiveSession()->FilterProxy();
         QCOMPARE(rows->rowCount(), 2);
 
         stream.Append({"access", "audit", "info", "warn"});
@@ -1499,7 +1501,7 @@ private slots:
         LevelStream stream(*model);
         stream.Append({"info", "warn", "info"});
         SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Fatal")});
-        const LogFilterModel *rows = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *rows = mWindow->ActiveSession()->FilterProxy();
         QCOMPARE(rows->rowCount(), 0);
 
         stream.Append({"access", "audit"});
@@ -1524,11 +1526,11 @@ private slots:
         const int msgColumn = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY(msgColumn >= 0);
         SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")});
-        SetFilter(mWindow->activeSession(), QStringLiteral("msg-filter"), msgColumn, Values({QStringLiteral("Info")}));
+        SetFilter(mWindow->ActiveSession(), QStringLiteral("msg-filter"), msgColumn, Values({QStringLiteral("Info")}));
 
         const auto valuesOf = [this](const std::string &filterId) {
             return std::get<loglib::EnumerationCondition>(
-                       mWindow->activeSession()->Filters().ById().at(filterId).condition.test
+                       mWindow->ActiveSession()->Filters().ById().at(filterId).condition.test
             )
                 .values;
         };
@@ -1548,9 +1550,9 @@ private slots:
         stream.Append({"info", "error", "warn"});
         const auto parsed = loglib::ParseQuery("level IN [Error] OR level IN [Fatal]", loglib::TimeZoneContext{});
         QVERIFY(parsed.has_value());
-        mWindow->activeSession()->Filters().SetExpression(*parsed);
+        mWindow->ActiveSession()->Filters().SetExpression(*parsed);
         QCoreApplication::processEvents();
-        const LogFilterModel *rows = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *rows = mWindow->ActiveSession()->FilterProxy();
         QCOMPARE(rows->rowCount(), 1);
 
         stream.Append({"access", "audit", "error"});
@@ -1576,9 +1578,9 @@ private slots:
         QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
         const auto parsed = loglib::ParseQuery("level IN [Error]", loglib::TimeZoneContext{});
         QVERIFY(parsed.has_value());
-        mWindow->activeSession()->Filters().SetExpression(*parsed);
+        mWindow->ActiveSession()->Filters().SetExpression(*parsed);
         QCoreApplication::processEvents();
-        const LogFilterModel *rows = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *rows = mWindow->ActiveSession()->FilterProxy();
         QCOMPARE(rows->rowCount(), 0);
 
         stream.Append({"error"});
@@ -1598,7 +1600,7 @@ private slots:
         stream.Append({"access", "audit", "info"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
         SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("info")});
-        const LogFilterModel *rows = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *rows = mWindow->ActiveSession()->FilterProxy();
         QCOMPARE(rows->rowCount(), 1);
 
         stream.Append({"INFO", "info"});
@@ -1606,7 +1608,7 @@ private slots:
         QCOMPARE(ShownLevels(*rows, stream.Column()), (QStringList{QStringLiteral("info"), QStringLiteral("info")}));
 
         const auto &saved = std::get<loglib::EnumerationCondition>(
-            mWindow->activeSession()->Filters().ById().at("level-stream-filter").condition.test
+            mWindow->ActiveSession()->Filters().ById().at("level-stream-filter").condition.test
         );
         QVERIFY(saved.exactValues);
         FilterEditor editor(*model, QStringLiteral("exact-editor"), Services().theme);
@@ -1626,7 +1628,7 @@ private slots:
         stream.Append({"access", "audit", "info"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
         SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("access")});
-        const LogFilterModel *rows = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *rows = mWindow->ActiveSession()->FilterProxy();
         QCOMPARE(rows->rowCount(), 1);
 
         stream.Append(std::vector<std::string>(300, "info"));
@@ -1643,7 +1645,7 @@ private slots:
         QVERIFY(model != nullptr);
         LevelStream stream(*model);
         stream.Append({"warn", "error", "info"});
-        LogFilterModel *rows = mWindow->activeSession()->FilterProxy();
+        LogFilterModel *rows = mWindow->ActiveSession()->FilterProxy();
         rows->sort(stream.Column(), Qt::AscendingOrder);
         QCOMPARE(
             ShownLevels(*rows, stream.Column()),
@@ -1705,7 +1707,7 @@ private slots:
         QVERIFY(model != nullptr);
         LevelStream stream(*model);
         stream.Append({"info", "warn", "error"});
-        OverviewRailModel rail(mWindow->activeSession()->FilterProxy(), model, /*anchors=*/nullptr);
+        OverviewRailModel rail(mWindow->ActiveSession()->FilterProxy(), model, /*anchors=*/nullptr);
         rail.SetBucketCount(1);
         const HistogramModel histogram(model, /*anchors=*/nullptr);
         const auto rowsWithoutLevel = [&rail] {
@@ -1786,7 +1788,7 @@ private slots:
         QCOMPARE(rows->rowCount(), 2);
 
         mWindow->Tabs()->AddTab();
-        QVERIFY(mWindow->activeSession()->FilterProxy() != rows);
+        QVERIFY(mWindow->ActiveSession()->FilterProxy() != rows);
         stream.Append({"access", "audit"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
         QCOMPARE(rows->rowCount(), 2);
@@ -1823,9 +1825,9 @@ private slots:
         append("info", 3);
         append("error", 1);
 
-        mWindow->activeSession()->Loader()->OpenLiveTail(path);
-        LogModel *model = mWindow->activeSession()->Model();
-        const LogFilterModel *rows = mWindow->activeSession()->FilterProxy();
+        mWindow->ActiveSession()->Loader()->OpenLiveTail(path);
+        LogModel *model = mWindow->ActiveSession()->Model();
+        const LogFilterModel *rows = mWindow->ActiveSession()->FilterProxy();
         const auto levelType = [&] {
             const int column = ColumnByHeader(*model, QStringLiteral("level"));
             return column < 0 ? loglib::ColumnType::Any : model->Layout().Columns()[static_cast<size_t>(column)].type;
@@ -1897,10 +1899,10 @@ private slots:
         // Install an enum filter selecting the one resolved value via
         // `FilterEnumSubmitted` (the FilterEditor slot).
         const QString filterId = QStringLiteral("post-demote-rebuild");
-        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
+        SetFilter(mWindow->ActiveSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
-        const LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
         QCOMPARE(filterModel->rowCount(), 2); // both info rows visible
 
@@ -1973,7 +1975,7 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist");
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(levelCol)].type, loglib::ColumnType::Enumeration);
 
-        LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
+        LogFilterModel *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
 
         // Warm the rank cache: sort by the enum column.
@@ -2043,7 +2045,7 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         QVERIFY2(
@@ -2051,7 +2053,7 @@ private slots:
             "column must default to visible before hide"
         );
 
-        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(levelCol, false);
 
         QVERIFY2(
             !model->Layout().Columns()[static_cast<size_t>(levelCol)].visible, "Column::visible must flip to false"
@@ -2074,11 +2076,11 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(msgCol, false);
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
@@ -2112,7 +2114,7 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
-        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(levelCol, false);
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
@@ -2181,7 +2183,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -2190,16 +2192,16 @@ private slots:
         const QString levelFilter1 = QStringLiteral("level-filter-1");
         const QString levelFilter2 = QStringLiteral("level-filter-2");
         const QString msgFilter = QStringLiteral("msg-filter");
-        SetFilter(mWindow->activeSession(), levelFilter1, levelCol, Values({QStringLiteral("info")}));
-        SetFilter(mWindow->activeSession(), levelFilter2, levelCol, Values({QStringLiteral("warn")}));
+        SetFilter(mWindow->ActiveSession(), levelFilter1, levelCol, Values({QStringLiteral("info")}));
+        SetFilter(mWindow->ActiveSession(), levelFilter2, levelCol, Values({QStringLiteral("warn")}));
         SetFilter(
-            mWindow->activeSession(),
+            mWindow->ActiveSession(),
             msgFilter,
             msgCol,
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(3));
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().size(), static_cast<size_t>(3));
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
@@ -2242,7 +2244,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int columnCount = model->columnCount();
         QVERIFY2(columnCount >= 2, "fixture must yield at least two columns");
 
@@ -2267,7 +2269,7 @@ private slots:
         const int src = levelCol;
         const int dest = (src == 0) ? columnCount - 1 : 0;
         QVERIFY(src != dest);
-        mWindow->activeSessionView()->TableView()->horizontalHeader()->moveSection(src, dest);
+        mWindow->ActiveView()->TableView()->horizontalHeader()->moveSection(src, dest);
         QCoreApplication::processEvents();
         QCOMPARE(ColumnByHeader(*model, QStringLiteral("category")), dest);
 
@@ -2330,7 +2332,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int columnCount = model->columnCount();
         QVERIFY2(columnCount >= 2, "fixture must yield at least two columns");
 
@@ -2344,7 +2346,7 @@ private slots:
         const int src = timeCol;
         const int dest = (src == 0) ? columnCount - 1 : 0;
         QVERIFY(src != dest);
-        mWindow->activeSessionView()->TableView()->horizontalHeader()->moveSection(src, dest);
+        mWindow->ActiveView()->TableView()->horizontalHeader()->moveSection(src, dest);
         QCoreApplication::processEvents();
         const int timeColAfter = ColumnByHeader(*model, QStringLiteral("timestamp"));
         QCOMPARE(timeColAfter, dest);
@@ -2355,8 +2357,8 @@ private slots:
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
-        const auto &installed = mWindow->activeSession()->Filters().ById().begin()->second;
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().size(), static_cast<size_t>(1));
+        const auto &installed = mWindow->ActiveSession()->Filters().ById().begin()->second;
         QCOMPARE(installed.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeColAfter)].keys);
     }
 
@@ -2367,9 +2369,9 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
 
-        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
         const QTemporaryDir savedDir;
@@ -2382,7 +2384,7 @@ private slots:
         // the loaded flags onto the header.
         model->Reset();
         LoadLayoutForTest(*model, savedPath.toStdString());
-        mWindow->activeSessionView()->Columns().ApplyVisibility();
+        mWindow->ActiveView()->Columns().ApplyVisibility();
         QCoreApplication::processEvents();
 
         const auto &reloadedColumns = model->Layout().Columns();
@@ -2411,7 +2413,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int columnCount = model->columnCount();
         QVERIFY2(columnCount >= 2, "fixture must yield at least two columns");
 
@@ -2452,7 +2454,7 @@ private slots:
             return leaf != nullptr ? leaf->condition.columnKeys : std::vector<std::string>{};
         };
 
-        QCOMPARE(extractSoleLeafKeys(mWindow->activeSession()->View().expression), levelKeys);
+        QCOMPARE(extractSoleLeafKeys(mWindow->ActiveSession()->View().expression), levelKeys);
 
         // Move `level`; the leaf's `columnKeys` stay the same, but
         // resolving them now yields the new column index.
@@ -2462,7 +2464,7 @@ private slots:
         QVERIFY2(model->MoveColumn(src, dest), "MoveColumn must succeed");
         QCoreApplication::processEvents();
 
-        QCOMPARE(extractSoleLeafKeys(mWindow->activeSession()->View().expression), levelKeys);
+        QCOMPARE(extractSoleLeafKeys(mWindow->ActiveSession()->View().expression), levelKeys);
         QCOMPARE(ColumnByHeader(*model, QStringLiteral("category")), dest);
     }
 
@@ -2478,7 +2480,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int columnCount = model->columnCount();
         QVERIFY2(columnCount >= 2, "fixture must yield at least two columns");
 
@@ -2486,15 +2488,15 @@ private slots:
         // `FilterEnumSubmitted` slot so both stores populate through
         // the supported entry point.
         const QString filterId = QStringLiteral("bubble-remap");
-        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
+        SetFilter(mWindow->ActiveSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         const std::string filterKey = filterId.toStdString();
         QVERIFY2(
-            mWindow->activeSession()->Filters().ById().contains(filterKey), "filter must land in mFilters after submit"
+            mWindow->ActiveSession()->Filters().ById().contains(filterKey), "filter must land in mFilters after submit"
         );
         const std::vector<std::string> expectedKeys = model->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
-        QCOMPARE(mWindow->activeSession()->Filters().ById().at(filterKey).condition.columnKeys, expectedKeys);
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().at(filterKey).condition.columnKeys, expectedKeys);
 
         // Bypass `OnHeaderSectionMoved` and emit `columnsMoved`
         // directly via `LogModel::MoveColumn` -- the streaming
@@ -2509,10 +2511,10 @@ private slots:
         // Runtime map and wire-format expression both survive the
         // move unchanged; the leaf still binds by keys.
         QVERIFY2(
-            mWindow->activeSession()->Filters().ById().contains(filterKey), "filter must survive the source-side move"
+            mWindow->ActiveSession()->Filters().ById().contains(filterKey), "filter must survive the source-side move"
         );
-        QCOMPARE(mWindow->activeSession()->Filters().ById().at(filterKey).condition.columnKeys, expectedKeys);
-        const auto &loadedExpr = mWindow->activeSession()->View().expression;
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().at(filterKey).condition.columnKeys, expectedKeys);
+        const auto &loadedExpr = mWindow->ActiveSession()->View().expression;
         const auto *loadedAnd = std::get_if<loglib::FilterExpression::And>(&loadedExpr.node);
         QVERIFY(loadedAnd != nullptr);
         QCOMPARE(loadedAnd->children.size(), static_cast<size_t>(1));
@@ -2539,8 +2541,8 @@ private slots:
     {
         const int categoryCol = StreamFixtureForColumnTests();
         QVERIFY2(categoryCol >= 0, "category column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
-        auto *highlights = mWindow->activeSession()->Highlights();
+        auto *model = mWindow->ActiveSession()->Model();
+        auto *highlights = mWindow->ActiveSession()->Highlights();
         QVERIFY2(highlights != nullptr, "MainWindow must own a HighlightRuleSet");
         const int columnCount = model->columnCount();
         QVERIFY2(columnCount >= 2, "fixture must yield at least two columns");
@@ -2594,13 +2596,13 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int columnCount = model->columnCount();
         QVERIFY2(columnCount >= 2, "fixture must yield at least two columns");
 
         // Hide `level`; after the move it lands at `dest` and the
         // matching header section should still report hidden.
-        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(levelCol, false);
         const QHeaderView *header = mWindow->findChild<LogTableView *>()->horizontalHeader();
         QVERIFY2(header != nullptr, "view must own a horizontal header");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
@@ -2642,8 +2644,8 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
-        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
+        auto *model = mWindow->ActiveSession()->Model();
+        mWindow->ActiveView()->Columns().SetVisible(levelCol, false);
 
         const QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
@@ -2666,9 +2668,9 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
 
-        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(levelCol, false);
         const QHeaderView *header = mWindow->findChild<LogTableView *>()->horizontalHeader();
         QVERIFY2(header != nullptr, "view must own a horizontal header");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
@@ -2701,23 +2703,23 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int columnCount = model->columnCount();
         QVERIFY2(columnCount >= 2, "fixture must yield at least two columns");
 
         // Install an enum filter on `level` via the production
         // submit slot (mirrors what `FilterEditor` emits on OK).
         const QString filterId = QStringLiteral("edit-after-move");
-        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
+        SetFilter(mWindow->ActiveSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         const std::string filterKey = filterId.toStdString();
         QVERIFY2(
-            mWindow->activeSession()->Filters().ById().contains(filterKey), "filter must land in mFilters after submit"
+            mWindow->ActiveSession()->Filters().ById().contains(filterKey), "filter must land in mFilters after submit"
         );
         const std::vector<std::string> levelKeysAtSubmit =
             model->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
-        QCOMPARE(mWindow->activeSession()->Filters().ById().at(filterKey).condition.columnKeys, levelKeysAtSubmit);
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().at(filterKey).condition.columnKeys, levelKeysAtSubmit);
 
         // Reorder `level` via the production header-drag slot; the
         // source column shifts, but the leaf's `columnKeys` stay
@@ -2725,13 +2727,13 @@ private slots:
         const int src = levelCol;
         const int dest = (src == 0) ? columnCount - 1 : 0;
         QVERIFY(src != dest);
-        mWindow->activeSessionView()->TableView()->horizontalHeader()->moveSection(src, dest);
+        mWindow->ActiveView()->TableView()->horizontalHeader()->moveSection(src, dest);
         QCoreApplication::processEvents();
 
         const int levelColAfter = ColumnByHeader(*model, QStringLiteral("category"));
         QCOMPARE(levelColAfter, dest);
-        QVERIFY2(mWindow->activeSession()->Filters().ById().contains(filterKey), "filter must survive the reorder");
-        QCOMPARE(mWindow->activeSession()->Filters().ById().at(filterKey).condition.columnKeys, levelKeysAtSubmit);
+        QVERIFY2(mWindow->ActiveSession()->Filters().ById().contains(filterKey), "filter must survive the reorder");
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().at(filterKey).condition.columnKeys, levelKeysAtSubmit);
 
         const auto *filtersMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuFilters"));
         QVERIFY2(filtersMenu != nullptr, "MainWindow must expose its Filters menu");
@@ -2769,10 +2771,10 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            mWindow->activeSession()->Filters().ById().contains(filterKey),
+            mWindow->ActiveSession()->Filters().ById().contains(filterKey),
             "Edit must not drop the filter; the lambda must look up the live mFilters[id]"
         );
-        QCOMPARE(mWindow->activeSession()->Filters().ById().at(filterKey).condition.columnKeys, levelKeysAtSubmit);
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().at(filterKey).condition.columnKeys, levelKeysAtSubmit);
 
         // The opened `FilterEditor` should be pointing at `dest`,
         // not the stale `src`.
@@ -2809,7 +2811,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -2842,12 +2844,12 @@ private slots:
                 }
             )
         );
-        mWindow->activeSession()->Filters().SetExpression(loglib::MakeAnd(std::move(andChildren)));
+        mWindow->ActiveSession()->Filters().SetExpression(loglib::MakeAnd(std::move(andChildren)));
         QCoreApplication::processEvents();
 
         // Only the `msg` leaf reaches the simple surface.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().ById().size()), 1);
-        QCOMPARE(mWindow->activeSession()->Filters().ById().begin()->second.condition.columnKeys, msgKeys);
+        QCOMPARE(static_cast<int>(mWindow->ActiveSession()->Filters().ById().size()), 1);
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().begin()->second.condition.columnKeys, msgKeys);
 
         const auto findEnumStringLeaf = [&levelKeys](const loglib::FilterExpression &expression) {
             const auto leaves = AllLeavesOf(expression);
@@ -2857,16 +2859,16 @@ private slots:
             });
         };
         QVERIFY2(
-            findEnumStringLeaf(mWindow->activeSession()->View().expression),
+            findEnumStringLeaf(mWindow->ActiveSession()->View().expression),
             "the un-representable leaf must stay on the wire expression"
         );
 
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
         const QString savedPath = savedDir.filePath(QStringLiteral("string-on-enum.json"));
-        mWindow->activeSession()->SaveToFile(savedPath, loglib::SaveScope::Full);
+        mWindow->ActiveSession()->SaveToFile(savedPath, loglib::SaveScope::Full);
 
-        mWindow->activeSession()->Filters().Clear();
+        mWindow->ActiveSession()->Filters().Clear();
         QCoreApplication::processEvents();
 
         mWindow->UseConfiguration(savedPath);
@@ -2874,12 +2876,12 @@ private slots:
 
         QVERIFY(TestPrompts().Messages().isEmpty());
         QVERIFY2(
-            findEnumStringLeaf(mWindow->activeSession()->View().expression),
+            findEnumStringLeaf(mWindow->ActiveSession()->View().expression),
             "a String leaf on an enum column must survive Save/Load instead of being dropped"
         );
         // The representable sibling still round-trips into simple mode.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().ById().size()), 1);
-        QCOMPARE(mWindow->activeSession()->Filters().ById().begin()->second.condition.columnKeys, msgKeys);
+        QCOMPARE(static_cast<int>(mWindow->ActiveSession()->Filters().ById().size()), 1);
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().begin()->second.condition.columnKeys, msgKeys);
     }
 
     // Regression: the query parser records exactly one column key
@@ -2914,12 +2916,12 @@ private slots:
         QVERIFY(tempDir.isValid());
         const QString cfgPath = tempDir.filePath(QStringLiteral("multi-key.json"));
         loglib::SaveConfiguration(cfg, cfgPath.toStdString(), loglib::SaveScope::Full);
-        mWindow->activeSession()->Loader()->ApplyConfiguration(
+        mWindow->ActiveSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(cfgPath)), cfgPath
         );
         QCoreApplication::processEvents();
 
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
         const int svcColIndex = ColumnByHeader(*model, QStringLiteral("svc"));
         QVERIFY2(svcColIndex >= 0, "svc column must exist after configuration load");
@@ -2935,13 +2937,13 @@ private slots:
         QCOMPARE(static_cast<int>(parsedLeaf->condition.columnKeys.size()), 1);
         QCOMPARE(QString::fromStdString(parsedLeaf->condition.columnKeys.front()), QStringLiteral("svc"));
 
-        mWindow->activeSession()->Filters().SetExpression(std::move(*parsed));
+        mWindow->ActiveSession()->Filters().SetExpression(std::move(*parsed));
         QCoreApplication::processEvents();
 
         // One extracted simple leaf; its `columnKeys` now covers
         // the full alias vector, not just the typed alias.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().ById().size()), 1);
-        const auto &extracted = mWindow->activeSession()->Filters().ById().begin()->second;
+        QCOMPARE(static_cast<int>(mWindow->ActiveSession()->Filters().ById().size()), 1);
+        const auto &extracted = mWindow->ActiveSession()->Filters().ById().begin()->second;
         QCOMPARE(static_cast<int>(extracted.condition.columnKeys.size()), 3);
         QCOMPARE(QString::fromStdString(extracted.condition.columnKeys[0]), QStringLiteral("svc"));
         QCOMPARE(QString::fromStdString(extracted.condition.columnKeys[1]), QStringLiteral("service"));
@@ -2950,7 +2952,7 @@ private slots:
         // Mirror consistency: the persisted expression carries
         // the same promoted key set, so a follow-up load / mirror
         // won't silently narrow the rule.
-        const auto &mirrored = mWindow->activeSession()->View().expression;
+        const auto &mirrored = mWindow->ActiveSession()->View().expression;
         const auto *mirroredAnd = std::get_if<loglib::FilterExpression::And>(&mirrored.node);
         QVERIFY2(mirroredAnd != nullptr, "mirror wraps a single leaf in And so it survives future mirrors");
         QCOMPARE(static_cast<int>(mirroredAnd->children.size()), 1);
@@ -2968,7 +2970,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -3020,13 +3022,13 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
         const QString needle = QStringLiteral("m9");
         SetFilter(
-            mWindow->activeSession(),
+            mWindow->ActiveSession(),
             QStringLiteral("hf-rename"),
             msgCol,
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = needle.toStdString()}
@@ -3061,12 +3063,12 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "category column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
         SetFilter(
-            mWindow->activeSession(),
+            mWindow->ActiveSession(),
             QStringLiteral("hf-visibility"),
             msgCol,
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m4"}
@@ -3074,12 +3076,12 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(HeaderShowsFilter(*model, msgCol), "precondition: filter installed on msg column");
 
-        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(msgCol, false);
         QCoreApplication::processEvents();
         // Hiding is a header-view concern; the filter cache stays.
         QVERIFY2(HeaderShowsFilter(*model, msgCol), "hiding a column must not drop the per-column filter cache entry");
 
-        mWindow->activeSessionView()->Columns().SetVisible(msgCol, true);
+        mWindow->ActiveView()->Columns().SetVisible(msgCol, true);
         QCoreApplication::processEvents();
         QVERIFY2(HeaderShowsFilter(*model, msgCol), "re-showing the column must surface the same cache entry");
 
@@ -3132,7 +3134,7 @@ private slots:
         // Submit `Info` while the column is still Level; the
         // pre-demote tooltip lists the canonical name.
         const QString filterId = QStringLiteral("hf-level-demote");
-        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("Info")}));
+        SetFilter(mWindow->ActiveSession(), filterId, levelCol, Values({QStringLiteral("Info")}));
         QCoreApplication::processEvents();
 
         const QString tooltipBefore = model->headerData(levelCol, Qt::Horizontal, Qt::ToolTipRole).toString();
@@ -3172,7 +3174,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "category column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(levelCol)].type, loglib::ColumnType::Enumeration);
 
         // Enum branch: assert each selected value is mentioned;
@@ -3180,7 +3182,7 @@ private slots:
         // local lifts the `{a, b}` list out of the `Q_ARG` macro,
         // which would mis-parse the embedded comma.
         const QStringList enumValues{QStringLiteral("info"), QStringLiteral("warn")};
-        SetFilter(mWindow->activeSession(), QStringLiteral("hf-enum"), levelCol, Values(enumValues));
+        SetFilter(mWindow->ActiveSession(), QStringLiteral("hf-enum"), levelCol, Values(enumValues));
         QCoreApplication::processEvents();
 
         const QString enumTooltip = model->headerData(levelCol, Qt::Horizontal, Qt::ToolTipRole).toString();
@@ -3192,10 +3194,10 @@ private slots:
 
         // Wipe the enum filter so the numeric branch starts clean
         // and the two filter bullets don't collide.
-        mWindow->activeSession()->Filters().Clear();
+        mWindow->ActiveSession()->Filters().Clear();
         QCoreApplication::processEvents();
         QVERIFY2(
-            mWindow->activeSession()->Filters().ById().empty(), "ClearAllFilters must drain mFilters between branches"
+            mWindow->ActiveSession()->Filters().ById().empty(), "ClearAllFilters must drain mFilters between branches"
         );
 
         // Numeric branch: `BuildFilterTitle` formats from
@@ -3205,7 +3207,7 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         SetFilter(
-            mWindow->activeSession(),
+            mWindow->ActiveSession(),
             QStringLiteral("hf-numeric"),
             msgCol,
             loglib::NumberCondition{.min = 1.5, .max = 42.0}
@@ -3232,7 +3234,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -3270,7 +3272,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -3363,7 +3365,7 @@ private slots:
         QVERIFY(mTheme != nullptr);
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -3634,7 +3636,7 @@ private slots:
         TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
         QVERIFY(mTheme->Style().HasLevelColumnOverride());
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY(model != nullptr);
         QVERIFY(model->LevelColumnInfo().ShowsIcons());
 
@@ -3714,7 +3716,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -3781,7 +3783,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "category column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         // The streaming detector auto-promotes `category` to
         // `Enumeration` (the key is not a recognized level name, so
         // it stops short of `Type::Level`). Verify the precondition
@@ -3862,7 +3864,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -3889,7 +3891,7 @@ private slots:
     {
         const int categoryCol = StreamFixtureForColumnTests();
         QVERIFY2(categoryCol >= 0, "category column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
 
         // Precondition: streaming auto-promoted `category` to
         // `Enumeration` with `autoDetect = true`: the detector
@@ -3936,7 +3938,7 @@ private slots:
     {
         const int categoryCol = StreamFixtureForColumnTests();
         QVERIFY2(categoryCol >= 0, "category column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
 
         // `category` was already promoted by streaming. Demote it
         // to Integer so picking Auto-detect is a real transition.
@@ -3971,7 +3973,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -4012,7 +4014,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -4042,7 +4044,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         QVERIFY(model->Layout().Columns()[static_cast<size_t>(msgCol)].visible);
@@ -4085,7 +4087,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY2(model->Layout().Columns().size() >= 2, "fixture must yield at least two columns");
 
         const std::string firstKeys = model->Layout().Columns().front().keys.empty()
@@ -4118,7 +4120,7 @@ private slots:
     void TestColumnsManagerAsksToEditTheSelectedColumn()
     {
         QVERIFY(StreamFixtureForColumnTests() >= 0);
-        ColumnsManagerDialog dialog(mWindow->activeSession()->Model());
+        ColumnsManagerDialog dialog(mWindow->ActiveSession()->Model());
         const QSignalSpy editSpy(&dialog, &ColumnsManagerDialog::columnEditRequested);
         auto *table = dialog.findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
@@ -4137,7 +4139,7 @@ private slots:
     void TestColumnsManagerEditOpensTheColumnEditor()
     {
         QVERIFY(StreamFixtureForColumnTests() >= 0);
-        const LogModel *model = mWindow->activeSession()->Model();
+        const LogModel *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY(msgCol >= 0);
 
@@ -4178,7 +4180,7 @@ private slots:
     void TestColumnEditorOffersEveryTypeByName()
     {
         QVERIFY(StreamFixtureForColumnTests() >= 0);
-        const ColumnEditor editor(mWindow->activeSession()->Model(), 0);
+        const ColumnEditor editor(mWindow->ActiveSession()->Model(), 0);
         const auto *combo = editor.findChild<QComboBox *>();
         QVERIFY(combo != nullptr);
 
@@ -4210,7 +4212,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const auto initialColumns = model->Layout().Columns();
         QVERIFY2(initialColumns.size() >= 2, "fixture must yield at least two columns");
 
@@ -4250,7 +4252,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY2(model->Layout().Columns().size() >= 2, "fixture must yield at least two columns");
 
         ColumnsManagerDialog dialog(model);
@@ -4297,9 +4299,9 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
 
-        const LogFilterModel *proxy = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *proxy = mWindow->ActiveSession()->FilterProxy();
         QVERIFY2(proxy != nullptr, "MainWindow must own a LogFilterModel");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         QVERIFY2(proxy->rowCount() > 0, "fixture must yield at least one row");
@@ -4312,7 +4314,7 @@ private slots:
         QVERIFY2(!beforeHide.isEmpty(), "precondition: 'info' must match while level is visible");
         QCOMPARE(beforeHide.front().column(), levelCol);
 
-        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
         const QModelIndexList afterHide = proxy->MatchRow(start, matcher);
@@ -4341,7 +4343,7 @@ private slots:
         QVERIFY2(header->isSortIndicatorShown(), "precondition: sort indicator must be shown after sortByColumn");
         QCOMPARE(header->sortIndicatorSection(), levelCol);
 
-        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(levelCol, false);
 
         QVERIFY2(
             !header->isSortIndicatorShown() || header->sortIndicatorSection() != levelCol,
@@ -4356,7 +4358,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -4367,7 +4369,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(header->sortIndicatorSection(), levelCol);
 
-        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(msgCol, false);
 
         QVERIFY2(
             header->isSortIndicatorShown() && header->sortIndicatorSection() == levelCol,
@@ -4382,7 +4384,7 @@ private slots:
     void TestDuplicateHeaderDisambiguation()
     {
         QVERIFY(StreamFixtureForColumnTests() >= 0);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
 
         // Make column 1's header collide with column 0's so we
         // have a real duplicate. The configuration is read-only
@@ -4399,7 +4401,7 @@ private slots:
         QVERIFY(tempDir.isValid());
         const QString cfgPath = tempDir.filePath(QStringLiteral("dupes.json"));
         loglib::SaveConfiguration(mutated, cfgPath.toStdString(), loglib::SaveScope::Full);
-        mWindow->activeSession()->Loader()->ApplyConfiguration(
+        mWindow->ActiveSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(cfgPath)), cfgPath
         );
         QCoreApplication::processEvents();
@@ -4554,7 +4556,7 @@ private slots:
         );
         spy.clear();
 
-        mWindow->activeSessionView()->Columns().SetVisible(categoryCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(categoryCol, false);
         QVERIFY2(
             spy.count() > 0 || spy.wait(60000),
             "Hiding a column must invalidate the find cache and trigger a fresh MatchCountRequested"
@@ -4581,11 +4583,11 @@ private slots:
         loglib::FilterCondition leaf;
         leaf.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "x"};
         leaf.columnKeys = {"no_such_column"};
-        mWindow->activeSession()->Filters().SetExpression(WireLeavesAsExpression({leaf}));
+        mWindow->ActiveSession()->Filters().SetExpression(WireLeavesAsExpression({leaf}));
         QVERIFY(!label->isHidden());
         QVERIFY(label->text().contains(QStringLiteral("no_such_column")));
 
-        mWindow->activeSession()->Filters().SetExpression(loglib::FilterExpression{});
+        mWindow->ActiveSession()->Filters().SetExpression(loglib::FilterExpression{});
         QVERIFY(label->isHidden());
     }
 
@@ -4607,7 +4609,7 @@ private slots:
         // filter" assertion below. Matches the slot's own
         // `QLocale::system()` + `qlonglong` round-trip.
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
         const int totalRows = model->rowCount();
@@ -4626,11 +4628,11 @@ private slots:
         // Branch 2: filter hides most rows. The fixture streams 200
         // lines across 4 categories, so "info" alone leaves ~50.
         const QString hideFilterId = QStringLiteral("rows-shown-test-filter");
-        SetFilter(mWindow->activeSession(), hideFilterId, categoryCol, Values({QStringLiteral("info")}));
+        SetFilter(mWindow->ActiveSession(), hideFilterId, categoryCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         QVERIFY2(!button->isHidden(), "clear-filters button must un-hide when at least one filter is active");
-        auto *filterModel = mWindow->activeSession()->FilterProxy();
+        auto *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
         const int visibleRows = filterModel->rowCount();
@@ -4648,7 +4650,7 @@ private slots:
         const QStringList allCategories{
             QStringLiteral("info"), QStringLiteral("warn"), QStringLiteral("error"), QStringLiteral("debug")
         };
-        SetFilter(mWindow->activeSession(), hideFilterId, categoryCol, Values(allCategories));
+        SetFilter(mWindow->ActiveSession(), hideFilterId, categoryCol, Values(allCategories));
         QCoreApplication::processEvents();
 
         QCOMPARE(filterModel->rowCount(), totalRows);
@@ -4707,10 +4709,10 @@ private slots:
 
         // Hide the `level` column and re-open: its entry must
         // drop. Cross-checks the visible-only filter.
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
-        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(msgCol, false);
         emit menu->aboutToShow();
 
         for (const QAction *act : menu->actions())
@@ -4791,9 +4793,9 @@ private slots:
         QCOMPARE(columns("sortDescendingMenu"), columns("sortAscendingMenu"));
         QCOMPARE(menu->actions().size(), 2);
 
-        const int msgCol = ColumnByHeader(*mWindow->activeSession()->Model(), QStringLiteral("msg"));
+        const int msgCol = ColumnByHeader(*mWindow->ActiveSession()->Model(), QStringLiteral("msg"));
         QVERIFY(msgCol >= 0);
-        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(msgCol, false);
         QVERIFY(!columns("sortAscendingMenu").contains(QStringLiteral("msg")));
         QVERIFY(!columns("sortDescendingMenu").contains(QStringLiteral("msg")));
     }
@@ -4824,8 +4826,8 @@ private slots:
         categoryDesc->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->FilterProxy()->SortColumn(), categoryCol);
-        QCOMPARE(mWindow->activeSession()->FilterProxy()->SortOrder(), Qt::DescendingOrder);
+        QCOMPARE(mWindow->ActiveSession()->FilterProxy()->SortColumn(), categoryCol);
+        QCOMPARE(mWindow->ActiveSession()->FilterProxy()->SortOrder(), Qt::DescendingOrder);
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
 
@@ -4836,14 +4838,14 @@ private slots:
     {
         const int categoryCol = StreamFixtureForColumnTests();
         QVERIFY2(categoryCol >= 0, "fixture must expose `category` column");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
 
         // Hide every visible column. `SetColumnVisible`
         // clears the sort if the sorted column gets hidden.
-        mWindow->activeSessionView()->Columns().SetVisible(categoryCol, false);
-        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(categoryCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(msgCol, false);
         QCoreApplication::processEvents();
 
         // Toolbar dropdown: a single placeholder, disabled.
@@ -4904,7 +4906,7 @@ private slots:
         // `NotifyColumnEdited` the column editor would fire.
         // The tooltip must catch the new label without any
         // sort / filter event in between.
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         model->Table().SetColumnHeader(static_cast<size_t>(categoryCol), std::string("renamed-cat"));
         model->NotifyColumnEdited(categoryCol);
         QCoreApplication::processEvents();
@@ -5024,7 +5026,7 @@ private slots:
     {
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-        auto *filterModel = mWindow->activeSession()->FilterProxy();
+        auto *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel");
 
         const TempJsonFile emptyFixture(QStringList{});
@@ -5062,7 +5064,7 @@ private slots:
         // predicate built with `dictionary = nullptr`, only the slow
         // string-set fallback path is available.
         const QString filterId = QStringLiteral("upgrade-on-promote");
-        SetFilter(mWindow->activeSession(), filterId, col, Values({QStringLiteral("alpha")}));
+        SetFilter(mWindow->ActiveSession(), filterId, col, Values({QStringLiteral("alpha")}));
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 1); // matched via the string-set fallback.
 
@@ -5120,7 +5122,7 @@ private slots:
     {
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-        auto *filterModel = mWindow->activeSession()->FilterProxy();
+        auto *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel");
 
         const TempJsonFile emptyFixture(QStringList{});
@@ -5161,7 +5163,7 @@ private slots:
         // Install an enum filter on colA only. Predicate is built
         // with the live dictionary so it's already on the fast path.
         const QString filterId = QStringLiteral("scoped-promote-test");
-        SetFilter(mWindow->activeSession(), filterId, colA, Values({QStringLiteral("alpha")}));
+        SetFilter(mWindow->ActiveSession(), filterId, colA, Values({QStringLiteral("alpha")}));
         QCoreApplication::processEvents();
 
         // Spy after install so only post-install rebuilds count.
@@ -5353,7 +5355,7 @@ private slots:
     // Qt 6 `columnsMoved` is `QPrivateSignal`, so external `emit`
     // doesn't compile. `columnsInserted` shares the same lambda and
     // is exercised indirectly by the streaming tests.
-    void TestRecordDetailDockRefreshesOnColumnsMoved()
+    void TestRecordDetailsDockRefreshesOnColumnsMoved()
     {
         // Three keys so we can move two non-zero columns and keep the
         // pinned column-0 persistent index trivially valid.
@@ -5367,7 +5369,7 @@ private slots:
         QCOMPARE(run.model->rowCount(), 2);
         QVERIFY(run.model->columnCount() >= 3);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);

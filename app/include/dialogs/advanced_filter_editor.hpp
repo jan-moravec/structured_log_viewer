@@ -11,16 +11,19 @@
 #include <cstddef>
 #include <optional>
 
-class AdvancedFilterHighlighter;
+namespace loglib
+{
+struct LogConfiguration;
+}
 class QEvent;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
 
-namespace loglib
+namespace logapp
 {
-struct LogConfiguration;
-}
+
+class AdvancedFilterHighlighter;
 
 /// Modal text editor for boolean filter expressions
 /// (`loglib::ParseQuery` grammar).
@@ -93,3 +96,5 @@ private:
     std::optional<loglib::ColumnLayout> mColumns;
     loglib::TimeZoneContext mTimeZone;
 };
+
+} // namespace logapp

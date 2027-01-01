@@ -15,6 +15,9 @@
 #include <cstdint>
 #include <optional>
 
+namespace logapp
+{
+
 class LogSession;
 
 /** @brief Pauses the live tail of a session for as long as this object exists. Use it on the GUI thread. */
@@ -51,3 +54,5 @@ private:
     /** @brief What LogSession::HoldRows returned. Empty if there was no live tail to pause. */
     std::optional<std::uint64_t> mHold;
 };
+
+} // namespace logapp

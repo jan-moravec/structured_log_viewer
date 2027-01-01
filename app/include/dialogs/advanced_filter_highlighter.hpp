@@ -8,6 +8,9 @@
 
 class QTextDocument;
 
+namespace logapp
+{
+
 /// Live syntax highlighter for the Advanced Filter query editor.
 ///
 /// Applies four palette-aware categories:
@@ -59,3 +62,5 @@ private:
     /// `msg ~ /OR/` doesn't paint the inner `OR` as a keyword.
     std::vector<Rule> mOverlayRules;
 };
+
+} // namespace logapp

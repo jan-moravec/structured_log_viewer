@@ -18,10 +18,14 @@
 #include <optional>
 #include <vector>
 
-class LogSession;
-class LogSessionView;
 class QProgressDialog;
 class QWidget;
+
+namespace logapp
+{
+
+class LogSession;
+class LogSessionView;
 
 /**
  * @brief The progress display of one window.
@@ -87,3 +91,5 @@ private:
     // Created when it is shown for the first time.
     QProgressDialog *mDialog = nullptr;
 };
+
+} // namespace logapp

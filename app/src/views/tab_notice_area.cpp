@@ -21,6 +21,9 @@
 #include <QString>
 #include <QVBoxLayout>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -264,3 +267,5 @@ bool TabNoticeArea::eventFilter(QObject *watched, QEvent *event)
     }
     return QWidget::eventFilter(watched, event);
 }
+
+} // namespace logapp

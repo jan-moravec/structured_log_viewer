@@ -9,10 +9,14 @@
 #include <QPointer>
 #include <QWidget>
 
-class FindRecordWidget;
-class LogSession;
 class QEvent;
 class QToolButton;
+
+namespace logapp
+{
+
+class FindRecordWidget;
+class LogSession;
 
 /** @brief The line with the search field. It starts hidden, and showing or hiding it opens and closes it. */
 class FindBar : public QWidget
@@ -60,3 +64,5 @@ private:
     QToolButton *mCloseButton;
     QPointer<LogSession> mBoundSession;
 };
+
+} // namespace logapp

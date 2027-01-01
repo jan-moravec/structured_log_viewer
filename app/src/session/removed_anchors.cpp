@@ -8,6 +8,9 @@
 #include <iterator>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -106,3 +109,5 @@ void RemovedAnchors::OnAnchorsChanged()
         Forget();
     }
 }
+
+} // namespace logapp

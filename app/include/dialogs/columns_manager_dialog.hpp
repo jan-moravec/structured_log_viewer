@@ -10,13 +10,17 @@
 #include <QDialog>
 #include <QPointer>
 
-class LogModel;
 class QLabel;
 class QLayout;
 class QVBoxLayout;
 class QPushButton;
 class QTableWidget;
 class QTableWidgetItem;
+
+namespace logapp
+{
+
+class LogModel;
 
 /**
  * @brief Lists the columns, with buttons to move and edit them and a checkbox to show or hide each one.
@@ -88,3 +92,5 @@ private:
     /** @brief Set while the list is filled, so that OnItemChanged ignores the checkboxes. */
     bool mUpdatingProgrammatically = false;
 };
+
+} // namespace logapp

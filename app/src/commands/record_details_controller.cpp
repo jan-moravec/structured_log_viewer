@@ -1,19 +1,22 @@
-#include "commands/record_details.hpp"
+#include "commands/record_details_controller.hpp"
 
 #include "commands/filter_controller.hpp"
-#include "dialogs/record_detail_window.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "dialogs/record_details_window.hpp"
+#include "docks/record_details_dock.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 
 #include <QAbstractItemView>
 #include <QItemSelectionModel>
 #include <QModelIndex>
 #include <QWidget>
+
+namespace logapp
+{
 
 namespace
 {
@@ -29,8 +32,8 @@ template <class View> void FollowLogFont(View *view, const ThemeControl &theme)
 
 } // namespace
 
-RecordDetails::RecordDetails(
-    RecordDetailDock *dock,
+RecordDetailsController::RecordDetailsController(
+    RecordDetailsDock *dock,
     FilterController *filters,
     const ThemeControl &theme,
     RememberedState &remembered,
@@ -39,18 +42,18 @@ RecordDetails::RecordDetails(
     : QObject(window), mDock(dock), mTheme(&theme), mRemembered(remembered), mWindow(window)
 {
     // A window of its own shows a copy, whose row may be gone, so only the dock can filter.
-    connect(dock->Widget(), &RecordDetailWidget::fieldMenuOpening, this, [this, filters](QMenu *menu, int field) {
+    connect(dock->Widget(), &RecordDetailsWidget::fieldMenuOpening, this, [this, filters](QMenu *menu, int field) {
         if (!mSession.isNull())
         {
             filters->AppendValueEntries(menu, mDock->CurrentSourceRow(), field);
         }
     });
-    connect(dock, &RecordDetailDock::openInNewWindowRequested, this, &RecordDetails::OpenWindow);
-    connect(&theme, &ThemeControl::themeChanged, dock->Widget(), &RecordDetailWidget::RefreshPalette);
+    connect(dock, &RecordDetailsDock::openInNewWindowRequested, this, &RecordDetailsController::OpenWindow);
+    connect(&theme, &ThemeControl::themeChanged, dock->Widget(), &RecordDetailsWidget::RefreshPalette);
     FollowLogFont(dock->Widget(), theme);
 }
 
-void RecordDetails::Bind(LogSession *session, LogSessionView *view)
+void RecordDetailsController::Bind(LogSession *session, LogSessionView *view)
 {
     mConnections.Clear();
     mSession = session;
@@ -61,13 +64,16 @@ void RecordDetails::Bind(LogSession *session, LogSessionView *view)
     }
     const LogTableView *const table = view->TableView();
     mConnections += connect(
-        table->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &RecordDetails::FollowSelection
+        table->selectionModel(),
+        &QItemSelectionModel::currentRowChanged,
+        this,
+        &RecordDetailsController::FollowSelection
     );
-    mConnections += connect(table, &QAbstractItemView::doubleClicked, this, &RecordDetails::ShowRow);
-    mConnections += connect(table, &LogTableView::detailsRequested, this, &RecordDetails::ShowRow);
+    mConnections += connect(table, &QAbstractItemView::doubleClicked, this, &RecordDetailsController::ShowRow);
+    mConnections += connect(table, &LogTableView::detailsRequested, this, &RecordDetailsController::ShowRow);
 }
 
-void RecordDetails::ShowRow(const QModelIndex &row)
+void RecordDetailsController::ShowRow(const QModelIndex &row)
 {
     const int sourceRow = mView.isNull() ? -1 : mView->SourceRowOf(row);
     if (sourceRow < 0)
@@ -83,7 +89,7 @@ void RecordDetails::ShowRow(const QModelIndex &row)
     mDock->raise();
 }
 
-void RecordDetails::FollowSelection()
+void RecordDetailsController::FollowSelection()
 {
     if (mView.isNull() || !mDock->IsVisibleForRefresh())
     {
@@ -100,21 +106,23 @@ void RecordDetails::FollowSelection()
     }
 }
 
-void RecordDetails::OpenWindow(int sourceRow)
+void RecordDetailsController::OpenWindow(int sourceRow)
 {
     if (mSession.isNull() || sourceRow < 0 || sourceRow >= mSession->Model()->rowCount())
     {
         return;
     }
-    const RecordDetailContent content = BuildRecordDetailContent(*mSession->Model(), sourceRow);
+    const RecordDetailsContent content = BuildRecordDetailsContent(*mSession->Model(), sourceRow);
     if (!content.valid)
     {
         return;
     }
-    auto *const window = new RecordDetailWindow(content, mRemembered, mWindow);
-    connect(mTheme, &ThemeControl::themeChanged, window, &RecordDetailWindow::RefreshPalette);
+    auto *const window = new RecordDetailsWindow(content, mRemembered, mWindow);
+    connect(mTheme, &ThemeControl::themeChanged, window, &RecordDetailsWindow::RefreshPalette);
     FollowLogFont(window, *mTheme);
     window->show();
     window->raise();
     window->activateWindow();
 }
+
+} // namespace logapp

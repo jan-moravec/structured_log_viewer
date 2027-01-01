@@ -15,6 +15,9 @@
 #include <algorithm>
 #include <limits>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -75,8 +78,7 @@ std::optional<ProgressPresenter::Operation> ProgressPresenter::DescribeOperation
         const qint64 read = loader.BytesRead();
         return Operation{
             .title = tr("Opening"),
-            .label =
-                tr("Opening %1\n%2 / %3 read").arg(name, logapp::ReadableBytes(read), logapp::ReadableBytes(total)),
+            .label = tr("Opening %1\n%2 / %3 read").arg(name, ReadableBytes(read), ReadableBytes(total)),
             .percent = PercentOf(read, total),
         };
     }
@@ -188,3 +190,5 @@ void ProgressPresenter::Cancel(const LogSession *session)
     entry->session->Loader()->RequestStop();
     entry->session->Exporter()->RequestStop();
 }
+
+} // namespace logapp

@@ -23,6 +23,9 @@ class QObject;
 class QTimer;
 class QToolButton;
 
+namespace logapp
+{
+
 /**
  * @brief The contents of the find bar.
  *
@@ -157,3 +160,5 @@ private:
     /** @brief Set while RestoreQuery changes the fields, which is not an edit by the user. */
     bool mRestoring = false;
 };
+
+} // namespace logapp

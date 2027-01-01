@@ -16,6 +16,9 @@
 #include <QStringLiteral>
 #include <QTransform>
 
+namespace logapp
+{
+
 namespace
 {
 /// Reused from the Follow-tail toolbar action. The Up variant is
@@ -177,7 +180,7 @@ void JumpToTailPill::RefreshIcon()
     const QColor tint = palette().color(QPalette::Active, QPalette::HighlightedText);
     const qreal dpr = devicePixelRatioF() > 0.0 ? devicePixelRatioF() : 1.0;
 
-    QPixmap pix = icon_loader::MakeThemedPixmap(QLatin1String(ARROW_SVG_PATH), tint, ARROW_ICON_PX, dpr);
+    QPixmap pix = MakeThemedPixmap(QLatin1String(ARROW_SVG_PATH), tint, ARROW_ICON_PX, dpr);
     if (pix.isNull())
     {
         // Missing asset: degrade to text-only (same policy as the
@@ -287,3 +290,5 @@ void JumpToTailPill::FadeTo(qreal endOpacity)
     mFade->setEndValue(endOpacity);
     mFade->start();
 }
+
+} // namespace logapp

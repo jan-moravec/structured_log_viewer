@@ -6,14 +6,18 @@
 #include <QDockWidget>
 #include <QPointer>
 
-class LogModel;
-class LogSession;
-class LogSessionView;
-class ThemeControl;
 class QCloseEvent;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QPushButton;
+
+namespace logapp
+{
+
+class LogModel;
+class LogSession;
+class LogSessionView;
+class ThemeControl;
 struct SessionBindContext;
 
 /**
@@ -157,3 +161,5 @@ private:
     /** @brief Closes inline editors without committing into an outgoing session. */
     void CloseInPlaceEditors();
 };
+
+} // namespace logapp

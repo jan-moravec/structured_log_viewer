@@ -254,6 +254,8 @@ The Qt-side classes that wrap `loglib` are:
 
 Text that the user sees goes through `tr()`. Commands and buttons use Title Case, and a command that asks for more input ends with `…` (U+2026).
 
+Every type and function of the app is in the namespace `logapp`, so the translation context of a class is its full name, such as `logapp::StatusPanel`. A context that is written out, as in `QCoreApplication::translate("TabState", …)`, never names a class.
+
 The texts in the code are English, so most of them need no translation. A text with a number does, because only a translation can choose between "1 error" and "2 errors". Write the plural in the code with `%n`, or with `%Ln` for a number with digit grouping, and never "error(s)":
 
 ```cpp

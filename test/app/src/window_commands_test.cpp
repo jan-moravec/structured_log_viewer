@@ -7,7 +7,7 @@
 #include "dialogs/preferences_editor.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/log_filter_model.hpp"
@@ -90,6 +90,8 @@
 #include <utility>
 #include <vector>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace
@@ -149,7 +151,7 @@ private:
             return false;
         }
         file.close();
-        LogSession *const session = mWindow->activeSession();
+        LogSession *const session = mWindow->ActiveSession();
         session->Loader()->OpenFiles({file.fileName()});
         return QTest::qWaitFor(
             [session] { return session->Model()->rowCount() > 0 && !session->Source().IsActive(); }, TIMEOUT_MS
@@ -165,7 +167,7 @@ private:
             return false;
         }
         file.close();
-        LogSession *const session = mWindow->activeSession();
+        LogSession *const session = mWindow->ActiveSession();
         session->Loader()->OpenLiveTail(file.fileName());
         const qsizetype rows = lines.count('\n');
         return QTest::qWaitFor([session, rows] { return session->Model()->rowCount() == rows; }, TIMEOUT_MS);
@@ -173,7 +175,7 @@ private:
 
     [[nodiscard]] LogTableView *Table() const
     {
-        return mWindow->activeSessionView()->TableView();
+        return mWindow->ActiveView()->TableView();
     }
 
     [[nodiscard]] QPushButton *Button(const char *name) const
@@ -336,7 +338,7 @@ private slots:
         mWindow->Trigger("actionNewTab");
         QVERIFY(Open(LINES, QStringLiteral("other.jsonl")));
         TestWindow other(&*mTheme);
-        const QList<const LogTableView *> tables{first, Table(), other.activeSessionView()->TableView()};
+        const QList<const LogTableView *> tables{first, Table(), other.ActiveView()->TableView()};
         QVERIFY(mWindow->Action("actionCompactRows")->isChecked());
         const int compact = first->verticalHeader()->defaultSectionSize();
 
@@ -385,11 +387,11 @@ private slots:
     void TestManageColumnsBringsHiddenColumnsBack()
     {
         QVERIFY(Open(LINES));
-        const int columns = mWindow->activeSession()->Model()->columnCount();
+        const int columns = mWindow->ActiveSession()->Model()->columnCount();
         QCOMPARE(columns, 3);
         for (int column = 0; column < columns; ++column)
         {
-            mWindow->activeSessionView()->Columns().SetVisible(column, false);
+            mWindow->ActiveView()->Columns().SetVisible(column, false);
         }
         QVERIFY(mWindow->Action("actionManageColumns")->isEnabled());
         mWindow->Trigger("actionManageColumns");
@@ -412,7 +414,7 @@ private slots:
         QCOMPARE(mWindow->Action("actionRegexTemplates")->menuRole(), QAction::NoRole);
 
         QVERIFY(Open("{\"setup\":1}\n"));
-        SetFilter(mWindow->activeSession(), QStringLiteral("a"), 0, loglib::TextCondition{.pattern = "setup"});
+        SetFilter(mWindow->ActiveSession(), QStringLiteral("a"), 0, loglib::TextCondition{.pattern = "setup"});
         for (const QAction *const menuAction : mWindow->menuBar()->actions())
         {
             for (const QAction *const entry : menuAction->menu()->findChildren<QAction *>())
@@ -439,12 +441,11 @@ private slots:
         mWindow->show();
         QVERIFY(QTest::qWaitForWindowActive(&*mWindow));
         const int rows = Table()->model()->rowCount();
-        mWindow->activeSession()->Filters().Set(
+        mWindow->ActiveSession()->Filters().Set(
             "a", {.condition = {.columnKeys = {"msg"}, .test = loglib::TextCondition{.pattern = "no such text"}}}
         );
         QCOMPARE(Table()->model()->rowCount(), 0);
-        auto *const clear =
-            mWindow->activeSessionView()->findChild<QPushButton *>(QStringLiteral("noRowsClearFiltersButton"));
+        auto *const clear = mWindow->ActiveView()->findChild<QPushButton *>(QStringLiteral("noRowsClearFiltersButton"));
         QVERIFY(clear != nullptr && clear->isVisible());
         clear->setFocus();
         QTest::keyClick(clear, Qt::Key_Space);
@@ -467,7 +468,7 @@ private slots:
         // Later tests select rows, which Ctrl would change.
         QTest::keyRelease(Table(), Qt::Key_Control, Qt::NoModifier);
         QCOMPARE(TestSettings().TableZoom(), 100);
-        QCOMPARE(mWindow->activeSession()->Anchors()->Count(), 1);
+        QCOMPARE(mWindow->ActiveSession()->Anchors()->Count(), 1);
     }
 
     void TestAnchorsMenuFollowsTheSelection()
@@ -503,7 +504,7 @@ private slots:
     void TestHideValueSurvivesSaveAndLoad()
     {
         QVERIFY(Open(LINES));
-        const auto hidden = [this] { return 3 - mWindow->activeSession()->FilterProxy()->rowCount(); };
+        const auto hidden = [this] { return 3 - mWindow->ActiveSession()->FilterProxy()->rowCount(); };
         const std::unique_ptr<QMenu> menu(mWindow->findChild<RowActions *>()->CreateRowMenu(1, 0));
         for (QAction *const entry : menu->actions())
         {
@@ -516,11 +517,11 @@ private slots:
 
         const QString path = mDir->filePath(QStringLiteral("session.json"));
         loglib::SaveConfiguration(
-            SavedConfigurationOf(*mWindow->activeSession()), logapp::QStringToFsPath(path), loglib::SaveScope::Full
+            SavedConfigurationOf(*mWindow->ActiveSession()), logapp::QStringToFsPath(path), loglib::SaveScope::Full
         );
-        mWindow->activeSession()->Filters().Clear();
+        mWindow->ActiveSession()->Filters().Clear();
         QCOMPARE(hidden(), 0);
-        mWindow->activeSession()->Loader()->ApplyConfiguration(
+        mWindow->ActiveSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path
         );
         QTRY_COMPARE(hidden(), 1);
@@ -553,7 +554,7 @@ private slots:
 {"level":"info","msg":"three","count":3,"large":3,"ratio":2.5,"flag":false}
 )"
         ));
-        const LogSession *const session = mWindow->activeSession();
+        const LogSession *const session = mWindow->ActiveSession();
         const std::vector<loglib::Column> &columns = session->Model()->Layout().Columns();
         const auto found = std::ranges::find_if(columns, [&key](const loglib::Column &column) {
             return column.keys.front() == key.toStdString();
@@ -640,11 +641,11 @@ private slots:
 
         // The user hides the column of the current cell.
         Table()->setCurrentIndex(Table()->model()->index(400, 0));
-        mWindow->activeSessionView()->Columns().SetVisible(0, false);
+        mWindow->ActiveView()->Columns().SetVisible(0, false);
         Table()->scrollToTop();
         QVERIFY(entriesOfMenuKey().contains(QStringLiteral("Show Only \"second 400\"")));
 
-        mWindow->activeSessionView()->Navigator().SelectSourceRow(300);
+        mWindow->ActiveView()->Navigator().SelectSourceRow(300);
         QVERIFY(Table()->viewport()->rect().intersects(Table()->visualRect(Table()->currentIndex())));
         mWindow->Trigger("actionCopyCell");
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("second 300"));
@@ -654,7 +655,7 @@ private slots:
     void TestTheFieldMenuCopiesAndFilters()
     {
         QVERIFY(Open(LINES));
-        auto *const dock = mWindow->findChild<RecordDetailDock *>();
+        auto *const dock = mWindow->findChild<RecordDetailsDock *>();
         emit dock->visibilityChanged(true);
         dock->ShowSourceRow(1);
         auto *const fields = dock->findChild<QTableWidget *>(QStringLiteral("fieldsTable"));
@@ -671,13 +672,13 @@ private slots:
         trigger(1);
         QCOMPARE(QApplication::clipboard()->text(), fields->item(0, 0)->text() + QStringLiteral(": ") + value);
         trigger(3);
-        QCOMPARE(mWindow->activeSession()->FilterProxy()->rowCount(), 1);
+        QCOMPARE(mWindow->ActiveSession()->FilterProxy()->rowCount(), 1);
     }
 
     void TestTheMenuOfParseErrorsCopies()
     {
         auto *const dock = mWindow->findChild<ParseErrorsDock *>();
-        mWindow->activeSession()->ReportErrors(QStringLiteral("Title"), MessagesAsParseErrors({"broken"}));
+        mWindow->ActiveSession()->ReportErrors(QStringLiteral("Title"), MessagesAsParseErrors({"broken"}));
         auto *const list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
         const auto row = [list](int number) { return list->model()->index(number, 0); };
         list->setCurrentIndex(row(1));
@@ -696,7 +697,7 @@ private slots:
     void TestTheMenuOfParseErrorsGoesToTheLine()
     {
         auto *const dock = mWindow->findChild<ParseErrorsDock *>();
-        mWindow->activeSession()->ReportErrors(
+        mWindow->ActiveSession()->ReportErrors(
             QStringLiteral("Title"), {{.firstLine = 12, .lastLine = 12, .message = "broken"}}
         );
         auto *const list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
@@ -714,7 +715,7 @@ private slots:
 
     void TestTheMenuOfTheOverviewRailHidesIt()
     {
-        auto *const rail = mWindow->activeSessionView()->findChild<OverviewRailWidget *>();
+        auto *const rail = mWindow->ActiveView()->findChild<OverviewRailWidget *>();
         QContextMenuEvent request(QContextMenuEvent::Mouse, QPoint(1, 1), rail->mapToGlobal(QPoint(1, 1)));
         QApplication::sendEvent(rail, &request);
         auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
@@ -731,7 +732,7 @@ private slots:
         QAction *const toggle = mWindow->Action("actionToggleOverviewRail");
         QVERIFY(menu->actions().contains(toggle));
         QVERIFY(toggle->isChecked());
-        emit mWindow->activeSessionView()->findChild<OverviewRailWidget *>()->hideRequested();
+        emit mWindow->ActiveView()->findChild<OverviewRailWidget *>()->hideRequested();
         QVERIFY(!toggle->isChecked());
         QVERIFY(!TestSettings().ShowOverviewRail());
     }
@@ -755,7 +756,7 @@ private slots:
         mWindow->Trigger("actionPauseStream");
         mWindow->Trigger("actionNewTab");
         mWindow->Trigger("actionPreviousTab");
-        QVERIFY(mWindow->activeSession()->Source().IsLive());
+        QVERIFY(mWindow->ActiveSession()->Source().IsLive());
         QVERIFY(toolbar->isHidden());
         QVERIFY(!TestSettings().ShowStreamToolbar());
 
@@ -763,7 +764,7 @@ private slots:
         QVERIFY(!toolbar->isHidden());
         // The program hides the toolbar here, which must not count as a choice.
         mWindow->Trigger("actionStopStream");
-        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Source().IsActive(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->ActiveSession()->Source().IsActive(), TIMEOUT_MS);
         QVERIFY(toolbar->isHidden());
         QVERIFY(TestSettings().ShowStreamToolbar());
     }
@@ -930,8 +931,8 @@ private slots:
     void TestAnchorsPanelSetsColorsAndCopiesNotes()
     {
         QVERIFY(Open(LINES));
-        AnchorManager *const anchors = mWindow->activeSession()->Anchors();
-        const AnchorManager::Key key = mWindow->activeSession()->Model()->Anchors().KeyOf(1).value();
+        AnchorManager *const anchors = mWindow->ActiveSession()->Anchors();
+        const AnchorManager::Key key = mWindow->ActiveSession()->Model()->Anchors().KeyOf(1).value();
         anchors->SetAnchor(key, 0);
         anchors->SetAnchorNote(key, "look here");
         auto *const dock = mWindow->findChild<AnchorsDock *>();
@@ -962,7 +963,7 @@ private slots:
     void TestTheMenuOfTheAnchorsPanelJumpsEditsAndRemoves()
     {
         QVERIFY(Open(LINES));
-        const LogSession *const session = mWindow->activeSession();
+        const LogSession *const session = mWindow->ActiveSession();
         AnchorManager *const anchors = session->Anchors();
         for (const int row : {0, 2})
         {
@@ -1086,7 +1087,7 @@ private slots:
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
         QVERIFY(!header->sectionsMovable());
         const auto headerToolTip = [this] {
-            return mWindow->activeSession()->Model()->headerData(0, Qt::Horizontal, Qt::ToolTipRole).toString();
+            return mWindow->ActiveSession()->Model()->headerData(0, Qt::Horizontal, Qt::ToolTipRole).toString();
         };
         QVERIFY(headerToolTip().contains(QStringLiteral("cannot be moved")));
         emit header->customContextMenuRequested(QPoint(header->sectionViewportPosition(0) + 1, header->height() / 2));
@@ -1105,7 +1106,7 @@ private slots:
         menu->close();
 
         mWindow->Trigger("actionStopStream");
-        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Source().IsActive(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->ActiveSession()->Source().IsActive(), TIMEOUT_MS);
         QVERIFY(save->isEnabled());
         // The reason is gone from the tool tip as well.
         QVERIFY(!save->toolTip().contains(QStringLiteral("Stop the stream first.")));
@@ -1221,14 +1222,14 @@ private slots:
         settings.SetAutoDetectRotatedHistory(!settings.AutoDetectRotatedHistory());
         settings.SetMaxRecentSessions(5);
 
-        const LogModel *const model = mWindow->activeSession()->Model();
+        const LogModel *const model = mWindow->ActiveSession()->Model();
         QCOMPARE(model->rowCount(), 1000);
         QVERIFY(model->IsStreamingActive());
         QFile file(mDir->filePath(QStringLiteral("tail.jsonl")));
         QVERIFY(file.open(QIODevice::Append));
         file.write("{\"level\":\"info\",\"n\":1500}\n");
         file.close();
-        const int column = FindColumnByKeys(*mWindow->activeSession()->Model(), {"n"});
+        const int column = FindColumnByKeys(*mWindow->ActiveSession()->Model(), {"n"});
         QTRY_COMPARE_WITH_TIMEOUT(
             Table()->model()->index(0, column).data().toString(), QStringLiteral("1500"), TIMEOUT_MS
         );
@@ -1238,9 +1239,9 @@ private slots:
     void TestPluralTextsHaveNoBrackets()
     {
         QVERIFY(Open(LINES));
-        LogModel *const model = mWindow->activeSession()->Model();
+        LogModel *const model = mWindow->ActiveSession()->Model();
         const auto mismatch = [&](const char *column) {
-            const int index = FindColumnByKeys(*mWindow->activeSession()->Model(), {column});
+            const int index = FindColumnByKeys(*mWindow->ActiveSession()->Model(), {column});
             model->Table().SetColumnType(static_cast<std::size_t>(index), loglib::ColumnType::Boolean, false);
             model->RefreshColumnHealth();
             QCoreApplication::processEvents();
@@ -1250,7 +1251,7 @@ private slots:
         QCOMPARE(mismatch("n"), QStringLiteral("2 column mismatches"));
 
         const auto report = [&] {
-            mWindow->activeSession()->ReportErrors(
+            mWindow->ActiveSession()->ReportErrors(
                 QStringLiteral("Error"), {loglib::ParseError{.message = "bad line"}}
             );
             return Button("parseErrorsStatusButton")->text();

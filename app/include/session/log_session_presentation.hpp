@@ -18,6 +18,9 @@
 #include <string>
 #include <vector>
 
+namespace logapp
+{
+
 /**
  * @brief Tells sessions apart while the program runs.
  *
@@ -86,3 +89,5 @@ enum class SessionCloseDecision : std::uint8_t
     }
     return errors;
 }
+
+} // namespace logapp

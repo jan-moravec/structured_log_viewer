@@ -17,6 +17,10 @@
 class QCheckBox;
 class QFormLayout;
 class QLineEdit;
+
+namespace logapp
+{
+
 class UserPrompts;
 
 /** @brief A group of fields for TLS. */
@@ -76,3 +80,5 @@ private:
     // The choice for TCP, while UDP has TLS off.
     bool mTcpChoice = false;
 };
+
+} // namespace logapp

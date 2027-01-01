@@ -8,6 +8,9 @@
 
 #include <utility>
 
+namespace logapp
+{
+
 QStringList FileOpenEvents::Take()
 {
     return std::exchange(mFiles, {});
@@ -23,8 +26,10 @@ bool FileOpenEvents::eventFilter(QObject *watched, QEvent *event)
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
     if (const QString file = static_cast<const QFileOpenEvent *>(event)->file(); !file.isEmpty())
     {
-        mFiles.append(logapp::CanonicalDisplayPath(file));
+        mFiles.append(CanonicalDisplayPath(file));
         emit arrived();
     }
     return true;
 }
+
+} // namespace logapp

@@ -11,7 +11,7 @@
 #include "dialogs/highlight_rules_editor.hpp"
 #include "dialogs/network_stream_dialog.hpp"
 #include "dialogs/preferences_editor.hpp"
-#include "dialogs/record_detail_window.hpp"
+#include "dialogs/record_details_window.hpp"
 #include "dialogs/regex_templates_editor.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "dialogs/shortcuts_dialog.hpp"
@@ -24,7 +24,7 @@
 #include "theme/theme_control.hpp"
 #include "views/goto_dialogs.hpp"
 #include "views/log_session_view.hpp"
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -65,6 +65,8 @@
 #include <optional>
 #include <utility>
 #include <vector>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -315,12 +317,14 @@ private:
                     return dialog;
                 },
             },
-            {"go to line", [] { return goto_dialogs::ForLine(100, QString()); }},
-            {"go to timestamp", [] { return goto_dialogs::ForTimestamp(QString()); }},
+            {"go to line", [] { return AskForLine(100, QString()); }},
+            {"go to timestamp", [] { return AskForTimestamp(QString()); }},
             {
                 "record window",
                 [model] {
-                    return std::make_unique<RecordDetailWindow>(BuildRecordDetailContent(*model, 0), TestRemembered());
+                    return std::make_unique<RecordDetailsWindow>(
+                        BuildRecordDetailsContent(*model, 0), TestRemembered()
+                    );
                 },
             },
             {
@@ -531,7 +535,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         window.Trigger(action.toLatin1().constData());
         QCoreApplication::processEvents();
-        const int width = window.activeSessionView()->width();
+        const int width = window.ActiveView()->width();
         QVERIFY2(width >= 900 * 0.6, qPrintable(QString::number(width)));
     }
 
@@ -569,8 +573,8 @@ private slots:
 
     void TestALongFieldNameLeavesRoomForTheValue()
     {
-        RecordDetailWidget widget(TestRemembered());
-        RecordDetailContent content;
+        RecordDetailsWidget widget(TestRemembered());
+        RecordDetailsContent content;
         content.valid = true;
         const QString longName(80, QLatin1Char('n'));
         content.fields.append({longName, QStringLiteral("a value")});
@@ -594,7 +598,7 @@ private slots:
         table->horizontalHeader()->resizeSection(0, DRAGGED);
         widget.SetContent(content);
         QCOMPARE(table->columnWidth(0), DRAGGED);
-        RecordDetailWidget other(TestRemembered());
+        RecordDetailsWidget other(TestRemembered());
         other.SetContent(content);
         other.resize(600, 500);
         other.show();
@@ -607,8 +611,8 @@ private slots:
 
     static void TestTheRawJsonShowsOnlyWhileItsBoxIsChecked()
     {
-        RecordDetailWidget widget(TestRemembered());
-        RecordDetailContent content;
+        RecordDetailsWidget widget(TestRemembered());
+        RecordDetailsContent content;
         content.valid = true;
         content.rawJson = QStringLiteral("{}");
         content.formattedJson = content.rawJson;
@@ -619,7 +623,7 @@ private slots:
         QVERIFY(!edit->isVisibleTo(&widget));
         box->click();
         QVERIFY(edit->isVisibleTo(&widget));
-        widget.SetContent(RecordDetailContent{});
+        widget.SetContent(RecordDetailsContent{});
         QVERIFY(!edit->isVisibleTo(&widget));
         widget.SetContent(content);
         QVERIFY(edit->isVisibleTo(&widget));

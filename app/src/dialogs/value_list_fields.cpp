@@ -25,6 +25,9 @@
 #include <string_view>
 #include <unordered_set>
 
+namespace logapp
+{
+
 using namespace loglib;
 
 namespace
@@ -272,3 +275,5 @@ void ValueListFields::UpdateCount()
     mSelectAll->setEnabled(!empty);
     mClearAll->setEnabled(!empty);
 }
+
+} // namespace logapp

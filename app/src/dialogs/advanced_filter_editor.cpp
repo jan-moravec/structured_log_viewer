@@ -38,6 +38,9 @@
 #include <variant>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -147,7 +150,7 @@ void AdvancedFilterEditor::changeEvent(QEvent *event)
     // The event can arrive before the constructor has created the label.
     if (event->type() == QEvent::PaletteChange && mHelpLabel != nullptr)
     {
-        logapp::UseMutedColor(mHelpLabel);
+        UseMutedColor(mHelpLabel);
         mHighlighter->UpdateColors();
         // The status and the underline of an error have colors of the old theme.
         ReparseAndUpdate();
@@ -200,7 +203,7 @@ void AdvancedFilterEditor::SetupLayout()
     mHelpLabel->setTextFormat(Qt::RichText);
     mHelpLabel->setWordWrap(true);
     mHelpLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    logapp::UseMutedColor(mHelpLabel);
+    UseMutedColor(mHelpLabel);
     layout->addWidget(mHelpLabel);
 
     mStatusLabel = new QLabel(this);
@@ -276,7 +279,7 @@ void AdvancedFilterEditor::ReparseAndUpdate()
                 tr("Invalid regular expression /%1/: %2").arg(regexIssue->pattern, regexIssue->errorText)
             );
             mStatusLabel->setStyleSheet(
-                QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Base)))
+                QStringLiteral("color: %1;").arg(ErrorTextColorHex(palette().color(QPalette::Base)))
             );
             // Query parsed, so any stale syntax-error underline
             // would point at the wrong spot -- clear it.
@@ -329,7 +332,7 @@ void AdvancedFilterEditor::ReparseAndUpdate()
             tr("Parse error at position %1: %2").arg(displayOffset).arg(QString::fromStdString(err.message))
         );
         mStatusLabel->setStyleSheet(
-            QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Base)))
+            QStringLiteral("color: %1;").arg(ErrorTextColorHex(palette().color(QPalette::Base)))
         );
         HighlightErrorAt(queryText, err.offset.value_or(0));
         mOkButton->setEnabled(false);
@@ -359,7 +362,7 @@ QString AdvancedFilterEditor::DescribeUnknownColumns() const
     for (const std::string &key : unknown)
     {
         const QString name = QString::fromStdString(key);
-        const QString similar = logapp::FindSimilarName(name, known);
+        const QString similar = FindSimilarName(name, known);
         QString line = tr("No column \"%1\".").arg(name);
         if (!similar.isEmpty())
         {
@@ -417,7 +420,7 @@ void AdvancedFilterEditor::HighlightErrorAt(const QString &queryText, std::size_
     }
     QTextCharFormat fmt;
     fmt.setUnderlineStyle(QTextCharFormat::WaveUnderline);
-    fmt.setUnderlineColor(QColor(logapp::ErrorTextColorHex(palette().color(QPalette::Base))));
+    fmt.setUnderlineColor(QColor(ErrorTextColorHex(palette().color(QPalette::Base))));
     selection.cursor = cursor;
     selection.format = fmt;
     mQueryEdit->setExtraSelections({selection});
@@ -431,3 +434,5 @@ void AdvancedFilterEditor::ClearErrorHighlight()
     }
     mQueryEdit->setExtraSelections({});
 }
+
+} // namespace logapp

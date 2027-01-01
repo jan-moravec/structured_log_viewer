@@ -18,6 +18,9 @@
 #include <cstddef>
 #include <string_view>
 
+namespace logapp
+{
+
 SortedInputFiles SortInputFiles(const QStringList &files)
 {
     SortedInputFiles sorted;
@@ -37,7 +40,7 @@ SortedInputFiles SortInputFiles(const QStringList &files)
 bool IsSessionBundlePath(const QString &path)
 {
     // The library decides what a bundle is, by the extension alone.
-    return loglib::HasSessionBundleExtension(logapp::QStringToFsPath(path));
+    return loglib::HasSessionBundleExtension(QStringToFsPath(path));
 }
 
 bool LooksLikeConfiguration(const QString &path)
@@ -86,7 +89,7 @@ std::vector<QStringList> GroupByLog(const QStringList &logs)
     {
         if (!IsSessionBundlePath(log))
         {
-            paths.push_back(logapp::QStringToFsPath(log));
+            paths.push_back(QStringToFsPath(log));
         }
     }
 
@@ -99,8 +102,8 @@ std::vector<QStringList> GroupByLog(const QStringList &logs)
             if (!entry.familyPrimary.empty())
             {
                 families.insert(
-                    logapp::CanonicalDisplayPath(logapp::FsPathToQString(entry.path)),
-                    logapp::CanonicalDisplayPath(logapp::FsPathToQString(entry.familyPrimary))
+                    CanonicalDisplayPath(FsPathToQString(entry.path)),
+                    CanonicalDisplayPath(FsPathToQString(entry.familyPrimary))
                 );
             }
         }
@@ -110,7 +113,7 @@ std::vector<QStringList> GroupByLog(const QStringList &logs)
     QHash<QString, std::size_t> positions;
     for (const QString &log : logs)
     {
-        const QString file = logapp::CanonicalDisplayPath(log);
+        const QString file = CanonicalDisplayPath(log);
         const QString family = families.value(file, file);
         if (const auto position = positions.constFind(family); position != positions.cend())
         {
@@ -137,7 +140,7 @@ RotatedFiles AddRotatedFiles(const QStringList &logs, const std::vector<std::str
         }
         else
         {
-            paths.push_back(logapp::QStringToFsPath(log));
+            paths.push_back(QStringToFsPath(log));
         }
     }
     if (paths.empty())
@@ -149,13 +152,13 @@ RotatedFiles AddRotatedFiles(const QStringList &logs, const std::vector<std::str
     for (const loglib::PlannedFile &entry :
          loglib::PlanFiles(paths, {.rotationHistory = true, .skipPathKeys = skipKeys}))
     {
-        result.files.append(logapp::CanonicalDisplayPath(logapp::FsPathToQString(entry.path)));
+        result.files.append(CanonicalDisplayPath(FsPathToQString(entry.path)));
         if (entry.autoAdded)
         {
             ++result.addedCount;
             if (result.primary.isEmpty())
             {
-                result.primary = logapp::CanonicalDisplayPath(logapp::FsPathToQString(entry.familyPrimary));
+                result.primary = CanonicalDisplayPath(FsPathToQString(entry.familyPrimary));
             }
         }
     }
@@ -252,3 +255,5 @@ bool CanOpenFileFormat(const std::filesystem::path &file, const loglib::RegexTem
     }
     return isBlank;
 }
+
+} // namespace logapp

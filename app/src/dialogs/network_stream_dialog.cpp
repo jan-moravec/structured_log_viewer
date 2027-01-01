@@ -27,6 +27,9 @@
 #include <optional>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 /** The names of the formats in the settings. */
@@ -249,7 +252,7 @@ void NetworkStreamDialog::CheckAddress()
     const bool hasProblem = !isValid && !Address().isEmpty();
     mAddressProblem->setText(hasProblem ? tr("This is not an IPv4 or IPv6 address.") : QString());
     mAddressProblem->setStyleSheet(
-        QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
+        QStringLiteral("color: %1;").arg(ErrorTextColorHex(palette().color(QPalette::Window)))
     );
     mBindForm->setRowVisible(mAddressProblem, hasProblem);
 
@@ -378,3 +381,5 @@ NetworkStreamDialog::Config NetworkStreamDialog::Configuration() const
     mTls->Configure(out);
     return out;
 }
+
+} // namespace logapp

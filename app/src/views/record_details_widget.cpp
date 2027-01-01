@@ -1,4 +1,4 @@
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 
 #include "models/log_model.hpp"
 #include "support/keyboard_menu.hpp"
@@ -43,6 +43,9 @@
 #include <string>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 constexpr int OUTER_MARGIN = 12;
@@ -82,7 +85,7 @@ QString FormatRawLineForDisplay(const std::string &raw)
         QString truncated = QString::fromUtf8(raw.data(), RAW_FORMAT_INPUT_CAP_BYTES);
         truncated += QStringLiteral("\n\n");
         truncated +=
-            RecordDetailWidget::tr("\u2026 (%1 bytes truncated; use Copy Raw JSON to retrieve the full content)")
+            RecordDetailsWidget::tr("\u2026 (%1 bytes truncated; use Copy Raw JSON to retrieve the full content)")
                 .arg(static_cast<qulonglong>(rawSize - RAW_FORMAT_INPUT_CAP_BYTES));
         return truncated;
     }
@@ -136,7 +139,7 @@ void ConfigureKeyItem(QTableWidgetItem *item, const QString &text)
 {
     item->setText(text);
     item->setFlags(item->flags() & ~Qt::ItemIsEditable);
-    item->setData(RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE, QVariant());
+    item->setData(RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE, QVariant());
     item->setToolTip(QString());
     item->setForeground(QBrush());
     QFont font = item->font();
@@ -162,8 +165,8 @@ void ConfigureValueItem(QTableWidgetItem *item, const QString &text, const QPale
         // comes from the host so stylesheet / dark-mode overrides
         // drive the muted colour.
         item->setText(QStringLiteral("\u2014"));
-        item->setToolTip(RecordDetailWidget::tr("This field is present but has an empty value."));
-        item->setData(RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE, true);
+        item->setToolTip(RecordDetailsWidget::tr("This field is present but has an empty value."));
+        item->setData(RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE, true);
         font.setItalic(true);
         item->setForeground(palette.color(QPalette::PlaceholderText));
     }
@@ -171,7 +174,7 @@ void ConfigureValueItem(QTableWidgetItem *item, const QString &text, const QPale
     {
         item->setText(text);
         item->setToolTip(QString());
-        item->setData(RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE, QVariant());
+        item->setData(RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE, QVariant());
         font.setItalic(false);
         // Default foreground so a recycled placeholder cell loses
         // its muted colour.
@@ -181,11 +184,11 @@ void ConfigureValueItem(QTableWidgetItem *item, const QString &text, const QPale
 }
 } // namespace
 
-QString DefaultRecordDetailPlaceholder()
+QString DefaultRecordDetailsPlaceholder()
 {
-    // `RecordDetailWidget::tr` (not `QObject::tr`) so translators see
+    // `RecordDetailsWidget::tr` (not `QObject::tr`) so translators see
     // this screen's strings grouped together.
-    return RecordDetailWidget::tr(
+    return RecordDetailsWidget::tr(
         "Select a row in the table to inspect it here, or double-click any row to open this pane."
     );
 }
@@ -195,16 +198,16 @@ QString EvictedRecordPlaceholder()
     // Used by the FIFO-eviction path; `modelReset` deliberately
     // routes through `Clear()` and shows the default placeholder
     // instead.
-    return RecordDetailWidget::tr("The pinned record is no longer available (evicted from a streaming buffer).");
+    return RecordDetailsWidget::tr("The pinned record is no longer available (evicted from a streaming buffer).");
 }
 
-RecordDetailContent BuildRecordDetailContent(const LogModel &model, int sourceRow)
+RecordDetailsContent BuildRecordDetailsContent(const LogModel &model, int sourceRow)
 {
-    RecordDetailContent content;
+    RecordDetailsContent content;
 
     if (sourceRow < 0 || sourceRow >= model.rowCount())
     {
-        content.placeholderText = DefaultRecordDetailPlaceholder();
+        content.placeholderText = DefaultRecordDetailsPlaceholder();
         return content;
     }
 
@@ -241,7 +244,7 @@ RecordDetailContent BuildRecordDetailContent(const LogModel &model, int sourceRo
             // Line source threw (streaming eviction or other failure).
             // Keep the parsed fields visible; log so unexpected
             // failure modes are observable.
-            qWarning() << "BuildRecordDetailContent: line source threw for row" << sourceRow << "line id"
+            qWarning() << "BuildRecordDetailsContent: line source threw for row" << sourceRow << "line id"
                        << static_cast<qulonglong>(line.LineId()) << ":" << e.what();
             rawLineBytes.clear();
         }
@@ -249,7 +252,7 @@ RecordDetailContent BuildRecordDetailContent(const LogModel &model, int sourceRo
     content.rawJson = QString::fromUtf8(rawLineBytes.data(), static_cast<qsizetype>(rawLineBytes.size()));
     content.formattedJson = FormatRawLineForDisplay(rawLineBytes);
 
-    QString summary = RecordDetailWidget::tr("Row %1").arg(sourceRow + 1);
+    QString summary = RecordDetailsWidget::tr("Row %1").arg(sourceRow + 1);
     if (const std::optional<size_t> timeColumn = loglib::FirstTimeColumnIndex(layout); timeColumn.has_value())
     {
         const QString timeText = QString::fromStdString(table.FormattedValueAt(row, *timeColumn));
@@ -275,7 +278,7 @@ RecordDetailContent BuildRecordDetailContent(const LogModel &model, int sourceRo
     return content;
 }
 
-RecordDetailWidget::RecordDetailWidget(RememberedState &remembered, QWidget *parent)
+RecordDetailsWidget::RecordDetailsWidget(RememberedState &remembered, QWidget *parent)
     : QWidget(parent)
 {
     setObjectName(QStringLiteral("RecordDetailWidget"));
@@ -295,7 +298,7 @@ RecordDetailWidget::RecordDetailWidget(RememberedState &remembered, QWidget *par
     PopulateUi();
 }
 
-void RecordDetailWidget::CreateLabels(QVBoxLayout *layout)
+void RecordDetailsWidget::CreateLabels(QVBoxLayout *layout)
 {
     mSummaryLabel = new QLabel(this);
     mSummaryLabel->setObjectName(QStringLiteral("summaryLabel"));
@@ -337,7 +340,7 @@ void RecordDetailWidget::CreateLabels(QVBoxLayout *layout)
     layout->addWidget(mPlaceholderLabel);
 }
 
-void RecordDetailWidget::CreateFieldsTable(RememberedState &remembered)
+void RecordDetailsWidget::CreateFieldsTable(RememberedState &remembered)
 {
     mFieldsTable = new QTableWidget(this);
     mFieldsTable->setObjectName(QStringLiteral("fieldsTable"));
@@ -374,14 +377,14 @@ void RecordDetailWidget::CreateFieldsTable(RememberedState &remembered)
     // table so it doesn't shadow the host window's Ctrl+C.
     auto *copyShortcut = new QShortcut(QKeySequence::Copy, mFieldsTable);
     copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(copyShortcut, &QShortcut::activated, this, &RecordDetailWidget::CopyFieldsSelectionToClipboard);
+    connect(copyShortcut, &QShortcut::activated, this, &RecordDetailsWidget::CopyFieldsSelectionToClipboard);
 
     mFieldsTable->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(mFieldsTable, &QWidget::customContextMenuRequested, this, &RecordDetailWidget::ShowFieldMenu);
-    logapp::OpenMenuWithKeys(mFieldsTable);
+    connect(mFieldsTable, &QWidget::customContextMenuRequested, this, &RecordDetailsWidget::ShowFieldMenu);
+    OpenMenuWithKeys(mFieldsTable);
 }
 
-void RecordDetailWidget::CreateRawText(QVBoxLayout *layout)
+void RecordDetailsWidget::CreateRawText(QVBoxLayout *layout)
 {
     mRawCheckBox = new QCheckBox(this);
     mRawCheckBox->setObjectName(QStringLiteral("showRawJsonCheckBox"));
@@ -409,7 +412,7 @@ void RecordDetailWidget::CreateRawText(QVBoxLayout *layout)
     mRawEdit->setVisible(false);
 }
 
-void RecordDetailWidget::CreateButtons(QVBoxLayout *layout)
+void RecordDetailsWidget::CreateButtons(QVBoxLayout *layout)
 {
     // The buttons wrap, so that the panel can be narrow.
     auto *buttonRow = new logapp::WrappingLayout();
@@ -425,12 +428,12 @@ void RecordDetailWidget::CreateButtons(QVBoxLayout *layout)
     buttonRow->addWidget(mOpenInNewWindowButton);
     layout->addLayout(buttonRow);
 
-    connect(mCopyJsonButton, &QPushButton::clicked, this, &RecordDetailWidget::CopyAsJsonClicked);
-    connect(mCopyKvButton, &QPushButton::clicked, this, &RecordDetailWidget::CopyAsKeyValueClicked);
-    connect(mOpenInNewWindowButton, &QPushButton::clicked, this, &RecordDetailWidget::openInNewWindowRequested);
+    connect(mCopyJsonButton, &QPushButton::clicked, this, &RecordDetailsWidget::CopyAsJsonClicked);
+    connect(mCopyKvButton, &QPushButton::clicked, this, &RecordDetailsWidget::CopyAsKeyValueClicked);
+    connect(mOpenInNewWindowButton, &QPushButton::clicked, this, &RecordDetailsWidget::openInNewWindowRequested);
 }
 
-void RecordDetailWidget::CreateReflowTimer()
+void RecordDetailsWidget::CreateReflowTimer()
 {
     // Debounced row-height reflow on width changes (see member docstring).
     mResizeReflowTimer = new QTimer(this);
@@ -447,13 +450,13 @@ void RecordDetailWidget::CreateReflowTimer()
     connect(mNameColumn, &FieldNameColumn::widthChanged, mResizeReflowTimer, qOverload<>(&QTimer::start));
 }
 
-void RecordDetailWidget::UseAccessKeys()
+void RecordDetailsWidget::UseAccessKeys()
 {
     mHasAccessKeys = true;
     UpdateTexts();
 }
 
-void RecordDetailWidget::UpdateTexts()
+void RecordDetailsWidget::UpdateTexts()
 {
     const bool unavailable = mContent.valid && mContent.rawJson.isEmpty();
     QString showRaw = unavailable ? tr("Show &Raw JSON (unavailable)") : tr("Show &Raw JSON");
@@ -473,7 +476,7 @@ void RecordDetailWidget::UpdateTexts()
     mOpenInNewWindowButton->setText(openWindow);
 }
 
-void RecordDetailWidget::ShowFieldMenu(const QPoint &position)
+void RecordDetailsWidget::ShowFieldMenu(const QPoint &position)
 {
     const int field = mFieldsTable->rowAt(position.y());
     if (field < 0 || field >= mContent.fields.size())
@@ -492,18 +495,18 @@ void RecordDetailWidget::ShowFieldMenu(const QPoint &position)
     menu->popup(mFieldsTable->viewport()->mapToGlobal(position));
 }
 
-void RecordDetailWidget::SetContent(const RecordDetailContent &content)
+void RecordDetailsWidget::SetContent(const RecordDetailsContent &content)
 {
     mContent = content;
     PopulateUi();
 }
 
-void RecordDetailWidget::SetOpenInNewWindowVisible(bool visible)
+void RecordDetailsWidget::SetOpenInNewWindowVisible(bool visible)
 {
     mOpenInNewWindowButton->setVisible(visible);
 }
 
-void RecordDetailWidget::PopulateUi()
+void RecordDetailsWidget::PopulateUi()
 {
     const bool hasContent = mContent.valid;
     mSummaryLabel->setVisible(hasContent);
@@ -522,7 +525,7 @@ void RecordDetailWidget::PopulateUi()
     if (!hasContent)
     {
         mPlaceholderLabel->setText(
-            mContent.placeholderText.isEmpty() ? DefaultRecordDetailPlaceholder() : mContent.placeholderText
+            mContent.placeholderText.isEmpty() ? DefaultRecordDetailsPlaceholder() : mContent.placeholderText
         );
         mFieldsTable->setRowCount(0);
         mRawEdit->clear();
@@ -537,7 +540,7 @@ void RecordDetailWidget::PopulateUi()
     ShowRawText();
 }
 
-void RecordDetailWidget::ShowAnchorLine()
+void RecordDetailsWidget::ShowAnchorLine()
 {
     // Anchor subline visible only when content-valid AND anchored.
     // Empty-note anchored rows show a low-key "Anchored" so the
@@ -562,7 +565,7 @@ void RecordDetailWidget::ShowAnchorLine()
     }
 }
 
-void RecordDetailWidget::FillFieldsTable()
+void RecordDetailsWidget::FillFieldsTable()
 {
     // Recycle items in place when the row count is unchanged.
     // Arrow-key navigation across rows of the same shape would
@@ -602,7 +605,7 @@ void RecordDetailWidget::FillFieldsTable()
     mFieldsTable->resizeRowsToContents();
 }
 
-void RecordDetailWidget::ShowRawText()
+void RecordDetailsWidget::ShowRawText()
 {
     mRawEdit->setPlainText(mContent.formattedJson);
     // No raw bytes (eviction, line source threw, truncated file, ...)
@@ -623,7 +626,7 @@ void RecordDetailWidget::ShowRawText()
     );
 }
 
-void RecordDetailWidget::resizeEvent(QResizeEvent *event)
+void RecordDetailsWidget::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
     // Only width changes affect the wrap point. Debounced via
@@ -635,7 +638,7 @@ void RecordDetailWidget::resizeEvent(QResizeEvent *event)
     }
 }
 
-void RecordDetailWidget::SetLogFont(const QFont &font)
+void RecordDetailsWidget::SetLogFont(const QFont &font)
 {
     mLogFont = font;
     mRawEdit->setFont(font);
@@ -643,7 +646,7 @@ void RecordDetailWidget::SetLogFont(const QFont &font)
     PopulateUi();
 }
 
-void RecordDetailWidget::RefreshPalette()
+void RecordDetailsWidget::RefreshPalette()
 {
     // The placeholder label has an explicit foreground override
     // so it doesn't track palette changes on its own. Read the
@@ -662,7 +665,7 @@ void RecordDetailWidget::RefreshPalette()
     PopulateUi();
 }
 
-void RecordDetailWidget::ApplyAnchorNoteLabelPalette()
+void RecordDetailsWidget::ApplyAnchorNoteLabelPalette()
 {
     if (mAnchorNoteLabel == nullptr)
     {
@@ -675,7 +678,7 @@ void RecordDetailWidget::ApplyAnchorNoteLabelPalette()
     mAnchorNoteLabel->setPalette(palette);
 }
 
-void RecordDetailWidget::CopyAsJsonClicked() const
+void RecordDetailsWidget::CopyAsJsonClicked() const
 {
     if (!mContent.valid || mContent.rawJson.isEmpty())
     {
@@ -686,7 +689,7 @@ void RecordDetailWidget::CopyAsJsonClicked() const
     QApplication::clipboard()->setText(mContent.rawJson);
 }
 
-void RecordDetailWidget::CopyAsKeyValueClicked() const
+void RecordDetailsWidget::CopyAsKeyValueClicked() const
 {
     if (!mContent.valid)
     {
@@ -714,7 +717,7 @@ void RecordDetailWidget::CopyAsKeyValueClicked() const
     QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
 }
 
-void RecordDetailWidget::CopyFieldsSelectionToClipboard() const
+void RecordDetailsWidget::CopyFieldsSelectionToClipboard() const
 {
     const QList<QTableWidgetSelectionRange> ranges = mFieldsTable->selectedRanges();
     if (ranges.isEmpty())
@@ -770,3 +773,5 @@ void RecordDetailWidget::CopyFieldsSelectionToClipboard() const
     }
     QApplication::clipboard()->setText(rowLines.join(QLatin1Char('\n')));
 }
+
+} // namespace logapp

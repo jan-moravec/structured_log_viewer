@@ -15,12 +15,16 @@
 #include <QPointer>
 #include <QTimer>
 
-class LogSession;
-class LogSessionView;
-class AppSettings;
 class QAction;
 class QMainWindow;
 class QToolBar;
+
+namespace logapp
+{
+
+class LogSession;
+class LogSessionView;
+class AppSettings;
 class ThemedIcons;
 
 /** @brief The controls for live tails of one window. */
@@ -78,3 +82,5 @@ private:
     QPointer<LogSessionView> mView;
     ScopedConnections mConnections;
 };
+
+} // namespace logapp

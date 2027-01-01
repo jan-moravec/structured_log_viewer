@@ -19,6 +19,8 @@
 #include <QSettings>
 #include <QTemporaryDir>
 
+using namespace logapp;
+
 namespace apptest_support
 {
 

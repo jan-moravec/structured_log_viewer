@@ -9,6 +9,11 @@
 #include <cstddef>
 #include <vector>
 
+class QModelIndex;
+
+namespace logapp
+{
+
 class ColumnView;
 class GotoNavigator;
 class LogSession;
@@ -17,7 +22,6 @@ class LogTableView;
 class OverviewRailModel;
 class OverviewRailWidget;
 class ProgressStrip;
-class QModelIndex;
 class TabNoticeArea;
 
 /**
@@ -226,3 +230,5 @@ private:
     ColumnView *mColumns = nullptr;
     GotoNavigator *mNavigator = nullptr;
 };
+
+} // namespace logapp

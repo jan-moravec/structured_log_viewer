@@ -29,6 +29,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -216,3 +219,5 @@ void ExportActions::RememberFolderOfNextExport(SessionExporter &exporter)
         Qt::SingleShotConnection
     );
 }
+
+} // namespace logapp

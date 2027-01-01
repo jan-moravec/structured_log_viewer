@@ -24,6 +24,9 @@
 #include <optional>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -345,3 +348,5 @@ QString SessionArchive::RestoreTab(LogSession &session, const QString &id) const
     }
     return {};
 }
+
+} // namespace logapp

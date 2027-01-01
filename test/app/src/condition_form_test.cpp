@@ -29,6 +29,8 @@
 #include <variant>
 #include <vector>
 
+using namespace logapp;
+
 using namespace apptest_support;
 using loglib::BooleanCondition;
 using loglib::ColumnType;

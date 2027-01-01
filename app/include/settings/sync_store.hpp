@@ -8,6 +8,9 @@
 
 class QSettings;
 
+namespace logapp
+{
+
 /**
  * @brief Takes over what other instances saved, and makes own changes visible to them.
  *
@@ -16,3 +19,5 @@ class QSettings;
  * @return The same store, so that a read can follow at once.
  */
 QSettings &SyncStore(QSettings &store);
+
+} // namespace logapp

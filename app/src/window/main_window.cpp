@@ -8,7 +8,7 @@
 #include "commands/filter_controller.hpp"
 #include "commands/find_controller.hpp"
 #include "commands/help_actions.hpp"
-#include "commands/highlight_rules_dialog.hpp"
+#include "commands/highlight_rules_controller.hpp"
 #include "commands/menu_roles.hpp"
 #include "commands/recent_sessions_menu.hpp"
 #include "commands/rotation_actions.hpp"
@@ -70,6 +70,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -96,7 +99,7 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     ConnectTabActions();
     ConnectOtherMenus();
     ConnectSettingsMenu();
-    logapp::AddActionHints(*this);
+    AddActionHints(*this);
     CreateToolbar();
     FillViewMenu();
     SetMenuRoles();
@@ -106,7 +109,7 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     {
         RestoreWindowChrome();
     }
-    ConnectSession(activeSession(), activeSessionView());
+    ConnectSession(ActiveSession(), ActiveView());
     OnActiveTabChanged();
 
     // After the others, so that only later changes count.
@@ -150,7 +153,7 @@ void MainWindow::CreateParts()
     auto *const layout = new QVBoxLayout(mUi->centralWidget);
     layout->addWidget(mTabs, 1);
 
-    mHighlightRules = new HighlightRulesDialog(mServices.theme, this);
+    mHighlightRules = new HighlightRulesController(mServices.theme, this);
     mArchive = new SessionArchive(mTabs, mServices, this);
     mOpener = new SessionOpener(mTabs, mArchive, mServices, this);
     mProgress = new ProgressPresenter(this);
@@ -204,11 +207,11 @@ void MainWindow::ConnectParts()
     connect(tabMenus, &TabMenus::clearRequested, this, &MainWindow::ClearTab);
     connect(tabMenus, &TabMenus::closeRequested, this, &MainWindow::CloseTabs);
     connect(tabMenus, &TabMenus::statusMessage, this, [this](const QString &message) {
-        ShowStatus(activeSession(), message);
+        ShowStatus(ActiveSession(), message);
     });
 
     connect(mFilterController, &FilterController::statusMessage, this, [this](const QString &message) {
-        ShowStatus(activeSession(), message);
+        ShowStatus(ActiveSession(), message);
     });
     connect(mColumnMenus, &ColumnMenus::columnEdited, mStatusPanel, &StatusPanel::RefreshMismatchedColumns);
     connect(mStreamControls, &StreamControls::ticked, mStatusPanel, &StatusPanel::RefreshSource);
@@ -226,7 +229,7 @@ void MainWindow::ConnectParts()
 void MainWindow::ConnectFileMenu()
 {
     connect(mUi->actionNewWindow, &QAction::triggered, this, &MainWindow::newWindowRequested);
-    connect(mUi->actionNewSession, &QAction::triggered, this, [this] { ClearTab(activeSession()); });
+    connect(mUi->actionNewSession, &QAction::triggered, this, [this] { ClearTab(ActiveSession()); });
 
     connect(mUi->actionOpen, &QAction::triggered, mOpener, &SessionOpener::ChooseFiles);
     connect(mUi->actionAddToThisTab, &QAction::triggered, mOpener, &SessionOpener::ChooseFilesToAdd);
@@ -243,9 +246,9 @@ void MainWindow::ConnectFileMenu()
     connect(recentSessions, &RecentSessionsMenu::sessionChosen, mOpener, &SessionOpener::OpenRecent);
 
     connect(mUi->actionSaveConfiguration, &QAction::triggered, this, [this] {
-        mArchive->SaveColumns(activeSession());
+        mArchive->SaveColumns(ActiveSession());
     });
-    connect(mUi->actionSaveSession, &QAction::triggered, this, [this] { mArchive->SaveSession(activeSession()); });
+    connect(mUi->actionSaveSession, &QAction::triggered, this, [this] { mArchive->SaveSession(ActiveSession()); });
     mUi->actionSaveSession->setShortcuts(
         {QKeySequence(QStringLiteral("Ctrl+S")), QKeySequence(QStringLiteral("Ctrl+Shift+S"))}
     );
@@ -275,10 +278,10 @@ void MainWindow::ConnectTabActions()
 void MainWindow::ConnectOtherMenus()
 {
     connect(mUi->actionCopy, &QAction::triggered, this, [this] {
-        activeSessionView()->TableView()->CopySelectedRowsToClipboard();
+        ActiveView()->TableView()->CopySelectedRowsToClipboard();
     });
     mUi->actionFind->setToolTip(tr("Find in logs. Press again to close."));
-    connect(mUi->actionCopyCell, &QAction::triggered, this, [this] { activeSessionView()->CopyCurrentCell(); });
+    connect(mUi->actionCopyCell, &QAction::triggered, this, [this] { ActiveView()->CopyCurrentCell(); });
     connect(mUi->actionSelectAll, &QAction::triggered, this, &MainWindow::SelectAll);
     mRowActions->FillAnchorsMenu(mUi->menuAnchors);
     mUi->menuEdit->insertAction(mUi->actionCopy, mRowActions->UndoRemovalAction());
@@ -288,11 +291,9 @@ void MainWindow::ConnectOtherMenus()
     connect(mUi->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
     connect(mUi->actionFindNext, &QAction::triggered, mFindController, [this] { mFindController->Repeat(true); });
     connect(mUi->actionFindPrevious, &QAction::triggered, mFindController, [this] { mFindController->Repeat(false); });
-    connect(mUi->actionGotoLine, &QAction::triggered, this, [this] {
-        activeSessionView()->Navigator().PromptGotoLine();
-    });
+    connect(mUi->actionGotoLine, &QAction::triggered, this, [this] { ActiveView()->Navigator().PromptGotoLine(); });
     connect(mUi->actionGotoTimestamp, &QAction::triggered, this, [this] {
-        activeSessionView()->Navigator().PromptGotoTimestamp();
+        ActiveView()->Navigator().PromptGotoTimestamp();
     });
 
     new ViewActions(
@@ -326,7 +327,7 @@ void MainWindow::ConnectOtherMenus()
         this
     );
     connect(help, &HelpActions::statusMessage, this, [this](const QString &message) {
-        ShowStatus(activeSession(), message);
+        ShowStatus(ActiveSession(), message);
     });
 }
 
@@ -336,7 +337,7 @@ void MainWindow::ConnectSettingsMenu()
         mPreferencesEditor->UpdateFields();
         ShowDialog(*mPreferencesEditor);
     });
-    connect(mUi->actionHighlightRules, &QAction::triggered, mHighlightRules, &HighlightRulesDialog::Open);
+    connect(mUi->actionHighlightRules, &QAction::triggered, mHighlightRules, &HighlightRulesController::Open);
     connect(mUi->actionRegexTemplates, &QAction::triggered, this, &MainWindow::ShowRegexTemplates);
 }
 
@@ -380,7 +381,7 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
 {
     connect(session, &LogSession::presentationChanged, this, [this, session] {
         UpdateTitle();
-        if (session == activeSession())
+        if (session == ActiveSession())
         {
             UpdateActions();
         }
@@ -390,7 +391,7 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     connect(session, &LogSession::configurationApplied, this, &MainWindow::UpdateTitle);
     // Its columns are something to save.
     connect(session, &LogSession::configurationApplied, this, [this, session] {
-        if (session == activeSession())
+        if (session == ActiveSession())
         {
             UpdateActions();
         }
@@ -405,7 +406,7 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     });
     connect(session, &LogSession::errorsReported, this, [this, session] {
         // The panel shows the errors of the selected tab by itself. Another tab offers them when it is selected.
-        if (session != activeSession())
+        if (session != ActiveSession())
         {
             mTabs->Notices().OfferParseErrors(session->InstanceId());
         }
@@ -460,12 +461,12 @@ StartPage *MainWindow::CreateStartPage()
     return page;
 }
 
-LogSession *MainWindow::activeSession() const
+LogSession *MainWindow::ActiveSession() const
 {
     return mTabs->ActiveSession();
 }
 
-LogSessionView *MainWindow::activeSessionView() const
+LogSessionView *MainWindow::ActiveView() const
 {
     return mTabs->ActiveView();
 }
@@ -511,7 +512,7 @@ bool MainWindow::CloseTab(int index)
 
 void MainWindow::OnActiveTabChanged()
 {
-    BindParts(activeSession(), activeSessionView());
+    BindParts(ActiveSession(), ActiveView());
     UpdateTitle();
     UpdateActions();
     // Last, because it can open a dialog.
@@ -535,7 +536,7 @@ void MainWindow::BindParts(LogSession *session, LogSessionView *view)
 
 void MainWindow::ShowPendingMessages()
 {
-    const TabNotice pending = mTabs->Notices().Take(activeSession()->InstanceId());
+    const TabNotice pending = mTabs->Notices().Take(ActiveSession()->InstanceId());
     if (!pending.statusMessage.isEmpty())
     {
         statusBar()->showMessage(pending.statusMessage, pending.statusTimeoutMs);
@@ -552,7 +553,7 @@ void MainWindow::ShowPendingMessages()
 
 void MainWindow::ShowStatus(LogSession *session, const QString &message)
 {
-    if (session == activeSession())
+    if (session == ActiveSession())
     {
         statusBar()->showMessage(message, STATUS_TIMEOUT_MS);
     }
@@ -564,7 +565,7 @@ void MainWindow::ShowStatus(LogSession *session, const QString &message)
 
 void MainWindow::ShowFailure(LogSession *session, const QString &title, const QString &message)
 {
-    if (session == activeSession())
+    if (session == ActiveSession())
     {
         mServices.prompts.Show(this, UserPrompts::Severity::Warning, title, message);
     }
@@ -576,7 +577,7 @@ void MainWindow::ShowFailure(LogSession *session, const QString &title, const QS
 
 void MainWindow::UpdateTitle()
 {
-    logapp::ShowWindowTitle(*this, *activeSession());
+    ShowWindowTitle(*this, *ActiveSession());
     setWindowModified(std::ranges::any_of(mTabs->Sessions(), &LogSession::HasUnsavedChanges));
 }
 
@@ -584,42 +585,42 @@ void MainWindow::UpdateActions()
 {
     // The parser works with a copy of the columns, so they are neither replaced nor saved before it ends.
     QString reason;
-    if (activeSession()->Source().IsActive())
+    if (ActiveSession()->Source().IsActive())
     {
         reason =
-            activeSession()->Source().IsLive() ? tr("Stop the stream first.") : tr("Wait until the log has been read.");
+            ActiveSession()->Source().IsLive() ? tr("Stop the stream first.") : tr("Wait until the log has been read.");
     }
     for (QAction *const action : {mUi->actionLoadConfiguration, mUi->actionSaveConfiguration})
     {
-        logapp::SetDisabledReason(action, reason);
+        SetDisabledReason(action, reason);
     }
     // A tab without a log can still have a loaded configuration with changed filters.
     QString saveReason = reason;
-    if (saveReason.isEmpty() && !activeSession()->Source().Descriptor().has_value() &&
-        activeSession()->Model()->columnCount() == 0 && !activeSession()->HasUnsavedChanges())
+    if (saveReason.isEmpty() && !ActiveSession()->Source().Descriptor().has_value() &&
+        ActiveSession()->Model()->columnCount() == 0 && !ActiveSession()->HasUnsavedChanges())
     {
         saveReason = tr("There is nothing to save.");
     }
-    logapp::SetDisabledReason(mUi->actionSaveSession, saveReason);
-    const QString noLog = activeSession()->Source().HasNoLog() ? tr("This tab has no log.") : QString();
+    SetDisabledReason(mUi->actionSaveSession, saveReason);
+    const QString noLog = ActiveSession()->Source().HasNoLog() ? tr("This tab has no log.") : QString();
     for (QAction *const action :
          {mUi->actionCopy, mUi->actionCopyCell, mUi->actionSelectAll, mUi->actionFindNext, mUi->actionFindPrevious})
     {
-        logapp::SetDisabledReason(action, noLog);
+        SetDisabledReason(action, noLog);
     }
     QString addReason;
-    if (!SessionOpener::TakesMoreFiles(*activeSession()))
+    if (!SessionOpener::TakesMoreFiles(*ActiveSession()))
     {
         addReason = tr("A stream cannot take more files.");
     }
-    else if (activeSession()->Source().HasNoLog())
+    else if (ActiveSession()->Source().HasNoLog())
     {
         addReason = tr("This tab has no log to add to. Use Open instead.");
     }
-    logapp::SetDisabledReason(mUi->actionAddToThisTab, addReason);
-    logapp::SetDisabledReason(
+    SetDisabledReason(mUi->actionAddToThisTab, addReason);
+    SetDisabledReason(
         mUi->actionChangeAddress,
-        activeSession()->Source().IsNetworkStream() ? QString() : tr("This tab does not listen on an address.")
+        ActiveSession()->Source().IsNetworkStream() ? QString() : tr("This tab does not listen on an address.")
     );
 }
 
@@ -663,7 +664,7 @@ void MainWindow::SelectAll() const
 {
     // A list in a panel can have the focus, and then the user means its entries.
     auto *const list = qobject_cast<QAbstractItemView *>(QApplication::focusWidget());
-    QAbstractItemView *const view = list != nullptr ? list : activeSessionView()->TableView();
+    QAbstractItemView *const view = list != nullptr ? list : ActiveView()->TableView();
     view->selectAll();
 }
 
@@ -788,7 +789,7 @@ void MainWindow::OfferDropAreas(const QDragMoveEvent &event)
     const QRect place = rect().adjusted(0, top, 0, 0);
     if (mDropAreas->isHidden() && place.contains(event.position().toPoint()))
     {
-        mDropAreas->Offer(SessionOpener::DroppedFiles(*event.mimeData()), *activeSession(), place);
+        mDropAreas->Offer(SessionOpener::DroppedFiles(*event.mimeData()), *ActiveSession(), place);
     }
 }
 
@@ -897,3 +898,5 @@ void MainWindow::closeEvent(QCloseEvent *event)
     }
     emit windowClosed(snapshot);
 }
+
+} // namespace logapp

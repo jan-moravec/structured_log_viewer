@@ -11,13 +11,17 @@
 #include <QDialog>
 #include <QString>
 
-class ConditionForm;
-class LogModel;
-enum class EnumColumnsChangeReason;
 class QComboBox;
 class QEvent;
 class QLabel;
 class QPushButton;
+
+namespace logapp
+{
+
+class ConditionForm;
+class LogModel;
+enum class EnumColumnsChangeReason;
 class ThemeControl;
 
 /** @brief Edits one filter on a column of one log. */
@@ -78,3 +82,5 @@ private:
     QLabel *mProblem;
     QPushButton *mOk;
 };
+
+} // namespace logapp

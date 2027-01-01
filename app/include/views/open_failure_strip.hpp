@@ -17,6 +17,9 @@ class QAction;
 class QLabel;
 class QPushButton;
 
+namespace logapp
+{
+
 /** @brief The actions behind the buttons of an OpenFailureStrip. */
 struct OpenFailureCommands
 {
@@ -54,3 +57,5 @@ private:
     QPushButton *mOpenFile;
     QPushButton *mChangeAddress;
 };
+
+} // namespace logapp

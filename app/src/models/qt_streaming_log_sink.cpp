@@ -15,6 +15,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 QtStreamingLogSink::QtStreamingLogSink(RowBatchReceiver &receiver, QObject *parent, std::size_t pendingCapacity)
     : QObject(parent), mReceiver(receiver), mPending(pendingCapacity)
 {
@@ -442,3 +445,5 @@ size_t QtStreamingLogSink::PausedLineCountLocked() const
     }
     return total;
 }
+
+} // namespace logapp

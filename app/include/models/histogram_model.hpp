@@ -29,9 +29,13 @@
 #include <span>
 #include <vector>
 
+class QTimer;
+
+namespace logapp
+{
+
 class LogFilterModel;
 class LogModel;
-class QTimer;
 
 /**
  * @brief Keeps a time histogram of a LogModel.
@@ -326,3 +330,5 @@ private:
     /** @brief Installs subscriptions for the current source aliases. */
     void InstallSourceSubscriptions();
 };
+
+} // namespace logapp

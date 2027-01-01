@@ -15,10 +15,14 @@
 
 #include <vector>
 
-class LogSession;
 class QBoxLayout;
 class QFrame;
 class QLabel;
+
+namespace logapp
+{
+
+class LogSession;
 
 /** @brief Covers a window with one or two areas to drop files on. */
 class DropAreas : public QWidget
@@ -75,3 +79,5 @@ private:
     Area mAdd;
     QBoxLayout *mLayout = nullptr;
 };
+
+} // namespace logapp

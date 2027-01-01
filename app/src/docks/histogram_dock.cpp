@@ -19,6 +19,9 @@
 
 #include <optional>
 
+namespace logapp
+{
+
 HistogramDock::HistogramDock(const ThemeControl &theme, QWidget *parent)
     : QDockWidget(tr("Histogram"), parent)
 {
@@ -107,3 +110,5 @@ void HistogramDock::showEvent(QShowEvent *event)
         mModel->PumpDeferredBind();
     }
 }
+
+} // namespace logapp

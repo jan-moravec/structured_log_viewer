@@ -17,6 +17,9 @@
 #include <string>
 #include <variant>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -87,7 +90,7 @@ QString PatternText(const loglib::TextCondition &condition)
 
 } // namespace
 
-QString logapp::FilterTitle(const loglib::FilterCondition &condition, const loglib::TimeZoneContext &timeZone)
+QString FilterTitle(const loglib::FilterCondition &condition, const loglib::TimeZoneContext &timeZone)
 {
     if (const auto *time = std::get_if<loglib::TimeCondition>(&condition.test))
     {
@@ -109,8 +112,10 @@ QString logapp::FilterTitle(const loglib::FilterCondition &condition, const logl
     return text == nullptr ? Unset() : PatternText(*text);
 }
 
-QString logapp::FilterTitle(const SessionFilter &filter, const loglib::TimeZoneContext &timeZone)
+QString FilterTitle(const SessionFilter &filter, const loglib::TimeZoneContext &timeZone)
 {
     const QString title = FilterTitle(filter.condition, timeZone);
     return filter.hidesMatches ? QCoreApplication::translate("FilterTitle", "not %1").arg(title) : title;
 }
+
+} // namespace logapp

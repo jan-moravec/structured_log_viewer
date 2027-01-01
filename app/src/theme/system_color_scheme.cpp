@@ -6,6 +6,9 @@
 
 #include <memory>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -49,3 +52,5 @@ std::unique_ptr<SystemColorScheme> SystemColorScheme::OfDesktop()
 {
     return std::make_unique<DesktopColorScheme>();
 }
+
+} // namespace logapp

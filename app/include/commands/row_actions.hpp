@@ -14,10 +14,6 @@
 #include <QPointer>
 #include <QString>
 
-class AnchorsDock;
-class FilterController;
-class LogSession;
-class LogSessionView;
 class QAction;
 class QEvent;
 class QKeySequence;
@@ -25,6 +21,14 @@ class QMenu;
 class QModelIndex;
 class QPoint;
 class QWidget;
+
+namespace logapp
+{
+
+class AnchorsDock;
+class FilterController;
+class LogSession;
+class LogSessionView;
 class ThemeControl;
 
 /** @brief The row menu and the anchor shortcuts of a window. */
@@ -108,3 +112,5 @@ private:
     QPointer<LogSessionView> mView;
     ScopedConnections mConnections;
 };
+
+} // namespace logapp

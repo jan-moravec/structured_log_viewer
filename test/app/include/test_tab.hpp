@@ -20,6 +20,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+using namespace logapp;
+
 namespace apptest_support
 {
 

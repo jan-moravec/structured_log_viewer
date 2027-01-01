@@ -16,6 +16,9 @@
 #include <utility>
 #include <variant>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -138,9 +141,7 @@ template <class Test> [[nodiscard]] bool AnyCondition(const loglib::FilterExpres
 [[nodiscard]] std::vector<loglib::FilterExpression> AdvancedParts(const loglib::FilterExpression &expression)
 {
     std::vector<loglib::FilterExpression> parts = TopLevelParts(expression);
-    std::erase_if(parts, [](const loglib::FilterExpression &part) {
-        return logapp::ExpressionToFilter(part).has_value();
-    });
+    std::erase_if(parts, [](const loglib::FilterExpression &part) { return ExpressionToFilter(part).has_value(); });
     return parts;
 }
 
@@ -263,7 +264,7 @@ void SessionFilters::SetExpression(loglib::FilterExpression expression)
     std::vector<loglib::FilterExpression> advanced;
     for (loglib::FilterExpression &part : TopLevelParts(std::move(expression)))
     {
-        std::optional<SessionFilter> filter = logapp::ExpressionToFilter(part);
+        std::optional<SessionFilter> filter = ExpressionToFilter(part);
         if (!filter.has_value())
         {
             advanced.push_back(std::move(part));
@@ -303,7 +304,7 @@ std::vector<FilterValidationFailure> SessionFilters::Restore()
     };
     for (loglib::FilterExpression &part : TopLevelParts(mView.expression))
     {
-        std::optional<SessionFilter> filter = logapp::ExpressionToFilter(part);
+        std::optional<SessionFilter> filter = ExpressionToFilter(part);
         if (!filter.has_value())
         {
             advanced.push_back(std::move(part));
@@ -321,7 +322,7 @@ std::vector<FilterValidationFailure> SessionFilters::Restore()
     // Install writes this list again, so go through a copy.
     for (const loglib::FilterExpression &part : std::vector(mView.disabledFilters))
     {
-        if (std::optional<SessionFilter> filter = logapp::ExpressionToFilter(part); filter.has_value())
+        if (std::optional<SessionFilter> filter = ExpressionToFilter(part); filter.has_value())
         {
             restore(std::move(*filter), false);
         }
@@ -339,10 +340,10 @@ void SessionFilters::Install(std::vector<loglib::FilterExpression> advanced, boo
     {
         if (!IsEnabled(id))
         {
-            mView.disabledFilters.push_back(logapp::FilterToExpression(mFilters.at(id)));
+            mView.disabledFilters.push_back(FilterToExpression(mFilters.at(id)));
             continue;
         }
-        root.children.push_back(logapp::FilterToExpression(mFilters.at(id)));
+        root.children.push_back(FilterToExpression(mFilters.at(id)));
     }
     std::ranges::move(advanced, std::back_inserter(root.children));
     mView.expression.node = std::move(root);
@@ -408,3 +409,5 @@ void SessionFilters::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int co
         mShownRows.ResortIfSortedBy(columnIndex);
     }
 }
+
+} // namespace logapp

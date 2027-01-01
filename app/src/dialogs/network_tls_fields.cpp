@@ -10,6 +10,9 @@
 #include <QLineEdit>
 #include <QPushButton>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -219,3 +222,5 @@ void NetworkTlsFields::UpdateEnabled()
     mRequireClientCert->setEnabled(isActive);
     emit encryptionChanged();
 }
+
+} // namespace logapp

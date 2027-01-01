@@ -25,6 +25,9 @@ class BytesProducer;
 class RegexTemplateCatalog;
 } // namespace loglib
 
+namespace logapp
+{
+
 /** @brief An opened source that delivers rows until it ends or the user stops it. */
 struct LiveStream
 {
@@ -125,3 +128,5 @@ struct NetworkStreamConfig
 [[nodiscard]] LiveStream OpenNetworkListener(
     const NetworkStreamConfig &config, std::optional<std::size_t> maxQueueBytes, const jspdlog::json_logger &logger
 );
+
+} // namespace logapp

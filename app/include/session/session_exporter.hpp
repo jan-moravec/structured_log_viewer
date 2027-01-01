@@ -23,12 +23,15 @@
 #include <optional>
 #include <string>
 
-class LogSession;
-
 namespace loglib
 {
 struct ExportRequest;
 }
+
+namespace logapp
+{
+
+class LogSession;
 
 /** @brief How an export ended. */
 struct ExportResult
@@ -161,3 +164,5 @@ private:
     QAtomicInteger<qint64> mRowsWritten = 0;
     QFutureWatcher<Outcome> mWatcher;
 };
+
+} // namespace logapp

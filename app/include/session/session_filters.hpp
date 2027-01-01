@@ -23,6 +23,9 @@
 #include <unordered_set>
 #include <vector>
 
+namespace logapp
+{
+
 class LogFilterModel;
 
 /** @brief The filters of one session. */
@@ -154,3 +157,5 @@ private:
     // The filter was compiled while one of its columns did not exist, so it has to be compiled again for new columns.
     bool mMissesColumns = false;
 };
+
+} // namespace logapp

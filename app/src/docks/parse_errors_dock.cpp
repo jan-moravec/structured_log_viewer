@@ -23,6 +23,9 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+namespace logapp
+{
+
 namespace
 {
 constexpr int OUTER_MARGIN = 6;
@@ -89,7 +92,7 @@ ParseErrorsDock::ParseErrorsDock(QWidget *parent)
     connect(mList, &QListView::activated, this, &ParseErrorsDock::GoToLineOf);
     mList->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(mList, &QWidget::customContextMenuRequested, this, &ParseErrorsDock::ShowMenu);
-    logapp::OpenMenuWithKeys(mList);
+    OpenMenuWithKeys(mList);
 
     // Ctrl+C on `body` (not `mList`) so the shortcut still fires
     // after the user clicks Clear (which moves focus off the list).
@@ -212,3 +215,5 @@ void ParseErrorsDock::RefreshSummary()
     const int total = count + dropped;
     setWindowTitle(total == 0 ? tr("Parse Errors") : tr("Parse Errors (%L1)").arg(total));
 }
+
+} // namespace logapp

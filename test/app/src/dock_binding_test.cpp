@@ -4,7 +4,7 @@
 #include "docks/anchors_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "docks/session_bind_context.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/find_query.hpp"
@@ -44,6 +44,8 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -667,7 +669,7 @@ private slots:
         QCOMPARE(spy.count(), 0);
     }
 
-    // RecordDetailDock binding behavior:
+    // RecordDetailsDock binding behavior:
     //   * `Bind` clears the `QPersistentModelIndex` BEFORE the
     //     model swap and reinstalls subscriptions against the
     //     new source pair;
@@ -685,7 +687,7 @@ private slots:
         return {.locator = "/tmp/foo.jsonl", .lineId = 12345};
     }
 
-    static void TestRecordDetailDockBindResetsPinnedIndexOnCrossSessionSwap()
+    static void TestRecordDetailsDockBindResetsPinnedIndexOnCrossSessionSwap()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
         auto viewA = std::make_unique<LogSessionView>(*sessionA);
@@ -693,7 +695,7 @@ private slots:
         auto viewB = std::make_unique<LogSessionView>(*sessionB);
         viewA->UiState().record = GoneRecord();
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
         QCOMPARE(dock.BoundSession(), sessionA.get());
 
@@ -705,7 +707,7 @@ private slots:
         QVERIFY(!viewB->UiState().record.has_value());
     }
 
-    static void TestRecordDetailDockShowsTheChosenRecordOfATabAgain()
+    static void TestRecordDetailsDockShowsTheChosenRecordOfATabAgain()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
         auto viewA = std::make_unique<LogSessionView>(*sessionA);
@@ -714,7 +716,7 @@ private slots:
         JsonRowsFixture fixture;
         fixture.PopulateModel(*sessionA->Model(), 5);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
         dock.ShowSourceRow(3);
         QVERIFY(viewA->UiState().record.has_value());
@@ -728,12 +730,12 @@ private slots:
         QVERIFY(!viewA->UiState().record.has_value());
     }
 
-    static void TestRecordDetailDockUnbindDetachesEverything()
+    static void TestRecordDetailsDockUnbindDetachesEverything()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(*session);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         QCOMPARE(dock.BoundSession(), session.get());
 
@@ -748,12 +750,12 @@ private slots:
         QCOMPARE(dock.CurrentSourceRow(), -1);
     }
 
-    static void TestRecordDetailDockBindMakeUnboundShowsPlaceholder()
+    static void TestRecordDetailsDockBindMakeUnboundShowsPlaceholder()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(*session);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         QCOMPARE(dock.BoundSession(), session.get());
 
@@ -764,7 +766,7 @@ private slots:
 
     // A re-`Bind` against the same
     // session must NOT re-run save-outgoing / restore-incoming
-    // (which for Histogram + RecordDetail would tear down the
+    // (which for Histogram + RecordDetails would tear down the
     // subscription bag and repaint the empty placeholder).
 
     static void TestFindBarBindSameSessionIsIdempotent()
@@ -818,13 +820,13 @@ private slots:
         QCOMPARE(model->Index().BucketSize(), loglib::HistogramBucketSize::TenMinutes);
     }
 
-    static void TestRecordDetailDockBindSameSessionIsIdempotent()
+    static void TestRecordDetailsDockBindSameSessionIsIdempotent()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(*session);
         view->UiState().record = GoneRecord();
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         QCOMPARE(dock.BoundSession(), session.get());
 
@@ -915,13 +917,13 @@ private slots:
         QCOMPARE(model->Index().Buckets().size(), bucketCount);
     }
 
-    static void TestRecordDetailDockKeepsAChoiceWhoseRecordIsGone()
+    static void TestRecordDetailsDockKeepsAChoiceWhoseRecordIsGone()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
         auto view = std::make_unique<LogSessionView>(*session);
         view->UiState().record = GoneRecord();
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         QCOMPARE(dock.CurrentSourceRow(), -1);
         dock.Bind(SessionBindContext::MakeUnbound());

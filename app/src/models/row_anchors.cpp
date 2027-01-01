@@ -10,6 +10,9 @@
 #include <span>
 #include <utility>
 
+namespace logapp
+{
+
 RowAnchors::RowAnchors(const loglib::LogTable &table, const AnchorManager *anchors)
     : mTable(table), mAnchors(anchors)
 {
@@ -196,3 +199,5 @@ std::uint64_t RowAnchors::LineNumberOf(std::string_view locator, std::uint64_t l
     // The line ids of a file start at zero, those of a stream at one.
     return IsStream(locator) ? lineId : lineId + 1;
 }
+
+} // namespace logapp

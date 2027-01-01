@@ -13,6 +13,9 @@
 #include <optional>
 #include <string>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -38,7 +41,7 @@ QColor LinkColor(bool dark, std::initializer_list<QColor> surfaces)
     QColor link(dark ? QStringLiteral("#4C9BE8") : QStringLiteral("#0B5CAD"));
     for (const QColor &surface : surfaces)
     {
-        link = logapp::WithContrast(link, surface, TEXT_CONTRAST);
+        link = WithContrast(link, surface, TEXT_CONTRAST);
     }
     return link;
 }
@@ -231,3 +234,5 @@ QPalette ThemePalette(const loglib::Theme &theme, const QPalette &base)
     SetDisabledColors(palette, colors, link);
     return palette;
 }
+
+} // namespace logapp

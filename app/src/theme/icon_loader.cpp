@@ -15,7 +15,7 @@
 #include <QWidget>
 #include <QtGlobal>
 
-namespace icon_loader
+namespace logapp
 {
 
 namespace
@@ -162,4 +162,4 @@ QIcon MakeThemedIcon(const QString &resourcePath, const QWidget *anchor)
     return MakeThemedIcon(resourcePath, params.tint, params.sizePx, params.devicePixelRatio);
 }
 
-} // namespace icon_loader
+} // namespace logapp

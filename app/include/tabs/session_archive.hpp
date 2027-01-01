@@ -15,8 +15,12 @@
 
 #include <vector>
 
-class LogSession;
 class QWidget;
+
+namespace logapp
+{
+
+class LogSession;
 class SessionTabs;
 
 /** @brief Saves and restores the sessions of a window. */
@@ -84,3 +88,5 @@ private:
     WindowServices mServices;
     QWidget *mWindow;
 };
+
+} // namespace logapp

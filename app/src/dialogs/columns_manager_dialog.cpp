@@ -22,6 +22,9 @@
 
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 constexpr int DIALOG_INITIAL_WIDTH = 720;
@@ -41,7 +44,7 @@ constexpr int ROW_VERTICAL_PADDING = 8;
 QString FormatType(const loglib::Column &column)
 {
     return column.autoDetect && column.type == loglib::ColumnType::Any ? QStringLiteral("Auto-detect")
-                                                                       : logapp::ColumnTypeName(column.type);
+                                                                       : ColumnTypeName(column.type);
 }
 
 QString FormatKeys(const std::vector<std::string> &keys)
@@ -390,3 +393,5 @@ void ColumnsManagerDialog::EditSelected()
         emit columnEditRequested(row);
     }
 }
+
+} // namespace logapp

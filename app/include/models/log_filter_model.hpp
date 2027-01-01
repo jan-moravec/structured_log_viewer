@@ -24,6 +24,9 @@
 #include <unordered_map>
 #include <vector>
 
+namespace logapp
+{
+
 class RowOrderProxyModel;
 
 /** @brief Shows the rows that pass the filter, in the order of the sort column. */
@@ -251,3 +254,5 @@ private:
  * @return The row in the LogModel, or -1 if no shown row is that late.
  */
 [[nodiscard]] int FindRowAtOrAfter(const LogFilterModel &proxy, int column, std::int64_t time);
+
+} // namespace logapp

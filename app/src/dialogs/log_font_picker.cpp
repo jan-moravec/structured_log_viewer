@@ -21,6 +21,9 @@
 #include <functional>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -161,7 +164,7 @@ void LogFontPicker::FindFonts()
     {
         return;
     }
-    const QString included = log_font::IncludedFamily();
+    const QString included = IncludedLogFontFamily();
     for (const QString &family : QFontDatabase::families(QFontDatabase::Latin))
     {
         if (QFontDatabase::isPrivateFamily(family))
@@ -190,8 +193,8 @@ void LogFontPicker::FillList()
         }
     };
 
-    const QString themeFamily = log_font::FamilyOf(mTheme->Active());
-    add(themeFamily.isEmpty() ? tr("Default (%1)").arg(log_font::IncludedFamily())
+    const QString themeFamily = LogFontFamilyOf(mTheme->Active());
+    add(themeFamily.isEmpty() ? tr("Default (%1)").arg(IncludedLogFontFamily())
                               : tr("Default (%1, from the theme)").arg(themeFamily),
         LogFontKind::Default);
     add(tr("Same as Menus"), LogFontKind::Interface);
@@ -200,7 +203,7 @@ void LogFontPicker::FillList()
     // The chosen font is listed even if it would not be offered.
     if (mChoice.kind == LogFontKind::Custom && !families.contains(mChoice.family))
     {
-        add(log_font::IsInstalled(mChoice.family) ? mChoice.family : tr("%1 (not installed)").arg(mChoice.family),
+        add(IsFontInstalled(mChoice.family) ? mChoice.family : tr("%1 (not installed)").arg(mChoice.family),
             LogFontKind::Custom,
             mChoice.family);
     }
@@ -224,3 +227,5 @@ void LogFontPicker::Choose(const LogFontChoice &choice)
     mChoice = choice;
     emit chosen(choice);
 }
+
+} // namespace logapp

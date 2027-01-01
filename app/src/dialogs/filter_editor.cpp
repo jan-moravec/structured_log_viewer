@@ -22,6 +22,9 @@
 #include <utility>
 #include <variant>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -134,9 +137,7 @@ void FilterEditor::FollowColumnType(EnumColumnsChangeReason reason, int column)
 void FilterEditor::UpdateProblem()
 {
     const QString problem = mForm->Problem();
-    mProblem->setStyleSheet(
-        QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
-    );
+    mProblem->setStyleSheet(QStringLiteral("color: %1;").arg(ErrorTextColorHex(palette().color(QPalette::Window))));
     const bool wasShown = !mProblem->text().isEmpty();
     mProblem->setText(problem);
     mProblem->setVisible(!problem.isEmpty());
@@ -166,3 +167,5 @@ void FilterEditor::changeEvent(QEvent *event)
         FitToForm();
     }
 }
+
+} // namespace logapp

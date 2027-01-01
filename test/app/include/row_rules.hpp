@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+using namespace logapp;
+
 namespace apptest_support
 {
 

@@ -13,6 +13,9 @@ class QProgressBar;
 class QPushButton;
 class QString;
 
+namespace logapp
+{
+
 /** @brief A text, a progress bar and a Cancel button. It starts hidden. */
 class ProgressStrip : public QWidget
 {
@@ -46,3 +49,5 @@ private:
     QProgressBar *mBar;
     QPushButton *mCancel;
 };
+
+} // namespace logapp

@@ -16,12 +16,16 @@
 
 #include <optional>
 
-class LogFontPicker;
 class QCloseEvent;
 class QListWidget;
 class QShowEvent;
 class QStackedWidget;
 class QVBoxLayout;
+
+namespace logapp
+{
+
+class LogFontPicker;
 class ThemeControl;
 class ThemeFields;
 class RememberedState;
@@ -141,3 +145,5 @@ private:
     /** @brief The look before the first change. Empty if nothing changed, or the change was accepted. */
     std::optional<Look> mLookBefore;
 };
+
+} // namespace logapp

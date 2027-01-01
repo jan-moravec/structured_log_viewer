@@ -17,15 +17,19 @@
 
 #include <cstddef>
 
+class QAction;
+class QMenu;
+class QPoint;
+class QWidget;
+
+namespace logapp
+{
+
 class ColumnsManagerDialog;
 class ConfigurationDiagnosticsDialog;
 class FilterController;
 class LogSession;
 class LogSessionView;
-class QAction;
-class QMenu;
-class QPoint;
-class QWidget;
 class ThemeControl;
 
 /** @brief Everything in a window that sorts, hides or edits a column. */
@@ -92,3 +96,5 @@ private:
     QPointer<ConfigurationDiagnosticsDialog> mDiagnostics;
     ScopedConnections mConnections;
 };
+
+} // namespace logapp

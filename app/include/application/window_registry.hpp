@@ -18,6 +18,9 @@
 
 #include <vector>
 
+namespace logapp
+{
+
 class MainWindow;
 
 class WindowRegistry : public QObject
@@ -72,3 +75,5 @@ private:
 
     std::vector<Entry> mEntries;
 };
+
+} // namespace logapp

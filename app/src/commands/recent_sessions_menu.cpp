@@ -16,6 +16,9 @@
 #include <algorithm>
 #include <chrono>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -86,9 +89,9 @@ QIcon Icon(RecentSession::Kind kind, const QWidget *menu)
     switch (kind)
     {
     case RecentSession::Kind::FollowedFile:
-        return icon_loader::MakeThemedIcon(QStringLiteral(":/icons/scroll-text.svg"), menu);
+        return MakeThemedIcon(QStringLiteral(":/icons/scroll-text.svg"), menu);
     case RecentSession::Kind::NetworkStream:
-        return icon_loader::MakeThemedIcon(QStringLiteral(":/icons/radio-tower.svg"), menu);
+        return MakeThemedIcon(QStringLiteral(":/icons/radio-tower.svg"), menu);
     case RecentSession::Kind::Files:
         break;
     }
@@ -107,7 +110,7 @@ RecentSessionsMenu::RecentSessionsMenu(QMenu *menu, SessionStore &store)
 void RecentSessionsMenu::Fill()
 {
     mMenu->clear();
-    const QList<RecentSession> entries = logapp::OnePerLiveSource(mStore->Recent());
+    const QList<RecentSession> entries = OnePerLiveSource(mStore->Recent());
     if (entries.isEmpty())
     {
         AddNote(tr("(no recent sessions)"));
@@ -115,8 +118,7 @@ void RecentSessionsMenu::Fill()
     }
     for (const RecentSession &entry : entries)
     {
-        QAction *const action =
-            mMenu->addAction(Icon(entry.kind, mMenu), logapp::LiteralMenuText(logapp::RecentSessionName(entry)));
+        QAction *const action = mMenu->addAction(Icon(entry.kind, mMenu), LiteralMenuText(RecentSessionName(entry)));
         if (const QString toolTip = ToolTip(entry); !toolTip.isEmpty())
         {
             action->setToolTip(toolTip);
@@ -133,3 +135,5 @@ void RecentSessionsMenu::AddNote(const QString &text)
 {
     mMenu->addAction(text)->setEnabled(false);
 }
+
+} // namespace logapp

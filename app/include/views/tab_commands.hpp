@@ -9,6 +9,9 @@
 #include <QAbstractButton>
 #include <QAction>
 
+namespace logapp
+{
+
 /** @brief The actions behind the buttons of one tab. A button without an action does nothing. */
 struct TabCommands
 {
@@ -39,9 +42,6 @@ struct TabCommands
     /** @brief The checkable preference that shows the overview rail. */
     QAction *overviewRail = nullptr;
 };
-
-namespace logapp
-{
 
 /** @brief Makes a button trigger a command, if there is one. */
 inline void TriggerOnClick(const QAbstractButton *button, QAction *command)

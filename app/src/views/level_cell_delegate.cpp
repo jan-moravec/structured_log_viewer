@@ -29,6 +29,9 @@
 #include <algorithm>
 #include <optional>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -151,7 +154,8 @@ void PaintPill(
     const QIcon icon = theme.Style().IconFor(level);
     if (!icon.isNull())
     {
-        const int smallIcon = qRound(style.pixelMetric(QStyle::PM_SmallIconSize, &option, option.widget) * theme.TableZoom());
+        const int smallIcon =
+            qRound(style.pixelMetric(QStyle::PM_SmallIconSize, &option, option.widget) * theme.TableZoom());
         const qreal availableWidth = pillRect.width() - (TWO * margins.inset);
         const qreal availableHeight = pillRect.height() - (TWO * margins.inset);
         const qreal iconEdge =
@@ -285,3 +289,5 @@ QSize LevelCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QMod
     const int height = std::max(baseHint.height(), smallIcon + (2 * margins.padding));
     return {width, height};
 }
+
+} // namespace logapp

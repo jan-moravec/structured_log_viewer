@@ -14,6 +14,9 @@
 
 class QWidget;
 
+namespace logapp
+{
+
 /**
  * @brief Everything a window can ask of the user.
  *
@@ -87,3 +90,5 @@ public:
     [[nodiscard]] virtual QString ChooseFileToOpen(QWidget *parent, const FileChoice &choice) = 0;
     [[nodiscard]] virtual QString ChooseFileToSave(QWidget *parent, const FileChoice &choice) = 0;
 };
+
+} // namespace logapp

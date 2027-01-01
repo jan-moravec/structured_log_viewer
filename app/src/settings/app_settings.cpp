@@ -9,6 +9,9 @@
 #include <array>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 constexpr char KEY_RETENTION_LINES[] = "streaming/retentionLines";
@@ -391,3 +394,5 @@ void AppSettings::SetMaxRecentSessions(int count)
     }
     Write(KEY_MAX_RECENT_SESSIONS, allowed);
 }
+
+} // namespace logapp

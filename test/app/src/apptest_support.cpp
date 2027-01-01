@@ -15,7 +15,7 @@
 #include "tabs/drop_areas.hpp"
 #include "tabs/session_tabs.hpp"
 #include "test_services.hpp"
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/file_line_source.hpp>
@@ -43,6 +43,8 @@
 #include <zlib.h>
 
 #include <format>
+
+using namespace logapp;
 
 namespace apptest_support
 {
@@ -340,7 +342,7 @@ void TestWindow::CloseTab(int index) const
 
 void TestWindow::UseConfiguration(const QString &path) const
 {
-    activeSession()->Loader()->ReplaceWithFiles(loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path, {});
+    ActiveSession()->Loader()->ReplaceWithFiles(loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path, {});
 }
 
 void AppTestBase::initTestCase()
@@ -372,7 +374,7 @@ void AppTestBase::init()
 
 int AppTestBase::StreamFixtureForColumnTests()
 {
-    auto *model = mWindow->activeSession()->Model();
+    auto *model = mWindow->ActiveSession()->Model();
     Q_ASSERT(model != nullptr);
 
     // 200 lines: above `ENUM_PROMOTION_MIN_ROWS`, so streaming
@@ -419,7 +421,7 @@ int AppTestBase::StreamFixtureForColumnTests()
 
 int AppTestBase::StreamFixtureWithTimeColumnForRowMenuTests(const std::array<int, 3> &seconds)
 {
-    auto *model = mWindow->activeSession()->Model();
+    auto *model = mWindow->ActiveSession()->Model();
     Q_ASSERT(model != nullptr);
 
     // Use explicit `+00:00` offsets: streaming time-promotion picks
@@ -556,14 +558,14 @@ void AppTestBase::cleanup()
     mWindow = nullptr;
 }
 
-void MarkRecordDetails(const RecordDetailDock &dock)
+void MarkRecordDetails(const RecordDetailsDock &dock)
 {
-    RecordDetailContent mark;
+    RecordDetailsContent mark;
     mark.placeholderText = QStringLiteral("not refreshed");
     dock.Widget()->SetContent(mark);
 }
 
-bool AreRecordDetailsMarked(const RecordDetailDock &dock)
+bool AreRecordDetailsMarked(const RecordDetailsDock &dock)
 {
     return dock.Widget()->Content().placeholderText == QStringLiteral("not refreshed");
 }

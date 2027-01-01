@@ -7,12 +7,16 @@
 
 #include <cstddef>
 
+class QCloseEvent;
+class QShowEvent;
+
+namespace logapp
+{
+
 class HistogramWidget;
 class LogSession;
 class LogSessionView;
 class ThemeControl;
-class QCloseEvent;
-class QShowEvent;
 struct SessionBindContext;
 
 /**
@@ -110,3 +114,5 @@ private:
     // Defers a full rebuild until a hidden dock becomes visible.
     bool mDeferredRebuildOnShow = false;
 };
+
+} // namespace logapp

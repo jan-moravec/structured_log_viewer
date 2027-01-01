@@ -48,6 +48,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -328,7 +331,7 @@ void PaintBars(const RailPaint &rail, int barsWidth)
 void PaintMatches(const RailPaint &rail, int laneWidth)
 {
     const QColor base = rail.palette.color(QPalette::Base);
-    const QColor color = logapp::WithContrast(logapp::MatchColorsFor(base).background, base, logapp::SHAPE_CONTRAST);
+    const QColor color = WithContrast(MatchColorsFor(base).background, base, SHAPE_CONTRAST);
     const int laneLeft = rail.left + rail.width - laneWidth;
     for (std::size_t i = 0; i < rail.buckets.size(); ++i)
     {
@@ -878,3 +881,5 @@ void OverviewRailWidget::EmitProxyRowForY(int y, bool replaceSelection)
     mLastEmittedRow = proxyRow;
     emit proxyRowClicked(proxyRow, replaceSelection);
 }
+
+} // namespace logapp

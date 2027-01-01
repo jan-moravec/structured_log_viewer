@@ -38,6 +38,8 @@
 #include <optional>
 #include <thread>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace

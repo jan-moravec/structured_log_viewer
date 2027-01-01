@@ -28,6 +28,9 @@
 
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -52,7 +55,7 @@ ColumnMenus::ColumnMenus(
 )
     : QObject(window), mClearSort(clearSort), mFilters(filters), mTheme(&theme), mWindow(window)
 {
-    logapp::SetDisabledReason(clearSort, tr("The rows are not sorted."));
+    SetDisabledReason(clearSort, tr("The rows are not sorted."));
     connect(clearSort, &QAction::triggered, this, [this] {
         if (!mView.isNull())
         {
@@ -80,7 +83,7 @@ void ColumnMenus::Bind(LogSession *session, LogSessionView *view)
 
     const LogFilterModel *const rows = session->FilterProxy();
     const auto updateClearSort = [this, rows] {
-        logapp::SetDisabledReason(mClearSort, rows->SortColumn() >= 0 ? QString() : tr("The rows are not sorted."));
+        SetDisabledReason(mClearSort, rows->SortColumn() >= 0 ? QString() : tr("The rows are not sorted."));
     };
     mConnections += connect(rows, &QAbstractItemModel::layoutChanged, this, updateClearSort);
     mConnections += connect(rows, &QAbstractItemModel::modelReset, this, updateClearSort);
@@ -113,7 +116,7 @@ void ColumnMenus::AppendSortEntry(QMenu *menu, std::size_t column, Qt::SortOrder
     entry->setChecked(rows->SortColumn() == index && rows->SortOrder() == order);
 
     // Values of another type have no sensible order. A detected type has at most a few of them, and they come last.
-    const bool mismatched = logapp::HasTypeMismatch(model->Layout().Columns()[column], model->ColumnHealth(index));
+    const bool mismatched = HasTypeMismatch(model->Layout().Columns()[column], model->ColumnHealth(index));
     QString reason;
     if (mismatched)
     {
@@ -125,7 +128,7 @@ void ColumnMenus::AppendSortEntry(QMenu *menu, std::size_t column, Qt::SortOrder
     {
         reason = tr("There are no rows yet.");
     }
-    logapp::SetDisabledReason(entry, reason);
+    SetDisabledReason(entry, reason);
     menu->setToolTipsVisible(true);
     OnTriggered(entry, model->Layout().Columns()[column], [view = mView, order](int current) {
         view->TableView()->sortByColumn(current, order);
@@ -145,7 +148,7 @@ void ColumnMenus::AppendSortMenus(QMenu *menu)
     {
         return;
     }
-    if (const QString note = logapp::NoVisibleColumnNote(mSession->Model()->Layout().Columns()); !note.isEmpty())
+    if (const QString note = NoVisibleColumnNote(mSession->Model()->Layout().Columns()); !note.isEmpty())
     {
         menu->addAction(note)->setEnabled(false);
         return;
@@ -157,14 +160,14 @@ void ColumnMenus::AppendSortMenus(QMenu *menu)
 void ColumnMenus::AppendSortMenu(QMenu *menu, Qt::SortOrder order, const QString &name, const QString &text)
 {
     const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
-    const std::vector<QString> labels = logapp::ColumnLabels(columns);
+    const std::vector<QString> labels = ColumnLabels(columns);
     QMenu *const submenu = menu->addMenu(text);
     submenu->setObjectName(name);
     for (std::size_t i = 0; i < columns.size(); ++i)
     {
         if (columns[i].visible)
         {
-            AppendSortEntry(submenu, i, order, logapp::LiteralMenuText(labels[i]));
+            AppendSortEntry(submenu, i, order, LiteralMenuText(labels[i]));
         }
     }
 }
@@ -182,7 +185,7 @@ QMenu *ColumnMenus::CreateHeaderMenu(int column)
     }
     const auto index = static_cast<std::size_t>(column);
     const loglib::Column &clicked = columns[index];
-    const QString name = logapp::LiteralMenuText(logapp::ColumnLabel(columns, index));
+    const QString name = LiteralMenuText(ColumnLabel(columns, index));
 
     auto *const menu = new QMenu(mView->TableView());
     if (clicked.visible)
@@ -192,7 +195,7 @@ QMenu *ColumnMenus::CreateHeaderMenu(int column)
         });
     }
     QAction *const edit = menu->addAction(tr("Edit Column \"%1\"\u2026").arg(name));
-    logapp::SetDisabledReason(edit, ReasonNotToEdit());
+    SetDisabledReason(edit, ReasonNotToEdit());
     OnTriggered(edit, clicked, [this](int current) { EditColumn(current); });
     mFilters->AppendColumnEntries(menu, column);
     if (clicked.visible)
@@ -291,3 +294,5 @@ void ColumnMenus::EditColumn(int column)
     view->Columns().Fit();
     emit columnEdited();
 }
+
+} // namespace logapp

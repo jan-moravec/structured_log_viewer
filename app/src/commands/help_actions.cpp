@@ -7,6 +7,9 @@
 #include <QUrl>
 #include <QWidget>
 
+namespace logapp
+{
+
 HelpActions::HelpActions(const Actions &actions, QWidget *window)
     : QObject(window), mWindow(window)
 {
@@ -39,3 +42,5 @@ void HelpActions::ShowAbout()
     dialog->raise();
     dialog->activateWindow();
 }
+
+} // namespace logapp

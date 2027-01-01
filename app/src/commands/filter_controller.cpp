@@ -32,6 +32,9 @@
 #include <tuple>
 #include <utility>
 
+namespace logapp
+{
+
 FilterController::FilterController(QMenu *filtersMenu, QAction *clearAll, const ThemeControl &theme, QWidget *window)
     : QObject(window),
       mFiltersMenu(filtersMenu),
@@ -43,7 +46,7 @@ FilterController::FilterController(QMenu *filtersMenu, QAction *clearAll, const 
     mAdvancedEntry->setObjectName(QStringLiteral("advancedConditionEntry"));
     mAdvancedEntry->setToolTip(tr("Show the conditions that only the advanced filter can express."));
     connect(mAdvancedEntry, &QAction::triggered, this, &FilterController::OpenAdvancedEditor);
-    logapp::SetDisabledReason(clearAll, tr("There are no filters."));
+    SetDisabledReason(clearAll, tr("There are no filters."));
     connect(clearAll, &QAction::triggered, this, [this] {
         if (!mSession.isNull())
         {
@@ -104,11 +107,10 @@ void FilterController::EditFilter(const QString &id)
     }
     mSession->Filters().Remove(id.toStdString());
     OpenEditor(id, nullptr, failure->row >= 0 ? std::optional(failure->row) : std::nullopt, filter.hidesMatches);
-    emit statusMessage(tr("The filter \"%1\" was removed: %2.")
-                           .arg(
-                               logapp::FilterTitle(filter, mSession->Model()->TimeZone()),
-                               FilterValidationReasonString(failure->reason)
-                           ));
+    emit statusMessage(
+        tr("The filter \"%1\" was removed: %2.")
+            .arg(FilterTitle(filter, mSession->Model()->TimeZone()), FilterValidationReasonString(failure->reason))
+    );
 }
 
 bool FilterController::HasRowsToFilter()
@@ -217,7 +219,7 @@ std::vector<FilterController::Entry> FilterController::SortedEntries() const
         entries.push_back({
             .id = QString::fromStdString(id),
             .column = loglib::FindColumnByKeys(filter.condition.columnKeys, model.Layout().Columns()),
-            .title = logapp::FilterTitle(filter, model.TimeZone()),
+            .title = FilterTitle(filter, model.TimeZone()),
         });
     }
     // Compare numbers by value, so that 9 comes before 10.
@@ -236,7 +238,7 @@ void FilterController::ShowFilters()
     RebuildFiltersMenu();
     const bool hasFilters =
         !loglib::AcceptsEverything(mSession->View().expression) || !mSession->Filters().Order().empty();
-    logapp::SetDisabledReason(mClearAll, hasFilters ? QString() : tr("There are no filters."));
+    SetDisabledReason(mClearAll, hasFilters ? QString() : tr("There are no filters."));
     MarkFilteredColumns();
 }
 
@@ -255,9 +257,9 @@ void FilterController::RebuildFiltersMenu()
     mFiltersMenu->removeAction(mAdvancedEntry);
     for (const std::string &key : mSession->Filters().Order())
     {
-        const QString title = logapp::FilterTitle(mSession->Filters().ById().at(key), mSession->Model()->TimeZone());
+        const QString title = FilterTitle(mSession->Filters().ById().at(key), mSession->Model()->TimeZone());
         const QString id = QString::fromStdString(key);
-        auto *const menu = new QMenu(logapp::LiteralMenuText(title), mFiltersMenu);
+        auto *const menu = new QMenu(LiteralMenuText(title), mFiltersMenu);
         mFiltersMenu->insertMenu(mAfterFilters, menu);
         menu->menuAction()->setData(id);
         AppendFilterEntries(menu, id);
@@ -309,8 +311,8 @@ QAction *FilterController::AppendFilterEntries(QMenu *menu, const QString &id)
 
 void FilterController::AppendAddEntry(QMenu *menu, const std::vector<std::string> &columnKeys, const QString &label)
 {
-    QAction *const add = menu->addAction(tr("Add Filter on \"%1\"\u2026").arg(logapp::LiteralMenuText(label)));
-    logapp::SetDisabledReason(add, ReasonWithoutRows());
+    QAction *const add = menu->addAction(tr("Add Filter on \"%1\"\u2026").arg(LiteralMenuText(label)));
+    SetDisabledReason(add, ReasonWithoutRows());
     menu->setToolTipsVisible(true);
     // NOLINTNEXTLINE(bugprone-exception-escape): copying the keys only throws when memory runs out
     connect(add, &QAction::triggered, this, [this, columnKeys] {
@@ -329,7 +331,7 @@ void FilterController::FillAddMenu(QMenu *menu)
         return;
     }
     const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
-    const std::vector<QString> labels = logapp::ColumnLabels(columns);
+    const std::vector<QString> labels = ColumnLabels(columns);
     for (std::size_t i = 0; i < columns.size(); ++i)
     {
         if (columns[i].visible)
@@ -337,7 +339,7 @@ void FilterController::FillAddMenu(QMenu *menu)
             AppendAddEntry(menu, columns[i].keys, labels[i]);
         }
     }
-    if (const QString note = logapp::NoVisibleColumnNote(columns); !note.isEmpty())
+    if (const QString note = NoVisibleColumnNote(columns); !note.isEmpty())
     {
         menu->addAction(note)->setEnabled(false);
     }
@@ -350,13 +352,12 @@ void FilterController::FillRemoveMenu(QMenu *menu)
     {
         return;
     }
-    const std::vector<QString> labels = logapp::ColumnLabels(mSession->Model()->Layout().Columns());
+    const std::vector<QString> labels = ColumnLabels(mSession->Model()->Layout().Columns());
     for (const Entry &entry : SortedEntries())
     {
         const QString column = entry.column.has_value() ? labels[*entry.column] : tr("(unknown column)");
-        QAction *const remove = menu->addAction(
-            tr("Remove \"%1\": %2").arg(logapp::LiteralMenuText(column), logapp::LiteralMenuText(entry.title))
-        );
+        QAction *const remove =
+            menu->addAction(tr("Remove \"%1\": %2").arg(LiteralMenuText(column), LiteralMenuText(entry.title)));
         remove->setObjectName(entry.id);
         connect(remove, &QAction::triggered, this, [this, id = entry.id] {
             mSession->Filters().Remove(id.toStdString());
@@ -381,14 +382,14 @@ void FilterController::AppendColumnEntries(QMenu *menu, int column)
     if (columns[index].visible)
     {
         menu->addSeparator();
-        AppendAddEntry(menu, columns[index].keys, logapp::ColumnLabel(columns, index));
+        AppendAddEntry(menu, columns[index].keys, ColumnLabel(columns, index));
     }
     for (const Entry &entry : SortedEntries())
     {
         if (entry.column == index)
         {
-            QAction *const edit = AppendFilterEntries(menu->addMenu(logapp::LiteralMenuText(entry.title)), entry.id);
-            logapp::SetDisabledReason(edit, ReasonWithoutRows());
+            QAction *const edit = AppendFilterEntries(menu->addMenu(LiteralMenuText(entry.title)), entry.id);
+            SetDisabledReason(edit, ReasonWithoutRows());
         }
     }
 }
@@ -413,8 +414,8 @@ void FilterController::AppendValueEntries(QMenu *menu, int sourceRow, int column
     {
         value = value.left(LONGEST_VALUE - 1) + QChar(u'\u2026');
     }
-    value = logapp::LiteralMenuText(value);
-    const QString label = logapp::ColumnLabel(table.Layout().Columns(), index);
+    value = LiteralMenuText(value);
+    const QString label = ColumnLabel(table.Layout().Columns(), index);
 
     menu->addSeparator();
     menu->setToolTipsVisible(true);
@@ -454,8 +455,10 @@ void FilterController::AppendTimeEntries(QMenu *menu, int sourceRow)
             mSession->Filters().Set(QUuid::createUuid().toString().toStdString(), {.condition = condition});
         });
     };
-    const QString label = logapp::ColumnLabel(model.Layout().Columns(), *column);
+    const QString label = ColumnLabel(model.Layout().Columns(), *column);
     append(tr("Show Only Newer"), tr("Hide the rows with an earlier time in \"%1\".").arg(label), {.begin = micros});
     append(tr("Show Only Older"), tr("Hide the rows with a later time in \"%1\".").arg(label), {.end = micros});
     menu->setToolTipsVisible(true);
 }
+
+} // namespace logapp

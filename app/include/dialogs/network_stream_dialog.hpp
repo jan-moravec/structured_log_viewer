@@ -7,8 +7,6 @@
 #include <QDialog>
 #include <QString>
 
-class NetworkRegexFields;
-class NetworkTlsFields;
 class QComboBox;
 class QFormLayout;
 class QLabel;
@@ -17,6 +15,12 @@ class QPushButton;
 class QRadioButton;
 class QSpinBox;
 class QGroupBox;
+
+namespace logapp
+{
+
+class NetworkRegexFields;
+class NetworkTlsFields;
 class RegexTemplateRegistry;
 class UserPrompts;
 
@@ -119,3 +123,5 @@ private:
 
     NetworkTlsFields *mTls = nullptr;
 };
+
+} // namespace logapp

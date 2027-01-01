@@ -8,6 +8,9 @@
 
 #include "support/user_prompts.hpp"
 
+namespace logapp
+{
+
 /** @brief Uses QMessageBox and QFileDialog. */
 class DialogPrompts final : public UserPrompts
 {
@@ -18,3 +21,5 @@ public:
     [[nodiscard]] QString ChooseFileToOpen(QWidget *parent, const FileChoice &choice) override;
     [[nodiscard]] QString ChooseFileToSave(QWidget *parent, const FileChoice &choice) override;
 };
+
+} // namespace logapp

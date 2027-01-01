@@ -21,6 +21,9 @@
 #include <unordered_map>
 #include <vector>
 
+namespace logapp
+{
+
 /**
  * @brief Finds the anchor of a row and the row of an anchor.
  *
@@ -82,3 +85,5 @@ private:
     // Making a key from a path is slow, so it is done once for each source.
     std::unordered_map<const loglib::LineSource *, std::string> mLocators;
 };
+
+} // namespace logapp

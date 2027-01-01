@@ -27,6 +27,9 @@
 
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 constexpr int DIALOG_INITIAL_WIDTH = 720;
@@ -314,7 +317,7 @@ bool ConfigurationDiagnosticsDialog::FillRow(int i)
         present == 0 ? 0.0 : 100.0 * static_cast<double>(mismatched) / static_cast<double>(present);
 
     // The counts of a detected type are only information.
-    const bool isProblem = logapp::HasTypeMismatch(column, healthOpt);
+    const bool isProblem = HasTypeMismatch(column, healthOpt);
     auto *headerItem = MakeReadOnlyItem(FormatColumnHeader(column));
     if (isProblem)
     {
@@ -324,7 +327,7 @@ bool ConfigurationDiagnosticsDialog::FillRow(int i)
     // works after user sorting.
     headerItem->setData(Qt::UserRole, i);
     mTable->setItem(i, COL_HEADER, headerItem);
-    mTable->setItem(i, COL_TYPE, MakeReadOnlyItem(logapp::ColumnTypeName(column.type)));
+    mTable->setItem(i, COL_TYPE, MakeReadOnlyItem(ColumnTypeName(column.type)));
     mTable->setItem(i, COL_AUTODETECT, MakeReadOnlyItem(column.autoDetect ? tr("Yes") : tr("No")));
     mTable->setItem(i, COL_TOTAL, MakeNumericItem(total));
     mTable->setItem(i, COL_PRESENT, MakeNumericItem(present));
@@ -341,7 +344,7 @@ int ConfigurationDiagnosticsDialog::MismatchedColumnCount(const LogModel &model)
     int mismatched = 0;
     for (int i = 0; std::cmp_less(i, columns.size()); ++i)
     {
-        if (logapp::HasTypeMismatch(columns[static_cast<std::size_t>(i)], model.ColumnHealth(i)))
+        if (HasTypeMismatch(columns[static_cast<std::size_t>(i)], model.ColumnHealth(i)))
         {
             ++mismatched;
         }
@@ -366,3 +369,5 @@ void ConfigurationDiagnosticsDialog::changeEvent(QEvent *event)
     }
     QDialog::changeEvent(event);
 }
+
+} // namespace logapp

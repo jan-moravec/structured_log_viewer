@@ -18,12 +18,16 @@
 #include <QPersistentModelIndex>
 #include <QPointer>
 
-class FindBar;
-class FindMatcher;
-class LogSessionView;
 class QAction;
 class QModelIndex;
 class QWidget;
+
+namespace logapp
+{
+
+class FindBar;
+class FindMatcher;
+class LogSessionView;
 
 /** @brief The search of one window. */
 class FindController : public QObject
@@ -128,3 +132,5 @@ private:
     /** @brief Set while typing selects a row, which does not move the start of the search. */
     bool mSelectingWhileTyping = false;
 };
+
+} // namespace logapp

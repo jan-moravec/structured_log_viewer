@@ -23,6 +23,9 @@
 #include <memory>
 #include <string_view>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -33,15 +36,14 @@ namespace
     QCoreApplication::setApplicationName("StructuredLogViewer");
     QCoreApplication::setApplicationVersion(QStringLiteral(SLV_VERSION_STRING));
 
-    logapp::InstallTranslations();
+    InstallTranslations();
 
     // On macOS, the files that the program was started with arrive as events.
     FileOpenEvents fileOpenEvents;
     qApp->installEventFilter(&fileOpenEvents);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 0);
 
-    logapp::ParsedCli commandLine =
-        logapp::ParseCli(QCoreApplication::arguments(), QProcessEnvironment::systemEnvironment());
+    ParsedCli commandLine = ParseCli(QCoreApplication::arguments(), QProcessEnvironment::systemEnvironment());
     commandLine.files.append(fileOpenEvents.Take());
 
     // Only this process can read its standard input, so it cannot leave that to the program that already runs.
@@ -60,7 +62,7 @@ namespace
     const DiagnosticsLoggers loggers = isPrimary ? OpenDiagnosticsLog() : DiagnosticsLoggers{};
     // The log goes on across runs, so each run is marked where it starts and ends.
     loggers.app.info({loglib::field::VERSION, std::string_view(SLV_VERSION_STRING)}, "program started");
-    if (!logapp::InitializeTimeZones())
+    if (!InitializeTimeZones())
     {
         loggers.app.error("the time zone database could not be loaded");
         return 1;
@@ -70,7 +72,7 @@ namespace
         .prompts = std::make_unique<DialogPrompts>(),
         .settings = std::make_unique<QSettings>(),
         .folders = DefaultDataFolders(),
-        .timeZone = logapp::LoadSystemTimeZone(),
+        .timeZone = LoadSystemTimeZone(),
         .loggers = loggers,
         .isPrimary = isPrimary,
     });
@@ -101,9 +103,11 @@ namespace
 
 } // namespace
 
+} // namespace logapp
+
 int main(int argc, char *argv[])
 {
-    const int code = RunApplication(argc, argv);
+    const int code = logapp::RunApplication(argc, argv);
     (void)loglib::ShutdownWorkerThreads();
     return code;
 }

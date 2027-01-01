@@ -76,6 +76,8 @@
 #include <utility>
 #include <vector>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace
@@ -1651,7 +1653,7 @@ private slots:
         TestWindow window;
         window.show();
         // A tab without a log has no rail.
-        OpenSmallLog(window.activeSession());
+        OpenSmallLog(window.ActiveSession());
 
         auto *action = window.findChild<QAction *>(QStringLiteral("actionToggleOverviewRail"));
         QVERIFY2(action != nullptr, "MainWindow must expose actionToggleOverviewRail");
@@ -1706,7 +1708,7 @@ private slots:
         TestWindow window;
         window.show();
         // A tab without a log has no rail.
-        OpenSmallLog(window.activeSession());
+        OpenSmallLog(window.ActiveSession());
 
         auto *action = window.findChild<QAction *>(QStringLiteral("actionToggleOverviewRail"));
         QVERIFY(action != nullptr);
@@ -1764,11 +1766,11 @@ private slots:
 
         // A tab without a log has no rail.
         QVERIFY(railDetached(window.Tabs()->ViewAt(0)));
-        OpenSmallLog(window.activeSession());
+        OpenSmallLog(window.ActiveSession());
         QVERIFY2(railAttached(window.Tabs()->ViewAt(0)), "initial tab inherits default-on rail");
 
         window.Tabs()->AddTab();
-        OpenSmallLog(window.activeSession());
+        OpenSmallLog(window.ActiveSession());
         QCoreApplication::processEvents();
         QVERIFY2(railAttached(window.Tabs()->ViewAt(0)), "first tab keeps the rail after New Tab");
         QVERIFY2(railAttached(window.Tabs()->ViewAt(1)), "new tab must attach the rail while the window toggle is on");
@@ -1816,10 +1818,10 @@ private slots:
 
         constexpr int ROWS = 40;
         const RailFixture fixture(ROWS);
-        auto *model = window.activeSession()->Model();
+        auto *model = window.ActiveSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
-        QCOMPARE(window.activeSession()->FilterProxy()->rowCount(), ROWS);
+        QCOMPARE(window.ActiveSession()->FilterProxy()->rowCount(), ROWS);
 
         auto *railModel = window.findChild<OverviewRailModel *>();
         QVERIFY(railModel != nullptr);
@@ -1893,10 +1895,10 @@ private slots:
 
         constexpr int ROWS = 40;
         const RailFixture fixture(ROWS);
-        auto *model = window.activeSession()->Model();
+        auto *model = window.ActiveSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
-        QCOMPARE(window.activeSession()->FilterProxy()->rowCount(), ROWS);
+        QCOMPARE(window.ActiveSession()->FilterProxy()->rowCount(), ROWS);
 
         auto *railModel = window.findChild<OverviewRailModel *>();
         QVERIFY(railModel != nullptr);
@@ -1965,11 +1967,11 @@ private slots:
         // Populate the model so there are rows to select.
         constexpr int ROWS = 30;
         const RailFixture fixture(ROWS);
-        auto *model = window.activeSession()->Model();
+        auto *model = window.ActiveSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
 
-        auto *proxy = window.activeSession()->FilterProxy();
+        auto *proxy = window.ActiveSession()->FilterProxy();
         QVERIFY(proxy != nullptr);
         QCOMPARE(proxy->rowCount(), ROWS);
 
@@ -1984,12 +1986,12 @@ private slots:
         QCOMPARE(selection->selectedRows().size(), 3);
 
         // Drag scrub to row 20 -- selection should survive.
-        window.activeSessionView()->ScrollToProxyRow(20, /*replaceSelection=*/false);
+        window.ActiveView()->ScrollToProxyRow(20, /*replaceSelection=*/false);
         QCOMPARE(selection->selectedRows().size(), 3);
 
         // Fresh click at row 25 -- selection is replaced with
         // just that row (matches `SelectSourceRow` semantics).
-        window.activeSessionView()->ScrollToProxyRow(25, /*replaceSelection=*/true);
+        window.ActiveView()->ScrollToProxyRow(25, /*replaceSelection=*/true);
         QCOMPARE(selection->selectedRows().size(), 1);
         QCOMPARE(selection->selectedRows().front().row(), 25);
     }
@@ -3065,7 +3067,7 @@ private slots:
 
         constexpr int ROWS = 40;
         const RailFixture fixture(ROWS);
-        auto *model = window.activeSession()->Model();
+        auto *model = window.ActiveSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
 
@@ -3077,14 +3079,14 @@ private slots:
 
         // Scrub path (replaceSelection == false) must also
         // disengage — exploring via drag is still browsing.
-        window.activeSessionView()->ScrollToProxyRow(5, /*replaceSelection=*/false);
+        window.ActiveView()->ScrollToProxyRow(5, /*replaceSelection=*/false);
         QVERIFY2(
             !followAction->isChecked(),
             "rail scrub must disengage Follow newest so live-tail cannot yank the viewport back"
         );
 
         followAction->setChecked(true);
-        window.activeSessionView()->ScrollToProxyRow(10, /*replaceSelection=*/true);
+        window.ActiveView()->ScrollToProxyRow(10, /*replaceSelection=*/true);
         QVERIFY2(
             !followAction->isChecked(),
             "rail click must disengage Follow newest so live-tail cannot yank the viewport back"
@@ -3108,7 +3110,7 @@ private slots:
 
         constexpr int ROWS = 40;
         const RailFixture fixture(ROWS);
-        auto *model = window.activeSession()->Model();
+        auto *model = window.ActiveSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
 
@@ -3170,7 +3172,7 @@ private slots:
 
         constexpr int ROWS = 200;
         const RailFixture fixture(ROWS);
-        auto *model = window.activeSession()->Model();
+        auto *model = window.ActiveSession()->Model();
         QVERIFY(model != nullptr);
         StreamJsonPathInto(*model, fixture.Path());
         QCoreApplication::processEvents();

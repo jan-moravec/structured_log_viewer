@@ -5,6 +5,9 @@
 #include <QRegularExpressionMatchIterator>
 #include <QTextDocument>
 
+namespace logapp
+{
+
 AdvancedFilterHighlighter::AdvancedFilterHighlighter(QTextDocument *parent)
     : QSyntaxHighlighter(parent)
 {
@@ -102,3 +105,5 @@ void AdvancedFilterHighlighter::highlightBlock(const QString &text)
     // Overlay second: literal spans win over keyword/operator formatting.
     apply(mOverlayRules);
 }
+
+} // namespace logapp

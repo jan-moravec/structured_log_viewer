@@ -14,6 +14,9 @@
 
 #include <algorithm>
 
+namespace logapp
+{
+
 NetworkRegexFields::NetworkRegexFields(const RegexTemplateRegistry &templates, QWidget *parent)
     : QGroupBox(tr("Regex template"), parent), mRegistry(templates)
 {
@@ -178,3 +181,5 @@ void NetworkRegexFields::OnTemplatePicked()
         isOwn && mContinuation->currentData().toInt() == static_cast<int>(loglib::ContinuationMode::UntilNextHeader)
     );
 }
+
+} // namespace logapp

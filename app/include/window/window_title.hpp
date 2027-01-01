@@ -5,11 +5,12 @@
 
 #include <QString>
 
-class LogSession;
 class QWidget;
 
 namespace logapp
 {
+
+class LogSession;
 
 /**
  * @brief Returns the title of a window that shows a session.

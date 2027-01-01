@@ -33,6 +33,8 @@
 #include <memory>
 #include <vector>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace
@@ -160,7 +162,7 @@ private slots:
             window.resize(1600, 900);
             window.show();
             QTRY_VERIFY(window.isVisible());
-            LogModel *model = window.activeSession() != nullptr ? window.activeSession()->Model() : nullptr;
+            LogModel *model = window.ActiveSession() != nullptr ? window.ActiveSession()->Model() : nullptr;
             QVERIFY(model != nullptr);
 
             Clock::time_point finished;

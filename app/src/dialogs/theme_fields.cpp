@@ -17,6 +17,9 @@
 
 #include <exception>
 
+namespace logapp
+{
+
 namespace
 {
 constexpr int STATUS_CLEAR_MS = 5000;
@@ -224,3 +227,5 @@ void ThemeFields::ShowStatus(const QString &message)
     }
     mStatusTimer->start(STATUS_CLEAR_MS);
 }
+
+} // namespace logapp

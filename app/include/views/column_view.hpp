@@ -14,6 +14,9 @@
 #include <string>
 #include <vector>
 
+namespace logapp
+{
+
 class LogSession;
 class LogTableView;
 
@@ -77,3 +80,5 @@ private:
     bool mWasShown = false;
     bool mFitPending = false;
 };
+
+} // namespace logapp

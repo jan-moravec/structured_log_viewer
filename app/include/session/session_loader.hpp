@@ -38,6 +38,9 @@
 #include <string>
 #include <vector>
 
+namespace logapp
+{
+
 enum class StreamingResult;
 class LogModel;
 class LogSession;
@@ -459,3 +462,5 @@ private:
     QAtomicInteger<qint64> mBytesTotal = 0;
     QFutureWatcher<OpenResult> mWatcher;
 };
+
+} // namespace logapp

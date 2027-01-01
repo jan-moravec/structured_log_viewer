@@ -18,6 +18,9 @@
 #include <algorithm>
 #include <cstddef>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -209,3 +212,5 @@ void ColumnView::ReadChosenWidthsAgain()
         }
     }
 }
+
+} // namespace logapp

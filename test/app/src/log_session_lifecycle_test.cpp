@@ -9,6 +9,8 @@
 #include <QObject>
 #include <QTest>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.

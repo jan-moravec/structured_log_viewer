@@ -1,7 +1,7 @@
 /** Tests for how the window with the highlight rules works on the rules of the selected tab. */
 
 #include "apptest_wait.hpp"
-#include "commands/highlight_rules_dialog.hpp"
+#include "commands/highlight_rules_controller.hpp"
 #include "dialogs/highlight_rules_editor.hpp"
 #include "filter_conditions.hpp"
 #include "models/highlight_rule_set.hpp"
@@ -35,6 +35,8 @@
 #include <utility>
 #include <vector>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace
@@ -61,7 +63,7 @@ loglib::HighlightRule AtLeastOne(const std::string &name)
 } // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
-class HighlightRulesDialogTest : public QObject
+class HighlightRulesControllerTest : public QObject
 {
     Q_OBJECT
 
@@ -100,7 +102,7 @@ private:
 
     std::optional<TestTab> mTab;
     std::optional<QWidget> mWindow;
-    HighlightRulesDialog *mDialog = nullptr;
+    HighlightRulesController *mDialog = nullptr;
 
 private slots:
     static void initTestCase()
@@ -114,7 +116,7 @@ private slots:
         mTab.emplace();
         QVERIFY(mTab->Open(LINES));
         mWindow.emplace();
-        mDialog = new HighlightRulesDialog(Services().theme, &*mWindow);
+        mDialog = new HighlightRulesController(Services().theme, &*mWindow);
         Bind(*mTab);
     }
 
@@ -503,5 +505,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(HighlightRulesDialogTest)
-#include "highlight_rules_dialog_test.moc"
+QTEST_MAIN(HighlightRulesControllerTest)
+#include "highlight_rules_controller_test.moc"

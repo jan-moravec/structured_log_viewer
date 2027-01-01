@@ -8,6 +8,9 @@
 #include <QAbstractProxyModel>
 #include <QList>
 
+namespace logapp
+{
+
 class LogModel;
 
 /**
@@ -68,3 +71,5 @@ private:
     /** @brief Set while this proxy passes on a column move that it could begin, so that only such a move is ended. */
     bool mInSourceColumnMove = false;
 };
+
+} // namespace logapp

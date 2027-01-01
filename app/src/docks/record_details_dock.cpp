@@ -1,11 +1,11 @@
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 
 #include "docks/session_bind_context.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "views/log_session_view.hpp"
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 
 #include <QAbstractItemModel>
 #include <QCloseEvent>
@@ -13,18 +13,21 @@
 #include <QModelIndex>
 #include <QObject>
 
-RecordDetailDock::RecordDetailDock(RememberedState &remembered, QWidget *parent)
+namespace logapp
+{
+
+RecordDetailsDock::RecordDetailsDock(RememberedState &remembered, QWidget *parent)
     : QDockWidget(tr("Record Details"), parent)
 {
     setObjectName(QStringLiteral("recordDetailDock"));
     setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
     setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
 
-    mWidget = new RecordDetailWidget(remembered, this);
+    mWidget = new RecordDetailsWidget(remembered, this);
     setWidget(mWidget);
 
     connect(
-        mWidget, &RecordDetailWidget::openInNewWindowRequested, this, &RecordDetailDock::OnOpenInNewWindowRequested
+        mWidget, &RecordDetailsWidget::openInNewWindowRequested, this, &RecordDetailsDock::OnOpenInNewWindowRequested
     );
 
     // Track "is the user actually seeing this pane". `isHidden()`
@@ -43,20 +46,20 @@ RecordDetailDock::RecordDetailDock(RememberedState &remembered, QWidget *parent)
     Clear();
 }
 
-void RecordDetailDock::InstallSourceSubscriptions()
+void RecordDetailsDock::InstallSourceSubscriptions()
 {
     SubscribeToModel();
     SubscribeToAnchors();
 }
 
-void RecordDetailDock::SubscribeToModel()
+void RecordDetailsDock::SubscribeToModel()
 {
     if (mModel != nullptr)
     {
         // `modelReset` (file open, `LogModel::Reset`) drops every row
         // without firing `rowsRemoved`. Listening here keeps the dock
         // self-contained -- callers don't have to wire it.
-        mSourceConnections += connect(mModel, &QAbstractItemModel::modelReset, this, &RecordDetailDock::Clear);
+        mSourceConnections += connect(mModel, &QAbstractItemModel::modelReset, this, &RecordDetailsDock::Clear);
         mSourceConnections +=
             connect(mModel, &QAbstractItemModel::rowsRemoved, this, [this](const QModelIndex &, int, int) {
                 if (mCurrentSourceIndex.isValid())
@@ -125,7 +128,7 @@ void RecordDetailDock::SubscribeToModel()
     }
 }
 
-void RecordDetailDock::SubscribeToAnchors()
+void RecordDetailsDock::SubscribeToAnchors()
 {
     // Subscribe directly to anchor signals so the pinned row's note
     // subline tracks edits from the Anchors dock / F4 shortcut. The
@@ -183,7 +186,7 @@ void RecordDetailDock::SubscribeToAnchors()
     }
 }
 
-void RecordDetailDock::Bind(const SessionBindContext &context)
+void RecordDetailsDock::Bind(const SessionBindContext &context)
 {
     // The sources of a session stay the same objects, so a second bind to it keeps the persistent index.
     LogSession *incoming = context.session.data();
@@ -208,17 +211,17 @@ void RecordDetailDock::Bind(const SessionBindContext &context)
     ShowRecordOf(context.view.data());
 }
 
-void RecordDetailDock::Unbind()
+void RecordDetailsDock::Unbind()
 {
     Bind(SessionBindContext::MakeUnbound());
 }
 
-LogSession *RecordDetailDock::BoundSession() const noexcept
+LogSession *RecordDetailsDock::BoundSession() const noexcept
 {
     return mBoundSession.data();
 }
 
-void RecordDetailDock::ShowRecordOf(LogSessionView *view)
+void RecordDetailsDock::ShowRecordOf(LogSessionView *view)
 {
     // Until the view is set below, nothing that is shown counts as a choice of the user.
     mView = nullptr;
@@ -241,7 +244,7 @@ void RecordDetailDock::ShowRecordOf(LogSessionView *view)
     mView = view;
 }
 
-void RecordDetailDock::Remember(std::optional<AnchorManager::Key> record)
+void RecordDetailsDock::Remember(std::optional<AnchorManager::Key> record)
 {
     if (!mView.isNull())
     {
@@ -249,12 +252,12 @@ void RecordDetailDock::Remember(std::optional<AnchorManager::Key> record)
     }
 }
 
-int RecordDetailDock::CurrentSourceRow() const noexcept
+int RecordDetailsDock::CurrentSourceRow() const noexcept
 {
     return mCurrentSourceIndex.isValid() ? mCurrentSourceIndex.row() : -1;
 }
 
-void RecordDetailDock::ShowSourceRow(int sourceRow)
+void RecordDetailsDock::ShowSourceRow(int sourceRow)
 {
     if (!mModel)
     {
@@ -280,39 +283,39 @@ void RecordDetailDock::ShowSourceRow(int sourceRow)
     RefreshFromModel();
 }
 
-void RecordDetailDock::Clear()
+void RecordDetailsDock::Clear()
 {
     mCurrentSourceIndex = QPersistentModelIndex();
     mEverPinned = false;
-    RecordDetailContent placeholder;
+    RecordDetailsContent placeholder;
     placeholder.valid = false;
-    placeholder.placeholderText = DefaultRecordDetailPlaceholder();
+    placeholder.placeholderText = DefaultRecordDetailsPlaceholder();
     mWidget->SetContent(placeholder);
     Remember(std::nullopt);
 }
 
-void RecordDetailDock::ShowEvictedPlaceholder()
+void RecordDetailsDock::ShowEvictedPlaceholder()
 {
     // Qt invalidated the persistent index during `rowsRemoved`;
     // reset it explicitly so `CurrentSourceRow()` is deterministic.
     mCurrentSourceIndex = QPersistentModelIndex();
-    RecordDetailContent placeholder;
+    RecordDetailsContent placeholder;
     placeholder.valid = false;
     placeholder.placeholderText = EvictedRecordPlaceholder();
     mWidget->SetContent(placeholder);
 }
 
-void RecordDetailDock::RefreshFromModel()
+void RecordDetailsDock::RefreshFromModel()
 {
     if (!mModel || !mCurrentSourceIndex.isValid())
     {
         Clear();
         return;
     }
-    mWidget->SetContent(BuildRecordDetailContent(*mModel, mCurrentSourceIndex.row()));
+    mWidget->SetContent(BuildRecordDetailsContent(*mModel, mCurrentSourceIndex.row()));
 }
 
-bool RecordDetailDock::IsVisibleForRefresh() const noexcept
+bool RecordDetailsDock::IsVisibleForRefresh() const noexcept
 {
     // `mPerceivedVisible` already tracks `visibilityChanged`, which
     // covers tabified docks (Qt fires `visibilityChanged(false)`
@@ -321,14 +324,14 @@ bool RecordDetailDock::IsVisibleForRefresh() const noexcept
     return mPerceivedVisible;
 }
 
-void RecordDetailDock::OnOpenInNewWindowRequested()
+void RecordDetailsDock::OnOpenInNewWindowRequested()
 {
     // Read the row through the persistent index so eviction shifts
     // are reflected and the snapshot points at the actual record.
     emit openInNewWindowRequested(CurrentSourceRow());
 }
 
-void RecordDetailDock::closeEvent(QCloseEvent *event)
+void RecordDetailsDock::closeEvent(QCloseEvent *event)
 {
     QDockWidget::closeEvent(event);
     if (event->isAccepted())
@@ -336,3 +339,5 @@ void RecordDetailDock::closeEvent(QCloseEvent *event)
         emit closed();
     }
 }
+
+} // namespace logapp

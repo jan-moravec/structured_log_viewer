@@ -9,6 +9,9 @@
 
 #include <utility>
 
+namespace logapp
+{
+
 FindMatches::FindMatches(const LogFilterModel &shownRows, QObject *parent)
     : QObject(parent)
 {
@@ -47,3 +50,5 @@ void FindMatches::Invalidate()
     mResult.reset();
     emit outdated();
 }
+
+} // namespace logapp

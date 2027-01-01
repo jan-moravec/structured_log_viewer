@@ -24,6 +24,8 @@
 #include <memory>
 #include <string>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace

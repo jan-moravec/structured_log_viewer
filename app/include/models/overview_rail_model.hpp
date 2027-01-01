@@ -23,9 +23,13 @@
 #include <span>
 #include <vector>
 
+class QTimer;
+
+namespace logapp
+{
+
 class LogFilterModel;
 class LogModel;
-class QTimer;
 
 /**
  * @brief Counts the shown rows in one bucket for each pixel of the rail.
@@ -221,3 +225,5 @@ private:
     /** @brief Runs OnRebuildTimeout after the short wait. */
     QTimer *mRebuildTimer = nullptr;
 };
+
+} // namespace logapp

@@ -2,6 +2,11 @@
 
 #include <QPointer>
 
+class QItemSelectionModel;
+
+namespace logapp
+{
+
 class LogSession;
 class LogSessionView;
 class LogModel;
@@ -9,7 +14,6 @@ class LogFilterModel;
 class RowOrderProxyModel;
 class AnchorManager;
 class HighlightRuleSet;
-class QItemSelectionModel;
 
 /**
  * @brief Bundles guarded, non-owning objects used to bind session UI.
@@ -77,3 +81,5 @@ struct SessionBindContext
                !filterProxy.isNull() && !anchors.isNull() && !highlights.isNull();
     }
 };
+
+} // namespace logapp

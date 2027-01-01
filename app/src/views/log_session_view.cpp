@@ -43,6 +43,9 @@
 #include <string>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -163,7 +166,7 @@ void LogSessionView::Initialise()
     mTableView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTableView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTableView->setContextMenuPolicy(Qt::CustomContextMenu);
-    logapp::OpenMenuWithKeys(mTableView);
+    OpenMenuWithKeys(mTableView);
     ApplyHeaderStyle();
 
     if (auto *header = mTableView->horizontalHeader())
@@ -509,3 +512,5 @@ bool LogSessionView::IsContentEnabled() const noexcept
 {
     return mTableView->isEnabled();
 }
+
+} // namespace logapp

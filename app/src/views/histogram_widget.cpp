@@ -38,6 +38,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -1184,3 +1187,5 @@ void HistogramWidget::changeEvent(QEvent *event)
         update();
     }
 }
+
+} // namespace logapp

@@ -2,13 +2,16 @@
 
 #include <variant>
 
-loglib::FilterExpression logapp::FilterToExpression(const SessionFilter &filter)
+namespace logapp
+{
+
+loglib::FilterExpression FilterToExpression(const SessionFilter &filter)
 {
     loglib::FilterExpression leaf = loglib::MakeLeaf(filter.condition);
     return filter.hidesMatches ? loglib::MakeNot(std::move(leaf)) : leaf;
 }
 
-std::optional<SessionFilter> logapp::ExpressionToFilter(const loglib::FilterExpression &expression)
+std::optional<SessionFilter> ExpressionToFilter(const loglib::FilterExpression &expression)
 {
     if (const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&expression.node))
     {
@@ -26,3 +29,5 @@ std::optional<SessionFilter> logapp::ExpressionToFilter(const loglib::FilterExpr
     }
     return SessionFilter{.condition = leaf->condition, .hidesMatches = true};
 }
+
+} // namespace logapp

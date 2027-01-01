@@ -11,6 +11,9 @@
 #include <QObject>
 #include <QStringList>
 
+namespace logapp
+{
+
 /** @brief An event filter for the application object. */
 class FileOpenEvents : public QObject
 {
@@ -31,3 +34,5 @@ signals:
 private:
     QStringList mFiles;
 };
+
+} // namespace logapp

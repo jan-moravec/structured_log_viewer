@@ -11,11 +11,15 @@
 #include <QPointer>
 #include <QString>
 
+class QWidget;
+
+namespace logapp
+{
+
 class LogSession;
 class LogSessionView;
 class RememberedState;
 class SessionExporter;
-class QWidget;
 class UserPrompts;
 
 /** @brief The export commands of a window. */
@@ -50,3 +54,5 @@ private:
     QPointer<LogSession> mSession;
     QPointer<LogSessionView> mView;
 };
+
+} // namespace logapp

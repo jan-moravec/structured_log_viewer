@@ -7,6 +7,9 @@
 #include <QStandardPaths>
 #include <QString>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -28,7 +31,8 @@ DataFolders DefaultDataFolders()
         .sessionDatabase = FolderIn(localData, QStringLiteral("sessions-v1.sqlite")).path(),
         .themes = FolderIn(appData, QStringLiteral("themes")),
         // loglib gives the folder that slp reads.
-        .regexTemplates =
-            FolderIn(logapp::FsPathToQString(loglib::UserDataDirectory()), QStringLiteral("regex_templates")),
+        .regexTemplates = FolderIn(FsPathToQString(loglib::UserDataDirectory()), QStringLiteral("regex_templates")),
     };
 }
+
+} // namespace logapp

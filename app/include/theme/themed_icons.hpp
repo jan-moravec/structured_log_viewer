@@ -18,6 +18,9 @@ class QAction;
 class QMainWindow;
 class QWidget;
 
+namespace logapp
+{
+
 /** @brief The icons of the actions and docks of one window. */
 class ThemedIcons : public QObject
 {
@@ -59,3 +62,5 @@ private:
     QMainWindow *mWindow = nullptr;
     std::vector<Entry> mEntries;
 };
+
+} // namespace logapp

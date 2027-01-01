@@ -11,11 +11,15 @@
 #include <QObject>
 #include <QString>
 
-class LogSession;
 class QAction;
 class QEvent;
 class QMenu;
 class QPoint;
+
+namespace logapp
+{
+
+class LogSession;
 class SessionTabs;
 
 /** @brief Creates and shows the menus of the tab strip. */
@@ -55,3 +59,5 @@ private:
     SessionTabs *mTabs;
     QList<QAction *> mStripActions;
 };
+
+} // namespace logapp

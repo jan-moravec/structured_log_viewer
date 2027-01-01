@@ -41,8 +41,13 @@
 #include <vector>
 
 template <typename T> class QFutureWatcher;
-class HighlightRuleSet;
+
+namespace logapp
+{
+
 class QtStreamingLogSink;
+
+class HighlightRuleSet;
 class ThemeControl;
 
 /** @brief The data roles of the model in addition to those of Qt. */
@@ -519,6 +524,8 @@ private:
 /** @brief The column with exactly these keys, or -1. */
 [[nodiscard]] int FindColumnByKeys(const LogModel &model, const std::vector<std::string> &keys);
 
-Q_DECLARE_METATYPE(StreamingResult)
-Q_DECLARE_METATYPE(EnumColumnsChangeReason)
+} // namespace logapp
+
+Q_DECLARE_METATYPE(logapp::StreamingResult)
+Q_DECLARE_METATYPE(logapp::EnumColumnsChangeReason)
 Q_DECLARE_METATYPE(loglib::SourceStatus)

@@ -27,6 +27,9 @@
 #include <optional>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -114,7 +117,7 @@ QMenu *TabMenus::CreateTabMenu(int index)
     }
     const auto addClose = [this, menu](const QString &name, const QString &text, const QList<LogSession *> &sessions) {
         QAction *const entry = AddEntry(menu, name, text);
-        logapp::SetDisabledReason(entry, sessions.isEmpty() ? tr("There are no such tabs.") : QString());
+        SetDisabledReason(entry, sessions.isEmpty() ? tr("There are no such tabs.") : QString());
         connect(entry, &QAction::triggered, this, [this, sessions] { emit closeRequested(sessions); });
     };
     addClose(
@@ -130,14 +133,14 @@ void TabMenus::AppendFileEntries(QMenu *menu, const LogSession *session)
     const QStringList files = FilesOf(*session);
     QAction *const copy = AddEntry(menu, QStringLiteral("actionCopyPath"), tr("Copy &Path"));
     const QString reason = files.isEmpty() ? tr("This tab does not show a file.") : QString();
-    logapp::SetDisabledReason(copy, reason);
+    SetDisabledReason(copy, reason);
     connect(copy, &QAction::triggered, this, [this, files] {
         QApplication::clipboard()->setText(files.join(QLatin1Char('\n')));
         emit statusMessage(tr("%n paths copied.", nullptr, static_cast<int>(files.size())));
     });
 
     QAction *const open = AddEntry(menu, QStringLiteral("actionOpenContainingFolder"), tr("Open Containing &Folder"));
-    logapp::SetDisabledReason(open, reason);
+    SetDisabledReason(open, reason);
     connect(open, &QAction::triggered, this, [this, files] {
         const QString folder = QFileInfo(files.front()).absolutePath();
         if (!QFileInfo::exists(folder) || !QDesktopServices::openUrl(QUrl::fromLocalFile(folder)))
@@ -164,12 +167,12 @@ void TabMenus::ShowMenuAt(const QPoint &position)
 bool TabMenus::eventFilter(QObject *watched, QEvent *event)
 {
     // The tabs still send events while they are destroyed, when they can no longer be asked for their strip.
-    if (!logapp::IsMenuRequest(event) && event->type() != QEvent::ContextMenu)
+    if (!IsMenuRequest(event) && event->type() != QEvent::ContextMenu)
     {
         return QObject::eventFilter(watched, event);
     }
     const QTabBar *const strip = mTabs->tabBar();
-    if (watched == strip && logapp::IsMenuRequest(event))
+    if (watched == strip && IsMenuRequest(event))
     {
         // Some platforms send both the key and the request.
         if (QApplication::activePopupWidget() == nullptr)
@@ -192,3 +195,5 @@ bool TabMenus::eventFilter(QObject *watched, QEvent *event)
     }
     return QObject::eventFilter(watched, event);
 }
+
+} // namespace logapp

@@ -15,7 +15,6 @@
 #include <optional>
 #include <utility>
 
-class LogModel;
 class QCheckBox;
 class QDate;
 class QDateEdit;
@@ -23,6 +22,11 @@ class QDateTime;
 class QLabel;
 class QTime;
 class QTimeEdit;
+
+namespace logapp
+{
+
+class LogModel;
 
 /** @brief A date, a time and a box for no limit, for each end of a range. */
 class TimeRangeFields : public QWidget
@@ -92,3 +96,5 @@ private:
     // Set while the fields are filled, because they report that as changes too.
     bool mLoading = false;
 };
+
+} // namespace logapp

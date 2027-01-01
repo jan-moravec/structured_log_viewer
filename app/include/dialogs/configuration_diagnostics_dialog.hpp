@@ -10,6 +10,9 @@ class QLabel;
 class QPushButton;
 class QTableWidget;
 
+namespace logapp
+{
+
 /**
  * @brief Shows how well the values of each column fit its type, with one row per column.
  *
@@ -51,3 +54,5 @@ private:
     QPushButton *mRefreshButton = nullptr;
     QPushButton *mCloseButton = nullptr;
 };
+
+} // namespace logapp

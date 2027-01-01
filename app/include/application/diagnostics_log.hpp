@@ -8,6 +8,9 @@
 
 #include "support/diagnostics_loggers.hpp"
 
+namespace logapp
+{
+
 /**
  * @brief Opens the log file and returns the loggers that write to it.
  *
@@ -15,3 +18,5 @@
  * the loggers write nothing.
  */
 [[nodiscard]] DiagnosticsLoggers OpenDiagnosticsLog();
+
+} // namespace logapp

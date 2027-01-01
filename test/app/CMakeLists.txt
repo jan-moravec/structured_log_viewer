@@ -353,7 +353,7 @@ set(WINDOW_PARTS
     filter_controller
     find_controller
     find_matcher
-    highlight_rules_dialog
+    highlight_rules_controller
     live_sessions
     recent_sessions_menu
     removed_anchors
@@ -371,6 +371,28 @@ foreach(part IN LISTS WINDOW_PARTS)
     target_include_directories(apptest_${part} PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
     add_test(NAME apptest_${part} COMMAND apptest_${part} WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_${part}>)
 endforeach()
+
+# The translations of a file that is made for the test.
+qt_add_executable(apptest_translations src/translations_test.cpp)
+target_link_libraries(apptest_translations PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_translations PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+qt_add_lrelease(
+    TS_FILES translations/test_contexts.ts
+    LRELEASE_TARGET apptest_translations_lrelease
+    QM_FILES_OUTPUT_VARIABLE TEST_QM_FILES
+)
+qt_add_resources(
+    apptest_translations
+    test_translations
+    PREFIX /test_translations
+    BASE ${CMAKE_CURRENT_BINARY_DIR}
+    FILES ${TEST_QM_FILES}
+)
+add_test(
+    NAME apptest_translations
+    COMMAND apptest_translations
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_translations>
+)
 
 # The icons and the built-in themes, for the tests that look at them.
 qt_add_resources(ICON_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)

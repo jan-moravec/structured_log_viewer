@@ -10,12 +10,16 @@
 #include <QList>
 #include <QObject>
 
-class FindBar;
 class QAction;
 class QDockWidget;
 class QMenu;
 class QToolBar;
 class QWidget;
+
+namespace logapp
+{
+
+class FindBar;
 class SessionTabs;
 
 /** @brief The actions that go to the next and to the previous part of a window. */
@@ -59,3 +63,5 @@ private:
     QAction *mNext;
     QAction *mPrevious;
 };
+
+} // namespace logapp

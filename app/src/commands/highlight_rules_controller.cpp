@@ -1,4 +1,4 @@
-#include "commands/highlight_rules_dialog.hpp"
+#include "commands/highlight_rules_controller.hpp"
 
 #include "dialogs/highlight_rules_editor.hpp"
 #include "models/log_model.hpp"
@@ -13,12 +13,15 @@
 #include <utility>
 #include <vector>
 
-HighlightRulesDialog::HighlightRulesDialog(const ThemeControl &theme, QWidget *window)
+namespace logapp
+{
+
+HighlightRulesController::HighlightRulesController(const ThemeControl &theme, QWidget *window)
     : QObject(window), mTheme(&theme), mWindow(window)
 {
 }
 
-void HighlightRulesDialog::Bind(LogSession *session, LogSessionView *view)
+void HighlightRulesController::Bind(LogSession *session, LogSessionView *view)
 {
     mConnections.Clear();
     mSession = session;
@@ -44,7 +47,7 @@ void HighlightRulesDialog::Bind(LogSession *session, LogSessionView *view)
     showAgain();
 }
 
-void HighlightRulesDialog::Open()
+void HighlightRulesController::Open()
 {
     if (mSession.isNull() || mView.isNull())
     {
@@ -60,7 +63,7 @@ void HighlightRulesDialog::Open()
     mEditor->activateWindow();
 }
 
-void HighlightRulesDialog::CreateEditor()
+void HighlightRulesController::CreateEditor()
 {
     mEditor = new HighlightRulesEditor(*mTheme, mWindow);
     mEditor->SetModel(mSession->Model());
@@ -91,7 +94,7 @@ void HighlightRulesDialog::CreateEditor()
     });
 }
 
-void HighlightRulesDialog::ShowRules()
+void HighlightRulesController::ShowRules()
 {
     const std::vector<loglib::HighlightRule> &rules = mSession->View().highlightRules;
     TabUiState &state = mView->UiState();
@@ -103,7 +106,7 @@ void HighlightRulesDialog::ShowRules()
     mEditor->ShowRules(rules, *state.rulesBeforeEditing, state.highlightRule);
 }
 
-void HighlightRulesDialog::ForgetRulesBeforeEditing()
+void HighlightRulesController::ForgetRulesBeforeEditing()
 {
     for (const QPointer<LogSessionView> &view : std::as_const(mViewsWithRules))
     {
@@ -114,3 +117,5 @@ void HighlightRulesDialog::ForgetRulesBeforeEditing()
     }
     mViewsWithRules.clear();
 }
+
+} // namespace logapp

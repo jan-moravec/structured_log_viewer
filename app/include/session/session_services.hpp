@@ -11,6 +11,9 @@
 
 #include <loglib/time/time_zone_context.hpp>
 
+namespace logapp
+{
+
 class AppSettings;
 class RegexTemplateRegistry;
 class SessionStore;
@@ -36,3 +39,5 @@ struct SessionServices
     /** @brief A window logs its own events with app, and its sessions add their identity to both. */
     DiagnosticsLoggers loggers = {};
 };
+
+} // namespace logapp

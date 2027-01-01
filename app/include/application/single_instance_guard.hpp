@@ -21,6 +21,9 @@
 class QLocalSocket;
 class QTimer;
 
+namespace logapp
+{
+
 /** @brief Decides whether this program goes on or leaves its files to another one. */
 class SingleInstanceGuard : public QObject
 {
@@ -104,5 +107,7 @@ private:
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(SingleInstanceGuard::LaunchFlagsBitmask)
 
+} // namespace logapp
+
 // Makes the type usable in a QVariant, for example in tests that watch the signal.
-Q_DECLARE_METATYPE(SingleInstanceGuard::LaunchFlagsBitmask)
+Q_DECLARE_METATYPE(logapp::SingleInstanceGuard::LaunchFlagsBitmask)

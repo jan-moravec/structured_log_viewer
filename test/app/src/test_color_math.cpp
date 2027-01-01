@@ -8,6 +8,8 @@
 #include <QString>
 #include <QTest>
 
+using namespace logapp;
+
 namespace
 {
 

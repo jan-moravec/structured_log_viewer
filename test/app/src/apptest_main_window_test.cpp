@@ -2,7 +2,7 @@
 #include "application/single_instance_guard.hpp"
 #include "apptest_support.hpp"
 #include "commands/column_menus.hpp"
-#include "commands/record_details.hpp"
+#include "commands/record_details_controller.hpp"
 #include "commands/row_actions.hpp"
 #include "condition_fields.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
@@ -11,12 +11,12 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "dialogs/filter_editor.hpp"
 #include "dialogs/preferences_editor.hpp"
-#include "dialogs/record_detail_window.hpp"
+#include "dialogs/record_details_window.hpp"
 #include "dialogs/regex_templates_editor.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
@@ -45,7 +45,7 @@
 #include "views/log_header_view.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 #include "window/main_window.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
@@ -166,6 +166,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -949,7 +951,7 @@ private slots:
     {
         auto *rowOrderProxy = mWindow->findChild<RowOrderProxyModel *>();
         auto *model = mWindow->findChild<LogModel *>();
-        auto *filterProxy = mWindow->activeSession()->FilterProxy();
+        auto *filterProxy = mWindow->ActiveSession()->FilterProxy();
         QVERIFY(rowOrderProxy != nullptr);
         QVERIFY(model != nullptr);
         QVERIFY(filterProxy != nullptr);
@@ -967,8 +969,7 @@ private slots:
 
         // Natural order: source rows 0..4.
         {
-            const std::vector<std::size_t> collected =
-                mWindow->activeSessionView()->SourceRows(/*selectionOnly=*/false);
+            const std::vector<std::size_t> collected = mWindow->ActiveView()->SourceRows(/*selectionOnly=*/false);
             QCOMPARE(collected.size(), std::size_t(5));
             for (std::size_t i = 0; i < collected.size(); ++i)
             {
@@ -982,8 +983,7 @@ private slots:
         rowOrderProxy->SetReversed(true);
         QVERIFY(rowOrderProxy->IsReversed());
         {
-            const std::vector<std::size_t> collected =
-                mWindow->activeSessionView()->SourceRows(/*selectionOnly=*/false);
+            const std::vector<std::size_t> collected = mWindow->ActiveView()->SourceRows(/*selectionOnly=*/false);
             QCOMPARE(collected.size(), std::size_t(5));
             const std::vector<std::size_t> expected = {4, 3, 2, 1, 0};
             QCOMPARE(collected, expected);
@@ -999,7 +999,7 @@ private slots:
     void TestCollectExportSourceRowsSelectionKeepsDisplayOrder()
     {
         auto *model = mWindow->findChild<LogModel *>();
-        auto *filterProxy = mWindow->activeSession()->FilterProxy();
+        auto *filterProxy = mWindow->ActiveSession()->FilterProxy();
         QVERIFY(model != nullptr);
         QVERIFY(filterProxy != nullptr);
 
@@ -1033,7 +1033,7 @@ private slots:
         tableView->selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         QCOMPARE(tableView->selectionModel()->selectedRows().size(), 3);
 
-        const std::vector<std::size_t> collected = mWindow->activeSessionView()->SourceRows(/*selectionOnly=*/true);
+        const std::vector<std::size_t> collected = mWindow->ActiveView()->SourceRows(/*selectionOnly=*/true);
         // Must be in display order (`{3,2,1}`), NOT sorted by
         // source-row index (`{1,2,3}`).
         const std::vector<std::size_t> expected = {3, 2, 1};
@@ -1331,9 +1331,9 @@ private slots:
     // Ctrl+1..8 hotkey, both wired to this slot.
     void TestLogTableViewAnchorSelectionDrivesAnchorManager()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY2(anchors != nullptr, "MainWindow must own an AnchorManager after construction");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(view != nullptr);
 
@@ -1388,9 +1388,9 @@ private slots:
     // is enabled iff the row carries a colour.
     void TestRowContextMenuAnchorSubMenuReflectsRowState()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -1473,9 +1473,9 @@ private slots:
     // selection keeps the set intact for multi-row actions.
     void TestRowContextMenuAdoptsRightClickedRowOutsideSelection()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(view != nullptr);
 
@@ -1540,9 +1540,9 @@ private slots:
     // all" wipes everything.
     void TestAnchorsDockListsAndJumpsAndClearsAll()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY2(dock != nullptr, "MainWindow must own an AnchorsDock");
         auto *tree = dock->findChild<QTreeWidget *>();
@@ -1607,7 +1607,7 @@ private slots:
         emit clearBtn->clicked();
         QCoreApplication::processEvents();
         QVERIFY2(anchors->Empty(), "Clear all button must wipe every anchor");
-        QVERIFY(mWindow->activeSession()->AnchorRemovals()->CanUndo());
+        QVERIFY(mWindow->ActiveSession()->AnchorRemovals()->CanUndo());
         emit dock->visibilityChanged(true);
         QCOMPARE(tree->topLevelItemCount(), 0);
 
@@ -1619,7 +1619,7 @@ private slots:
     // no-op.
     void TestMainWindowSelectSourceRowScrollsAndSelects()
     {
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(view != nullptr);
 
@@ -1635,14 +1635,14 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
 
-        mWindow->activeSessionView()->Navigator().SelectSourceRow(/*sourceRow=*/3);
+        mWindow->ActiveView()->Navigator().SelectSourceRow(/*sourceRow=*/3);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 3);
         QCOMPARE(view->selectionModel()->selectedRows().count(), 1);
         QCOMPARE(view->selectionModel()->selectedRows().first().row(), 3);
 
         // Negative rows no-op.
-        mWindow->activeSessionView()->Navigator().SelectSourceRow(/*sourceRow=*/-1);
+        mWindow->ActiveView()->Navigator().SelectSourceRow(/*sourceRow=*/-1);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 3);
 
@@ -1663,7 +1663,7 @@ private slots:
         QVERIFY(naiveParse->isNaive);
 
         const int64_t naiveMicros = naiveParse->micros;
-        const int64_t shiftedMicros = mWindow->activeSession()->Model()->TimeZone().LocalToUtc(naiveMicros);
+        const int64_t shiftedMicros = mWindow->ActiveSession()->Model()->TimeZone().LocalToUtc(naiveMicros);
 
         // Shift is exactly the UTC offset at that instant. Bound it
         // to +/-14 h (max real-world offset today) so the assertion
@@ -1971,9 +1971,9 @@ private slots:
     // NewSession drops every anchor (rows are gone).
     void TestNewSessionClearsAnchors()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -2094,9 +2094,9 @@ private slots:
     // entry the user is acting on.
     void TestAnchorsDockPreservesSelectionAcrossRefresh()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->findChild<QTreeWidget *>();
@@ -2158,9 +2158,9 @@ private slots:
     // the item text.
     void TestAnchorsDockInlineEditCommitsNote()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->findChild<QTreeWidget *>();
@@ -2211,9 +2211,9 @@ private slots:
     // the default tooltip would be (nothing on non-level cells).
     void TestLogModelToolTipRoleSurfacesAnchorNote()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY(model != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -2269,14 +2269,14 @@ private slots:
         model->EndStreaming(false);
     }
 
-    // RecordDetail Copy as key/value: the anchor note (when
+    // RecordDetails Copy as key/value: the anchor note (when
     // non-empty) rides at the top of the copied payload as a
     // synthetic `anchor.note` line.
-    void TestRecordDetailCopyAsKeyValueIncludesAnchorNote()
+    void TestRecordDetailsCopyAsKeyValueIncludesAnchorNote()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY(model != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -2294,10 +2294,10 @@ private slots:
         anchors->SetAnchorNote(*key0, std::string{"anchor-tag-42"});
         QCoreApplication::processEvents();
 
-        // Build the content directly (avoids the RecordDetailDock's
+        // Build the content directly (avoids the RecordDetailsDock's
         // visibility gating and matches what the widget snapshot
         // would carry).
-        const RecordDetailContent content = BuildRecordDetailContent(*model, 0);
+        const RecordDetailsContent content = BuildRecordDetailsContent(*model, 0);
         QVERIFY(content.valid);
         QVERIFY(content.anchorColorIndex.has_value());
         QCOMPARE(*content.anchorColorIndex, std::uint8_t{2});
@@ -2305,7 +2305,7 @@ private slots:
 
         // Drive the copy path through the actual widget so the
         // clipboard layout is exercised end-to-end.
-        RecordDetailWidget widget(TestRemembered());
+        RecordDetailsWidget widget(TestRemembered());
         widget.SetContent(content);
         QClipboard *clipboard = QApplication::clipboard();
         clipboard->clear();
@@ -2321,7 +2321,7 @@ private slots:
         );
 
         // Un-anchored row: no anchor.note line is emitted.
-        const RecordDetailContent unanchored = BuildRecordDetailContent(*model, 1);
+        const RecordDetailsContent unanchored = BuildRecordDetailsContent(*model, 1);
         QVERIFY(unanchored.valid);
         QVERIFY(!unanchored.anchorColorIndex.has_value());
         widget.SetContent(unanchored);
@@ -2338,9 +2338,9 @@ private slots:
     // F2 renames the tab everywhere in the window except in this dock, where it edits the note.
     void TestAnchorsDockF2ShortcutOverrideOpensEditor()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->findChild<QTreeWidget *>();
@@ -2404,7 +2404,7 @@ private slots:
     // relocate every item and destroy any open editor.
     void TestAnchorsDockUnrelatedAnchorChangeDoesNotRebuildTree()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2466,7 +2466,7 @@ private slots:
     // already advertises.
     void TestF4WhileFocusInAnchorsDockOpensInlineEditor()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2637,7 +2637,7 @@ private slots:
     // introduced alongside the "Remove N anchors" menu retitle.
     void TestAnchorsDockContextMenuRemovesSelection()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2699,7 +2699,7 @@ private slots:
     // early return; this test pins the invariant.
     void TestAnchorsDockClearAllButtonEnablesForRuntimeOnlyAnchor()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2824,7 +2824,7 @@ private slots:
     // and recreate the item, invalidating the pre-edit pointer.
     void TestAnchorsDockNoteEditPreservesItemIdentity()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2929,9 +2929,9 @@ private slots:
     // must escape the note so it renders literally.
     void TestAnchorNotesEscapeHtmlInTooltips()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->findChild<QTreeWidget *>();
@@ -3002,9 +3002,9 @@ private slots:
     //      form (so Qt decodes them when it renders).
     void TestAnchorNoteTooltipWrappedInQtEnvelope()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *dock = mWindow->findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
         auto *tree = dock->findChild<QTreeWidget *>();
@@ -3074,18 +3074,18 @@ private slots:
         model->EndStreaming(false);
     }
 
-    // The RecordDetailWidget's anchor-note subline is rendered as
+    // The RecordDetailsWidget's anchor-note subline is rendered as
     // plain text so a user-typed `<b>...</b>` reads literally
     // instead of being interpreted as HTML markup by QLabel's
     // default `Qt::AutoText` format.
-    void TestRecordDetailAnchorNoteRendersPlainText()
+    void TestRecordDetailsAnchorNoteRendersPlainText()
     {
         // Build a synthetic content with anchor markup and verify
         // that the label's textFormat forces plain text -- this
         // guards the fix against a future refactor that omits the
         // `setTextFormat` call.
-        RecordDetailWidget widget(TestRemembered());
-        RecordDetailContent content;
+        RecordDetailsWidget widget(TestRemembered());
+        RecordDetailsContent content;
         content.valid = true;
         content.summary = QStringLiteral("row summary");
         content.anchorColorIndex = std::uint8_t{2};
@@ -3106,18 +3106,18 @@ private slots:
         );
     }
 
-    // `RecordDetailDock` subscribes directly to `AnchorManager`
+    // `RecordDetailsDock` subscribes directly to `AnchorManager`
     // signals so a note edit while a row is pinned refreshes the
     // subline live. Without this the `IsStyleOnlyRoleChange` filter
     // on the `dataChanged` path would swallow the update (the model
     // emits only `Background`/`Foreground`/`ToolTip` roles for
     // anchor mutations, all treated as style-only).
-    void TestRecordDetailDockLiveUpdateOnAnchorNoteEdit()
+    void TestRecordDetailsDockLiveUpdateOnAnchorNoteEdit()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
-        auto *dock = mWindow->findChild<RecordDetailDock *>();
+        auto *model = mWindow->ActiveSession()->Model();
+        auto *dock = mWindow->findChild<RecordDetailsDock *>();
         QVERIFY(dock != nullptr);
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
@@ -3140,7 +3140,7 @@ private slots:
         // no note" state renders as "Anchored" (empty-note path).
         dock->ShowSourceRow(0);
         QCoreApplication::processEvents();
-        auto *widget = dock->findChild<RecordDetailWidget *>();
+        auto *widget = dock->findChild<RecordDetailsWidget *>();
         QVERIFY(widget != nullptr);
         auto *noteLabel = widget->findChild<QLabel *>(QStringLiteral("anchorNoteLabel"));
         QVERIFY(noteLabel != nullptr);
@@ -3375,7 +3375,7 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
         const QString filterId = QStringLiteral("header-edit");
-        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
+        SetFilter(mWindow->ActiveSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
@@ -3414,7 +3414,7 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         QCOMPARE(PickedColumn(*editor), levelCol);
         QVERIFY2(
-            mWindow->activeSession()->Filters().ById().contains(filterId.toStdString()),
+            mWindow->ActiveSession()->Filters().ById().contains(filterId.toStdString()),
             "Edit must not drop the filter; the lambda re-resolves mFilters[id] live"
         );
 
@@ -3432,7 +3432,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
@@ -3440,9 +3440,9 @@ private slots:
         // (re-showing is owned by the `View` menu), add a filter on
         // `level` so the filter group is present, and root the menu
         // at `level` (still visible) so every group is reachable.
-        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
+        mWindow->ActiveView()->Columns().SetVisible(msgCol, false);
         const QString filterId = QStringLiteral("order-test");
-        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
+        SetFilter(mWindow->ActiveSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
@@ -3496,7 +3496,7 @@ private slots:
     // Empty model: nothing to bind to, menu must be null.
     void TestRowContextMenuReturnsNullWhenModelEmpty()
     {
-        QCOMPARE(mWindow->activeSession()->Model()->rowCount(), 0);
+        QCOMPARE(mWindow->ActiveSession()->Model()->rowCount(), 0);
 
         const QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
         QVERIFY2(menu == nullptr, "CreateRowMenu must return null when the model is empty");
@@ -3507,7 +3507,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        const int rowCount = mWindow->activeSession()->Model()->rowCount();
+        const int rowCount = mWindow->ActiveSession()->Model()->rowCount();
         QVERIFY2(rowCount > 0, "fixture must yield at least one row");
 
         QVERIFY2(
@@ -3536,10 +3536,10 @@ private slots:
         const std::optional<qint64> preBegin{1'000'000'000'000'000LL}; // 2001-09-09 UTC, micros.
         const std::optional<qint64> preEnd{4'000'000'000'000'000LL};   // 2096-10-02 UTC, micros.
         SetFilter(
-            mWindow->activeSession(), preSeededId, timeCol, loglib::TimeCondition{.begin = preBegin, .end = preEnd}
+            mWindow->ActiveSession(), preSeededId, timeCol, loglib::TimeCondition{.begin = preBegin, .end = preEnd}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().size(), static_cast<size_t>(1));
 
         QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
@@ -3551,11 +3551,11 @@ private slots:
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().size(), static_cast<size_t>(2));
         // Pre-seeded filter survives unchanged; the menu added a sibling.
-        const auto it = mWindow->activeSession()->Filters().ById().find(preSeededId.toStdString());
+        const auto it = mWindow->ActiveSession()->Filters().ById().find(preSeededId.toStdString());
         QVERIFY2(
-            it != mWindow->activeSession()->Filters().ById().end(), "pre-seeded filter must survive the menu trigger"
+            it != mWindow->ActiveSession()->Filters().ById().end(), "pre-seeded filter must survive the menu trigger"
         );
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.condition.test));
@@ -3576,7 +3576,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const qint64 row2Micros = model->data(model->index(2, timeCol), LogModelItemDataRole::SortRole).toLongLong();
         QVERIFY2(row2Micros > 0, "row 2 must carry a positive epoch-microseconds timestamp");
 
@@ -3590,10 +3590,10 @@ private slots:
         olderAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
-        const QString filterId = QString::fromStdString(mWindow->activeSession()->Filters().ById().begin()->first);
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().size(), static_cast<size_t>(1));
+        const QString filterId = QString::fromStdString(mWindow->ActiveSession()->Filters().ById().begin()->first);
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(mWindow->activeSession()->Filters().ById().begin()->second.condition.test)
+            !std::get<loglib::TimeCondition>(mWindow->ActiveSession()->Filters().ById().begin()->second.condition.test)
                  .begin.has_value(),
             "installed filter must carry an open lower bound (nullopt)"
         );
@@ -3679,9 +3679,9 @@ private slots:
         ok->click();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
-        const auto it = mWindow->activeSession()->Filters().ById().find(filterId.toStdString());
-        QVERIFY2(it != mWindow->activeSession()->Filters().ById().end(), "filter id must survive Edit -> OK");
+        QCOMPARE(mWindow->ActiveSession()->Filters().ById().size(), static_cast<size_t>(1));
+        const auto it = mWindow->ActiveSession()->Filters().ById().find(filterId.toStdString());
+        QVERIFY2(it != mWindow->ActiveSession()->Filters().ById().end(), "filter id must survive Edit -> OK");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.condition.test));
         QCOMPARE(it->second.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
@@ -3710,7 +3710,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
@@ -3742,15 +3742,15 @@ private slots:
                 }
             ),
         });
-        mWindow->activeSession()->Filters().SetExpression(std::move(advancedTree));
+        mWindow->ActiveSession()->Filters().SetExpression(std::move(advancedTree));
         QCoreApplication::processEvents();
 
         // The invariant this test pins: even with `mFilters`
         // empty, the button follows the compiled expression like the
         // action does.
-        QVERIFY2(mWindow->activeSession()->Filters().ById().empty(), "Advanced-only commit must not populate mFilters");
+        QVERIFY2(mWindow->ActiveSession()->Filters().ById().empty(), "Advanced-only commit must not populate mFilters");
         QVERIFY2(
-            !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
+            !loglib::AcceptsEverything(mWindow->ActiveSession()->View().expression),
             "Advanced OR tree must produce a non-match-all expression"
         );
         QVERIFY2(clearAction->isEnabled(), "clear-all action must be enabled with an active Advanced tree");
@@ -3913,7 +3913,7 @@ private slots:
     }
 
     // Item 1: toolbar icons are re-rendered via
-    // `icon_loader::MakeThemedIcon` whenever the palette changes,
+    // `MakeThemedIcon` whenever the palette changes,
     // so a Light <-> Dark theme flip keeps the glyphs visible on
     // the new background. Without the `changeEvent` /
     // `OnThemeChanged` hooks the SVGs would stay tinted in the
@@ -4185,7 +4185,7 @@ private slots:
             LogModel::IsStyleOnlyRoleChange({Qt::ToolTipRole}),
             "ToolTipRole flips with `SetShowLevelIcons` (level-icon mode) and with anchor note "
             "edits; receivers that care about note text must subscribe to `AnchorManager` "
-            "directly rather than the `dataChanged` path (see `RecordDetailDock`)"
+            "directly rather than the `dataChanged` path (see `RecordDetailsDock`)"
         );
         QVERIFY(LogModel::IsStyleOnlyRoleChange({Qt::BackgroundRole, Qt::ForegroundRole, Qt::FontRole}));
         QVERIFY(LogModel::IsStyleOnlyRoleChange({Qt::DecorationRole, Qt::ToolTipRole}));
@@ -4203,7 +4203,7 @@ private slots:
 
     // Basic shape: summary mentions row number, every column lands in
     // `fields`, raw JSON is single-line, formatted JSON is indented.
-    void TestBuildRecordDetailContentBasic()
+    void TestBuildRecordDetailsContentBasic()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -4221,7 +4221,7 @@ private slots:
         QVERIFY(levelCol >= 0);
         QVERIFY(messageCol >= 0);
 
-        const RecordDetailContent row1 = BuildRecordDetailContent(*run.model, 1);
+        const RecordDetailsContent row1 = BuildRecordDetailsContent(*run.model, 1);
         QVERIFY2(row1.valid, "row 1 must produce a valid content");
         QVERIFY2(row1.summary.contains(QStringLiteral("Row 2")), qPrintable(row1.summary));
         // Time column present -> summary appends the formatted value
@@ -4262,7 +4262,7 @@ private slots:
     }
 
     // Out-of-range rows produce an invalid placeholder, not a crash.
-    void TestBuildRecordDetailContentOutOfRange()
+    void TestBuildRecordDetailsContentOutOfRange()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -4274,11 +4274,11 @@ private slots:
         QCOMPARE(run.cancelled, false);
         QCOMPARE(run.model->rowCount(), 1);
 
-        const RecordDetailContent negative = BuildRecordDetailContent(*run.model, -1);
+        const RecordDetailsContent negative = BuildRecordDetailsContent(*run.model, -1);
         QVERIFY2(!negative.valid, "negative row must produce a placeholder");
         QVERIFY(!negative.placeholderText.isEmpty());
 
-        const RecordDetailContent past = BuildRecordDetailContent(*run.model, 42);
+        const RecordDetailsContent past = BuildRecordDetailsContent(*run.model, 42);
         QVERIFY2(!past.valid, "out-of-range row must produce a placeholder");
         QVERIFY(!past.placeholderText.isEmpty());
     }
@@ -4286,7 +4286,7 @@ private slots:
     // Huge lines: `formattedJson` is capped (so the UI doesn't stall)
     // and carries a truncation footer, while `rawJson` keeps every
     // on-disk byte so "Copy Raw JSON" stays complete.
-    void TestBuildRecordDetailContentFormattedJsonTruncatesHugeInput()
+    void TestBuildRecordDetailsContentFormattedJsonTruncatesHugeInput()
     {
         // 300 KB > 256 KB display cap, ASCII so byte count == char count.
         constexpr int FILLER_BYTES = 300 * 1024;
@@ -4298,7 +4298,7 @@ private slots:
         QCOMPARE(run.cancelled, false);
         QCOMPARE(run.model->rowCount(), 1);
 
-        const RecordDetailContent content = BuildRecordDetailContent(*run.model, 0);
+        const RecordDetailsContent content = BuildRecordDetailsContent(*run.model, 0);
         QVERIFY2(content.valid, "huge-but-valid line must still produce a valid content");
 
         // `rawJson` is the clipboard payload -- must not be truncated.
@@ -4329,11 +4329,11 @@ private slots:
 
     // Valid content renders into the table and raw edit; placeholder
     // content hides the table and shows the placeholder label.
-    void TestRecordDetailWidgetRenderingAndPlaceholder()
+    void TestRecordDetailsWidgetRenderingAndPlaceholder()
     {
-        RecordDetailWidget widget(TestRemembered());
+        RecordDetailsWidget widget(TestRemembered());
 
-        RecordDetailContent content;
+        RecordDetailsContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1");
         content.fields.append({QStringLiteral("level"), QStringLiteral("info")});
@@ -4359,7 +4359,7 @@ private slots:
         QCOMPARE(rawEdit->toPlainText(), content.formattedJson);
 
         // Switch to placeholder: table hidden, placeholder label shown.
-        RecordDetailContent placeholder;
+        RecordDetailsContent placeholder;
         placeholder.valid = false;
         placeholder.placeholderText = QStringLiteral("Nothing to see here");
         widget.SetContent(placeholder);
@@ -4375,10 +4375,10 @@ private slots:
     }
 
     /** The panel beside the table is narrow, and the window for one record is wide. */
-    void TestRecordDetailButtonsWrapInANarrowPanel()
+    void TestRecordDetailsButtonsWrapInANarrowPanel()
     {
-        RecordDetailWidget widget(TestRemembered());
-        RecordDetailContent content;
+        RecordDetailsWidget widget(TestRemembered());
+        RecordDetailsContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1 \u00B7 2026-01-01 10:00:00.000 \u00B7 a longer summary of this record");
         widget.SetContent(content);
@@ -4409,11 +4409,11 @@ private slots:
 
     // "Copy Raw JSON" pushes the compact on-disk bytes, not the
     // pretty-printed display text.
-    void TestRecordDetailWidgetCopyRawJsonPushesRawBytes()
+    void TestRecordDetailsWidgetCopyRawJsonPushesRawBytes()
     {
-        RecordDetailWidget widget(TestRemembered());
+        RecordDetailsWidget widget(TestRemembered());
 
-        RecordDetailContent content;
+        RecordDetailsContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1");
         content.fields.append({QStringLiteral("k"), QStringLiteral("v")});
@@ -4437,11 +4437,11 @@ private slots:
     }
 
     // "Copy as key/value" writes one `header: value` line per field.
-    void TestRecordDetailWidgetCopyAsKeyValuePushesPairs()
+    void TestRecordDetailsWidgetCopyAsKeyValuePushesPairs()
     {
-        RecordDetailWidget widget(TestRemembered());
+        RecordDetailsWidget widget(TestRemembered());
 
-        RecordDetailContent content;
+        RecordDetailsContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1");
         content.fields.append({QStringLiteral("level"), QStringLiteral("info")});
@@ -4465,11 +4465,11 @@ private slots:
 
     // "Copy Raw JSON" stays disabled when `rawJson` is empty (e.g.
     // pinned-but-evicted line). The check box for the raw JSON also disables and retitles.
-    void TestRecordDetailWidgetCopyRawJsonDisabledForEmptyRaw()
+    void TestRecordDetailsWidgetCopyRawJsonDisabledForEmptyRaw()
     {
-        RecordDetailWidget widget(TestRemembered());
+        RecordDetailsWidget widget(TestRemembered());
 
-        RecordDetailContent content;
+        RecordDetailsContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1");
         content.fields.append({QStringLiteral("k"), QStringLiteral("v")});
@@ -4492,7 +4492,7 @@ private slots:
         QVERIFY2(!showRaw->isEnabled(), "Show Raw JSON must be disabled when no raw bytes are available");
         QVERIFY2(showRaw->text().contains(QStringLiteral("unavailable")), qPrintable(showRaw->text()));
 
-        RecordDetailContent withRaw;
+        RecordDetailsContent withRaw;
         withRaw.valid = true;
         withRaw.summary = QStringLiteral("Row 1");
         withRaw.fields.append({QStringLiteral("k"), QStringLiteral("v")});
@@ -4505,11 +4505,11 @@ private slots:
 
     // "Copy as key/value" escapes embedded newlines / tabs / backslashes
     // C-style so each field still lands on one line.
-    void TestRecordDetailWidgetCopyAsKeyValueEscapesSpecialChars()
+    void TestRecordDetailsWidgetCopyAsKeyValueEscapesSpecialChars()
     {
-        RecordDetailWidget widget(TestRemembered());
+        RecordDetailsWidget widget(TestRemembered());
 
-        RecordDetailContent content;
+        RecordDetailsContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1");
         content.fields.append({QStringLiteral("multiline"), QStringLiteral("line1\nline2\r\nline3")});
@@ -4539,11 +4539,11 @@ private slots:
     // Header-side companion: newlines / tabs / backslashes in keys
     // are escaped too, so a newline-bearing key doesn't split a
     // field across two output lines.
-    void TestRecordDetailWidgetCopyAsKeyValueEscapesHeaderSpecialChars()
+    void TestRecordDetailsWidgetCopyAsKeyValueEscapesHeaderSpecialChars()
     {
-        RecordDetailWidget widget(TestRemembered());
+        RecordDetailsWidget widget(TestRemembered());
 
-        RecordDetailContent content;
+        RecordDetailsContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1");
         content.fields.append({QStringLiteral("key\nwith\nnewlines"), QStringLiteral("v")});
@@ -4700,7 +4700,7 @@ private slots:
         QVERIFY2(!pasted.contains(QStringLiteral("\\n")), "single-row copy must NOT escape newlines");
     }
 
-    void TestRecordDetailDockRendersMultilineMessage()
+    void TestRecordDetailsDockRendersMultilineMessage()
     {
         const QTemporaryDir tmp;
         QVERIFY2(tmp.isValid(), "temp dir must be creatable");
@@ -4717,7 +4717,7 @@ private slots:
         QCOMPARE(run.finishedCount, 1);
         QCOMPARE(run.model->rowCount(), 1);
 
-        const RecordDetailContent content = BuildRecordDetailContent(*run.model, 0);
+        const RecordDetailsContent content = BuildRecordDetailsContent(*run.model, 0);
         QVERIFY(content.valid);
 
         QString msgValue;
@@ -4736,13 +4736,13 @@ private slots:
     }
 
     // Empty values render a muted em-dash with the
-    // `RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE` flag set; a literal
+    // `RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE` flag set; a literal
     // em-dash value stays distinguishable because the flag is unset.
-    void TestRecordDetailWidgetEmptyValuePlaceholderUsesEmDashAndFlag()
+    void TestRecordDetailsWidgetEmptyValuePlaceholderUsesEmDashAndFlag()
     {
-        RecordDetailWidget widget(TestRemembered());
+        RecordDetailsWidget widget(TestRemembered());
 
-        RecordDetailContent content;
+        RecordDetailsContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1");
         content.fields.append({QStringLiteral("present"), QStringLiteral("hello")});
@@ -4758,14 +4758,14 @@ private slots:
         // Real value: no placeholder flag.
         QCOMPARE(table->item(0, 1)->text(), QStringLiteral("hello"));
         QVERIFY2(
-            !table->item(0, 1)->data(RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE).toBool(),
+            !table->item(0, 1)->data(RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE).toBool(),
             "Real value must not be flagged as the empty-value placeholder"
         );
 
         // Synthetic empty: em-dash text, flagged, italicised.
         QCOMPARE(table->item(1, 1)->text(), QStringLiteral("\u2014"));
         QVERIFY2(
-            table->item(1, 1)->data(RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE).toBool(),
+            table->item(1, 1)->data(RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE).toBool(),
             "Synthetic placeholder must carry the empty-value role flag"
         );
         QVERIFY2(
@@ -4779,7 +4779,7 @@ private slots:
         // Literal em-dash: same text but NOT flagged, NOT italic.
         QCOMPARE(table->item(2, 1)->text(), QStringLiteral("\u2014"));
         QVERIFY2(
-            !table->item(2, 1)->data(RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE).toBool(),
+            !table->item(2, 1)->data(RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE).toBool(),
             "Literal em-dash value must not be flagged as the empty-value placeholder"
         );
         QVERIFY2(
@@ -4790,11 +4790,11 @@ private slots:
 
     // Recycled placeholder cells must clear the role flag, tooltip,
     // italic font, and muted foreground when re-bound to a real value.
-    void TestRecordDetailWidgetReusedCellClearsPlaceholderState()
+    void TestRecordDetailsWidgetReusedCellClearsPlaceholderState()
     {
-        RecordDetailWidget widget(TestRemembered());
+        RecordDetailsWidget widget(TestRemembered());
 
-        RecordDetailContent withEmpty;
+        RecordDetailsContent withEmpty;
         withEmpty.valid = true;
         withEmpty.summary = QStringLiteral("Row 1");
         withEmpty.fields.append({QStringLiteral("k"), QString()});
@@ -4807,13 +4807,13 @@ private slots:
         QVERIFY(valueItem != nullptr);
         // Placeholder state is in effect.
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage)
-        QVERIFY(valueItem->data(RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE).toBool());
+        QVERIFY(valueItem->data(RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE).toBool());
         QVERIFY(valueItem->font().italic());
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
 
         // Refresh with a real value at the same row index. Item is
         // recycled; every placeholder property must be cleared.
-        RecordDetailContent withReal;
+        RecordDetailsContent withReal;
         withReal.valid = true;
         withReal.summary = QStringLiteral("Row 1");
         withReal.fields.append({QStringLiteral("k"), QStringLiteral("hello")});
@@ -4824,7 +4824,7 @@ private slots:
         QVERIFY(valueItem != nullptr);
         QCOMPARE(valueItem->text(), QStringLiteral("hello"));
         QVERIFY2(
-            !valueItem->data(RECORD_DETAIL_EMPTY_PLACEHOLDER_ROLE).toBool(),
+            !valueItem->data(RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE).toBool(),
             "Recycled cell must not carry the placeholder role flag for a real value"
         );
         QVERIFY2(!valueItem->font().italic(), "Recycled cell must drop the italic placeholder font for a real value");
@@ -4834,11 +4834,11 @@ private slots:
     // Ctrl+C inside the fields table coalesces multi-range selections
     // into one (key, value)-ordered line per row, even when Ctrl-click
     // order would otherwise interleave cells or duplicate rows.
-    void TestRecordDetailWidgetFieldsTableCopyCoalescesMultiRanges()
+    void TestRecordDetailsWidgetFieldsTableCopyCoalescesMultiRanges()
     {
-        RecordDetailWidget widget(TestRemembered());
+        RecordDetailsWidget widget(TestRemembered());
 
-        RecordDetailContent content;
+        RecordDetailsContent content;
         content.valid = true;
         content.summary = QStringLiteral("Row 1");
         content.fields.append({QStringLiteral("alpha"), QStringLiteral("1")});
@@ -4881,7 +4881,7 @@ private slots:
 
     // `ShowSourceRow` pins, `Clear` resets; out-of-range rows fall back
     // to the placeholder without crashing.
-    void TestRecordDetailDockPinAndClear()
+    void TestRecordDetailsDockPinAndClear()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -4892,7 +4892,7 @@ private slots:
         const StreamingRun run = RunStreaming(fixture.Path());
         QCOMPARE(run.model->rowCount(), 2);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         QCOMPARE(dock.CurrentSourceRow(), -1);
 
@@ -4935,18 +4935,18 @@ private slots:
 
     // A snapshot window keeps rendering after its `LogModel` is gone;
     // the content was deep-copied at construction.
-    void TestRecordDetailWindowSnapshotSurvivesModelDestruction()
+    void TestRecordDetailsWindowSnapshotSurvivesModelDestruction()
     {
         const TempJsonFile fixture(
             QStringList{
                 QStringLiteral(R"({"msg": "snapshot me"})"),
             }
         );
-        RecordDetailContent snapshot;
+        RecordDetailsContent snapshot;
         {
             const StreamingRun run = RunStreaming(fixture.Path());
             QCOMPARE(run.model->rowCount(), 1);
-            snapshot = BuildRecordDetailContent(*run.model, 0);
+            snapshot = BuildRecordDetailsContent(*run.model, 0);
             QVERIFY(snapshot.valid);
             // `run` goes out of scope here, destroying the model.
         }
@@ -4961,7 +4961,7 @@ private slots:
         // runs; suppress the warning across the body with a matching
         // end-marker at the closing brace.
         // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-        QPointer<RecordDetailWindow> window = new RecordDetailWindow(snapshot, TestRemembered());
+        QPointer<RecordDetailsWindow> window = new RecordDetailsWindow(snapshot, TestRemembered());
         const QScopeGuard cleanup([&]() {
             if (!window.isNull())
             {
@@ -4969,7 +4969,7 @@ private slots:
             }
         });
 
-        const RecordDetailContent &shown = window->findChild<RecordDetailWidget *>()->Content();
+        const RecordDetailsContent &shown = window->findChild<RecordDetailsWidget *>()->Content();
         QVERIFY(shown.valid);
         QCOMPARE(shown.fields.size(), snapshot.fields.size());
         bool sawMsg = false;
@@ -4982,17 +4982,17 @@ private slots:
         }
         QVERIFY(sawMsg);
         // Pop-outs hide their own "Open in new window" button.
-        const QPushButton *popOutButton = window->findChild<RecordDetailWidget *>()->findChild<QPushButton *>(
+        const QPushButton *popOutButton = window->findChild<RecordDetailsWidget *>()->findChild<QPushButton *>(
             QStringLiteral("openInNewWindowButton")
         );
         QVERIFY(popOutButton != nullptr);
-        QVERIFY(!popOutButton->isVisibleTo(window->findChild<RecordDetailWidget *>()));
+        QVERIFY(!popOutButton->isVisibleTo(window->findChild<RecordDetailsWidget *>()));
     }
     // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
 
     // Double-clicking a row surfaces and pins the dock; `modelReset`
     // clears it back to the placeholder.
-    void TestRecordDetailDockOpensOnDoubleClickAndClearsOnReset()
+    void TestRecordDetailsDockOpensOnDoubleClickAndClearsOnReset()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -5001,7 +5001,7 @@ private slots:
                 QStringLiteral(R"({"k": "gamma"})"),
             }
         );
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY(model != nullptr);
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
@@ -5018,7 +5018,7 @@ private slots:
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
         QCOMPARE(model->rowCount(), 3);
 
-        auto *dock = mWindow->findChild<RecordDetailDock *>();
+        auto *dock = mWindow->findChild<RecordDetailsDock *>();
         QVERIFY2(dock != nullptr, "Record Details dock must be owned by MainWindow");
         // Probe `isHidden()` (parent is never `show()`n under
         // offscreen QPA, so `isVisible()` is always false).
@@ -5035,7 +5035,7 @@ private slots:
         // `ShowSourceRow` sets the pin synchronously; the visibility
         // transition is gated on a realised host (see `MainWindow`).
         // We assert only the observable side effects here.
-        mWindow->findChild<RecordDetails *>()->ShowRow(proxyIndex);
+        mWindow->findChild<RecordDetailsController *>()->ShowRow(proxyIndex);
         QCOMPARE(dock->CurrentSourceRow(), 1);
         bool sawBeta = false;
         for (const auto &pair : dock->Widget()->Content().fields)
@@ -5057,7 +5057,7 @@ private slots:
     // the .ui, so its `Ctrl+I` shortcut would be inert until the View
     // menu is opened. The constructor's explicit `addAction(...)`
     // compensates; this test pins that wiring.
-    void TestRecordDetailToggleShortcutIsLiveFromColdLaunch()
+    void TestRecordDetailsToggleShortcutIsLiveFromColdLaunch()
     {
         const QAction *toggleAction = FindActionByObjectName(mWindow, QStringLiteral("actionToggleRecordDetails"));
         QVERIFY2(toggleAction != nullptr, "actionToggleRecordDetails must be wired");
@@ -5075,9 +5075,9 @@ private slots:
         );
     }
 
-    // `OpenRecordDetailWindow` spawns a top-level snapshot per call;
+    // `OpenRecordDetailsWindow` spawns a top-level snapshot per call;
     // multiple windows can coexist, out-of-range rows are no-ops.
-    void TestOpenRecordDetailWindowSpawnsSnapshot()
+    void TestOpenRecordDetailsWindowSpawnsSnapshot()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -5099,24 +5099,24 @@ private slots:
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
         QCOMPARE(model->rowCount(), 2);
 
-        QVERIFY(mWindow->findChildren<RecordDetailWindow *>().isEmpty());
+        QVERIFY(mWindow->findChildren<RecordDetailsWindow *>().isEmpty());
 
-        mWindow->findChild<RecordDetails *>()->OpenWindow(0);
-        mWindow->findChild<RecordDetails *>()->OpenWindow(1);
+        mWindow->findChild<RecordDetailsController *>()->OpenWindow(0);
+        mWindow->findChild<RecordDetailsController *>()->OpenWindow(1);
 
-        const auto windows = mWindow->findChildren<RecordDetailWindow *>();
+        const auto windows = mWindow->findChildren<RecordDetailsWindow *>();
         QCOMPARE(windows.size(), 2);
-        for (const RecordDetailWindow *window : windows)
+        for (const RecordDetailsWindow *window : windows)
         {
             QVERIFY(window->testAttribute(Qt::WA_DeleteOnClose));
-            QVERIFY(window->findChild<RecordDetailWidget *>()->Content().valid);
+            QVERIFY(window->findChild<RecordDetailsWidget *>()->Content().valid);
         }
 
         // Out-of-range -> no-op.
-        mWindow->findChild<RecordDetails *>()->OpenWindow(99);
-        QCOMPARE(mWindow->findChildren<RecordDetailWindow *>().size(), 2);
+        mWindow->findChild<RecordDetailsController *>()->OpenWindow(99);
+        QCOMPARE(mWindow->findChildren<RecordDetailsWindow *>().size(), 2);
 
-        for (RecordDetailWindow *window : windows)
+        for (RecordDetailsWindow *window : windows)
         {
             window->close();
         }
@@ -5124,7 +5124,7 @@ private slots:
 
     // End-to-end of `doubleClicked -> ShowRecordDetailsForProxyIndex`
     // wired in the ctor.
-    void TestRecordDetailDockOpensViaDoubleClickedSignal()
+    void TestRecordDetailsDockOpensViaDoubleClickedSignal()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -5147,7 +5147,7 @@ private slots:
         loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
 
-        auto *dock = mWindow->findChild<RecordDetailDock *>();
+        auto *dock = mWindow->findChild<RecordDetailsDock *>();
         auto *table = mWindow->findChild<LogTableView *>();
         QVERIFY(dock != nullptr);
         QVERIFY(table != nullptr);
@@ -5182,7 +5182,7 @@ private slots:
     // record (now at a lower row index) and report a stable row via
     // `CurrentSourceRow()`. If the pinned record itself is evicted,
     // the dock swaps to the "evicted" placeholder.
-    void TestRecordDetailDockTracksFifoEviction()
+    void TestRecordDetailsDockTracksFifoEviction()
     {
         LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
@@ -5195,7 +5195,7 @@ private slots:
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 100, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 100);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(&model));
         // Drive the visibility gate via the signal (see the namespace
         // note above for why we don't `dock.show()` here).
@@ -5239,7 +5239,7 @@ private slots:
         // Distinct from the default "select a row" placeholder.
         QCOMPARE(dock.Widget()->Content().placeholderText, EvictedRecordPlaceholder());
         QVERIFY2(
-            dock.Widget()->Content().placeholderText != DefaultRecordDetailPlaceholder(),
+            dock.Widget()->Content().placeholderText != DefaultRecordDetailsPlaceholder(),
             "Evicted-pin placeholder must not collide with the default 'select a row' text"
         );
 
@@ -5249,7 +5249,7 @@ private slots:
     // No pin + eviction == no-op. Without `mEverPinned`, streaming
     // FIFO churn would needlessly rebuild the default placeholder
     // every tick.
-    void TestRecordDetailDockNoPinSkipsEvictionWork()
+    void TestRecordDetailsDockNoPinSkipsEvictionWork()
     {
         LogModel model(Services().theme);
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
@@ -5260,18 +5260,18 @@ private slots:
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 50, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 50);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(&model));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         // No `ShowSourceRow` -> `mEverPinned` stays false.
         const QString initialPlaceholder = dock.Widget()->Content().placeholderText;
-        QCOMPARE(initialPlaceholder, DefaultRecordDetailPlaceholder());
+        QCOMPARE(initialPlaceholder, DefaultRecordDetailsPlaceholder());
 
         // Trigger eviction; placeholder must stay default.
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 51, 50, /*declareNewKey=*/false));
         QCOMPARE(model.rowCount(), 50);
-        QCOMPARE(dock.Widget()->Content().placeholderText, DefaultRecordDetailPlaceholder());
+        QCOMPARE(dock.Widget()->Content().placeholderText, DefaultRecordDetailsPlaceholder());
         QVERIFY2(
             dock.Widget()->Content().placeholderText != EvictedRecordPlaceholder(),
             "Dock with no pin history must not surface the eviction placeholder"
@@ -5283,7 +5283,7 @@ private slots:
     // `dataChanged` on the pinned row triggers a refresh so out-of-
     // band edits (column rename, back-fill, enum promotion) show up
     // without re-selecting. Fixture renames a column.
-    void TestRecordDetailDockRefreshesOnDataChanged()
+    void TestRecordDetailsDockRefreshesOnDataChanged()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -5297,7 +5297,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5347,7 +5347,7 @@ private slots:
 
     // Closing a snapshot drops it from the tracker via `destroyed`,
     // no manual sweep required.
-    void TestOpenRecordDetailWindowClearsTrackerOnClose()
+    void TestOpenRecordDetailsWindowClearsTrackerOnClose()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -5367,13 +5367,13 @@ private slots:
         loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
 
-        QVERIFY(mWindow->findChildren<RecordDetailWindow *>().isEmpty());
+        QVERIFY(mWindow->findChildren<RecordDetailsWindow *>().isEmpty());
 
-        mWindow->findChild<RecordDetails *>()->OpenWindow(0);
-        mWindow->findChild<RecordDetails *>()->OpenWindow(0);
-        auto windows = mWindow->findChildren<RecordDetailWindow *>();
+        mWindow->findChild<RecordDetailsController *>()->OpenWindow(0);
+        mWindow->findChild<RecordDetailsController *>()->OpenWindow(0);
+        auto windows = mWindow->findChildren<RecordDetailsWindow *>();
         QCOMPARE(windows.size(), 2);
-        for (RecordDetailWindow *window : windows)
+        for (RecordDetailsWindow *window : windows)
         {
             window->close();
         }
@@ -5383,7 +5383,7 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            mWindow->findChildren<RecordDetailWindow *>().isEmpty(),
+            mWindow->findChildren<RecordDetailsWindow *>().isEmpty(),
             "closed snapshots must have been deleted, no live children remain"
         );
 
@@ -5392,7 +5392,7 @@ private slots:
 
     // Hidden dock skips the `dataChanged` refresh; a follow-up show +
     // re-pin surfaces the up-to-date content.
-    void TestRecordDetailDockHiddenSkipsDataChangedRefresh()
+    void TestRecordDetailsDockHiddenSkipsDataChangedRefresh()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -5406,7 +5406,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Pin row 0 while visible (see namespace note for signal use).
         emit dock.visibilityChanged(true);
@@ -5458,7 +5458,7 @@ private slots:
     }
 
     // `dataChanged` covering only unpinned rows must NOT refresh.
-    void TestRecordDetailDockSkipsDataChangedOutsidePinnedRow()
+    void TestRecordDetailsDockSkipsDataChangedOutsidePinnedRow()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -5473,7 +5473,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5529,7 +5529,7 @@ private slots:
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
         QCOMPARE(model->rowCount(), 3);
 
-        auto *dock = mWindow->findChild<RecordDetailDock *>();
+        auto *dock = mWindow->findChild<RecordDetailsDock *>();
         auto *table = mWindow->findChild<LogTableView *>();
         QVERIFY(dock != nullptr);
         QVERIFY(table != nullptr);
@@ -5539,7 +5539,7 @@ private slots:
         const QModelIndex proxyIndex = table->model()->index(1, 0);
         QVERIFY(proxyIndex.isValid());
         table->selectionModel()->setCurrentIndex(proxyIndex, QItemSelectionModel::ClearAndSelect);
-        mWindow->findChild<RecordDetails *>()->ShowRow(proxyIndex);
+        mWindow->findChild<RecordDetailsController *>()->ShowRow(proxyIndex);
         QCOMPARE(dock->CurrentSourceRow(), 1);
 
         // Production `setVisible(true)` is guarded on a realised
@@ -5553,21 +5553,21 @@ private slots:
         // Sample AFTER the re-emit so the dock's own resume-refresh
         // is in the baseline.
         MarkRecordDetails(*dock);
-        mWindow->findChild<RecordDetails *>()->FollowSelection();
+        mWindow->findChild<RecordDetailsController *>()->FollowSelection();
         QVERIFY(AreRecordDetailsMarked(*dock));
 
         // Sanity: moving the selection does re-pin.
         const QModelIndex otherProxyIndex = table->model()->index(2, 0);
         QVERIFY(otherProxyIndex.isValid());
         table->selectionModel()->setCurrentIndex(otherProxyIndex, QItemSelectionModel::ClearAndSelect);
-        mWindow->findChild<RecordDetails *>()->FollowSelection();
+        mWindow->findChild<RecordDetailsController *>()->FollowSelection();
         QCOMPARE(dock->CurrentSourceRow(), 2);
         QVERIFY(!AreRecordDetailsMarked(*dock));
     }
 
     // Buried-tab transition (`visibilityChanged(false)` without
     // `hide()`) skips refreshes; the resuming `(true)` refreshes.
-    void TestRecordDetailDockSkipsRefreshWhileTabInactiveAndCatchesUpOnResume()
+    void TestRecordDetailsDockSkipsRefreshWhileTabInactiveAndCatchesUpOnResume()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -5581,7 +5581,7 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5607,7 +5607,7 @@ private slots:
     }
 
     // The dock self-clears on `modelReset` without any host help.
-    void TestRecordDetailDockClearsOnModelResetStandalone()
+    void TestRecordDetailsDockClearsOnModelResetStandalone()
     {
         const TempJsonFile fixture(
             QStringList{
@@ -5618,7 +5618,7 @@ private slots:
         const StreamingRun run = RunStreaming(fixture.Path());
         QCOMPARE(run.model->rowCount(), 2);
 
-        RecordDetailDock dock(TestRemembered());
+        RecordDetailsDock dock(TestRemembered());
         dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
@@ -5631,7 +5631,7 @@ private slots:
 
         QCOMPARE(dock.CurrentSourceRow(), -1);
         QVERIFY(!dock.Widget()->Content().valid);
-        QCOMPARE(dock.Widget()->Content().placeholderText, DefaultRecordDetailPlaceholder());
+        QCOMPARE(dock.Widget()->Content().placeholderText, DefaultRecordDetailsPlaceholder());
     }
 
     // The base class of the window hides the docks, and by then the members of the window are gone. So no signal of a

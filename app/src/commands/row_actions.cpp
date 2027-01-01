@@ -36,6 +36,9 @@
 #include <string>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -63,7 +66,7 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, const Theme
     window->installEventFilter(this);
 
     mColorMenu->setObjectName(QStringLiteral("menuAnchorColor"));
-    const QList<QAction *> colors = logapp::AppendAnchorColors(mColorMenu, theme, std::nullopt);
+    const QList<QAction *> colors = AppendAnchorColors(mColorMenu, theme, std::nullopt);
     for (int color = 0; color < colors.size(); ++color)
     {
         QAction *const entry = colors[color];
@@ -137,7 +140,7 @@ void RowActions::FillAnchorsMenu(QMenu *menu)
     connect(menu, &QMenu::aboutToHide, this, [this] {
         for (QAction *const entry : {mColorMenu->menuAction(), mEditNote, mRemove, mNext, mPrevious})
         {
-            logapp::SetDisabledReason(entry, {});
+            SetDisabledReason(entry, {});
         }
     });
 }
@@ -160,7 +163,7 @@ void RowActions::ShowStateOfSelection()
         });
     }
     const auto enableIf = [](QAction *action, bool enabled, const QString &reason) {
-        logapp::SetDisabledReason(action, enabled ? QString() : reason);
+        SetDisabledReason(action, enabled ? QString() : reason);
     };
     enableIf(
         mColorMenu->menuAction(),
@@ -181,7 +184,7 @@ void RowActions::ShowStateOfSelection()
     for (qsizetype color = 0; color < colors.size(); ++color)
     {
         const auto slot = static_cast<std::uint8_t>(color);
-        colors[color]->setIcon(logapp::AnchorColorIcon(*mTheme, slot, iconSize));
+        colors[color]->setIcon(AnchorColorIcon(*mTheme, slot, iconSize));
         colors[color]->setChecked(current == slot);
     }
 }
@@ -205,9 +208,9 @@ void RowActions::RemoveFromSelection()
 void RowActions::RefreshActions()
 {
     const bool hasAnchors = !mSession.isNull() && !mSession->Anchors()->Empty();
-    logapp::SetDisabledReason(mClearAll, hasAnchors ? QString() : tr("There are no anchors."));
+    SetDisabledReason(mClearAll, hasAnchors ? QString() : tr("There are no anchors."));
     const bool canUndo = !mSession.isNull() && mSession->AnchorRemovals()->CanUndo();
-    logapp::SetDisabledReason(mUndoRemoval, canUndo ? QString() : tr("No anchors were removed."));
+    SetDisabledReason(mUndoRemoval, canUndo ? QString() : tr("No anchors were removed."));
 }
 
 QAction *RowActions::AddAction(const QString &text, const QKeySequence &shortcut)
@@ -315,7 +318,7 @@ void RowActions::AppendAnchorEntries(QMenu *menu, int sourceRow)
     const auto current = key.has_value() ? mSession->Anchors()->ColorFor(*key) : std::nullopt;
 
     // The shortcuts are not shown here, because Qt would then find two actions with the same shortcut.
-    const QList<QAction *> colors = logapp::AppendAnchorColors(anchorMenu, *mTheme, current);
+    const QList<QAction *> colors = AppendAnchorColors(anchorMenu, *mTheme, current);
     for (int color = 0; color < colors.size(); ++color)
     {
         connect(colors[color], &QAction::triggered, table, [table, color] { table->AnchorSelection(color); });
@@ -324,7 +327,7 @@ void RowActions::AppendAnchorEntries(QMenu *menu, int sourceRow)
     anchorMenu->addSeparator();
     QAction *const editNote = anchorMenu->addAction(tr("Edit Note\u2026"));
     const QString reason = current.has_value() ? QString() : tr("The current row has no anchor.");
-    logapp::SetDisabledReason(editNote, reason);
+    SetDisabledReason(editNote, reason);
     anchorMenu->setToolTipsVisible(true);
     if (key.has_value())
     {
@@ -332,7 +335,7 @@ void RowActions::AppendAnchorEntries(QMenu *menu, int sourceRow)
         connect(editNote, &QAction::triggered, this, [this, anchor = *key] { EditNote(anchor); });
     }
     QAction *const remove = anchorMenu->addAction(tr("Remove"));
-    logapp::SetDisabledReason(remove, reason);
+    SetDisabledReason(remove, reason);
     connect(remove, &QAction::triggered, this, &RowActions::RemoveFromSelection);
 }
 
@@ -416,3 +419,5 @@ void RowActions::EditNote(const AnchorManager::Key &key)
         );
     }
 }
+
+} // namespace logapp

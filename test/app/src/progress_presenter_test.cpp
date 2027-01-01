@@ -28,6 +28,8 @@
 #include <optional>
 #include <utility>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace

@@ -4,6 +4,9 @@
 
 #include <QList>
 
+namespace logapp
+{
+
 RowOrderProxyModel::RowOrderProxyModel(LogModel &log, QObject *parent)
     : QAbstractProxyModel{parent}, mLog(log)
 {
@@ -316,3 +319,5 @@ bool RowOrderProxyModel::IsReversed() const noexcept
 {
     return mReversed;
 }
+
+} // namespace logapp

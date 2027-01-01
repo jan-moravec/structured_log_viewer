@@ -25,8 +25,10 @@ namespace loglib
 {
 struct Theme;
 } // namespace loglib
-
 class QPalette;
+
+namespace logapp
+{
 
 /** @brief The brushes, fonts and icons of a theme. It does not change after it is built. */
 class ThemeStyle
@@ -151,3 +153,5 @@ private:
 [[nodiscard]] ThemeStyle BuildThemeStyle(
     const loglib::Theme &theme, bool highContrast, const QString &sourceDir = {}, bool fromUser = false
 );
+
+} // namespace logapp

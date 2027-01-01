@@ -34,6 +34,9 @@
 #include <optional>
 #include <utility>
 
+namespace logapp
+{
+
 LogSession::LogSession(const SessionServices &services, QObject *parent, SessionInstanceId id)
     : QObject(parent),
       mSettings(services.settings),
@@ -467,7 +470,7 @@ loglib::LogConfiguration LogSession::BuildConfiguration()
 
 void LogSession::SaveToFile(const QString &path, loglib::SaveScope scope)
 {
-    loglib::SaveConfiguration(BuildConfiguration(), logapp::QStringToFsPath(path), scope);
+    loglib::SaveConfiguration(BuildConfiguration(), QStringToFsPath(path), scope);
     if (scope == loglib::SaveScope::Full)
     {
         ClearFiltersDirty();
@@ -692,3 +695,5 @@ std::size_t LogSession::NetworkDroppedBytes() const
 {
     return Source().IsNetworkStream() ? mModel->DroppedByteCount() : 0;
 }
+
+} // namespace logapp

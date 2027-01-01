@@ -11,6 +11,9 @@
 #include <variant>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -152,3 +155,5 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
 
     return std::nullopt;
 }
+
+} // namespace logapp

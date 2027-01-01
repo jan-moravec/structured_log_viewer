@@ -7,6 +7,9 @@
 #include <QSizePolicy>
 #include <QToolButton>
 
+namespace logapp
+{
+
 MainToolbar::MainToolbar(const Actions &actions, ThemedIcons &icons, QWidget *parent)
     : QToolBar(tr("Main"), parent)
 {
@@ -106,3 +109,5 @@ void MainToolbar::AddIcons(const Actions &actions, ThemedIcons &icons)
     icons.Add(actions.overviewRail, this, QStringLiteral(":/icons/minimap.svg"));
     icons.Add(actions.preferences, this, QStringLiteral(":/icons/settings-2.svg"));
 }
+
+} // namespace logapp

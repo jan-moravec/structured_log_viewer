@@ -16,10 +16,14 @@
 
 #include <chrono>
 
-class LogSession;
 class QLabel;
 class QPushButton;
 class QStatusBar;
+
+namespace logapp
+{
+
+class LogSession;
 
 /** @brief The permanent part of the status bar of one window. */
 class StatusPanel : public QObject
@@ -79,3 +83,5 @@ private:
     /** @brief Runs while the panel mentions a rotation of the shown session. */
     QTimer mRotationNotice;
 };
+
+} // namespace logapp

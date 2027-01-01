@@ -17,6 +17,9 @@
 #include <functional>
 #include <stdexcept>
 
+namespace logapp
+{
+
 /** @brief A statement that the database did not run. */
 class SessionDatabaseError : public std::runtime_error
 {
@@ -127,3 +130,5 @@ private:
     /** @brief The last transaction failed only because another program used the file. */
     bool mWasBusy = false;
 };
+
+} // namespace logapp

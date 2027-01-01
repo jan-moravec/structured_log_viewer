@@ -8,6 +8,9 @@
 #include <QStyle>
 #include <QToolButton>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -26,7 +29,7 @@ MergedLogsNotice::MergedLogsNotice(QAction *separateTabs, QWidget *parent)
 
     auto *const split = new QPushButton(tr("Open in Separate Tabs"), this);
     split->setObjectName(QStringLiteral("mergedLogsSplitButton"));
-    logapp::TriggerOnClick(split, separateTabs);
+    TriggerOnClick(split, separateTabs);
 
     auto *const close = new QToolButton(this);
     close->setObjectName(QStringLiteral("mergedLogsCloseButton"));
@@ -48,3 +51,5 @@ void MergedLogsNotice::SetLogCount(int count)
 {
     mText->setText(tr("%n logs are shown together in this table.", nullptr, count));
 }
+
+} // namespace logapp

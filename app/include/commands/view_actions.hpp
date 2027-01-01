@@ -9,10 +9,14 @@
 
 #include <QObject>
 
-class AppSettings;
 class QAction;
 class QEvent;
 class QWidget;
+
+namespace logapp
+{
+
+class AppSettings;
 
 /** @brief Handles the zoom, row height and full screen actions of one window. */
 class ViewActions : public QObject
@@ -44,3 +48,5 @@ private:
     AppSettings &mSettings;
     QWidget *mWindow;
 };
+
+} // namespace logapp

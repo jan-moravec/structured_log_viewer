@@ -18,6 +18,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 /**
  * A rule with its compiled condition.
  *
@@ -284,3 +287,5 @@ void HighlightRuleSet::ClearMatches()
     mRowMatch.clear();
     emit matchesChanged();
 }
+
+} // namespace logapp

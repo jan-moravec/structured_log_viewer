@@ -9,6 +9,9 @@
 #include <QDir>
 #include <QString>
 
+namespace logapp
+{
+
 /** @brief Where the files of the user are. */
 struct DataFolders
 {
@@ -29,3 +32,5 @@ struct DataFolders
  * well.
  */
 [[nodiscard]] DataFolders DefaultDataFolders();
+
+} // namespace logapp

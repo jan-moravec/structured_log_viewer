@@ -17,12 +17,16 @@
 
 #include <vector>
 
-class LogSession;
-class LogSessionView;
 class QEvent;
 class QLineEdit;
 class QStackedWidget;
 class QWidget;
+
+namespace logapp
+{
+
+class LogSession;
+class LogSessionView;
 
 /** @brief The tab widget of a main window. It always has at least one tab. */
 class SessionTabs : public QTabWidget
@@ -129,3 +133,5 @@ private:
     QPointer<LogSession> mRenamedSession;
     QString mRenameSeed;
 };
+
+} // namespace logapp

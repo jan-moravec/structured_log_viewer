@@ -10,6 +10,9 @@
 #include <unordered_map>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -31,9 +34,6 @@ QString Label(const loglib::Column &column, bool headerIsUnique)
 }
 
 } // namespace
-
-namespace logapp
-{
 
 std::vector<QString> ColumnLabels(const std::vector<loglib::Column> &columns)
 {

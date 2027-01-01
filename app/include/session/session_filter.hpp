@@ -11,6 +11,9 @@
 
 #include <optional>
 
+namespace logapp
+{
+
 /** @brief A filter of the Filters menu. */
 struct SessionFilter
 {
@@ -20,9 +23,6 @@ struct SessionFilter
 
     friend bool operator==(const SessionFilter &, const SessionFilter &) = default;
 };
-
-namespace logapp
-{
 
 /** @brief Returns the expression that selects the rows of a filter. */
 [[nodiscard]] loglib::FilterExpression FilterToExpression(const SessionFilter &filter);

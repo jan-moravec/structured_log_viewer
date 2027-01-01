@@ -7,6 +7,9 @@
 #include <QStandardPaths>
 #include <QVariant>
 
+namespace logapp
+{
+
 namespace
 {
 constexpr char KEY_WINDOW_GEOMETRY[] = "ui/mainWindow/geometry";
@@ -192,3 +195,5 @@ void RememberedState::SaveNetworkInputs(const NetworkInputs &inputs)
     mStore.setValue(KEY_REQUIRE_CLIENT_CERTIFICATE, inputs.requireClientCertificate);
     SyncStore(mStore);
 }
+
+} // namespace logapp

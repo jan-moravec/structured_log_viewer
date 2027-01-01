@@ -8,6 +8,9 @@
 
 #include <system_error>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -118,3 +121,5 @@ QString OpenFailure::ListenReason(const std::exception &error, std::uint16_t por
     }
     return AsSentence(QString::fromUtf8(error.what()));
 }
+
+} // namespace logapp

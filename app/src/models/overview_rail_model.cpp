@@ -23,6 +23,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -471,3 +474,5 @@ void OverviewRailModel::EmitAnchorChangeIfDifferent(std::size_t previousBitsSet)
         emit anchorBucketsChanged();
     }
 }
+
+} // namespace logapp

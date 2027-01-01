@@ -6,6 +6,9 @@
 #include <numeric>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -30,9 +33,6 @@ qsizetype CountChanges(const QString &from, const QString &to)
 }
 
 } // namespace
-
-namespace logapp
-{
 
 QString FindSimilarName(const QString &name, const QStringList &names)
 {

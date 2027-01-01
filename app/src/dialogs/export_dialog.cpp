@@ -21,6 +21,9 @@
 #include <array>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -106,7 +109,7 @@ void ShowAsNote(QLabel *label)
     QFont font = label->font();
     font.setItalic(true);
     label->setFont(font);
-    logapp::UseMutedColor(label);
+    UseMutedColor(label);
 }
 
 } // namespace
@@ -286,8 +289,8 @@ void ExportDialog::changeEvent(QEvent *event)
     // The event can arrive before the constructor has created the notes.
     if (event->type() == QEvent::PaletteChange && mRowSizeWarning != nullptr && mLiveTailNote != nullptr)
     {
-        logapp::UseMutedColor(mRowSizeWarning);
-        logapp::UseMutedColor(mLiveTailNote);
+        UseMutedColor(mRowSizeWarning);
+        UseMutedColor(mLiveTailNote);
     }
 }
 
@@ -474,3 +477,5 @@ void ExportDialog::UpdateOptionVisibility()
         mIncludeHidden->setToolTip(tr("By default, CSV and Markdown emit only visible columns."));
     }
 }
+
+} // namespace logapp

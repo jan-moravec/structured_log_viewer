@@ -14,20 +14,23 @@
 
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
 /** Paints the icon of an action for every state in which a button can show it. */
 QIcon MakeActionIcon(const QString &path, const QString &checkedPath, const QWidget *anchor)
 {
-    const icon_loader::IconRenderParams params = icon_loader::ResolveAnchorIconParams(anchor);
-    QIcon icon = icon_loader::MakeThemedIcon(path, params.tint, params.sizePx, params.devicePixelRatio);
+    const IconRenderParams params = ResolveAnchorIconParams(anchor);
+    QIcon icon = MakeThemedIcon(path, params.tint, params.sizePx, params.devicePixelRatio);
     if (icon.isNull())
     {
         return icon;
     }
     const auto add = [&](const QString &drawing, const QColor &tint, QIcon::Mode mode, QIcon::State state) {
-        const QPixmap pixmap = icon_loader::MakeThemedPixmap(drawing, tint, params.sizePx, params.devicePixelRatio);
+        const QPixmap pixmap = MakeThemedPixmap(drawing, tint, params.sizePx, params.devicePixelRatio);
         if (!pixmap.isNull())
         {
             icon.addPixmap(pixmap, mode, state);
@@ -108,10 +111,12 @@ void ThemedIcons::RefreshDockButtons()
             auto *button = dock->findChild<QAbstractButton *>(buttonName, Qt::FindDirectChildrenOnly);
             if (button != nullptr)
             {
-                button->setIcon(icon_loader::MakeThemedIcon(path, tint, ICON_SIZE_PX, dock->devicePixelRatioF()));
+                button->setIcon(MakeThemedIcon(path, tint, ICON_SIZE_PX, dock->devicePixelRatioF()));
             }
         };
         setIcon(QStringLiteral("qt_dockwidget_closebutton"), QStringLiteral(":/icons/x.svg"));
         setIcon(QStringLiteral("qt_dockwidget_floatbutton"), QStringLiteral(":/icons/copy.svg"));
     }
 }
+
+} // namespace logapp

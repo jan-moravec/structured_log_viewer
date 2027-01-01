@@ -15,6 +15,9 @@
 #include <string>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -24,7 +27,7 @@ constexpr char BUILTIN_DARK_NAME[] = "Dark";
 /** An empty name counts as none. */
 bool NamesFontFamily(const loglib::Theme &theme)
 {
-    return !log_font::FamilyOf(theme).isEmpty();
+    return !LogFontFamilyOf(theme).isEmpty();
 }
 
 } // namespace
@@ -95,7 +98,7 @@ QFont ThemeControl::ApplicationFont() const
     QFont font = mDesktopFont;
     if (NamesFontFamily(mActive))
     {
-        font.setFamily(log_font::FamilyOf(mActive));
+        font.setFamily(LogFontFamilyOf(mActive));
     }
     // A size that cannot be used counts as none.
     if (const int size = mActive.app.fontSize.value_or(0); size > 0)
@@ -126,7 +129,7 @@ void ThemeControl::UpdateLogFont()
 
 bool ThemeControl::TakeLogFont()
 {
-    const QFont font = log_font::Resolve(mSettings.LogFont(), mActive, ApplicationFont());
+    const QFont font = ResolveLogFont(mSettings.LogFont(), mActive, ApplicationFont());
     if (font == mLogFont)
     {
         return false;
@@ -317,3 +320,5 @@ void ThemeControl::ApplyColorSchemeHint(const loglib::Theme &theme)
     }
     mSystemColorScheme->Pin(theme.kind == loglib::ThemeKind::Dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
 }
+
+} // namespace logapp

@@ -2,6 +2,9 @@
 
 #include <utility>
 
+namespace logapp
+{
+
 void TabNotices::AddStatus(SessionInstanceId tab, const QString &message, int timeoutMs)
 {
     TabNotice &notice = mNotices[tab];
@@ -40,3 +43,5 @@ TabNotice TabNotices::Take(SessionInstanceId tab)
     emit changed(tab);
     return std::move(node.mapped());
 }
+
+} // namespace logapp

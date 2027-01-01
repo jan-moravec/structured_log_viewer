@@ -16,6 +16,9 @@
 
 #include <algorithm>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -216,3 +219,5 @@ QDateTime TimeRangeFields::ToWallClock(std::int64_t timestamp) const
     const std::int64_t local = mModel.TimeZone().UtcToLocal(timestamp);
     return QDateTime::fromMSecsSinceEpoch(local / MICROSECONDS_PER_MILLISECOND, QTimeZone::utc());
 }
+
+} // namespace logapp

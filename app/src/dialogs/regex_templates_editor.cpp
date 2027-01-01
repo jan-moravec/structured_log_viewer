@@ -36,6 +36,9 @@
 
 #include <optional>
 
+namespace logapp
+{
+
 namespace
 {
 /** Wide enough for the list and a pattern of ordinary length. */
@@ -53,7 +56,7 @@ constexpr int PRIORITY_MAX = 10000;
 /// narrow enough to keep the form compact.
 constexpr int FLAGS_ROW_SPACING_PX = 16;
 
-/// Replace every character `logapp::SanitiseFileName`
+/// Replace every character `SanitiseFileName`
 /// would reject with an underscore, yielding a filename-safe name.
 /// Used by `Duplicate` so a built-in like "Apache / nginx Combined
 /// Log Format" seeds a name Save can accept without manual editing.
@@ -90,7 +93,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
 {
     setWindowFlags(Qt::Window);
     setWindowTitle(tr("Regex Templates"));
-    logapp::CloseOnEscape(this);
+    CloseOnEscape(this);
 
     // The parts are created in the order that the Tab key follows.
     QHBoxLayout *const topBar = CreateTopBar();
@@ -450,7 +453,7 @@ void RegexTemplatesEditor::showEvent(QShowEvent *event)
     if (!mSizedToContent)
     {
         mSizedToContent = true;
-        logapp::FitToContent(*this, {fontMetrics().averageCharWidth() * COMFORTABLE_WIDTH_CHARS, 0});
+        FitToContent(*this, {fontMetrics().averageCharWidth() * COMFORTABLE_WIDTH_CHARS, 0});
         FitListWidth();
     }
 }
@@ -1137,8 +1140,7 @@ void RegexTemplatesEditor::ShowStatus(const QString &message, bool isError)
     // info in the regular palette. Only sets foreground so the
     // stylesheet stays theme-respecting.
     mStatusLabel->setStyleSheet(
-        isError ? QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
-                : QString{}
+        isError ? QStringLiteral("color: %1;").arg(ErrorTextColorHex(palette().color(QPalette::Window))) : QString{}
     );
     // An error stays, so that it can be read while the template is being fixed. The next status replaces it.
     if (message.isEmpty() || isError)
@@ -1181,3 +1183,5 @@ void RegexTemplatesEditor::closeEvent(QCloseEvent *event)
     }
     QWidget::closeEvent(event);
 }
+
+} // namespace logapp

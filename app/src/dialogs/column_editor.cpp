@@ -22,6 +22,9 @@
 #include <string>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 /// One row in the "Type" combo. The "Auto-detect" entry maps to
@@ -53,7 +56,7 @@ const std::vector<TypeChoice> &TypeChoices()
                  Type::Level,
              })
         {
-            choices.push_back({.label = logapp::ColumnTypeName(type), .type = type, .autoDetect = false});
+            choices.push_back({.label = ColumnTypeName(type), .type = type, .autoDetect = false});
         }
         return choices;
     }();
@@ -118,7 +121,7 @@ QString FormatHealthLine(
     {
         return QStringLiteral("All %1 values match the configured type.").arg(present);
     }
-    if (!logapp::HasTypeMismatch(column, health))
+    if (!HasTypeMismatch(column, health))
     {
         return QStringLiteral("%1 of %2 values do not match the detected type.").arg(mismatched).arg(present);
     }
@@ -211,7 +214,7 @@ void ColumnEditor::Populate()
     mInitialTypeChoiceIndex = initialIndex;
     mVisibleCheck->setChecked(column.visible);
     mHealthLabel->setText(FormatHealthLine(
-        column, mModel->ColumnHealth(mColumnIndex), logapp::ErrorTextColorHex(palette().color(QPalette::Window))
+        column, mModel->ColumnHealth(mColumnIndex), ErrorTextColorHex(palette().color(QPalette::Window))
     ));
 }
 
@@ -266,3 +269,5 @@ void ColumnEditor::WriteBack()
 
     mModel->NotifyColumnEdited(mColumnIndex);
 }
+
+} // namespace logapp

@@ -19,6 +19,9 @@
 #include <string>
 #include <string_view>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -113,7 +116,7 @@ QColor ChartColor(const loglib::LevelStyle &style, LogLevel level, const QPalett
     const QColor surface = palette.color(QPalette::Base);
     const auto strong = [&](const QColor &usual) {
         const QColor text = ColorFromHex(style.foreground);
-        return logapp::WithContrast(text.isValid() ? text : usual, surface, logapp::SHAPE_CONTRAST);
+        return WithContrast(text.isValid() ? text : usual, surface, SHAPE_CONTRAST);
     };
     // How much of the muted text goes into the color. The rest is the background.
     constexpr float INFO_SHARE = 0.6F;
@@ -122,7 +125,7 @@ QColor ChartColor(const loglib::LevelStyle &style, LogLevel level, const QPalett
     {
     case LogLevel::Fatal:
     case LogLevel::Error:
-        return strong(QColor(logapp::ErrorTextColorHex(surface)));
+        return strong(QColor(ErrorTextColorHex(surface)));
     case LogLevel::Warn:
         return strong(QColor(QStringLiteral("#D97706")));
     case LogLevel::Info:
@@ -196,10 +199,10 @@ int SmallIconSize()
 /** An icon that stays sharp in a table that the user zoomed in. */
 QIcon LevelIcon(const QString &path, const QColor &color, int sizePx, qreal dpr)
 {
-    QIcon icon = icon_loader::MakeThemedIcon(path, color, sizePx, dpr);
+    QIcon icon = MakeThemedIcon(path, color, sizePx, dpr);
     constexpr int LARGEST_ZOOM = AppSettings::HIGHEST_TABLE_ZOOM / 100;
     const int largePx = sizePx * LARGEST_ZOOM;
-    const QIcon large = icon_loader::MakeThemedIcon(path, color, largePx, dpr);
+    const QIcon large = MakeThemedIcon(path, color, largePx, dpr);
     icon.addPixmap(large.pixmap(QSize(largePx, largePx), dpr));
     return icon;
 }
@@ -256,7 +259,7 @@ void ThemeStyle::BuildAnchors(const loglib::Theme &theme)
             background = QColor(QString::fromLatin1(ANCHOR_FALLBACK_PALETTE[slot]));
         }
         mAnchorBackground[slot] = QBrush{background};
-        mAnchorForeground[slot] = QBrush{logapp::ReadableTextOn(background)};
+        mAnchorForeground[slot] = QBrush{ReadableTextOn(background)};
     }
 }
 
@@ -279,7 +282,7 @@ void ThemeStyle::BuildHighlights(const loglib::Theme &theme)
         }
         if (!foreground.isValid())
         {
-            foreground = logapp::ReadableTextOn(background);
+            foreground = ReadableTextOn(background);
         }
         mHighlightBackground[slot] = QBrush{background};
         mHighlightForeground[slot] = QBrush{foreground};
@@ -313,7 +316,7 @@ void ThemeStyle::BuildLevelColumn(
         const QString path = ResolveIconPath(*override.headerIcon, sourceDir, fromUser);
         if (!path.isEmpty())
         {
-            mLevelColumnHeaderIcon = icon_loader::MakeThemedIcon(path, windowText, sizePx, dpr);
+            mLevelColumnHeaderIcon = MakeThemedIcon(path, windowText, sizePx, dpr);
         }
     }
 
@@ -459,3 +462,5 @@ QIcon ThemeStyle::LevelColumnHeaderIcon() const
 {
     return mLevelColumnHeaderIcon;
 }
+
+} // namespace logapp

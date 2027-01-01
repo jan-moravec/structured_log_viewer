@@ -1,9 +1,12 @@
-#include "dialogs/record_detail_window.hpp"
+#include "dialogs/record_details_window.hpp"
 
 #include "support/close_on_escape.hpp"
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 
 #include <QVBoxLayout>
+
+namespace logapp
+{
 
 namespace
 {
@@ -11,7 +14,9 @@ constexpr int WINDOW_INITIAL_WIDTH = 520;
 constexpr int WINDOW_INITIAL_HEIGHT = 600;
 } // namespace
 
-RecordDetailWindow::RecordDetailWindow(const RecordDetailContent &content, RememberedState &remembered, QWidget *parent)
+RecordDetailsWindow::RecordDetailsWindow(
+    const RecordDetailsContent &content, RememberedState &remembered, QWidget *parent
+)
     : QWidget(parent, Qt::Window)
 {
     setObjectName(QStringLiteral("RecordDetailWindow"));
@@ -23,12 +28,12 @@ RecordDetailWindow::RecordDetailWindow(const RecordDetailContent &content, Remem
     const QString titleSummary = content.valid && !content.summary.isEmpty() ? content.summary : tr("Record Details");
     setWindowTitle(tr("Record Details \u2014 %1").arg(titleSummary));
     resize(WINDOW_INITIAL_WIDTH, WINDOW_INITIAL_HEIGHT);
-    logapp::CloseOnEscape(this);
+    CloseOnEscape(this);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    mWidget = new RecordDetailWidget(remembered, this);
+    mWidget = new RecordDetailsWidget(remembered, this);
     mWidget->SetContent(content);
     // Already in a new window -- another tear-off button would just
     // multiply identical snapshots.
@@ -37,15 +42,17 @@ RecordDetailWindow::RecordDetailWindow(const RecordDetailContent &content, Remem
     layout->addWidget(mWidget);
 }
 
-void RecordDetailWindow::SetLogFont(const QFont &font)
+void RecordDetailsWindow::SetLogFont(const QFont &font)
 {
     mWidget->SetLogFont(font);
 }
 
-void RecordDetailWindow::RefreshPalette()
+void RecordDetailsWindow::RefreshPalette()
 {
     if (mWidget != nullptr)
     {
         mWidget->RefreshPalette();
     }
 }
+
+} // namespace logapp

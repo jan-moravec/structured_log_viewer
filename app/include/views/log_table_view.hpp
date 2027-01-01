@@ -23,6 +23,9 @@
 #include <optional>
 #include <vector>
 
+namespace logapp
+{
+
 class LogCellDelegate;
 
 class LogTableView : public QTableView
@@ -415,3 +418,5 @@ private:
     /// re-enter `updateGeometries` and wipe the margin.
     bool mApplyingRailMargin = false;
 };
+
+} // namespace logapp

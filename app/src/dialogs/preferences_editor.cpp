@@ -30,6 +30,9 @@
 #include <algorithm>
 #include <cstddef>
 
+namespace logapp
+{
+
 namespace
 {
 constexpr int RETENTION_LINES_SPIN_SINGLE_STEP = 1000;
@@ -77,7 +80,7 @@ PreferencesEditor::PreferencesEditor(
     CreateFilesPage();
     CreateSessionsPage();
 
-    logapp::CloseOnEscape(this);
+    CloseOnEscape(this);
 
     auto *const buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     QPushButton *const okButton = buttons->button(QDialogButtonBox::Ok);
@@ -365,7 +368,7 @@ void PreferencesEditor::showEvent(QShowEvent *event)
     if (!mSizedToScreen)
     {
         mSizedToScreen = true;
-        logapp::FitToContent(*this);
+        FitToContent(*this);
     }
 }
 
@@ -374,3 +377,5 @@ void PreferencesEditor::closeEvent(QCloseEvent *event)
     RestoreLook();
     QWidget::closeEvent(event);
 }
+
+} // namespace logapp

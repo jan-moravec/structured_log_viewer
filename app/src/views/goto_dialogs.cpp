@@ -5,13 +5,16 @@
 #include <QIntValidator>
 #include <QLineEdit>
 
+namespace logapp
+{
+
 namespace
 {
 
 /** The texts of the dialogs, for the translators. */
 class GotoDialogs
 {
-    Q_DECLARE_TR_FUNCTIONS(GotoDialogs)
+    Q_DECLARE_TR_FUNCTIONS(logapp::GotoDialogs)
 };
 
 std::unique_ptr<QInputDialog> TextDialog(
@@ -34,7 +37,7 @@ std::unique_ptr<QInputDialog> TextDialog(
 
 } // namespace
 
-std::unique_ptr<QInputDialog> goto_dialogs::ForLine(int rowCount, const QString &last, QWidget *parent)
+std::unique_ptr<QInputDialog> AskForLine(int rowCount, const QString &last, QWidget *parent)
 {
     // The range is written without group separators, which the field does not take either. With the newest rows first,
     // line 1 is still the earliest one.
@@ -53,7 +56,7 @@ std::unique_ptr<QInputDialog> goto_dialogs::ForLine(int rowCount, const QString 
     return dialog;
 }
 
-std::unique_ptr<QInputDialog> goto_dialogs::ForTimestamp(const QString &last, QWidget *parent)
+std::unique_ptr<QInputDialog> AskForTimestamp(const QString &last, QWidget *parent)
 {
     // A time without an offset is a time of the display time zone, as the table shows it.
     return TextDialog(
@@ -64,3 +67,5 @@ std::unique_ptr<QInputDialog> goto_dialogs::ForTimestamp(const QString &last, QW
         parent
     );
 }
+
+} // namespace logapp

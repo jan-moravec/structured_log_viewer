@@ -8,6 +8,9 @@
 
 #include <QAction>
 
+namespace logapp
+{
+
 RotationActions::RotationActions(
     QAction *addHistory, QAction *undo, AppSettings &settings, SessionArchive *archive, QObject *parent
 )
@@ -34,7 +37,7 @@ void RotationActions::Bind(LogSession *session)
 void RotationActions::Refresh()
 {
     mAddHistory->setChecked(mSession->Loader()->FollowsRotatedFiles());
-    logapp::SetDisabledReason(
+    SetDisabledReason(
         mUndo,
         mSession->Loader()->FilesBeforeRotation().isEmpty() ? tr("No rotated files were added to this tab.") : QString()
     );
@@ -55,3 +58,5 @@ void RotationActions::Undo()
         mSession->Loader()->UndoRotatedFiles();
     }
 }
+
+} // namespace logapp

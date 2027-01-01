@@ -16,9 +16,13 @@
 #include <string>
 #include <vector>
 
+class QWidget;
+
+namespace logapp
+{
+
 class LogSession;
 class LogTableView;
-class QWidget;
 
 /** @brief Moves the selection of one table to where the user wants to go. */
 class GotoNavigator : public QObject
@@ -122,3 +126,5 @@ private:
     QString mLastGotoLineInput;
     QString mLastGotoTimestampInput;
 };
+
+} // namespace logapp

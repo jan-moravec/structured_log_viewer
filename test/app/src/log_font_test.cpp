@@ -1,7 +1,7 @@
 /** Tests for the font of the log text: which one is used, and that everything that shows log text follows it. */
 
 #include "commands/filter_controller.hpp"
-#include "commands/record_details.hpp"
+#include "commands/record_details_controller.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/preferences_editor.hpp"
 #include "models/log_model.hpp"
@@ -56,6 +56,8 @@
 #include <array>
 #include <optional>
 #include <utility>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -544,7 +546,7 @@ private slots:
         const auto *const tabs = window.findChild<SessionTabs *>();
         QTRY_COMPARE_WITH_TIMEOUT(tabs->ActiveSession()->Model()->rowCount(), 3, TestTab::TIMEOUT_MS);
 
-        auto *const details = window.findChild<RecordDetails *>();
+        auto *const details = window.findChild<RecordDetailsController *>();
         details->ShowRow(tabs->ActiveView()->TableView()->model()->index(0, 0));
         details->OpenWindow(1);
         window.Trigger("actionRegexTemplates");

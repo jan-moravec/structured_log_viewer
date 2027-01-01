@@ -14,13 +14,6 @@
 #include <QPointer>
 #include <QString>
 
-class AnchorsDock;
-class AppSettings;
-class FilterController;
-class HistogramDock;
-class LogSession;
-class LogSessionView;
-class ParseErrorsDock;
 class QAction;
 class QDockWidget;
 class QEvent;
@@ -28,8 +21,19 @@ class QKeySequence;
 class QMainWindow;
 class QMenu;
 class QModelIndex;
-class RecordDetailDock;
-class RecordDetails;
+
+namespace logapp
+{
+
+class AnchorsDock;
+class AppSettings;
+class FilterController;
+class HistogramDock;
+class LogSession;
+class LogSessionView;
+class ParseErrorsDock;
+class RecordDetailsDock;
+class RecordDetailsController;
 class RememberedState;
 class ThemeControl;
 
@@ -147,10 +151,10 @@ private:
     Qt::DockWidgetAreas mSidesWithWidth;
 
     ParseErrorsDock *mParseErrors = nullptr;
-    RecordDetailDock *mRecordDetails = nullptr;
+    RecordDetailsDock *mRecordDetailsController = nullptr;
     AnchorsDock *mAnchors = nullptr;
     HistogramDock *mHistogram = nullptr;
-    RecordDetails *mDetails = nullptr;
+    RecordDetailsController *mDetails = nullptr;
 
     QAction *mToggleParseErrors = nullptr;
     QAction *mToggleRecordDetails;
@@ -161,3 +165,5 @@ private:
     QPointer<LogSession> mSession;
     QPointer<LogSessionView> mView;
 };
+
+} // namespace logapp

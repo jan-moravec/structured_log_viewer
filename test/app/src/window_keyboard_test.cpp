@@ -1,7 +1,7 @@
 /** Tests for using a main window with the keyboard. They send real keys to a window that is shown. */
 
 #include "docks/anchors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
@@ -39,6 +39,8 @@
 #include <optional>
 #include <string>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace
@@ -70,7 +72,7 @@ private:
             return false;
         }
         file.close();
-        LogSession *const session = mWindow->activeSession();
+        LogSession *const session = mWindow->ActiveSession();
         session->Loader()->OpenFiles({file.fileName()});
         return QTest::qWaitFor(
             [session] { return session->Model()->rowCount() > 0 && !session->Source().IsActive(); }, TIMEOUT_MS
@@ -79,7 +81,7 @@ private:
 
     [[nodiscard]] LogTableView *Table() const
     {
-        return mWindow->activeSessionView()->TableView();
+        return mWindow->ActiveView()->TableView();
     }
 
     [[nodiscard]] QLineEdit *SearchField() const
@@ -105,7 +107,7 @@ private:
 
     [[nodiscard]] AnchorManager *Anchors() const
     {
-        return mWindow->activeSession()->Anchors();
+        return mWindow->ActiveSession()->Anchors();
     }
 
     /** Anchors all rows with the keyboard, and gives a note to the first one. */
@@ -115,7 +117,7 @@ private:
         Table()->selectAll();
         Press(Qt::Key_2, Qt::ControlModifier);
         QCOMPARE(Anchors()->Count(), 5);
-        const auto key = mWindow->activeSession()->Model()->Anchors().KeyOf(0);
+        const auto key = mWindow->ActiveSession()->Model()->Anchors().KeyOf(0);
         QVERIFY(Anchors()->SetAnchorNote(key.value(), "the first"));
     }
 
@@ -184,12 +186,12 @@ private slots:
         QTRY_COMPARE(top(Table()), tableTop + bar->height());
         QCOMPARE(top(bar), tableTop);
         QCOMPARE(Table()->height(), tableHeight - bar->height());
-        QCOMPARE(bar->width(), mWindow->activeSessionView()->width());
+        QCOMPARE(bar->width(), mWindow->ActiveView()->width());
 
         // All tabs share the bar.
         mWindow->Trigger("actionNewTab");
         QVERIFY(bar->isVisible());
-        QTRY_COMPARE(top(mWindow->activeSessionView()), top(bar) + bar->height());
+        QTRY_COMPARE(top(mWindow->ActiveView()), top(bar) + bar->height());
         mWindow->Trigger("actionPreviousTab");
 
         SearchField()->setFocus();
@@ -341,7 +343,7 @@ private slots:
 
     void TestEnterOpensTheRecordDetails()
     {
-        auto *const details = mWindow->findChild<RecordDetailDock *>();
+        auto *const details = mWindow->findChild<RecordDetailsDock *>();
         QVERIFY(!details->isVisible());
         Table()->selectRow(2);
         Press(Qt::Key_Return);
@@ -371,7 +373,7 @@ private slots:
         QVERIFY(Open(LINES, QStringLiteral("other.jsonl")));
         QVERIFY(UndoButton()->isVisible());
 
-        LogSession *const session = mWindow->activeSession();
+        LogSession *const session = mWindow->ActiveSession();
         session->Loader()->ReplaceWithFiles({mDir->filePath(QStringLiteral("other.jsonl"))});
         QTRY_VERIFY_WITH_TIMEOUT(session->Model()->rowCount() == 5 && !session->Source().IsActive(), TIMEOUT_MS);
         QVERIFY(!UndoButton()->isVisible());

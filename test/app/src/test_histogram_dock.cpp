@@ -61,6 +61,8 @@
 #include <string>
 #include <utility>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace
@@ -969,13 +971,13 @@ private slots:
 
         emit dock->timeRangeSelected(from, to);
 
-        const auto &filters = window.activeSession()->Filters().ById();
+        const auto &filters = window.ActiveSession()->Filters().ById();
         const auto it = filters.find("histogram-time-range");
         QVERIFY2(it != filters.end(), "sentinel filter ID must be installed");
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.condition.test));
         QCOMPARE(
             it->second.condition.columnKeys,
-            window.activeSession()->Model()->Layout().Columns()[static_cast<size_t>(hm->TimeColumnIndex())].keys
+            window.ActiveSession()->Model()->Layout().Columns()[static_cast<size_t>(hm->TimeColumnIndex())].keys
         );
         QVERIFY(std::get<loglib::TimeCondition>(it->second.condition.test).begin.has_value());
         QVERIFY(std::get<loglib::TimeCondition>(it->second.condition.test).end.has_value());
@@ -984,7 +986,7 @@ private slots:
 
         // A second drag must replace the filter, not stack a second.
         emit dock->timeRangeSelected(from, from);
-        const auto &filters2 = window.activeSession()->Filters().ById();
+        const auto &filters2 = window.ActiveSession()->Filters().ById();
         QCOMPARE(filters2.count("histogram-time-range"), std::size_t{1});
         QCOMPARE(*std::get<loglib::TimeCondition>(filters2.at("histogram-time-range").condition.test).end, from);
     }

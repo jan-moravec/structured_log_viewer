@@ -3,7 +3,7 @@
  *
  * It shows the list of rules and the selected one, and reports every change at once. ConditionForm has the fields of
  * what the rule looks for, and the editor adds the name and the looks. It holds no changes of its own: whoever owns it
- * stores the rules. HighlightRulesDialog connects it to the selected tab.
+ * stores the rules. HighlightRulesController connects it to the selected tab.
  */
 #pragma once
 
@@ -19,8 +19,6 @@
 #include <functional>
 #include <vector>
 
-class ConditionForm;
-class LogModel;
 class QCheckBox;
 class QCloseEvent;
 class QLabel;
@@ -30,6 +28,12 @@ class QPushButton;
 class QLayout;
 class QToolButton;
 class QVBoxLayout;
+
+namespace logapp
+{
+
+class ConditionForm;
+class LogModel;
 class ThemeControl;
 
 /**
@@ -203,3 +207,5 @@ private:
 
     QLabel *mStatusLabel = nullptr;
 };
+
+} // namespace logapp

@@ -12,6 +12,9 @@
 
 #include <memory>
 
+namespace logapp
+{
+
 /** @brief Reads and overrides the color scheme of the desktop. */
 class SystemColorScheme
 {
@@ -36,3 +39,5 @@ public:
     /** @brief Follows the desktop again. Does nothing if no scheme is pinned. */
     virtual void Release() = 0;
 };
+
+} // namespace logapp

@@ -12,6 +12,9 @@
 class QAction;
 class QWidget;
 
+namespace logapp
+{
+
 /** @brief Handles the actions of the Help menu of one window. */
 class HelpActions : public QObject
 {
@@ -39,3 +42,5 @@ private:
 
     QWidget *mWindow;
 };
+
+} // namespace logapp

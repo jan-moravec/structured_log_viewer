@@ -7,6 +7,9 @@
 #include <cstdint>
 #include <utility>
 
+namespace logapp
+{
+
 AnchorManager::AnchorManager(QObject *parent)
     : QObject(parent)
 {
@@ -335,3 +338,5 @@ bool AnchorManager::Empty() const noexcept
 {
     return mAnchors.empty();
 }
+
+} // namespace logapp

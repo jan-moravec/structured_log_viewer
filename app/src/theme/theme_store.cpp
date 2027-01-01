@@ -14,6 +14,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -205,7 +208,7 @@ std::vector<ThemeStore::Entry> BuiltinThemes()
     {
         const QString path = QString::fromLatin1(builtin);
         // A program without its resources, such as some tests, has no built-in themes.
-        const std::optional<std::string> content = logapp::ReadWholeFile(path);
+        const std::optional<std::string> content = ReadWholeFile(path);
         if (!content.has_value())
         {
             continue;
@@ -224,7 +227,7 @@ std::vector<ThemeStore::Entry> BuiltinThemes()
     return themes;
 }
 
-logapp::UserFileLibrary<loglib::Theme>::Format ThemeFormat()
+UserFileLibrary<loglib::Theme>::Format ThemeFormat()
 {
     return {
         .kind = QStringLiteral("theme"),
@@ -280,10 +283,12 @@ QDir ThemeStore::Folder() const
 
 bool ThemeStore::Reveal() const
 {
-    return logapp::RevealFolder(mThemes.Folder());
+    return RevealFolder(mThemes.Folder());
 }
 
 void ThemeStore::Save(const QString &name, loglib::Theme theme)
 {
     mThemes.Save(name, std::move(theme));
 }
+
+} // namespace logapp

@@ -7,11 +7,11 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "dialogs/filter_editor.hpp"
 #include "dialogs/preferences_editor.hpp"
-#include "dialogs/record_detail_window.hpp"
+#include "dialogs/record_details_window.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "fake_source.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
@@ -34,7 +34,7 @@
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 #include "window/main_window.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -151,6 +151,8 @@
 #include <variant>
 #include <vector>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture; moc expects this declaration shape.
@@ -173,7 +175,7 @@ private slots:
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
 
-        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->ActiveSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
         wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
@@ -220,7 +222,7 @@ private slots:
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
 
-        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->ActiveSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
         // Establish session A.
@@ -236,14 +238,14 @@ private slots:
         const QTemporaryDir configDir;
         QVERIFY(configDir.isValid());
         const QString configPath = QDir(configDir.path()).filePath(QStringLiteral("columns_only.json"));
-        wired->activeSession()->SaveToFile(configPath, loglib::SaveScope::Columns);
+        wired->ActiveSession()->SaveToFile(configPath, loglib::SaveScope::Columns);
         wired->UseConfiguration(configPath);
         QCoreApplication::processEvents();
 
         // The tab holds no entry after the load, so the next save
         // creates one rather than overwriting session A.
         QVERIFY2(
-            wired->activeSession()->SessionId().isEmpty(), "LoadConfiguration must end the hold on the earlier entry"
+            wired->ActiveSession()->SessionId().isEmpty(), "LoadConfiguration must end the hold on the earlier entry"
         );
 
         finishedSpy.clear();
@@ -287,7 +289,7 @@ private slots:
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
 
-        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->ActiveSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
         // Establish session A, which the tab then holds.
@@ -296,7 +298,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(manager.Recent().size(), 1);
         const QString idA = manager.Recent().front().id;
-        QCOMPARE(wired->activeSession()->SessionId(), idA);
+        QCOMPARE(wired->ActiveSession()->SessionId(), idA);
 
         // Drive the `DispatchMixedOpenInput` lone-config probe with
         // a Full-scope snapshot of session A's own state (the
@@ -305,15 +307,15 @@ private slots:
         const QTemporaryDir configDir;
         QVERIFY(configDir.isValid());
         const QString sessionPath = QDir(configDir.path()).filePath(QStringLiteral("session_full.json"));
-        wired->activeSession()->SaveToFile(sessionPath, loglib::SaveScope::Full);
-        wired->activeSession()->Loader()->ApplyConfiguration(
+        wired->ActiveSession()->SaveToFile(sessionPath, loglib::SaveScope::Full);
+        wired->ActiveSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(sessionPath)), sessionPath
         );
         QCoreApplication::processEvents();
 
         // The tab holds no entry after a successful probe.
         QVERIFY2(
-            wired->activeSession()->SessionId().isEmpty(),
+            wired->ActiveSession()->SessionId().isEmpty(),
             "TryLoadAsConfiguration must end the hold on a successful load"
         );
 
@@ -330,7 +332,7 @@ private slots:
             entries.front().id != entries.back().id,
             "loading a session JSON via the probe path and appending new files must yield distinct ids"
         );
-        QVERIFY2(wired->activeSession()->SessionId() != idA, "the next save must not reuse the earlier entry");
+        QVERIFY2(wired->ActiveSession()->SessionId() != idA, "the next save must not reuse the earlier entry");
 
         // The first session is as it was.
         const loglib::LogConfiguration probeA = SavedConfiguration(manager, idA);
@@ -358,7 +360,7 @@ private slots:
         // count is a clean signal for "filter still active".
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})"), QStringLiteral(R"({"msg": "beta"})")});
 
-        QSignalSpy finishedSpy(wired->activeSession()->Model(), &LogModel::streamingFinished);
+        QSignalSpy finishedSpy(wired->ActiveSession()->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
         wired->Opener()->Open({fixtureA.Path()}, SessionOpener::Mode::AddToTab);
@@ -366,25 +368,25 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(manager.Recent().size(), 1);
         const QString idA = manager.Recent().front().id;
-        QCOMPARE(wired->activeSession()->SessionId(), idA);
+        QCOMPARE(wired->ActiveSession()->SessionId(), idA);
 
-        auto *model = wired->activeSession()->Model();
+        auto *model = wired->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
-        auto *filterModel = wired->activeSession()->FilterProxy();
+        auto *filterModel = wired->ActiveSession()->FilterProxy();
         QVERIFY(filterModel != nullptr);
         QCOMPARE(filterModel->rowCount(), 2);
 
         // This leaves one row. If the failed attempt cleared the filter, there would be two again.
         SetFilter(
-            wired->activeSession(),
+            wired->ActiveSession(),
             QStringLiteral("survives-failed-probe"),
             msgCol,
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "alpha"}
         );
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 1);
-        QCOMPARE(wired->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
+        QCOMPARE(wired->ActiveSession()->Filters().ById().size(), static_cast<size_t>(1));
 
         // Pin a deterministic sort so the indicator preservation is
         // also observable.
@@ -407,12 +409,12 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            wired->activeSession()->SessionId() == idA,
+            wired->ActiveSession()->SessionId() == idA,
             "a failed probe must keep the entry, so that an appending open extends it"
         );
 
         // Filters and sort survive the failed probe.
-        QCOMPARE(wired->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
+        QCOMPARE(wired->ActiveSession()->Filters().ById().size(), static_cast<size_t>(1));
         QCOMPARE(filterModel->rowCount(), 1);
         QCOMPARE(filterModel->SortColumn(), msgCol);
         QCOMPARE(filterModel->SortOrder(), Qt::DescendingOrder);
@@ -428,7 +430,7 @@ private slots:
         SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
-        FakeSource(*wired->activeSession())
+        FakeSource(*wired->ActiveSession())
             .Describe(
                 loglib::SourceDescriptor{
                     .kind = loglib::SourceDescriptor::Kind::File,
@@ -436,10 +438,10 @@ private slots:
                     .follow = true,
                 }
             );
-        FakeSource(*wired->activeSession()).StartStream({});
+        FakeSource(*wired->ActiveSession()).StartStream({});
 
         // Drive a real `streamingFinished`.
-        auto *model = wired->activeSession()->Model();
+        auto *model = wired->ActiveSession()->Model();
         QVERIFY(model != nullptr);
         const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());

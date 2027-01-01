@@ -9,6 +9,9 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+namespace logapp
+{
+
 NoRowsNotice::NoRowsNotice(QAbstractScrollArea *table, QAction *clearFilters, QAction *advancedFilter)
     : QFrame(table), mTable(table), mCount(new QLabel(this))
 {
@@ -29,10 +32,10 @@ NoRowsNotice::NoRowsNotice(QAbstractScrollArea *table, QAction *clearFilters, QA
 
     auto *const clear = new QPushButton(tr("Clear All Filters"), this);
     clear->setObjectName(QStringLiteral("noRowsClearFiltersButton"));
-    logapp::TriggerOnClick(clear, clearFilters);
+    TriggerOnClick(clear, clearFilters);
     auto *const advanced = new QPushButton(tr("Advanced Filter\u2026"), this);
     advanced->setObjectName(QStringLiteral("noRowsAdvancedFilterButton"));
-    logapp::TriggerOnClick(advanced, advancedFilter);
+    TriggerOnClick(advanced, advancedFilter);
 
     auto *const buttons = new QHBoxLayout();
     buttons->addStretch(1);
@@ -87,3 +90,5 @@ void NoRowsNotice::Place()
     const QSize size = sizeHint().boundedTo(rows.size());
     setGeometry(QRect(rows.center() - QPoint(size.width() / 2, size.height() / 2), size));
 }
+
+} // namespace logapp

@@ -22,6 +22,9 @@
 #include <iterator>
 #include <utility>
 
+namespace logapp
+{
+
 SessionTabs::SessionTabs(WindowServices services, QWidget *parent)
     : QTabWidget(parent), mServices(std::move(services))
 {
@@ -168,7 +171,7 @@ void SessionTabs::RefreshTab(const LogSession *session)
         return;
     }
     const SessionDescription description = DescribeSession(*session, mNotices.Of(session->InstanceId()).HasFailure());
-    setTabText(index, logapp::LiteralMenuText(description.title));
+    setTabText(index, LiteralMenuText(description.title));
     setTabToolTip(index, description.tooltip);
     setTabIcon(index, description.hasParseErrors ? style()->standardIcon(QStyle::SP_MessageBoxWarning) : QIcon());
     UpdateStripVisibility();
@@ -308,3 +311,5 @@ bool SessionTabs::eventFilter(QObject *watched, QEvent *event)
     }
     return QTabWidget::eventFilter(watched, event);
 }
+
+} // namespace logapp

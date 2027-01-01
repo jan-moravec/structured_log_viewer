@@ -9,13 +9,17 @@
 #include <QPointer>
 #include <optional>
 
+class QCloseEvent;
+
+namespace logapp
+{
+
 class AnchorManager;
 class LogModel;
 class LogSession;
 class LogSessionView;
-class RecordDetailWidget;
+class RecordDetailsWidget;
 class RememberedState;
-class QCloseEvent;
 struct SessionBindContext;
 
 /**
@@ -26,13 +30,13 @@ struct SessionBindContext;
  * placeholder. Expensive refreshes are skipped while the dock is not
  * perceptually visible.
  */
-class RecordDetailDock : public QDockWidget
+class RecordDetailsDock : public QDockWidget
 {
     Q_OBJECT
 
 public:
     /** @brief Creates a dock without a session. Bind gives it one. */
-    explicit RecordDetailDock(RememberedState &remembered, QWidget *parent = nullptr);
+    explicit RecordDetailsDock(RememberedState &remembered, QWidget *parent = nullptr);
 
     /**
      * @brief Pins and displays a source row.
@@ -53,7 +57,7 @@ public:
      * @brief Returns the hosted detail widget.
      * @return A borrowed pointer owned by the dock.
      */
-    [[nodiscard]] RecordDetailWidget *Widget() const noexcept
+    [[nodiscard]] RecordDetailsWidget *Widget() const noexcept
     {
         return mWidget;
     }
@@ -126,7 +130,7 @@ private:
 
     QPointer<LogModel> mModel;
     QPointer<AnchorManager> mAnchors;
-    RecordDetailWidget *mWidget = nullptr;
+    RecordDetailsWidget *mWidget = nullptr;
     // Persistent source-model pin; invalid when absent or evicted.
     QPersistentModelIndex mCurrentSourceIndex;
     // Distinguishes a never-pinned record from an evicted pin.
@@ -143,3 +147,5 @@ private:
     // The view that keeps the choices of the user for that session.
     QPointer<LogSessionView> mView;
 };
+
+} // namespace logapp

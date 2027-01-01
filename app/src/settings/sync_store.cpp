@@ -3,6 +3,9 @@
 #include <QSettings>
 #include <QtGlobal>
 
+namespace logapp
+{
+
 QSettings &SyncStore(QSettings &store)
 {
 #ifdef Q_OS_WIN
@@ -15,3 +18,5 @@ QSettings &SyncStore(QSettings &store)
     store.sync();
     return store;
 }
+
+} // namespace logapp

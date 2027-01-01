@@ -4,7 +4,11 @@
 
 QT_BEGIN_NAMESPACE
 class QMainWindow;
+class QTextBrowser;
 QT_END_NAMESPACE
+
+namespace logapp
+{
 
 /// Modeless dialog listing every shortcut on the host main window.
 /// Refreshes content on every `show()` so new actions appear automatically.
@@ -24,5 +28,7 @@ private:
     void RefreshContent();
 
     QMainWindow *mHost;
-    class QTextBrowser *mBrowser = nullptr;
+    QTextBrowser *mBrowser = nullptr;
 };
+
+} // namespace logapp

@@ -43,6 +43,9 @@
 #include <unordered_set>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -64,8 +67,8 @@ void AppendNewFiles(QStringList &list, const QStringList &files)
 {
     for (const QString &file : files)
     {
-        const std::string key = logapp::PathKeyOf(file);
-        if (std::ranges::none_of(list, [&key](const QString &known) { return logapp::PathKeyOf(known) == key; }))
+        const std::string key = PathKeyOf(file);
+        if (std::ranges::none_of(list, [&key](const QString &known) { return PathKeyOf(known) == key; }))
         {
             list.append(file);
         }
@@ -161,9 +164,9 @@ loglib::SourceDescriptor SessionLoader::SourceWithWaitingFiles() const
         const QStringList waiting = WaitingFiles();
         for (const QString &file : waiting)
         {
-            if (!loglib::ContainsPathKey(source, logapp::PathKeyOf(file)))
+            if (!loglib::ContainsPathKey(source, PathKeyOf(file)))
             {
-                loglib::AppendLocator(source, logapp::CanonicalDisplayPath(file).toStdString());
+                loglib::AppendLocator(source, CanonicalDisplayPath(file).toStdString());
             }
         }
     }
@@ -262,9 +265,7 @@ void SessionLoader::KeepOpenedMergedLogs()
     }
     std::vector<QStringList> logs = mMergedLogs;
     const auto removed = std::erase_if(logs, [&opened](const QStringList &files) {
-        return std::ranges::none_of(files, [&opened](const QString &file) {
-            return opened.contains(logapp::PathKeyOf(file));
-        });
+        return std::ranges::none_of(files, [&opened](const QString &file) { return opened.contains(PathKeyOf(file)); });
     });
     if (logs.size() < 2)
     {
@@ -506,7 +507,7 @@ void SessionLoader::ContinueLiveTail(RotatedHistory history)
 
 bool SessionLoader::FollowFile(const QString &file, bool addRotated, bool rememberRotated)
 {
-    RotatedFiles expanded{.files = {logapp::CanonicalDisplayPath(file)}, .addedCount = 0, .primary = {}};
+    RotatedFiles expanded{.files = {CanonicalDisplayPath(file)}, .addedCount = 0, .primary = {}};
     if (addRotated)
     {
         expanded = AddRotatedFiles({file}, {});
@@ -544,7 +545,7 @@ bool SessionLoader::FollowFile(const QString &file, bool addRotated, bool rememb
         source->follow = true;
         for (const QString &name : expanded.files + QStringList{current})
         {
-            source->locators.push_back({.path = name.toStdString(), .key = logapp::PathKeyOf(name)});
+            source->locators.push_back({.path = name.toStdString(), .key = PathKeyOf(name)});
         }
         mSource->Describe(std::move(source));
     }
@@ -623,7 +624,7 @@ bool SessionLoader::Listen(const NetworkStreamConfig &config)
         // The user agrees now, and only the addresses matter here.
         old->listener->askBeforeStart = false;
     }
-    if (logapp::LiveKeyOf(source) != logapp::LiveKeyOf(old))
+    if (LiveKeyOf(source) != LiveKeyOf(old))
     {
         // Each address has a saved session of its own.
         mSession.ForgetSavedSession();
@@ -727,7 +728,7 @@ QStringList SessionLoader::WaitingFiles() const
 
 void SessionLoader::OpenOnWorker(const QString &path)
 {
-    const std::filesystem::path file = logapp::QStringToFsPath(path);
+    const std::filesystem::path file = QStringToFsPath(path);
     // The size lets the window show a percentage before the worker reports anything.
     std::error_code error;
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): a flag cast in <filesystem> of MSVC
@@ -758,7 +759,7 @@ SessionLoader::OpenResult SessionLoader::OpenFile(
 )
 {
     OpenResult result;
-    const std::string name = "'" + logapp::FsPathToQString(path).toStdString() + "'";
+    const std::string name = "'" + FsPathToQString(path).toStdString() + "'";
     try
     {
         result.file = std::make_shared<loglib::OpenedFile>(loglib::OpenFileSource(path, options));
@@ -858,7 +859,7 @@ void SessionLoader::OnFileOpened()
     {
         loglib::LogConfiguration configuration = std::move(opened.bundle->configuration);
         // The anchors belong to the rows of this file, wherever it was written.
-        const std::string key = logapp::PathKeyOf(path);
+        const std::string key = PathKeyOf(path);
         for (loglib::AnchorEntry &anchor : configuration.view.anchors)
         {
             anchor.pathKey = key;
@@ -871,10 +872,10 @@ void SessionLoader::OnFileOpened()
         mSession.ShowStatus(tr("Decompressed %1 (%2 \u2192 %3, %4) in %5")
                                 .arg(
                                     QFileInfo(path).fileName(),
-                                    logapp::ReadableBytes(static_cast<std::int64_t>(opened.compressedSize)),
-                                    logapp::ReadableBytes(static_cast<std::int64_t>(opened.decompressedSize)),
+                                    ReadableBytes(static_cast<std::int64_t>(opened.compressedSize)),
+                                    ReadableBytes(static_cast<std::int64_t>(opened.decompressedSize)),
                                     QString::fromLatin1(codec.data(), static_cast<qsizetype>(codec.size())),
-                                    logapp::ReadableDuration(std::chrono::steady_clock::now() - mOpeningStartedAt)
+                                    ReadableDuration(std::chrono::steady_clock::now() - mOpeningStartedAt)
                                 ));
     }
     ParseFile(path, std::move(opened));
@@ -906,8 +907,8 @@ void SessionLoader::ContinueAfterFailedFile()
 void SessionLoader::ParseFile(const QString &path, loglib::OpenedFile opened)
 {
     // The path of the file that the user knows, so that a saved session unpacks a compressed file again.
-    std::string displayPath = logapp::CanonicalDisplayPath(path).toStdString();
-    std::string key = logapp::PathKeyOf(path);
+    std::string displayPath = CanonicalDisplayPath(path).toStdString();
+    std::string key = PathKeyOf(path);
     // Every file has its own format. The session keeps the one of the first file.
     const loglib::FormatSpec format = DetectFileFormat(opened.effectivePath, Templates());
 
@@ -991,7 +992,7 @@ void SessionLoader::ReportParsedFile()
         mSession.ReportErrors(
             name.isEmpty() ? tr("Error Parsing Logs") : tr("Error Parsing Logs \u2014 %1").arg(name),
             {std::next(all.begin(), static_cast<std::ptrdiff_t>(first)), all.end()},
-            isFile && file != nullptr ? logapp::FsPathToQString(file->Path()) : QString{}
+            isFile && file != nullptr ? FsPathToQString(file->Path()) : QString{}
         );
         return;
     }
@@ -1032,7 +1033,7 @@ void SessionLoader::FollowWaitingFile()
     {
         ReportFailedTail(path, e);
         // The files that were loaded before it stay, and opening the session again tries to follow the file.
-        mSource->AddFile(logapp::CanonicalDisplayPath(path).toStdString(), logapp::PathKeyOf(path));
+        mSource->AddFile(CanonicalDisplayPath(path).toStdString(), PathKeyOf(path));
         ContinueAfterFailedFile();
         return;
     }
@@ -1139,3 +1140,5 @@ void SessionLoader::Finish(StreamingResult result)
     }
     emit loadingFinished();
 }
+
+} // namespace logapp

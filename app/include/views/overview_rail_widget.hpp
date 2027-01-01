@@ -12,8 +12,6 @@
 #include <cstddef>
 #include <cstdint>
 
-class OverviewRailModel;
-class ThemeControl;
 class QAbstractItemView;
 class QContextMenuEvent;
 class QMouseEvent;
@@ -23,6 +21,12 @@ class QResizeEvent;
 class QShowEvent;
 class QTimer;
 class QWheelEvent;
+
+namespace logapp
+{
+
+class OverviewRailModel;
+class ThemeControl;
 
 /// Klogg / Qt-Creator-inspired match overview rail. A vertical
 /// strip painted in a reserved right-hand viewport margin of
@@ -172,3 +176,5 @@ private:
     /// per-pixel drag burst needs to be coalesced.
     QTimer *mBucketSyncTimer = nullptr;
 };
+
+} // namespace logapp

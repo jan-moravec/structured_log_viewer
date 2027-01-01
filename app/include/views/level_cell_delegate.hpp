@@ -3,6 +3,11 @@
 #include "views/log_cell_delegate.hpp"
 
 class QAbstractItemModel;
+
+namespace logapp
+{
+
+class LogModel;
 class ThemeControl;
 
 /// Paints the level column as an icon-only pill when the active
@@ -33,8 +38,10 @@ private:
     /// Walks a proxy-model chain to the underlying `LogModel`.
     /// Returns `nullptr` when the chain root is something else
     /// (e.g. a test stub).
-    [[nodiscard]] const class LogModel *ResolveLogModel(const QAbstractItemModel *model) const noexcept;
+    [[nodiscard]] const LogModel *ResolveLogModel(const QAbstractItemModel *model) const noexcept;
 
     /** @brief Not owned. */
     const ThemeControl *mTheme;
 };
+
+} // namespace logapp

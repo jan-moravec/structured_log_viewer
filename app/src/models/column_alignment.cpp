@@ -6,6 +6,9 @@
 
 #include <cstddef>
 
+namespace logapp
+{
+
 QVariant ColumnAlignment(const loglib::LogTable &table, int column)
 {
     switch (table.Layout().Columns()[static_cast<std::size_t>(column)].type)
@@ -18,3 +21,5 @@ QVariant ColumnAlignment(const loglib::LogTable &table, int column)
         return {};
     }
 }
+
+} // namespace logapp

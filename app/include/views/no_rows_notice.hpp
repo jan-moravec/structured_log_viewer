@@ -12,6 +12,9 @@ class QAbstractScrollArea;
 class QAction;
 class QLabel;
 
+namespace logapp
+{
+
 /** @brief A small box in the middle of the rows of a table. The header stays free. */
 class NoRowsNotice : public QFrame
 {
@@ -42,3 +45,5 @@ private:
     QAbstractScrollArea *mTable;
     QLabel *mCount;
 };
+
+} // namespace logapp

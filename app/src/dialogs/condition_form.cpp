@@ -29,6 +29,9 @@
 #include <variant>
 #include <vector>
 
+namespace logapp
+{
+
 using namespace loglib;
 
 namespace
@@ -633,3 +636,5 @@ QWidget *ConditionForm::LastField() const
 {
     return mFalse;
 }
+
+} // namespace logapp

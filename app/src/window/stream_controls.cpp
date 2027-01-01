@@ -19,6 +19,9 @@
 
 #include <chrono>
 
+namespace logapp
+{
+
 StreamControls::StreamControls(const Actions &actions, AppSettings &settings, ThemedIcons &icons, QMainWindow *window)
     : QObject(window), mActions(actions), mSettings(settings), mToolbar(window->addToolBar(tr("Stream Toolbar")))
 {
@@ -132,13 +135,13 @@ void StreamControls::Refresh()
     mToolbar->setVisible(isLiveTail && mSettings.ShowStreamToolbar());
     // A click while nothing streams would set the state for the next stream.
     const QString noStream = isLiveTail ? QString() : tr("This tab has no running stream.");
-    logapp::SetDisabledReason(mActions.follow, noStream);
-    logapp::SetDisabledReason(mToolbarToggle, noStream);
+    SetDisabledReason(mActions.follow, noStream);
+    SetDisabledReason(mToolbarToggle, noStream);
     // The export needs the rows as they are, and has paused the stream itself.
     const bool isExporting = isLiveTail && mSession->Exporter()->IsRunning();
     const QString reason = isExporting ? tr("Wait until the export has finished.") : noStream;
-    logapp::SetDisabledReason(mActions.pause, reason);
-    logapp::SetDisabledReason(mActions.stop, reason);
+    SetDisabledReason(mActions.pause, reason);
+    SetDisabledReason(mActions.stop, reason);
 
     {
         const QtStreamingLogSink *sink = mSession->Model()->Sink();
@@ -173,3 +176,5 @@ void StreamControls::ScrollToNewestRowIfFollowing()
         mView->JumpToNewestRow();
     }
 }
+
+} // namespace logapp

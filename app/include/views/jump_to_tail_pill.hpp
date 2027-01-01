@@ -6,6 +6,9 @@ class QEvent;
 class QGraphicsOpacityEffect;
 class QPropertyAnimation;
 
+namespace logapp
+{
+
 /// Floating "N new lines" pill (Slack / YouTube pattern) shown on
 /// the log table viewport. When the user has scrolled away from
 /// the tail and new rows arrive, the pill fades in with a running
@@ -89,3 +92,5 @@ private:
     /// guard is clear and the refresh still runs.
     bool mApplyingPalette = false;
 };
+
+} // namespace logapp

@@ -13,6 +13,10 @@
 
 class QEvent;
 class QTableWidget;
+
+namespace logapp
+{
+
 class RememberedState;
 
 /** @brief Keeps the first column of a table of two columns at a useful width. */
@@ -52,3 +56,5 @@ private:
     /** @brief Whether this object resizes the column now, and not the user. */
     bool mResizing = false;
 };
+
+} // namespace logapp

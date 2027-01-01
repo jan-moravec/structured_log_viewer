@@ -9,6 +9,9 @@
 #include <QObject>
 #include <QRect>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -42,7 +45,7 @@ public:
 
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (watched != mList || !logapp::IsMenuRequest(event))
+        if (watched != mList || !IsMenuRequest(event))
         {
             return QObject::eventFilter(watched, event);
         }
@@ -62,9 +65,6 @@ private:
 };
 
 } // namespace
-
-namespace logapp
-{
 
 bool IsMenuRequest(const QEvent *event)
 {

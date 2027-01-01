@@ -17,12 +17,15 @@
 
 #include <optional>
 
+namespace logapp
+{
+
 /** @brief Finds, loads and saves themes by their names. */
 class ThemeStore
 {
 public:
     /** @brief A theme with its source. */
-    using Entry = logapp::UserFileLibrary<loglib::Theme>::Item;
+    using Entry = UserFileLibrary<loglib::Theme>::Item;
 
     /** @brief What a list of themes shows about one of them. */
     struct Listing
@@ -64,5 +67,7 @@ public:
     void Save(const QString &name, loglib::Theme theme);
 
 private:
-    logapp::UserFileLibrary<loglib::Theme> mThemes;
+    UserFileLibrary<loglib::Theme> mThemes;
 };
+
+} // namespace logapp

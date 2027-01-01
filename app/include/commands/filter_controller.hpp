@@ -20,10 +20,14 @@
 #include <string>
 #include <vector>
 
-class LogSession;
 class QAction;
 class QMenu;
 class QWidget;
+
+namespace logapp
+{
+
+class LogSession;
 class ThemeControl;
 
 /** @brief Everything in a window that adds, changes or removes a filter. */
@@ -129,3 +133,5 @@ private:
     QPointer<LogSession> mSession;
     ScopedConnections mConnections;
 };
+
+} // namespace logapp

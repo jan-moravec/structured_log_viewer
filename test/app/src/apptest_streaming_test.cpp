@@ -7,11 +7,11 @@
 #include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "dialogs/filter_editor.hpp"
 #include "dialogs/preferences_editor.hpp"
-#include "dialogs/record_detail_window.hpp"
+#include "dialogs/record_details_window.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "fake_source.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
@@ -37,7 +37,7 @@
 #include "views/level_cell_delegate.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 #include "window/main_window.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -151,6 +151,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -1200,7 +1202,7 @@ private slots:
     {
         auto *rowOrderProxy = mWindow->findChild<RowOrderProxyModel *>();
         auto *model = mWindow->findChild<LogModel *>();
-        auto *filterModel = mWindow->activeSession()->FilterProxy();
+        auto *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY(rowOrderProxy != nullptr);
         QVERIFY(model != nullptr);
         QVERIFY(filterModel != nullptr);
@@ -1681,8 +1683,8 @@ private slots:
         QVERIFY(pill != nullptr);
 
         // Scrolling to the end turns Follow Newest on only for a live source, and here no loader sets one.
-        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
-        FakeSource(*mWindow->activeSession()).StartStream({});
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->ActiveSession()).Finish(); });
+        FakeSource(*mWindow->ActiveSession()).StartStream({});
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -1745,8 +1747,8 @@ private slots:
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
 
-        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
-        FakeSource(*mWindow->activeSession()).StartStream({});
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->ActiveSession()).Finish(); });
+        FakeSource(*mWindow->ActiveSession()).StartStream({});
         mWindow->show();
         QVERIFY(QTest::qWaitForWindowExposed(mWindow));
 
@@ -1862,7 +1864,7 @@ private slots:
     {
         auto *model = mWindow->findChild<LogModel *>();
         auto *tableView = mWindow->findChild<LogTableView *>();
-        LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
+        LogFilterModel *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY(model != nullptr);
         QVERIFY(tableView != nullptr);
         QVERIFY(filterModel != nullptr);
@@ -1906,7 +1908,7 @@ private slots:
         const int valueBefore = vbar->value();
         QCOMPARE(valueBefore, 0);
 
-        mWindow->activeSessionView()->JumpToNewestRow();
+        mWindow->ActiveView()->JumpToNewestRow();
         QCoreApplication::processEvents();
 
         // Pre-fix: stays at 0 (source-newest mapping was
@@ -1988,8 +1990,8 @@ private slots:
         const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
-        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
-        FakeSource(*mWindow->activeSession()).StartStream({});
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->ActiveSession()).Finish(); });
+        FakeSource(*mWindow->ActiveSession()).StartStream({});
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -2038,8 +2040,8 @@ private slots:
         const JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
-        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
-        FakeSource(*mWindow->activeSession()).StartStream({});
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->ActiveSession()).Finish(); });
+        FakeSource(*mWindow->ActiveSession()).StartStream({});
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -2102,8 +2104,8 @@ private slots:
         // Static session keeps Follow newest out of the picture:
         // live-tail's auto re-engage would drain the tally as a
         // side effect and mask the regression.
-        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
-        FakeSource(*mWindow->activeSession()).StartOpening();
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->ActiveSession()).Finish(); });
+        FakeSource(*mWindow->ActiveSession()).StartOpening();
 
         loglib::StreamLineSource &streamSource = BeginSyntheticStaticSession(*model);
         QtStreamingLogSink *sink = model->Sink();
@@ -2216,7 +2218,7 @@ private slots:
     {
         auto *tableView = mWindow->findChild<LogTableView *>();
         auto *model = mWindow->findChild<LogModel *>();
-        LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
+        LogFilterModel *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
         QVERIFY(filterModel != nullptr);
@@ -2262,7 +2264,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 0);
 
-        mWindow->activeSessionView()->JumpToNewestRow();
+        mWindow->ActiveView()->JumpToNewestRow();
         QCoreApplication::processEvents();
 
         QCOMPARE(pill->Count(), 0);
@@ -2285,13 +2287,13 @@ private slots:
         const bool originalNewestFirst = TestSettings().StreamNewestFirst();
         auto restoreNewestFirst = qScopeGuard([this, originalNewestFirst]() {
             TestSettings().SetStreamNewestFirst(originalNewestFirst);
-            FakeSource(*mWindow->activeSession()).Finish();
+            FakeSource(*mWindow->ActiveSession()).Finish();
         });
 
         // Stage a stream-mode session so `ApplyDisplayOrder` consults
         // `StreamNewestFirst()` (and not `FileNewestFirst()`).
         static_cast<void>(BeginSyntheticStreamSession(*model));
-        FakeSource(*mWindow->activeSession()).StartStream({});
+        FakeSource(*mWindow->ActiveSession()).StartStream({});
 
         TestSettings().SetStreamNewestFirst(false);
         QVERIFY2(
@@ -2318,9 +2320,9 @@ private slots:
     // is 0 -> 2 -> 0; one step back from the wrap lands on 2.
     void TestMainWindowJumpToAnchorVisits()
     {
-        auto *anchors = mWindow->activeSession()->Anchors();
+        auto *anchors = mWindow->ActiveSession()->Anchors();
         QVERIFY(anchors != nullptr);
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(view != nullptr);
 
@@ -2344,21 +2346,21 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
 
-        mWindow->activeSessionView()->Navigator().JumpToAnchor(/*forward=*/true);
+        mWindow->ActiveView()->Navigator().JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 0);
 
-        mWindow->activeSessionView()->Navigator().JumpToAnchor(/*forward=*/true);
+        mWindow->ActiveView()->Navigator().JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 
         // Wrap to row 0.
-        mWindow->activeSessionView()->Navigator().JumpToAnchor(/*forward=*/true);
+        mWindow->ActiveView()->Navigator().JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 0);
 
         // Step back to row 2.
-        mWindow->activeSessionView()->Navigator().JumpToAnchor(/*forward=*/false);
+        mWindow->ActiveView()->Navigator().JumpToAnchor(/*forward=*/false);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 
@@ -2373,7 +2375,7 @@ private slots:
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         auto *rowOrder = mWindow->findChild<RowOrderProxyModel *>();
         auto *view = mWindow->findChild<LogTableView *>();
         QVERIFY(model != nullptr);
@@ -2393,19 +2395,19 @@ private slots:
         const auto *table = &model->Table();
         const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
-        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *midMicros), 1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->ActiveSession()->FilterProxy(), timeCol, *midMicros), 1);
 
         // And `SelectSourceRow` must land the view on the reversed
         // proxy position (source row 1 in a 3-row reversed view
         // is proxy row `3 - 1 - 1 == 1`; middle stays middle).
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
-        mWindow->activeSessionView()->Navigator().SelectSourceRow(1);
+        mWindow->ActiveView()->Navigator().SelectSourceRow(1);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 1);
 
         // Source row 0 (earliest) -> reversed proxy row 2 (bottom).
-        mWindow->activeSessionView()->Navigator().SelectSourceRow(0);
+        mWindow->ActiveView()->Navigator().SelectSourceRow(0);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 
@@ -2432,11 +2434,11 @@ private slots:
         auto restore = qScopeGuard([this, originalStream, originalStatic]() {
             TestSettings().SetStreamNewestFirst(originalStream);
             TestSettings().SetFileNewestFirst(originalStatic);
-            FakeSource(*mWindow->activeSession()).Finish();
+            FakeSource(*mWindow->ActiveSession()).Finish();
         });
 
         BeginSyntheticStaticSession(*model);
-        FakeSource(*mWindow->activeSession()).StartOpening();
+        FakeSource(*mWindow->ActiveSession()).StartOpening();
 
         // Stream-mode flag has no effect on a static session: with
         // the stream flag ON and the static flag OFF, the proxy
@@ -2485,7 +2487,7 @@ private slots:
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
 
-        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->ActiveSession()).Finish(); });
 
         // Static session, with `actionFollowTail` left in its startup
         // baseline (checked). Production users never see this toggle
@@ -2493,7 +2495,7 @@ private slots:
         // disabled), but the *value* persists across sessions and is
         // what the buggy auto-scroll path was reading.
         loglib::StreamLineSource &streamSource = BeginSyntheticStaticSession(*model);
-        FakeSource(*mWindow->activeSession()).StartOpening();
+        FakeSource(*mWindow->ActiveSession()).StartOpening();
         QVERIFY(followAction->isChecked());
 
         QtStreamingLogSink *sink = model->Sink();
@@ -2579,10 +2581,10 @@ private slots:
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
 
-        auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
+        auto restore = qScopeGuard([this] { FakeSource(*mWindow->ActiveSession()).Finish(); });
 
         BeginSyntheticStaticSession(*model);
-        FakeSource(*mWindow->activeSession()).StartOpening();
+        FakeSource(*mWindow->ActiveSession()).StartOpening();
 
         // Force the action *unchecked* so the re-arm path has a
         // visible state transition to attempt.
@@ -2624,7 +2626,7 @@ private slots:
         auto restore = qScopeGuard([this, originalStream, originalStatic]() {
             TestSettings().SetStreamNewestFirst(originalStream);
             TestSettings().SetFileNewestFirst(originalStatic);
-            FakeSource(*mWindow->activeSession()).Finish();
+            FakeSource(*mWindow->ActiveSession()).Finish();
         });
 
         // Both ON: every session orientation should land reversed.
@@ -2632,14 +2634,14 @@ private slots:
         TestSettings().SetFileNewestFirst(true);
 
         BeginSyntheticStaticSession(*model);
-        FakeSource(*mWindow->activeSession()).StartOpening();
+        FakeSource(*mWindow->ActiveSession()).StartOpening();
         QVERIFY(rowOrderProxy->IsReversed());
 
         // End the static session and start a stream one; the proxy
         // must stay reversed because the stream-mode flag is also ON.
         model->EndStreaming(false);
         static_cast<void>(BeginSyntheticStreamSession(*model));
-        FakeSource(*mWindow->activeSession()).StartStream({});
+        FakeSource(*mWindow->ActiveSession()).StartStream({});
         QVERIFY(rowOrderProxy->IsReversed());
 
         // Asymmetric: only the static-mode flag is ON. The proxy must
@@ -2652,7 +2654,7 @@ private slots:
 
         model->EndStreaming(false);
         BeginSyntheticStaticSession(*model);
-        FakeSource(*mWindow->activeSession()).StartOpening();
+        FakeSource(*mWindow->ActiveSession()).StartOpening();
         QVERIFY2(
             rowOrderProxy->IsReversed(),
             "static session must follow the static-mode flag even when the stream-mode flag is OFF"
@@ -3005,7 +3007,7 @@ private slots:
     {
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         const std::vector<std::string> msgKeys = model->Layout().Columns()[static_cast<size_t>(msgCol)].keys;
@@ -3018,15 +3020,15 @@ private slots:
                 .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
             }
         );
-        mWindow->activeSession()->Filters().SetExpression(bareLeaf);
+        mWindow->ActiveSession()->Filters().SetExpression(bareLeaf);
         QCoreApplication::processEvents();
 
         // After the commit, the leaf must be visible in the simple-mode
         // surface (Filters menu entry + `mFilters`), and the wire
         // expression must be `And{[Leaf]}` -- not match-all.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().ById().size()), 1);
+        QCOMPARE(static_cast<int>(mWindow->ActiveSession()->Filters().ById().size()), 1);
         {
-            const auto &current = mWindow->activeSession()->View().expression;
+            const auto &current = mWindow->ActiveSession()->View().expression;
             const auto *asAnd = std::get_if<loglib::FilterExpression::And>(&current.node);
             QVERIFY2(asAnd != nullptr, "root must be And after Advanced commit of a bare Leaf");
             QCOMPARE(static_cast<int>(asAnd->children.size()), 1);
@@ -3040,14 +3042,14 @@ private slots:
         // (identical to any other simple-mode edit path). The
         // Advanced leaf must survive alongside the new simple leaf.
         SetFilter(
-            mWindow->activeSession(),
+            mWindow->ActiveSession(),
             QStringLiteral("second-simple"),
             msgCol,
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"}
         );
         QCoreApplication::processEvents();
 
-        const auto &current = mWindow->activeSession()->View().expression;
+        const auto &current = mWindow->ActiveSession()->View().expression;
         const auto *asAnd = std::get_if<loglib::FilterExpression::And>(&current.node);
         QVERIFY2(asAnd != nullptr, "root must remain And after the follow-up simple edit");
         QCOMPARE(static_cast<int>(asAnd->children.size()), 2);
@@ -3078,7 +3080,7 @@ private slots:
     {
         const int levelColBefore = StreamFixtureForColumnTests();
         QVERIFY2(levelColBefore >= 0, "category column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
+        auto *model = mWindow->ActiveSession()->Model();
         QVERIFY2(model->columnCount() >= 2, "fixture must have at least two columns for a move");
 
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
@@ -3088,7 +3090,7 @@ private slots:
         // its new section index after the move below.
         const QString filterId = QStringLiteral("hf-move");
         SetFilter(
-            mWindow->activeSession(),
+            mWindow->ActiveSession(),
             filterId,
             msgCol,
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
@@ -3132,11 +3134,11 @@ private slots:
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
 
         // Streaming-armed: gate fires on every open path.
-        FakeSource(*mWindow->activeSession()).StartOpening();
+        FakeSource(*mWindow->ActiveSession()).StartOpening();
         QVERIFY2(!header->sectionsMovable(), "drag must be disabled while rows arrive");
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
 
-        FakeSource(*mWindow->activeSession()).Finish();
+        FakeSource(*mWindow->ActiveSession()).Finish();
         QVERIFY2(header->sectionsMovable(), "drag must be possible again at the end");
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
     }
@@ -3148,7 +3150,7 @@ private slots:
     {
         auto *dock = mWindow->findChild<ParseErrorsDock *>();
         QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
-        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        ParseErrorModel *const errors = mWindow->ActiveSession()->ParseErrors();
         errors->Reset();
 
         auto *list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
@@ -3187,7 +3189,7 @@ private slots:
             QFile file(followed);
             QVERIFY(file.open(QIODevice::WriteOnly) && file.write("{\"n\":1}\n") > 0);
         }
-        LogSession *const session = mWindow->activeSession();
+        LogSession *const session = mWindow->ActiveSession();
         session->Loader()->OpenLiveTail(followed);
         QTRY_VERIFY_WITH_TIMEOUT(session->Source().IsLive() && session->Model()->rowCount() == 1, 60000);
         errors->Clear();
@@ -3252,7 +3254,7 @@ private slots:
     // dropped count inline when non-zero.
     void TestParseErrorsStatusButtonShowsDroppedHint()
     {
-        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        ParseErrorModel *const errors = mWindow->ActiveSession()->ParseErrors();
         auto *statusButton = mWindow->findChild<QPushButton *>(QStringLiteral("parseErrorsStatusButton"));
         QVERIFY2(statusButton != nullptr, "MainWindow must own the parse-errors status button");
         errors->Reset();
@@ -3519,7 +3521,7 @@ private slots:
         // `layoutChanged` must hide the indicator again.
         button->click();
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->FilterProxy()->SortColumn(), -1);
+        QCOMPARE(mWindow->ActiveSession()->FilterProxy()->SortColumn(), -1);
         QVERIFY2(button->isHidden(), "indicator must hide again after a clear");
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
@@ -3748,7 +3750,7 @@ private slots:
     {
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-        auto *filterModel = mWindow->activeSession()->FilterProxy();
+        auto *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel");
 
         // Drive via direct `AppendBatch` so the batch boundary is
@@ -3846,11 +3848,11 @@ private slots:
         // Min=30, unbounded max -> 30..49 inclusive (20 rows).
         const QString filterId = QStringLiteral("numeric-range-unbounded");
         SetFilter(
-            mWindow->activeSession(), filterId, valueCol, loglib::NumberCondition{.min = 30.0, .max = std::nullopt}
+            mWindow->ActiveSession(), filterId, valueCol, loglib::NumberCondition{.min = 30.0, .max = std::nullopt}
         );
         QCoreApplication::processEvents();
 
-        const LogFilterModel *filterModel = mWindow->activeSession()->FilterProxy();
+        const LogFilterModel *filterModel = mWindow->ActiveSession()->FilterProxy();
         QVERIFY(filterModel != nullptr);
         QCOMPARE(filterModel->rowCount(), 20);
 

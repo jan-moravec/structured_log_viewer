@@ -12,6 +12,9 @@
 class QAction;
 class QLabel;
 
+namespace logapp
+{
+
 /** @brief A line with a text, a button and a way to close it. */
 class MergedLogsNotice : public QWidget
 {
@@ -31,3 +34,5 @@ signals:
 private:
     QLabel *mText;
 };
+
+} // namespace logapp

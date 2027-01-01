@@ -27,6 +27,9 @@
 #include <span>
 #include <string_view>
 
+namespace logapp
+{
+
 GotoNavigator::GotoNavigator(LogSession &session, LogTableView &table, QWidget *parent)
     : QObject(parent), mSession(session), mTable(table), mDialogParent(parent)
 {
@@ -80,7 +83,7 @@ void GotoNavigator::PromptGotoLine()
         return;
     }
 
-    const auto dialog = goto_dialogs::ForLine(rowCount, mLastGotoLineInput, mDialogParent);
+    const auto dialog = AskForLine(rowCount, mLastGotoLineInput, mDialogParent);
     if (dialog->exec() != QDialog::Accepted)
     {
         return;
@@ -127,7 +130,7 @@ void GotoNavigator::GotoParseErrorLines(const QString &source, quint64 firstLine
     std::vector<const loglib::LineSource *> sources;
     if (!source.isEmpty())
     {
-        const std::filesystem::path sourcePath = logapp::QStringToFsPath(source);
+        const std::filesystem::path sourcePath = QStringToFsPath(source);
         for (const auto &candidate : logData.Sources())
         {
             if (candidate != nullptr && candidate->Path() == sourcePath)
@@ -198,7 +201,7 @@ void GotoNavigator::PromptGotoTimestamp()
         return;
     }
 
-    const auto dialog = goto_dialogs::ForTimestamp(mLastGotoTimestampInput, mDialogParent);
+    const auto dialog = AskForTimestamp(mLastGotoTimestampInput, mDialogParent);
     if (dialog->exec() != QDialog::Accepted)
     {
         return;
@@ -307,3 +310,5 @@ void GotoNavigator::JumpToAnchor(bool forward)
         SelectProxyRow(after != anchored.begin() ? *(after - 1) : anchored.back());
     }
 }
+
+} // namespace logapp

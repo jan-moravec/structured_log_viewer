@@ -14,6 +14,9 @@
 #include <QObject>
 #include <QString>
 
+namespace logapp
+{
+
 class ThemeControl;
 
 /** @brief Applies themes to the QApplication, and tells the theme about changes of the desktop. */
@@ -51,3 +54,5 @@ private:
     QFont mFont;
     bool mCheckWaits = false;
 };
+
+} // namespace logapp

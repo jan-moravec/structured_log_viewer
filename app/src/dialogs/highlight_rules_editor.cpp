@@ -39,6 +39,9 @@
 #include <utility>
 #include <variant>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -124,7 +127,7 @@ HighlightRulesEditor::HighlightRulesEditor(const ThemeControl &theme, QWidget *p
     setWindowTitle(tr("Highlight Rules"));
     setAttribute(Qt::WA_DeleteOnClose, false);
     resize(DIALOG_INITIAL_WIDTH_PX, DIALOG_INITIAL_HEIGHT_PX);
-    logapp::CloseOnEscape(this);
+    CloseOnEscape(this);
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
     splitter->addWidget(CreateListPane());
@@ -521,9 +524,8 @@ void HighlightRulesEditor::UpdateReason()
     const QString problem = HasSelection() && mForm != nullptr ? mForm->Problem() : QString();
     mStatusLabel->setText(problem);
     mStatusLabel->setStyleSheet(
-        problem.isEmpty()
-            ? QString{}
-            : QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
+        problem.isEmpty() ? QString{}
+                          : QStringLiteral("color: %1;").arg(ErrorTextColorHex(palette().color(QPalette::Window)))
     );
 }
 
@@ -684,3 +686,5 @@ void HighlightRulesEditor::closeEvent(QCloseEvent *event)
     QWidget::closeEvent(event);
     emit closed();
 }
+
+} // namespace logapp

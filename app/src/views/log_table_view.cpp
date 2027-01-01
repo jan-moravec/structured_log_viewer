@@ -43,6 +43,9 @@
 #include <optional>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 /// Logical-pixel gap between the pill and the tail-side viewport
@@ -440,8 +443,8 @@ void LogTableView::PaintCurrentRowFrame()
     // Contrasts multiply, so the frame stands out from the selection as well as from the rows around it.
     const QColor surface = palette().color(QPalette::Base);
     const QColor selection = palette().color(QPalette::Active, QPalette::Highlight);
-    const double contrast = logapp::SHAPE_CONTRAST * logapp::ContrastRatio(selection, surface);
-    painter.setPen(logapp::WithContrast(selection, surface, contrast));
+    const double contrast = SHAPE_CONTRAST * ContrastRatio(selection, surface);
+    painter.setPen(WithContrast(selection, surface, contrast));
     painter.drawRect(row.adjusted(0, 0, -1, -1));
 }
 
@@ -1015,3 +1018,5 @@ void LogTableView::AnchorSelection(int colorIndex)
     // The bulk API routes signals based on actual mutation count.
     mAnchors->SetAnchors(keys, static_cast<uint8_t>(colorIndex));
 }
+
+} // namespace logapp

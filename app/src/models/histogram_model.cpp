@@ -23,6 +23,9 @@
 #include <span>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -942,3 +945,5 @@ void HistogramModel::OnAnchorsReset()
 {
     RebuildAnchorBuckets();
 }
+
+} // namespace logapp

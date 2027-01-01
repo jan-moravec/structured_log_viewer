@@ -9,6 +9,9 @@
 
 #include <jspdlog/jspdlog.h>
 
+namespace logapp
+{
+
 /**
  * @brief The program's two diagnostics loggers.
  */
@@ -19,3 +22,5 @@ struct DiagnosticsLoggers
     /** @brief The logger passed to loglib, named loglib. */
     jspdlog::json_logger loglib;
 };
+
+} // namespace logapp

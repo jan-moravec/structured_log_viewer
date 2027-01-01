@@ -15,6 +15,9 @@
 
 #include <optional>
 
+namespace logapp
+{
+
 /** @brief A search that is ready to be compared with texts. */
 class FindMatcher
 {
@@ -57,3 +60,5 @@ private:
     /** @brief The plain text, if there is no pattern. */
     QStringMatcher mText;
 };
+
+} // namespace logapp

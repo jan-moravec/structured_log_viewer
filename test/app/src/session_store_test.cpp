@@ -18,6 +18,8 @@
 #include <optional>
 #include <string>
 
+using namespace logapp;
+
 namespace
 {
 
