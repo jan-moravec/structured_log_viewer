@@ -105,12 +105,9 @@ RunResult RunOnce(const std::filesystem::path &logPath, bool reversed)
 {
     auto model = std::make_unique<LogModel>(apptest_support::Services().theme);
     model->SetTimeZone(BenchmarkTimeZone());
-    auto rowProxy = std::make_unique<RowOrderProxyModel>();
-    rowProxy->setSourceModel(model.get());
+    auto rowProxy = std::make_unique<RowOrderProxyModel>(*model);
     rowProxy->SetReversed(reversed);
-    auto filterProxy = std::make_unique<LogFilterModel>();
-    filterProxy->setSourceModel(rowProxy.get());
-    filterProxy->SetLogModel(model.get());
+    auto filterProxy = std::make_unique<LogFilterModel>(*rowProxy);
 
     QSignalSpy finishedSpy(model.get(), &LogModel::streamingFinished);
 
@@ -599,11 +596,8 @@ private:
         ProxyChain chain;
         chain.model = std::make_unique<LogModel>(apptest_support::Services().theme);
         chain.model->SetTimeZone(BenchmarkTimeZone());
-        chain.rowProxy = std::make_unique<RowOrderProxyModel>();
-        chain.rowProxy->setSourceModel(chain.model.get());
-        chain.filterProxy = std::make_unique<LogFilterModel>();
-        chain.filterProxy->setSourceModel(chain.rowProxy.get());
-        chain.filterProxy->SetLogModel(chain.model.get());
+        chain.rowProxy = std::make_unique<RowOrderProxyModel>(*chain.model);
+        chain.filterProxy = std::make_unique<LogFilterModel>(*chain.rowProxy);
 
         QSignalSpy finishedSpy(chain.model.get(), &LogModel::streamingFinished);
         auto fileSource = std::make_unique<loglib::FileLineSource>(mLogPath.string());

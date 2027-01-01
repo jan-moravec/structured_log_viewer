@@ -49,7 +49,6 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QFile>
-#include <QIdentityProxyModel>
 #include <QImage>
 #include <QItemSelectionModel>
 #include <QMetaObject>
@@ -173,12 +172,8 @@ struct ProxyChain
 
 ProxyChain BuildProxyChain(LogModel *model, QObject *parent)
 {
-    auto *rowOrder = new RowOrderProxyModel(parent);
-    rowOrder->setSourceModel(model);
-
-    auto *filter = new LogFilterModel(parent);
-    filter->setSourceModel(rowOrder);
-    filter->SetLogModel(model);
+    auto *rowOrder = new RowOrderProxyModel(*model, parent);
+    auto *filter = new LogFilterModel(*rowOrder, parent);
     return {.rowOrder = rowOrder, .filter = filter};
 }
 
@@ -287,28 +282,15 @@ private slots:
         QVERIFY2(nonUnknownBuckets > 0, "every bucket resolved to Unknown -- level lookup is broken");
     }
 
-    static void TestRailFollowsRowOrderFilterAndSort_data()
-    {
-        QTest::addColumn<bool>("extraProxy");
-        QTest::newRow("production proxies") << false;
-        QTest::newRow("unknown proxy in between") << true;
-    }
-
     /**
      * A row mapped by arithmetic must be the row that the walk through the proxies gives, or the rail and the sorts are
      * wrong.
      */
     static void TestRailFollowsRowOrderFilterAndSort()
     {
-        QFETCH(const bool, extraProxy);
         LogModel model(Services().theme);
-        RowOrderProxyModel rowOrder;
-        rowOrder.setSourceModel(&model);
-        QIdentityProxyModel identity;
-        identity.setSourceModel(&rowOrder);
-        LogFilterModel filter;
-        filter.setSourceModel(extraProxy ? static_cast<QAbstractItemModel *>(&identity) : &rowOrder);
-        filter.SetLogModel(&model);
+        RowOrderProxyModel rowOrder(model);
+        LogFilterModel filter(rowOrder);
         OverviewRailModel rail(&filter, &model, /*anchors=*/nullptr);
         constexpr std::size_t BUCKET_COUNT = 7;
         rail.SetBucketCount(BUCKET_COUNT);
@@ -316,7 +298,7 @@ private slots:
         StreamJsonPathInto(model, fixture.Path());
 
         rail.RebuildNow();
-        const int levelColumn = rail.LevelColumnIndex();
+        const int levelColumn = model.LevelColumnInfo().Index();
         QVERIFY(levelColumn >= 0);
 
         const auto checkAgainstProxyWalk = [&](int expectedRows) {
@@ -327,7 +309,7 @@ private slots:
             for (int row = 0; row < expectedRows; ++row)
             {
                 QModelIndex index = filter.mapToSource(filter.index(row, 0));
-                index = rowOrder.mapToSource(extraProxy ? identity.mapToSource(index) : index);
+                index = rowOrder.mapToSource(index);
                 QCOMPARE(static_cast<int>(logRows[static_cast<std::size_t>(row)]), index.row());
                 const auto level =
                     model.Table()

@@ -187,8 +187,8 @@ private:
     /** @brief The bucket of a row, or -1 if there is none. */
     [[nodiscard]] int BucketForProxyRow(int proxyRow) const noexcept;
 
-    /** @brief Looks for the first Level column. Gives -1 if there is none. */
-    [[nodiscard]] int ComputeLevelColumnIndex() const noexcept;
+    /** @brief The level column that the log has now, or -1. */
+    [[nodiscard]] int LevelColumnOfLog() const noexcept;
 
     /** @brief Emits anchorBucketsChanged if the number of anchor colors is not the previous one. */
     void EmitAnchorChangeIfDifferent(std::size_t previousBitsSet);

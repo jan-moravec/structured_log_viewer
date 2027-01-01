@@ -44,8 +44,8 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
       mAnchors(new AnchorManager(this)),
       mHighlights(new HighlightRuleSet(this)),
       mModel(new LogModel(services.theme, this, mAnchors, mHighlights)),
-      mRowOrderProxyModel(new RowOrderProxyModel(this)),
-      mSortFilterProxyModel(new LogFilterModel(this)),
+      mRowOrderProxyModel(new RowOrderProxyModel(*mModel, this)),
+      mSortFilterProxyModel(new LogFilterModel(*mRowOrderProxyModel, this)),
       mAnchorRemovals(new RemovedAnchors(mAnchors, mModel, this)),
       mParseErrors(new ParseErrorModel(this))
 {
@@ -54,9 +54,6 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
     mLogger = services.loggers.loglib.with({loglib::field::SESSION, mInstanceId.value()});
     mModel->SetLogger(mAppLogger);
     mModel->SetTimeZone(services.timeZone);
-    mRowOrderProxyModel->setSourceModel(mModel);
-    mSortFilterProxyModel->setSourceModel(mRowOrderProxyModel);
-    mSortFilterProxyModel->SetLogModel(mModel);
     mFindMatches = new FindMatches(*mSortFilterProxyModel, this);
     mHighlightDelay = new HighlightDelay(*mModel, *mHighlights, mView, this);
     mFilters = new SessionFilters(*mModel, *mSortFilterProxyModel, mView, this);

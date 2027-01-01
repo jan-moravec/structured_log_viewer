@@ -235,6 +235,7 @@ void LogModel::BeginStreamingShared(std::unique_ptr<loglib::LineSource> source)
         mLogTable.AddSource(std::move(source));
     }
     mRowAnchors.AddNewSources();
+    mLevelColumn.Forget();
 
     mErrorCount = 0;
     mStreamingErrors.clear();
@@ -686,6 +687,8 @@ void LogModel::AppendStreamingErrors(std::vector<loglib::ParseError> &errors)
 
 void LogModel::EmitColumnEvents(const std::vector<loglib::ColumnEvent> &events)
 {
+    // A column can have become the level column or stopped being it, and listeners ask for it.
+    mLevelColumn.Forget();
     for (const loglib::ColumnEvent &event : events)
     {
         const int column = static_cast<int>(event.firstColumn);

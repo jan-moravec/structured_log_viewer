@@ -243,7 +243,8 @@ private:
 
     [[nodiscard]] int ComputeTimeColumnIndex() const;
 
-    [[nodiscard]] int ComputeLevelColumnIndex() const;
+    /** @brief The level column that the log has now, or -1. */
+    [[nodiscard]] int LevelColumnOfLog() const;
 
     /** @brief The timestamp of a row, or nullopt if it has none. */
     [[nodiscard]] std::optional<loglib::TimeStamp> TimeStampForRow(int row) const;

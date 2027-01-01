@@ -15,7 +15,6 @@
 
 #include <QAbstractProxyModel>
 #include <QList>
-#include <QMetaObject>
 #include <QPersistentModelIndex>
 
 #include <cstddef>
@@ -25,27 +24,23 @@
 #include <unordered_map>
 #include <vector>
 
-/**
- * @brief Shows the rows that pass the filter, in the order of the sort column.
- *
- * Set the source model first, then SetLogModel, then the filter. Setting a source model clears the filter.
- */
+class RowOrderProxyModel;
+
+/** @brief Shows the rows that pass the filter, in the order of the sort column. */
 class LogFilterModel : public QAbstractProxyModel
 {
     Q_OBJECT
 
 public:
-    explicit LogFilterModel(QObject *parent = nullptr);
+    /** @brief Shows every row of the source at first. The source and its log must outlive this proxy. */
+    explicit LogFilterModel(RowOrderProxyModel &rows, QObject *parent = nullptr);
     ~LogFilterModel() override;
 
-    /**
-     * @brief Sets the model whose table the filters read. It must be at the bottom of the source chain.
-     *
-     * Set it before a filter. Without it a filter lets no row through, and a debug build stops.
-     */
-    void SetLogModel(LogModel *logModel);
-
-    void setSourceModel(QAbstractItemModel *sourceModel) override;
+    /** @brief The proxy below this one. It is the source model. */
+    [[nodiscard]] const RowOrderProxyModel &RowOrder() const noexcept
+    {
+        return mRowOrder;
+    }
 
     /** @brief The number of hits that means all of them. */
     static constexpr int UNLIMITED_HITS = -1;
@@ -112,7 +107,7 @@ public:
      * @brief The LogTable row behind each proxy row, from top to bottom.
      *
      * It lets a scan over the whole view, such as a sort or the overview rail, read the table without creating a
-     * QModelIndex per row. Empty when no LogModel is bound.
+     * QModelIndex per row.
      */
     [[nodiscard]] std::vector<size_t> LogRowsInDisplayOrder() const;
 
@@ -130,6 +125,9 @@ signals:
     void sortChanged();
 
 private:
+    /** @brief Does nothing. The constructor sets the only source. */
+    void setSourceModel(QAbstractItemModel *sourceModel) final;
+
     /**
      * @brief Converts between source rows and LogTable rows by arithmetic.
      *
@@ -152,22 +150,8 @@ private:
         }
     };
 
-    /**
-     * @brief The mapping between the source and the bound LogModel, or nullopt if a proxy other than
-     * RowOrderProxyModel sits between them. Then only the walk through the proxies is right.
-     */
-    [[nodiscard]] std::optional<DirectRowMapping> FindDirectRowMapping() const;
-
-    /**
-     * @brief The table row behind an index of the source model, or -1 if the source chain does not end at the LogModel.
-     */
-    [[nodiscard]] int SourceIndexToLogRow(QModelIndex sourceIdx) const;
-
-    /** @brief The table row behind a source row, or -1. */
-    [[nodiscard]] int SourceRowToLogRow(int sourceRow) const;
-
-    /** @brief The source row that shows a table row, or -1 if a proxy in between hides it. */
-    [[nodiscard]] int LogRowToSourceRow(int logRow) const;
+    /** @brief The mapping between the source rows and the rows of the LogTable. */
+    [[nodiscard]] DirectRowMapping RowMapping() const;
 
     /** @brief Whether a source row passes the filter. */
     [[nodiscard]] bool MatchesRulesAtSourceRow(int sourceRow) const;
@@ -190,11 +174,8 @@ private:
     /** @brief Updates mSourceRowToProxyRow after mAcceptedSourceRows changed. */
     void RebuildReverseIndex();
 
-    /** @brief Follows the current source instead of the previous one. */
-    void RewireSourceConnections();
-
-    /** @brief Updates mProxyChainAbove after the source changed. */
-    void RebuildProxyChainCache();
+    /** @brief Follows the signals of the source. */
+    void ConnectSource();
 
     /** @brief Notes which source row each persistent index points at. Emit layoutAboutToBeChanged first. */
     void SnapshotPersistentIndices();
@@ -209,7 +190,10 @@ private:
      */
     [[nodiscard]] const loglib::RowOrdering *CurrentOrdering() const;
 
-    LogModel *mLogModel = nullptr;
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+    const RowOrderProxyModel &mRowOrder;
+    LogModel &mLogModel;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
     loglib::CompiledFilterExpression mCompiledExpression;
 
     /** @brief The source rows that are shown, from top to bottom. */
@@ -237,15 +221,6 @@ private:
     /** @brief The prepared sort order. CurrentOrdering fills it. */
     mutable std::optional<loglib::RowOrdering> mOrdering;
 
-    /** @brief The connections to the current source. */
-    std::vector<QMetaObject::Connection> mSourceConnections;
-
-    /**
-     * @brief The proxies between the LogModel and the source model, starting at the LogModel. Empty if the source is
-     * the LogModel itself.
-     */
-    std::vector<QAbstractProxyModel *> mProxyChainAbove;
-
     // Source-signal handlers.
     void OnSourceRowsInserted(const QModelIndex &parent, int first, int last);
     void OnSourceRowsAboutToBeRemoved(const QModelIndex &parent, int first, int last);
@@ -268,8 +243,7 @@ private:
  * @brief Finds the row to jump to for a time.
  *
  * With rows in the order of their arrival, that is the earliest shown row at or after the time. With rows sorted by the
- * user, it is the first such row on the screen. The proxy must be set up as in a session, on top of a proxy of a
- * LogModel.
+ * user, it is the first such row on the screen.
  *
  * @param proxy The shown rows.
  * @param column The column with the times of the rows.

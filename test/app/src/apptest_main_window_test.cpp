@@ -465,13 +465,8 @@ private slots:
         // (3) Sorting via the production LogFilterModel proxy. SortRole returns
         // qint64 microseconds, so the proxy's chronological order must be
         // line3 < line1 < line2 ascending and the mirror descending.
-        LogFilterModel proxy;
-        // `LogFilterModel` sorts via `loglib::CompareRows` straight
-        // off the `LogTable`; bind the model so `CompareRows` can
-        // resolve slot types. The SortRole round-trip is no longer
-        // wired.
-        proxy.setSourceModel(run.model.get());
-        proxy.SetLogModel(run.model.get());
+        RowOrderProxyModel rowOrder(*run.model);
+        LogFilterModel proxy(rowOrder);
 
         proxy.sort(tsCol, Qt::AscendingOrder);
         QCOMPARE(proxy.mapToSource(proxy.index(0, 0)).row(), 2); // line3 (07:30 UTC)
@@ -551,8 +546,8 @@ private slots:
         const TempJsonFile fixture(fixtureLines);
 
         LogModel model(Services().theme);
-        LogFilterModel proxy;
-        proxy.setSourceModel(&model);
+        RowOrderProxyModel rowOrder(model);
+        LogFilterModel proxy(rowOrder);
 
         // Hook the source model's signals, not the proxy's: the proxy delays
         // its own `*AboutToBeInserted` until after the source has mutated.

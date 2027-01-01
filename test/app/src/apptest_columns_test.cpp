@@ -4480,9 +4480,8 @@ private slots:
     void TestOrderingSelfHealsOnDictionaryGrowth()
     {
         LogModel model(Services().theme);
-        LogFilterModel filterModel;
-        filterModel.setSourceModel(&model);
-        filterModel.SetLogModel(&model);
+        RowOrderProxyModel rowOrder(model);
+        LogFilterModel filterModel(rowOrder);
 
         // Direct `AppendBatch` driving. Stream mode needs
         // `BeginStreaming` first; an empty fixture satisfies it.
