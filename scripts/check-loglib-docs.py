@@ -1,6 +1,6 @@
 """Check comments against the rules in AGENTS.md.
 
-In lib/include, lib/src, the test folders (TEST_ROOTS) and the app folders (APP_ROOTS) the check fails on:
+In lib/include, lib/src, the test folders (TEST_ROOTS) and the app (APP_ROOTS) the check fails on:
 
 - a header under lib/include, TEST_ROOTS or APP_ROOTS that does not start with a /** */ file comment
   with an @brief, placed above #pragma once. Source files need no file comment;
@@ -35,9 +35,7 @@ TEST_ROOTS = [
     ROOT / "test" / "lib" / "unit",
     ROOT / "test" / "fuzz",
 ]
-# Folders of the app whose comments follow the rules.
-APP_FOLDERS = ["application", "models", "session", "settings", "support", "window"]
-APP_ROOTS = [ROOT / "app" / kind / folder for folder in APP_FOLDERS for kind in ("include", "src")]
+APP_ROOTS = [ROOT / "app" / "include", ROOT / "app" / "src"]
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 DOC_RE = re.compile(r"/\*\*(?!/).*?\*/", re.S)
 

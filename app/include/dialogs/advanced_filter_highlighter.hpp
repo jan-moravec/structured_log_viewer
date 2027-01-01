@@ -1,3 +1,8 @@
+/**
+ * @brief Colors the query in AdvancedFilterEditor while it is typed.
+ *
+ * It only sets formats, so it does not disturb the underline that the editor draws under a mistake.
+ */
 #pragma once
 
 #include <QRegularExpression>
@@ -11,18 +16,12 @@ class QTextDocument;
 namespace logapp
 {
 
-/// Live syntax highlighter for the Advanced Filter query editor.
-///
-/// Applies four palette-aware categories:
-///   - **Keywords** (`AND` / `OR` / `NOT` / `IN`, case-insensitive):
-///     bold + link colour.
-///   - **Operator punctuation** (`:` `~` `%` `>=` `<=` `>` `<` `=`):
-///     bold, so the column/value boundary is visible.
-///   - **Quoted strings** (`"..."`) and **regex literals** (`/.../`
-///     following `~`): italic + placeholder-text colour.
-///
-/// Layers cleanly under the wavy parse-error underline set via
-/// `QPlainTextEdit::setExtraSelections` (disjoint rendering channels).
+/**
+ * @brief Marks the parts of a filter query.
+ *
+ * The words AND, OR, NOT and IN are bold and in the link color, operators are bold, and quoted strings and regular
+ * expressions are italic and dimmed.
+ */
 class AdvancedFilterHighlighter : public QSyntaxHighlighter
 {
     Q_OBJECT
@@ -43,8 +42,7 @@ protected:
     void highlightBlock(const QString &text) override;
 
 private:
-    /// One highlight rule. `captureGroup` picks which submatch to
-    /// style (0 = whole match; 1 = e.g. the regex-literal body only).
+    /** @brief A pattern and the format of what it matches. The capture group says which part of the match it is. */
     struct Rule
     {
         QRegularExpression pattern;
@@ -52,14 +50,16 @@ private:
         int captureGroup = 0;
     };
 
-    /// Rebuild rule sets from the current application palette.
+    /** @brief Builds the rules with the colors of the application palette. */
     void RebuildRules();
 
-    /// Applied first (keywords + operator punctuation).
+    /** @brief The rules for words and operators. */
     std::vector<Rule> mBaseRules;
 
-    /// Applied last, overriding base rules inside literals so e.g.
-    /// `msg ~ /OR/` doesn't paint the inner `OR` as a keyword.
+    /**
+     * @brief The rules for strings and regular expressions. They are applied last, so that a word inside one is not
+     * marked.
+     */
     std::vector<Rule> mOverlayRules;
 };
 

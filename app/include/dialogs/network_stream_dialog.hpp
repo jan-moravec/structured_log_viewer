@@ -1,3 +1,8 @@
+/**
+ * @brief The dialog that asks how to receive a log over the network.
+ *
+ * SessionOpener shows it and opens the stream with the choices.
+ */
 #pragma once
 
 #include "dialogs/input_problem.hpp"
@@ -24,17 +29,13 @@ class NetworkTlsFields;
 class RegexTemplateRegistry;
 class UserPrompts;
 
-/// Modal dialog for `MainWindow::OpenNetworkStream`. Lets the user
-/// pick a protocol (TCP or UDP), a bind address + port, and (TCP-only,
-/// only when the binary is built with TLS support) optional TLS cert /
-/// key paths. The next dialog begins with the inputs of
-/// the last one.
-///
-/// The dialog is intentionally programmatically constructed (not from
-/// a `.ui` file): the layout is small, gating the TLS group on a
-/// build-time `LOGLIB_HAS_TLS` flag is awkward in static UI XML, and
-/// keeping it here makes the test surface (constructor + getters)
-/// trivially mockable.
+/**
+ * @brief Lets the user choose the protocol, the address and port, the format, and for TCP a certificate and key for
+ * TLS.
+ *
+ * The fields for TLS are there only in a build with TLS support. The next dialog begins with the inputs of the last
+ * one.
+ */
 class NetworkStreamDialog : public QDialog
 {
     Q_OBJECT
@@ -46,7 +47,7 @@ public:
     using Format = Config::Format;
     using RegexChoice = Config::RegexChoice;
 
-    /** @param templates Fills the list of templates when the dialog is created. Not owned. */
+    /** @brief Creates the dialog with the inputs of the last time. The templates fill the list of formats. */
     explicit NetworkStreamDialog(
         UserPrompts &prompts,
         RememberedState &remembered,
@@ -57,8 +58,7 @@ public:
     /** @brief Fills in the choices of a stream that was opened before, in place of the last inputs. */
     void ShowConfiguration(const Config &config);
 
-    /// Snapshot of the user's choices. Only meaningful after `exec()`
-    /// returned `Accepted`.
+    /** @brief Returns the choices. Use it after the dialog was accepted. */
     [[nodiscard]] Config Configuration() const;
 
 private slots:

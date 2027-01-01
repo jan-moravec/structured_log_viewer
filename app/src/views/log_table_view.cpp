@@ -48,8 +48,7 @@ namespace logapp
 
 namespace
 {
-/// Logical-pixel gap between the pill and the tail-side viewport
-/// edge. Leaves room for the scrollbar's thumb / arrow indicator.
+/** The space between the button with the count of new rows and the edge of the viewport. */
 constexpr int PILL_VIEWPORT_MARGIN_PX = 12;
 
 /** The space above and below the text of a row together. */
@@ -69,7 +68,7 @@ LogTableView::LogTableView(QWidget *parent)
 {
     setAcceptDrops(true);
 
-    // Qt takes ownership and deletes the previous default header.
+    // The view owns its headers and deletes the default one.
     setHorizontalHeader(new LogHeaderView(Qt::Horizontal, this));
     mCellDelegate = new LogCellDelegate(this);
     setItemDelegate(mCellDelegate);
@@ -78,56 +77,37 @@ LogTableView::LogTableView(QWidget *parent)
 
     const QScrollBar *vbar = verticalScrollBar();
 
-    // Edge-triggered scroll detection gated on `mNextValueChangeIsUser`
-    // so non-user changes (programmatic `scrollTo`, `endInsertRows`
-    // clamping, our anchor restore) cannot disengage Follow newest.
+    // Only a scroll by the user may stop Follow Newest, so each change is checked for who caused it.
     connect(vbar, &QAbstractSlider::valueChanged, this, &LogTableView::OnVerticalScrollValueChanged);
 
-    // Row inserts that grow `maximum` without moving `value` don't
-    // fire `valueChanged`; the range hook keeps `mAtTailEdge`
-    // fresh so a user at the previous tail does not silently fall
-    // behind.
+    // Added rows change the range without changing the value.
     connect(vbar, &QAbstractSlider::rangeChanged, this, &LogTableView::OnVerticalScrollRangeChanged);
 
-    // `actionTriggered` covers every user-initiated scrollbar action
-    // (arrow / track clicks, Page Up / Down, Home / End, drag, wheel
-    // on the scrollbar) and fires synchronously before the resulting
-    // `valueChanged`, so the flag we set here is still true when the
-    // value-change handler runs.
+    // Qt emits this for every action of the user on the scroll bar, before the value changes.
     connect(vbar, &QAbstractSlider::actionTriggered, this, [this](int) { mNextValueChangeIsUser = true; });
 
-    // Floating "jump to newest" pill, parented to the viewport so
-    // it overlays rows without being clipped by the grid. The
-    // view just forwards the click; `MainWindow` owns the
-    // proxy-aware scroll and the Follow re-engage.
+    // The button lies over the rows. A click on it is passed on, and the window scrolls and follows again.
     mTailPill = new JumpToTailPill(viewport());
     mTailPill->SetArrowDirection(
         mTailEdge == TailEdge::Top ? JumpToTailPill::ArrowDirection::Up : JumpToTailPill::ArrowDirection::Down
     );
     connect(mTailPill, &QToolButton::clicked, this, [this]() { emit jumpToTailRequested(); });
-    // Re-anchor on text-driven sizeHint changes (shrinking counts,
-    // crossing the "999+" cap) -- `OnRowsInserted` only covers the
-    // growth path.
+    // The text can change its width without new rows.
     connect(mTailPill, &JumpToTailPill::contentSizeChanged, this, &LogTableView::PositionTailPill);
 
-    // Event filter on the viewport drives `PositionTailPill` on
-    // resize without subclassing the viewport.
+    // The button follows the size of the viewport.
     viewport()->installEventFilter(this);
 }
 
 void LogTableView::SetTailEdge(TailEdge edge)
 {
-    // Snapshot before overwriting so the pill-reset gate below can
-    // see whether the orientation actually flipped.
+    // A new end makes the count of new rows wrong.
     const bool edgeFlipped = (edge != mTailEdge);
     mTailEdge = edge;
-    // Re-seed even when the edge didn't change: production callers
-    // rely on this to absorb preceding programmatic scrollbar
-    // mutations (see the header doc on `SetTailEdge`).
+    // Also for the same end, so that an earlier scroll by the program is taken over.
     mAtTailEdge = ComputeAtTailEdge(verticalScrollBar()->value());
 
-    // Mirror onto the pill so the arrow points at the tail and the
-    // anchor stays at the matching edge.
+    // The arrow of the button points to the newest rows.
     if (mTailPill != nullptr)
     {
         mTailPill->SetArrowDirection(
@@ -136,11 +116,7 @@ void LogTableView::SetTailEdge(TailEdge edge)
         PositionTailPill();
     }
 
-    // Drop the pending tally when either the orientation flipped
-    // (the count belongs to the old direction) or the re-seed
-    // lands us at the new tail (user is current). Gating on
-    // `mAtTailEdge` alone would strand a mid-scroll flip with a
-    // stale count under the new arrow.
+    // The count belongs to the old end, or the view is at the new rows now.
     if (edgeFlipped || mAtTailEdge)
     {
         ResetPendingNewRows();
@@ -160,14 +136,10 @@ void LogTableView::setModel(QAbstractItemModel *model)
     }
     mModelConnections.clear();
 
-    // Drop any anchor from the old model — it's owned by a model that
-    // is about to disappear, and `QPersistentModelIndex` against the
-    // new model would be a different beast.
+    // The saved row belongs to the old model.
     mPreservedAnchor = QPersistentModelIndex();
     mAnchorIsSaved = false;
-    // The pending-new-rows tally belongs to the previous model.
-    // Drop it before the new model attaches so it can't briefly
-    // flash with a stale count if the new model has rows.
+    // So does the count of new rows.
     ResetPendingNewRows();
 
     QTableView::setModel(model);
@@ -177,9 +149,7 @@ void LogTableView::setModel(QAbstractItemModel *model)
         return;
     }
 
-    // Top-level row insertions and proxy-driven layout changes are
-    // the two channels through which a batch reshuffles the table.
-    // The save/restore pair preserves the user's reading position.
+    // Keep the place of the reader while rows are added or the proxy sorts them again.
     mModelConnections.append(
         connect(model, &QAbstractItemModel::rowsAboutToBeInserted, this, &LogTableView::OnRowsAboutToBeInserted)
     );
@@ -188,9 +158,7 @@ void LogTableView::setModel(QAbstractItemModel *model)
         connect(model, &QAbstractItemModel::layoutAboutToBeChanged, this, &LogTableView::OnLayoutAboutToBeChanged)
     );
     mModelConnections.append(connect(model, &QAbstractItemModel::layoutChanged, this, &LogTableView::OnLayoutChanged));
-    // `modelReset` zeroes the rowcount, so any pending tally is
-    // stale. Also covers the `clearAllFilters` -> proxy reset path,
-    // which never emits `rowsRemoved`.
+    // A reset, such as when all filters are cleared, starts over without removing rows.
     mModelConnections.append(connect(model, &QAbstractItemModel::modelReset, this, &LogTableView::ResetPendingNewRows));
 
     const auto forgetColumns = [this] { mColumnWidths.Forget(); };
@@ -216,10 +184,7 @@ void LogTableView::keyPressEvent(QKeyEvent *event)
         event->accept();
         return;
     }
-    // Keyboard navigation may synchronously update the scrollbar; mark
-    // the next `valueChanged` as user-initiated so it counts as a real
-    // scroll away. Cleared on the way out so a non-scrolling key event
-    // cannot leak the attribution onto a later programmatic change.
+    // A key can scroll the table. The flag is cleared again, so that a key that does not scroll leaves no trace.
     mNextValueChangeIsUser = true;
     QTableView::keyPressEvent(event);
     mNextValueChangeIsUser = false;
@@ -466,9 +431,7 @@ bool LogTableView::ComputeAtTailEdge(int value) const
 
 void LogTableView::OnVerticalScrollValueChanged(int value)
 {
-    // Always consume the flag: a stale `true` from an action that did
-    // not actually move the slider must not leak onto a later
-    // programmatic change.
+    // Used up even if the action did not move the slider.
     const bool wasUser = mNextValueChangeIsUser;
     mNextValueChangeIsUser = false;
 
@@ -478,18 +441,14 @@ void LogTableView::OnVerticalScrollValueChanged(int value)
         return;
     }
     mAtTailEdge = atTailEdge;
-    // Any tail-edge landing (user or programmatic) drops the
-    // pending count so the pill disappears once the user is
-    // caught up. The `wasUser` gate below still guards the
-    // user-edge signals so Follow newest doesn't false-toggle.
+    // At the newest rows there is nothing left to count.
     if (atTailEdge)
     {
         ResetPendingNewRows();
     }
     if (!wasUser)
     {
-        // Programmatic / layout-driven change: refresh the flag (above)
-        // so the *next* user transition edge-triggers, but stay silent.
+        // A scroll by the program only updates mAtTailEdge.
         return;
     }
     if (atTailEdge)
@@ -504,10 +463,7 @@ void LogTableView::OnVerticalScrollValueChanged(int value)
 
 void LogTableView::OnVerticalScrollRangeChanged(int /*min*/, int /*max*/)
 {
-    // Refresh `mAtTailEdge` on range changes without emitting
-    // user-scroll signals (a layout change is not a user scroll;
-    // we must not toggle Follow newest as a side effect of rows
-    // arriving).
+    // New rows change the range. That is no scroll of the user, so it must not turn Follow Newest on or off.
     const int value = verticalScrollBar()->value();
     const bool atTailEdge = ComputeAtTailEdge(value);
     if (atTailEdge == mAtTailEdge)
@@ -517,14 +473,9 @@ void LogTableView::OnVerticalScrollRangeChanged(int /*min*/, int /*max*/)
     mAtTailEdge = atTailEdge;
     if (atTailEdge)
     {
-        // Drifted into the tail because rows removed shrank the
-        // range past `value`. Clear so the pill matches.
+        // Rows were removed, and the view is at the newest rows now.
         ResetPendingNewRows();
     }
-    // Transition off tail: don't reset, don't emit. The next
-    // `rowsInserted` will increment from zero -- we accept losing
-    // the in-flight batch's count since we cannot attribute its
-    // rows after the fact.
 }
 
 void LogTableView::OnRowsAboutToBeInserted(const QModelIndex &parent, int /*first*/, int /*last*/)
@@ -544,11 +495,7 @@ void LogTableView::OnRowsInserted(const QModelIndex &parent, int first, int last
     }
     RestoreAnchorIfSaved();
 
-    // Add the batch to the pill counter when the user is scrolled
-    // away and Follow newest is off. The slot is wired to the
-    // outermost proxy, so `batch` already excludes filtered rows --
-    // matching the user's mental model of "rows you missed since
-    // you scrolled away".
+    // The model is the outermost proxy, so rows that the filter hides are not counted.
     if (mAtTailEdge || mPendingNewRowsSuppressed || mTailPill == nullptr)
     {
         return;
@@ -560,8 +507,7 @@ void LogTableView::OnRowsInserted(const QModelIndex &parent, int first, int last
     }
     mPendingNewRows += batch;
     mTailPill->SetCount(mPendingNewRows);
-    // Direct reposition for the common "count grew" path; the
-    // `contentSizeChanged` signal covers the same path too.
+    // The width of the button may have grown.
     PositionTailPill();
 }
 
@@ -580,10 +526,7 @@ void LogTableView::SaveAnchorIfShouldPreserve()
     mAnchorIsSaved = false;
     mPreservedAnchor = QPersistentModelIndex();
 
-    // Only preserve in newest-first mode while the user is reading
-    // older content. The default bottom-tail orientation keeps the
-    // view stable on its own, and at the tail edge the user wants
-    // either auto-scroll or the natural slide-in.
+    // Only needed when the newest rows are first and the user reads older ones.
     if (mTailEdge != TailEdge::Top || mAtTailEdge)
     {
         return;
@@ -595,8 +538,7 @@ void LogTableView::SaveAnchorIfShouldPreserve()
         return;
     }
 
-    // `(0, 1)` lands inside the first painted row even when its top
-    // is flush with the viewport boundary.
+    // A point just inside the first row.
     const QModelIndex top = indexAt(QPoint(0, 1));
     if (!top.isValid())
     {
@@ -633,8 +575,7 @@ void LogTableView::RestoreAnchorIfSaved()
     }
 
     QScrollBar *vbar = verticalScrollBar();
-    // `mNextValueChangeIsUser` stays false here, so this `setValue`
-    // is treated as programmatic by `OnVerticalScrollValueChanged`.
+    // This scroll is by the program.
     vbar->setValue(vbar->value() + delta);
 }
 
@@ -649,15 +590,11 @@ void LogTableView::PositionTailPill()
     {
         return;
     }
-    // `adjustSize` first so we use the current sizeHint; an early
-    // call (pre-`show`) would otherwise place the pill against a
-    // 0x0 size and overshoot later.
+    // adjustSize first, because the button has no size before it is shown for the first time.
     mTailPill->adjustSize();
     const QSize pillSize = mTailPill->size();
     const QRect vpRect = vp->rect();
-    // Centre horizontally, clamped so a viewport narrower than the
-    // pill keeps the click target fully visible (degraded but not
-    // broken).
+    // In the middle, and within the viewport if it is narrower than the button.
     const int rawX = vpRect.left() + ((vpRect.width() - pillSize.width()) / 2);
     const int maxX = vpRect.right() - pillSize.width() + 1;
     const int x = std::max(vpRect.left(), std::min(rawX, maxX));
@@ -681,11 +618,7 @@ void LogTableView::SetPendingNewRowsSuppressed(bool suppressed)
         return;
     }
     mPendingNewRowsSuppressed = suppressed;
-    // Engaging suppression also drops the pending tally:
-    // toggling Follow newest back on counts as an acknowledgement
-    // of whatever announcement was showing, so the pill should
-    // clear immediately rather than freeze until the next
-    // at-tail landing.
+    // Following again also clears the count.
     if (suppressed)
     {
         ResetPendingNewRows();
@@ -699,10 +632,7 @@ void LogTableView::AcknowledgePendingNewRows()
 
 void LogTableView::ResetPendingNewRows()
 {
-    // `isHidden()` instead of `!isVisible()`: under the offscreen
-    // QPA used in CI tests, `isVisible()` is always false even for
-    // a logically-shown pill, so it would mask the redundant-work
-    // guard. `SetCount(0)` is idempotent regardless.
+    // Not isVisible, which is false on the offscreen platform of the tests even for a shown button.
     if (mPendingNewRows == 0 && (mTailPill == nullptr || mTailPill->isHidden()))
     {
         return;
@@ -718,9 +648,7 @@ bool LogTableView::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == viewport() && event != nullptr && event->type() == QEvent::Resize)
     {
-        // Re-place the pill on every viewport resize. We fall
-        // through to the base class so scroll-area maths and
-        // header sizing still run.
+        // Place the button again, and let the base class resize too.
         PositionTailPill();
     }
     return QTableView::eventFilter(watched, event);
@@ -732,9 +660,7 @@ void LogTableView::AttachOverviewRail(QWidget *rail)
     {
         return;
     }
-    // Detach the old rail without deleting it — ownership stays
-    // with the caller. Reparent to nullptr so a later attach
-    // against a different view is legal.
+    // Taken off without deleting it.
     if (mOverviewRail != nullptr)
     {
         mOverviewRail->hide();
@@ -748,10 +674,7 @@ void LogTableView::AttachOverviewRail(QWidget *rail)
         return;
     }
     rail->setParent(this);
-    // Cache the rail width so `updateGeometries` doesn't re-query
-    // `sizeHint` on every pass. `QAbstractScrollArea` already
-    // reserves `PM_ScrollBarExtent` for the scrollbar, so this
-    // margin is *just* the rail width.
+    // The scroll bar has its own room, so the margin is only as wide as the rail.
     mReservedRightMargin = ResolvedRailWidth(rail);
     rail->show();
     updateGeometries();
@@ -785,7 +708,7 @@ void LogTableView::RefreshOverviewRailMargin()
     const int fresh = ResolvedRailWidth(mOverviewRail);
     if (fresh == mReservedRightMargin)
     {
-        // Width unchanged; reposition only, skip the margin rewrite.
+        // Only the position changed.
         UpdateOverviewRailGeometry();
         return;
     }
@@ -801,8 +724,7 @@ void LogTableView::resizeEvent(QResizeEvent *event)
 
 void LogTableView::updateGeometries()
 {
-    // `QTableView::updateGeometries` unconditionally resets the
-    // right margin to zero, so we re-apply ours after the base.
+    // The base class sets the right margin to 0, so reserve it again.
     QTableView::updateGeometries();
 
     if (mReservedRightMargin > 0)
@@ -810,17 +732,11 @@ void LogTableView::updateGeometries()
         const QMargins current = viewportMargins();
         if (current.right() != mReservedRightMargin)
         {
-            // `setViewportMargins` fires a viewport `Resize` that
-            // would re-enter `updateGeometries` and wipe our
-            // margin. `viewportEvent()` swallows that resize
-            // during the flag window so the layout settles in
-            // one pass.
+            // Setting the margin resizes the viewport, which would call this again.
             mApplyingRailMargin = true;
             setViewportMargins(current.left(), current.top(), mReservedRightMargin, current.bottom());
             mApplyingRailMargin = false;
-            // Re-position the horizontal header against the
-            // shrunken viewport; the base captured its width
-            // against the pre-shrink rect.
+            // The header was sized before the margin was there.
             if (QHeaderView *hh = horizontalHeader(); hh != nullptr)
             {
                 const QRect vg = viewport()->geometry();
@@ -834,9 +750,7 @@ void LogTableView::updateGeometries()
 
 bool LogTableView::viewportEvent(QEvent *event)
 {
-    // Swallow the viewport `Resize` triggered by our own
-    // `setViewportMargins()` — otherwise it would re-enter
-    // `updateGeometries()` and wipe the margin.
+    // The resize that setting the margin causes is ignored, see updateGeometries.
     if (mApplyingRailMargin && event != nullptr && event->type() == QEvent::Resize)
     {
         return true;
@@ -855,8 +769,8 @@ void LogTableView::changeEvent(QEvent *event)
     {
         return;
     }
-    // Refresh the reserved margin on events that can change the DPI-fluent width of the rail. ScreenChangeInternal
-    // stands for a change of the device pixel ratio.
+    // A change of the style or the screen can change the width of the rail. ScreenChangeInternal stands for a change of
+    // the pixel ratio.
     switch (event->type())
     {
     case QEvent::StyleChange:
@@ -882,10 +796,7 @@ void LogTableView::UpdateOverviewRailGeometry()
 {
     if (mOverviewRail == nullptr)
     {
-        // `mOverviewRail` is a `QPointer` and can be silently
-        // cleared if the rail was destroyed outside
-        // `AttachOverviewRail(nullptr)`. Reclaim the margin so the
-        // viewport doesn't keep a phantom gap on the right edge.
+        // The rail was deleted, so give up its margin.
         if (mReservedRightMargin > 0)
         {
             mReservedRightMargin = 0;
@@ -899,11 +810,7 @@ void LogTableView::UpdateOverviewRailGeometry()
     {
         return;
     }
-    // Rail sits immediately to the right of the viewport, spanning
-    // from Y=0 (level with the horizontal header) to the bottom of
-    // the viewport. The strip past the rail is Qt's auto-placed
-    // vertical scrollbar (`PM_ScrollBarExtent`, reserved
-    // independently of viewport margins).
+    // Right of the viewport, from the top of the header to the bottom of the viewport. The scroll bar comes after it.
     const QRect vpGeom = vp->geometry();
     const int width = mReservedRightMargin;
     if (width <= 0)
@@ -922,9 +829,8 @@ void LogTableView::CopySelectedRowsToClipboard()
         return;
     }
 
-    // Keep each record on one clipboard line when copying multiple
-    // rows. Escape backslashes first so generated escapes remain
-    // distinguishable; single-row copies remain verbatim.
+    // With several rows, line breaks within a record are escaped, so that each stays on one line. Backslashes are
+    // escaped too. One row is copied as it is.
     const bool multiRow = selectedRows.size() > 1;
 
     QString text;
@@ -967,8 +873,7 @@ std::vector<AnchorManager::Key> LogTableView::AnchorKeysForSelection() const
         return out;
     }
 
-    // Walk the proxy chain down to the source `LogModel` so we can
-    // ask for anchor keys.
+    // The keys come from the LogModel under the proxies.
     QAbstractItemModel *current = model();
     QModelIndexList resolvedIndices = selected;
     while (auto *proxy = qobject_cast<QAbstractProxyModel *>(current))
@@ -1015,7 +920,7 @@ void LogTableView::AnchorSelection(int colorIndex)
     {
         return;
     }
-    // The bulk API routes signals based on actual mutation count.
+    // Emits only for what changed.
     mAnchors->SetAnchors(keys, static_cast<uint8_t>(colorIndex));
 }
 

@@ -1,3 +1,9 @@
+/**
+ * @brief Draws the cells of the level column as icons.
+ *
+ * LogSessionView installs the delegate on the level column while the preference for level icons is on and the theme has
+ * icons.
+ */
 #pragma once
 
 #include "views/log_cell_delegate.hpp"
@@ -10,15 +16,12 @@ namespace logapp
 class LogModel;
 class ThemeControl;
 
-/// Paints the level column as an icon-only pill when the active
-/// theme opts into icon mode. Cell text (`DisplayRole`) is left
-/// undrawn but kept on the model so copy and Find still see the
-/// raw level string.
-///
-/// Self-gating: every `paint()` consults
-/// `LogModel::IsLevelIconModeActive()` and falls through to the
-/// base class when icon mode is off or the model is
-/// missing.
+/**
+ * @brief Paints a level as an icon on a pill of its color.
+ *
+ * The text of the cell stays in the model, so that copying and Find still work with it. A cell is drawn as text if the
+ * model shows no level icons or is not that of a log.
+ */
 class LevelCellDelegate : public LogCellDelegate
 {
     Q_OBJECT
@@ -28,19 +31,14 @@ public:
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 
-    /// Icon-only width: small-icon size + pill padding + room for
-    /// the header sort chevron (`PM_HeaderMarkSize`). The chevron
-    /// budget keeps the indicator visible after the column shrinks
-    /// to the icon footprint.
+    /** @brief Returns the width of the icon, with room for the sort arrow of the header. */
     [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 
 private:
-    /// Walks a proxy-model chain to the underlying `LogModel`.
-    /// Returns `nullptr` when the chain root is something else
-    /// (e.g. a test stub).
+    /** @brief Returns the LogModel under a chain of proxy models, or null if there is none. */
     [[nodiscard]] const LogModel *ResolveLogModel(const QAbstractItemModel *model) const noexcept;
 
-    /** @brief Not owned. */
+    /** @brief The theme with the icons and colors. It is not owned. */
     const ThemeControl *mTheme;
 };
 

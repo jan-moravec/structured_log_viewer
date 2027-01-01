@@ -5,7 +5,7 @@
  * windows in one program. Each instance that runs beside the first one, for example because of the option
  * --new-instance, leaves the socket alone.
  *
- * The main function asks it before it creates Application, and passes the files from later launches on.
+ * main.cpp asks it before it creates Application, and passes the files from later launches on.
  */
 #pragma once
 

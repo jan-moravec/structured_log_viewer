@@ -1,3 +1,9 @@
+/**
+ * @brief What the panels of a window need from the tab that they show.
+ *
+ * WindowDocks makes a context from the session and view of the selected tab and passes it to every panel. A default one
+ * stands for no tab.
+ */
 #pragma once
 
 #include <QPointer>
@@ -16,65 +22,46 @@ class AnchorManager;
 class HighlightRuleSet;
 
 /**
- * @brief Bundles guarded, non-owning objects used to bind session UI.
+ * @brief The objects of a session and its view. The context owns none of them.
  *
- * A default-constructed context is unbound. Session and view objects are
- * guarded by `QPointer`, so destroying an object clears the corresponding
- * handle.
+ * Each pointer becomes null when its object is destroyed.
  */
 struct SessionBindContext
 {
     /**
-     * @brief Builds a context from a session and its view.
+     * @brief Returns the context of a session and its view, or an unbound one if either is null.
      *
-     * If either required argument is null, the function returns an unbound
-     * context. The selection model may remain null while the view is being
-     * initialized or torn down.
-     *
-     * @param session Session that owns the models and state.
-     * @param view View paired with the session.
-     * @return A bound context, or an unbound context for a partial pair.
+     * The selection model stays null while the view has no table.
      */
     [[nodiscard]] static SessionBindContext FromSessionAndView(LogSession *session, LogSessionView *view);
 
-    /**
-     * @brief Creates an explicitly unbound context.
-     *
-     * @return A context with all handles null.
-     */
+    /** @brief Returns a context with no objects. */
     [[nodiscard]] static SessionBindContext MakeUnbound() noexcept
     {
         return SessionBindContext{};
     }
 
-    /** @brief Bound session. */
+    /** @brief The session. */
     QPointer<LogSession> session;
-    /** @brief View paired with the session. */
+    /** @brief The view that shows the session. */
     QPointer<LogSessionView> view;
 
-    /** @brief Session source model. */
+    /** @brief The rows of the session, in the order in which they arrived. */
     QPointer<LogModel> model;
-    /** @brief Session row-order proxy. */
+    /** @brief The proxy that can put the newest rows first. */
     QPointer<RowOrderProxyModel> rowOrderProxy;
-    /** @brief Session filter and sort proxy. */
+    /** @brief The proxy that filters and sorts. */
     QPointer<LogFilterModel> filterProxy;
 
-    /** @brief Session anchor manager. */
+    /** @brief The anchors of the session. */
     QPointer<AnchorManager> anchors;
-    /** @brief Session highlight rules. */
+    /** @brief The highlight rules of the session. */
     QPointer<HighlightRuleSet> highlights;
 
-    /** @brief Optional view selection model. */
+    /** @brief The selection of the table of the view. */
     QPointer<QItemSelectionModel> selection;
 
-    /**
-     * @brief Tests whether all required session-owned objects are alive.
-     *
-     * The selection model is optional and does not affect the result.
-     *
-     * @return `true` when the session, view, models, anchors, and highlights
-     * are all available.
-     */
+    /** @brief Whether every object except the selection model is there. */
     [[nodiscard]] bool IsBound() const noexcept
     {
         return !session.isNull() && !view.isNull() && !model.isNull() && !rowOrderProxy.isNull() &&

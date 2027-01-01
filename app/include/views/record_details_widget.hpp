@@ -1,3 +1,9 @@
+/**
+ * @brief The fields of one record of a log.
+ *
+ * The panel of the record and the windows of single records show this widget. BuildRecordDetailsContent copies a row
+ * into RecordDetailsContent, so the widget itself knows nothing about the log.
+ */
 #pragma once
 
 #include <QFont>
@@ -28,34 +34,18 @@ class FieldNameColumn;
 class LogModel;
 class RememberedState;
 
-/// Item-data role flagging the muted em-dash "empty value"
-/// placeholder so consumers can tell a synthetic placeholder from a
-/// real value that happens to be an em-dash. Exported so tests don't
-/// hand-spell `Qt::UserRole + 1`.
+/**
+ * @brief A cell of the fields whose value is empty has this role set. It tells the dash for it apart from a value that
+ * is a dash.
+ */
 constexpr int RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE = Qt::UserRole + 1;
 
-/// Data for one record-detail view. `valid == false` means the view
-/// shows `placeholderText` instead.
-///
-/// `rawJson` is the on-disk line bytes (UTF-8 decoded) -- "Copy raw
-/// JSON" pushes this verbatim. `formattedJson` is the pretty-printed
-/// rendering shown in the widget.
-///
-/// `anchorColorIndex` / `anchorNote` describe an anchor on the row
-/// (if any). Both are captured at snapshot time:
-///   - `anchorColorIndex == nullopt` : row has no anchor.
-///   - `anchorColorIndex.value()`    : palette slot.
-///   - `anchorNote`                  : one-line note (empty if unset).
-///
-/// Live vs. snapshot: the on-screen dock re-runs
-/// `BuildRecordDetailsContent` on every anchor signal, so its
-/// subline and "Copy as key/value" payload track the manager in
-/// real time. Popped-out snapshot windows hold a frozen copy by
-/// design (they're for side-by-side comparison), so their subline
-/// reflects pin-time state -- re-open to refresh.
-///
-/// All strings are owned, so a snapshot keeps rendering after the
-/// underlying `LogModel` mutates or goes away.
+/**
+ * @brief What the widget shows about one record, or a text to show in its place.
+ *
+ * All of it is copied, so it stays the same when the log changes or is closed. The panel of the record makes it again
+ * after a change.
+ */
 struct RecordDetailsContent
 {
     QString summary;
@@ -68,25 +58,16 @@ struct RecordDetailsContent
     QString anchorNote;
 };
 
-/// Snapshot @p sourceRow of @p model. Out-of-range rows produce an
-/// invalid content with `placeholderText` set.
+/** @brief Copies a row of the model of a session. A row that does not exist gives a text in place of a record. */
 [[nodiscard]] RecordDetailsContent BuildRecordDetailsContent(const LogModel &model, int sourceRow);
 
-/// Default "select a row" placeholder. Single source of truth so the
-/// three call sites (dock, snapshot window, builder) stay in sync.
+/** @brief Returns the text that asks the user to select a row. */
 [[nodiscard]] QString DefaultRecordDetailsPlaceholder();
 
-/// Placeholder for a pinned record that has been evicted from the
-/// model (streaming FIFO). Distinct from the default placeholder so
-/// the user can tell "never picked anything" from "what I picked is
-/// gone".
+/** @brief Returns the text that says that the chosen record is no longer in the log. */
 [[nodiscard]] QString EvictedRecordPlaceholder();
 
-/// Renders one `RecordDetailsContent` as a summary label, a key/value
-/// table, and the raw JSON that a check box shows. The widget itself knows
-/// nothing about `LogModel`: the dock refreshes it on selection
-/// change, snapshot windows feed it a frozen content, and tests can
-/// drive it with a hand-built one.
+/** @brief Shows a summary line, the fields of a record in a table and, behind a check box, its original line. */
 class RecordDetailsWidget : public QWidget
 {
     Q_OBJECT
@@ -94,7 +75,7 @@ class RecordDetailsWidget : public QWidget
 public:
     explicit RecordDetailsWidget(RememberedState &remembered, QWidget *parent = nullptr);
 
-    /// Replace the displayed content. Idempotent.
+    /** @brief Shows another record. */
     void SetContent(const RecordDetailsContent &content);
 
     [[nodiscard]] const RecordDetailsContent &Content() const noexcept
@@ -102,8 +83,7 @@ public:
         return mContent;
     }
 
-    /// Show / hide the "Open in new window" button. Defaults to
-    /// visible; snapshot windows hide it.
+    /** @brief Shows or hides the button that opens the record in a window of its own. It is shown at first. */
     void SetOpenInNewWindowVisible(bool visible);
 
     /**
@@ -117,32 +97,25 @@ public:
     /** @brief Sets the font of the field values and of the raw record. Everything else keeps the font of the menus. */
     void SetLogFont(const QFont &font);
 
-    /// Re-render the displayed content against the current
-    /// palette. Cell brushes are snapshotted at `SetContent` time
-    /// (placeholder rows stash `QPalette::PlaceholderText` on the
-    /// item), so theme changes need this nudge. Idempotent.
+    /** @brief Takes the colors of the current palette. */
     void RefreshPalette();
 
 signals:
-    /// User clicked "Open in new window". The owner builds a snapshot
-    /// `RecordDetailsWindow`.
+    /** @brief Emitted when the user asks for the record in a window of its own. */
     void openInNewWindowRequested();
 
     /** @brief The menu of a field opens. Listeners can add entries. The fields are in the order of the columns. */
     void fieldMenuOpening(QMenu *menu, int field);
 
 protected:
-    /// Reflow wrapped row heights when the value column's width
-    /// changes; otherwise long messages clip to one row.
+    /** @brief Fits the rows to their text again after the width changed. */
     void resizeEvent(QResizeEvent *event) override;
 
 private slots:
     void ShowFieldMenu(const QPoint &position);
     void CopyAsJsonClicked() const;
     void CopyAsKeyValueClicked() const;
-    /// Ctrl+C inside the fields table. Writes selected cells as TSV,
-    /// reading the underlying field text so the em-dash placeholder
-    /// for empty values isn't copied verbatim.
+    /** @brief Copies the selected cells as text with tabs between the columns. An empty value is copied as nothing. */
     void CopyFieldsSelectionToClipboard() const;
 
 private:
@@ -173,9 +146,7 @@ private:
     /** @brief Writes the texts of the check box and the buttons, with their access keys if they have some. */
     void UpdateTexts();
 
-    /// Recompute the muted italic foreground for the anchor-note
-    /// subline from the current app palette. Called from the ctor
-    /// and from `RefreshPalette` so the colour tracks theme flips.
+    /** @brief Gives the line about the anchor the muted color of the current palette. */
     void ApplyAnchorNoteLabelPalette();
 
     RecordDetailsContent mContent;
@@ -184,9 +155,7 @@ private:
     QFont mLogFont;
 
     QLabel *mSummaryLabel = nullptr;
-    /// Italic subline under the summary that shows the anchor note.
-    /// Hidden when the pinned row isn't anchored; anchored-without-
-    /// note shows a low-key "Anchored" so the status is legible.
+    /** @brief The line below the summary that says that the record has an anchor, with its note. */
     QLabel *mAnchorNoteLabel = nullptr;
     QLabel *mPlaceholderLabel = nullptr;
     QTableWidget *mFieldsTable = nullptr;
@@ -197,18 +166,15 @@ private:
     QPushButton *mCopyKvButton = nullptr;
     QPushButton *mOpenInNewWindowButton = nullptr;
 
-    /// User's preferred expand/collapse state, kept separate from
-    /// `mRawCheckBox->isChecked()` so a record with no raw bytes (forced
-    /// unchecked) doesn't overwrite the user's intent. Restored on
-    /// the next record that has raw bytes. `mSuppressRawToggleHandler`
-    /// gates programmatic toggles so they don't update the preference.
+    /**
+     * @brief Whether the user wants to see the original line. A record without one unchecks the box and leaves this as
+     * it is.
+     */
     bool mUserPrefersRawExpanded = false;
     bool mSuppressRawToggleHandler = false;
     bool mHasAccessKeys = false;
 
-    /// Debounces `resizeRowsToContents` (O(rows * cells)) during a
-    /// horizontal drag, which can emit dozens of resize events per
-    /// frame. Single-shot per resize burst.
+    /** @brief Fits the rows to their text once after the width has stopped changing. */
     QTimer *mResizeReflowTimer = nullptr;
 };
 

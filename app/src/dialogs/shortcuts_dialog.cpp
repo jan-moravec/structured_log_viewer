@@ -15,14 +15,14 @@ namespace logapp
 
 namespace
 {
-/// Rough size of a typical catalog's HTML so the buffer rarely reallocs.
+/** About the size of the text, to allocate it once. */
 constexpr int HTML_RESERVE_BYTES = 2048;
 
-/// Default dialog size — fits a full menu bar's shortcuts on a 1080p display.
+/** The first size, which shows the shortcuts of all menus on a usual screen. */
 constexpr int DIALOG_DEFAULT_WIDTH = 420;
 constexpr int DIALOG_DEFAULT_HEIGHT = 520;
 
-/// Renders the catalog as a single HTML document, one table per group.
+/** Returns the shortcuts as HTML, with one table for each group. */
 QString BuildHtml(const QList<ShortcutGroup> &groups)
 {
     QString html;
@@ -51,7 +51,7 @@ ShortcutsDialog::ShortcutsDialog(QMainWindow *host, QWidget *parent)
     : QDialog(parent != nullptr ? parent : host), mHost(host)
 {
     setWindowTitle(tr("Keyboard Shortcuts"));
-    // Modeless so the user can keep working while the reference is open.
+    // Not modal, so that the user can work with the list open.
     setModal(false);
     resize(DIALOG_DEFAULT_WIDTH, DIALOG_DEFAULT_HEIGHT);
 

@@ -1,7 +1,7 @@
 /**
  * @brief The dialog behind View, Manage columns.
  *
- * It lists every column of one LogModel. MainWindow creates it and closes it when another tab becomes active, so the
+ * It lists every column of one LogModel. ColumnMenus creates it and closes it when another tab becomes active, so the
  * dialog always works on the model it was created with. It moves columns in the model itself. Hiding and editing also
  * change the header, the menus and the status bar, so it asks the window to do them.
  */

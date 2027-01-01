@@ -1,3 +1,9 @@
+/**
+ * @brief The panel that lists the anchored rows of the selected tab and their notes.
+ *
+ * The anchors belong to the AnchorManager of the session. The dock shows them, lets the user edit their notes, change
+ * or remove them, and asks to go to their rows. WindowDocks creates the dock and binds it to the selected tab.
+ */
 #pragma once
 
 #include "models/anchor_manager.hpp"
@@ -21,10 +27,10 @@ class ThemeControl;
 struct SessionBindContext;
 
 /**
- * @brief Dockable list of anchored rows and editable anchor notes.
+ * @brief Lists the anchors of a session and edits their notes.
  *
- * The dock borrows its session collaborators, tracks their signals,
- * and defers refresh work while hidden.
+ * It follows changes of the anchors. While it cannot be seen it does not fill the list, and it catches up when it is
+ * shown.
  */
 class AnchorsDock : public QDockWidget
 {
@@ -34,40 +40,28 @@ public:
     /** @brief Creates a dock without a session. Bind gives it one. */
     explicit AnchorsDock(const ThemeControl &theme, QWidget *parent = nullptr);
 
-    /** @brief Refreshes the anchor list when the dock is visible. */
+    /** @brief Fills the list again, unless the dock cannot be seen. */
     void Refresh();
 
     /**
-     * @brief Binds the dock to a session context.
-     * @param context Borrowed session, model and anchor manager aliases.
+     * @brief Shows the anchors of the session of a context.
      *
-     * A changed binding closes editors, disconnects subscriptions,
-     * clears the tree and installs the new aliases. The list then
-     * makes the anchor current that the view of the tab remembers,
-     * once it is filled. An identical non-null binding is a no-op.
-     * An unbound context produces the same visible state as `Unbind()`.
-     * No ownership is transferred.
+     * For another session, an open editor is closed without writing its text, and the list makes the anchor current
+     * that the view of the tab remembers. Nothing happens for the session that is shown already. An unbound context
+     * does what Unbind does. The dock owns nothing of the context.
      */
     void Bind(const SessionBindContext &context);
 
-    /**
-     * @brief Releases borrowed session sources and clears the tree.
-     */
+    /** @brief Empties the list and lets go of the session. */
     void Unbind();
 
-    /**
-     * @brief Returns the currently bound session.
-     * @return The borrowed session, or `nullptr` when unbound.
-     */
+    /** @brief Returns the session that is shown, or null. */
     [[nodiscard]] LogSession *BoundSession() const noexcept;
 
-    /**
-     * @brief Reports whether signal-driven refresh work should run.
-     * @return True when the dock is explicitly and perceptually visible.
-     */
+    /** @brief Whether the user can see the dock, so that changes are worth showing. */
     [[nodiscard]] bool IsVisibleForRefresh() const noexcept;
 
-    /** @brief Opens the current anchor's inline note editor, if any. */
+    /** @brief Opens the editor for the note of the current anchor, if there is one. */
     void BeginEditingCurrentNote();
 
     /** @brief Lets F2 edit the note of the current anchor, and Delete remove the selected anchors. */
@@ -75,8 +69,8 @@ public:
 
 signals:
     /**
-     * @brief Requests navigation to an anchored source row.
-     * @param sourceRow Source-model row, or -1 when the anchor has no live row.
+     * @brief Emitted to go to the row of an anchor. The row is that of the model of the session, or -1 if it has no
+     * row.
      */
     void jumpToAnchorRequested(int sourceRow);
 
@@ -84,21 +78,14 @@ signals:
     void closed();
 
 protected:
-    /**
-     * @brief Handles dock closure and emits `closed()` when accepted.
-     * @param event Close event.
-     */
+    /** @brief Emits closed if the close goes through. */
     void closeEvent(QCloseEvent *event) override;
 
 private:
-    /**
-     * @brief Resolves an item's anchor key to a source row.
-     * @param item Tree item to resolve.
-     * @return Source-model row, or -1 when unavailable.
-     */
+    /** @brief The row of the anchor of an item in the model of the session, or -1 if it has none. */
     [[nodiscard]] int SourceRowForItem(const QTreeWidgetItem *item) const;
 
-    /** @brief Rebuilds the tree without applying the visibility gate. */
+    /** @brief Fills the list again, also while the dock cannot be seen. */
     void RefreshAlways();
 
     /** @brief The row of an anchor, or null. */
@@ -121,16 +108,11 @@ private:
     /** @brief Removes the selected anchors and selects the next one. */
     void RemoveSelected();
 
-    /**
-     * @brief Updates one anchor entry without replacing its note editor.
-     * @param key Anchor key that changed.
+    /** @brief Adds, recolors or removes the entry of one anchor. The other entries stay, so an open editor stays too.
      */
     void OnAnchorChanged(const AnchorManager::Key &key);
 
-    /**
-     * @brief Updates one anchor note and its tooltip.
-     * @param key Anchor key whose note changed.
-     */
+    /** @brief Shows the new note of one anchor in its entry and tooltip. */
     void OnAnchorNoteChanged(const AnchorManager::Key &key);
 
     QPointer<AnchorManager> mAnchors;
@@ -140,16 +122,17 @@ private:
     QTreeWidget *mTree = nullptr;
     QPushButton *mClearAllButton = nullptr;
 
-    // Tracks visibility so hidden tabified docks skip refreshes.
+    // Whether the last change of visibility showed the dock. A dock behind another tab is not hidden, but cannot be
+    // seen.
     bool mPerceivedVisible = false;
 
-    // Suppresses item-change feedback while refreshing tree text.
+    // Above 0 while the dock changes items itself, so that those changes are not written back as notes.
     int mSuppressItemChanged = 0;
 
-    // Subscriptions owned by the current session binding.
+    // The connections to the session that is shown.
     ScopedConnections mSessionConnections;
 
-    // Currently bound session, or null while unbound.
+    // The session that is shown, or null.
     QPointer<LogSession> mBoundSession;
 
     // The view that keeps the choices of the user for that session.

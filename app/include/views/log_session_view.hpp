@@ -1,3 +1,9 @@
+/**
+ * @brief The view of one tab: the table of a session with what belongs around it.
+ *
+ * SessionTabs makes one for each session and puts it in a tab. It binds the widgets of this layer to the models of the
+ * session.
+ */
 #pragma once
 
 #include "views/tab_commands.hpp"
@@ -35,11 +41,7 @@ class LogSessionView : public QWidget
     Q_OBJECT
 
 public:
-    /**
-     * @brief Creates the view of a session, with the theme of that session.
-     * @param session Session to borrow for the view's lifetime.
-     * @param parent Parent widget.
-     */
+    /** @brief Creates the view of a session, with the theme of that session. The session is not owned. */
     explicit LogSessionView(LogSession &session, QWidget *parent = nullptr);
     ~LogSessionView() override;
 
@@ -79,10 +81,7 @@ public:
         return mUiState;
     }
 
-    /**
-     * @brief Returns the owned log table view.
-     * @return A non-null child of this view.
-     */
+    /** @brief Returns the table of the log, which the view owns. */
     [[nodiscard]] LogTableView *TableView() const noexcept
     {
         return mTableView;
@@ -94,41 +93,32 @@ public:
     /** @brief Gives the focus to what had it when the tab was last used, or to the start page of a new tab. */
     void TakeFocusBack();
 
-    /**
-     * @brief Returns the owned overview rail widget.
-     * @return A non-null widget that is hidden until attached and shown.
-     */
+    /** @brief Returns the overview rail, which the view owns. It is hidden until it is shown on the table. */
     [[nodiscard]] OverviewRailWidget *OverviewRail() const noexcept
     {
         return mOverviewRailWidget;
     }
 
-    /**
-     * @brief Returns the owned overview rail model.
-     * @return A non-null model used by `OverviewRail()`.
-     */
+    /** @brief Returns the model of the overview rail, which the view owns. */
     [[nodiscard]] OverviewRailModel *OverviewRailModelPtr() const noexcept
     {
         return mOverviewRailModel;
     }
 
     /**
-     * @brief Attaches or detaches this view's overview rail on its table.
+     * @brief Shows or hides the overview rail of this tab.
      *
-     * A visible rail is reparented into the table's reserved viewport
-     * margin. A hidden rail is reparented onto this view, hidden, and
-     * its bucket vector is cleared so proxy signals skip rebuilds.
-     *
-     * @param visible Whether the rail should be attached and shown.
+     * A shown rail sits in a margin of the table. A hidden one forgets its bars, so that changes of the rows cost
+     * nothing.
      */
     void SetOverviewRailVisible(bool visible);
 
     /**
-     * @brief Centers a filter-proxy row in the table.
-     * @param proxyRow Filter-proxy row index.
-     * @param replaceSelection Whether to replace the current selection with the row.
+     * @brief Scrolls a row of the filter proxy to the middle of the table.
      *
-     * Valid navigation emits `followTailDisengageRequested()`.
+     * It asks to stop following the newest rows. A row that does not exist is ignored.
+     *
+     * @param replaceSelection Whether the row also becomes the only selected one.
      */
     void ScrollToProxyRow(int proxyRow, bool replaceSelection);
 
@@ -153,7 +143,7 @@ public:
         return *mNavigator;
     }
 
-    /** @brief Scrolls the viewport to the newest visible row. */
+    /** @brief Scrolls to the newest row that the table shows. */
     void JumpToNewestRow();
 
     /** @brief The strip under the table for loading and exporting. */
@@ -163,28 +153,19 @@ public:
     }
 
     /**
-     * @brief Enables or disables the table and overview rail without affecting the progress strip.
-     * @param enabled Whether table and rail interaction is allowed.
-     *
-     * The progress strip and its Cancel control stay enabled so a
-     * background tab can cancel its own operation.
+     * @brief Enables or disables the table and the overview rail. The progress strip stays enabled, so that the
+     * operation of a tab in the background can still be canceled.
      */
     void SetContentEnabled(bool enabled);
 
-    /**
-     * @brief Reports whether the table content is enabled.
-     * @return `true` when the table accepts interaction.
-     */
+    /** @brief Returns whether the table takes input. */
     [[nodiscard]] bool IsContentEnabled() const noexcept;
 
 signals:
-    /** @brief Emitted before explicit proxy-row navigation scrolls the view. */
+    /** @brief Emitted before the view scrolls to a row that the user chose, to stop following the newest rows. */
     void followTailDisengageRequested();
 
-    /**
-     * @brief Requests presentation of a transient status message. An empty message removes the current one.
-     * @param message Message to present.
-     */
+    /** @brief Asks the window to show a message for a short time. An empty one removes the current one. */
     void statusMessageRequested(const QString &message);
 
 protected:
@@ -194,7 +175,7 @@ private:
     /** @brief Shows the overview rail if the preference asks for it and there is a log to draw. */
     void UpdateOverviewRail();
 
-    /** @brief Creates and wires the table, rail, and layout. */
+    /** @brief Creates the table, the rail and the layout and connects them. */
     void Initialise();
 
     /** @brief Follows the preferences and everything that decides which column shows level icons. */
@@ -224,7 +205,7 @@ private:
     // Draws the level icons.
     LevelCellDelegate *mLevelCellDelegate = nullptr;
 
-    // Column carrying the level delegate, or -1 when detached.
+    // The column that has the level delegate, or -1.
     int mInstalledLevelDelegateColumn = -1;
 
     ColumnView *mColumns = nullptr;

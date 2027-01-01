@@ -45,6 +45,8 @@ class PreferencesEditor : public QWidget
 
 public:
     /**
+     * @brief Creates the dialog with the saved values.
+     *
      * @param settings Not owned, and must outlive the dialog.
      * @param remembered Keeps the page that was shown last. Not owned, and must outlive the dialog.
      * @param theme Tells which themes there are. Not owned, and must outlive the dialog.

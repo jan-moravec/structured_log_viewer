@@ -17,7 +17,7 @@ namespace logapp
 
 SessionBindContext SessionBindContext::FromSessionAndView(LogSession *session, LogSessionView *view)
 {
-    // A partial pair cannot safely bind session-owned UI.
+    // A session without its view, or the other way around, binds nothing.
     if (session == nullptr || view == nullptr)
     {
         return SessionBindContext::MakeUnbound();

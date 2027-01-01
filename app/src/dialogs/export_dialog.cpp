@@ -27,24 +27,21 @@ namespace logapp
 namespace
 {
 
-/// Soft warning threshold: Markdown renderers slow down badly
-/// past this many rows.
+/** Above this number of rows, programs that show Markdown get very slow. */
 constexpr std::size_t MARKDOWN_SOFT_WARNING_ROWS = 10000;
 
 using loglib::ExportFormat;
 
-/// Per-format catalogue entry. Labels are translated here so the
-/// dialog, completion toast, and file-dialog filter share `tr()`.
-/// Extensions come from `loglib::FileExtension`.
+/** A format of the list. */
 struct FormatEntry
 {
     ExportFormat format = ExportFormat::JsonLines;
-    QString label;      // "JSON Lines"
-    QString extension;  // "jsonl" (no leading dot)
-    QString fileFilter; // "JSON Lines (*.jsonl);;All Files (*)"
+    QString label;
+    QString extension;
+    QString fileFilter;
 };
 
-/// Wide enough to show the folder and the file name of a typical path.
+/** Wide enough to show the folder and the file name of a typical path. */
 constexpr int DESTINATION_MIN_WIDTH_PX = 420;
 
 std::array<FormatEntry, 4> BuildFormatEntries()
@@ -185,8 +182,7 @@ void ExportDialog::CreateFormatRow(QFormLayout *form, int savedFormat)
     for (size_t i = 0; i < entries.size(); ++i)
     {
         const auto &entry = entries[i];
-        // Combo entry reads "JSON Lines (*.jsonl)" -- shows the
-        // suggested extension before the user opens Browse.
+        // The list shows the extension of each format.
         const QString displayLabel = QStringLiteral("%1 (*.%2)").arg(entry.label, entry.extension);
         mFormatCombo->addItem(displayLabel, static_cast<int>(entry.format));
         if (static_cast<int>(entry.format) == savedFormat)
@@ -260,7 +256,7 @@ void ExportDialog::CreateOptions(QVBoxLayout *layout, const RememberedState::Exp
 
 void ExportDialog::CreateNotes(QVBoxLayout *layout, bool isLiveTail)
 {
-    // Preview label
+    // The count of rows.
     mPreviewLabel = new QLabel(this);
     mPreviewLabel->setObjectName(QStringLiteral("exportPreviewLabel"));
     mPreviewLabel->setWordWrap(true);
@@ -298,10 +294,7 @@ ExportDialog::Config ExportDialog::Configuration() const
 {
     Config cfg;
     cfg.format = static_cast<ExportFormat>(mFormatCombo->currentData().toInt());
-    // Trim whitespace so the returned path matches what `OnAccept`
-    // validated. Otherwise a trailing space silently addresses a
-    // different (unvalidated) path on POSIX and gets normalised
-    // away by the Windows shell.
+    // Trimmed, as OnAccept has checked it.
     cfg.destination = mDestinationEdit->text().trimmed();
     cfg.selectionOnly = mSelectionOnly->isEnabled() && mSelectionOnly->isChecked();
     cfg.includeHeaderRow = mIncludeHeader->isChecked();
@@ -357,17 +350,13 @@ void ExportDialog::OnAccept()
         refuse(tr("Choose a destination file."));
         return;
     }
-    // Auto-append the format extension only when the user typed
-    // *no* suffix. Distinct from `UpdateExtensionSuggestion`,
-    // which rewrites known format extensions; unknown user-typed
-    // suffixes (`.txt`, `.dat`, ...) are preserved.
+    // Add the extension of the format only to a name without one, so that a name such as a.txt stays.
     const auto &entry = EntryFor(static_cast<ExportFormat>(mFormatCombo->currentData().toInt()));
     if (QFileInfo(path).suffix().isEmpty())
     {
         path += QStringLiteral(".") + entry.extension;
     }
-    // Reflect the normalised path back so what the user sees
-    // matches what `Configuration()` will return.
+    // Show the path that Configuration will return.
     mDestinationEdit->setText(QDir::toNativeSeparators(path));
     const QFileInfo info(path);
     if (info.isDir())
@@ -448,7 +437,7 @@ void ExportDialog::UpdateExtensionSuggestion()
     }
     if (!StripKnownExtension(path))
     {
-        // Unknown or missing suffix: leave the user's text alone.
+        // An extension of no format stays as the user typed it.
         return;
     }
     const auto &entry = EntryFor(static_cast<ExportFormat>(mFormatCombo->currentData().toInt()));

@@ -6,8 +6,7 @@ This file is the binding, agent-facing summary. Read it before running a build o
 
 Public and non-obvious C++ APIs use Doxygen comments. These rules apply to `lib/` headers, to the shared test code
 (`test/common`, `test/lib/support`, `test/lib/bench` and `test/fuzz`), to the unit tests (`test/lib/unit`) and to the
-`application`, `models`, `session`, `settings`, `support` and `window` folders of the app now, and to the rest of the
-code when it is touched. Match the example below.
+app (`app/include` and `app/src`) now, and to the rest of the code when it is touched. Match the example below.
 
 1. Every header starts with a file comment, above `#pragma once`. It has a one-sentence `@brief` describing the header,
    then a body saying what the unit is, why it exists, what it connects to, and where it sits in the library.
@@ -32,7 +31,7 @@ code when it is touched. Match the example below.
    comment by hand.
 1. Every comment must be true. Check what the code does before writing about it.
 
-`scripts/check-loglib-docs.py` checks `lib/include`, `lib/src`, the shared test code, the unit tests and the app folders in its `APP_FOLDERS` list, and fails on a violation. It checks rules 1 and 2, that no `///` comment is used, where `@brief` is used, that no `@p` is used, and that a multi-line comment ends with `*/` on its own line. Rule 1 applies only to headers.
+`scripts/check-loglib-docs.py` checks `lib/include`, `lib/src`, the shared test code, the unit tests and the app, and fails on a violation. It checks rules 1 and 2, that no `///` comment is used, where `@brief` is used, that no `@p` is used, and that a multi-line comment ends with `*/` on its own line. Rule 1 applies only to headers.
 
 ```cpp
 /**

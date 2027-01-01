@@ -1,3 +1,8 @@
+/**
+ * @brief A window with the fields of one record.
+ *
+ * It lets the user put records side by side. RecordDetailsController opens it from the panel of the record.
+ */
 #pragma once
 
 #include "views/record_details_widget.hpp"
@@ -8,26 +13,24 @@
 namespace logapp
 {
 
-/// Top-level snapshot window for one log record. Holds a frozen
-/// `RecordDetailsContent`; the widget never re-reads from the model,
-/// so the snapshot survives FIFO eviction, `modelReset`, and even
-/// the model itself being destroyed. Multiple windows can coexist
-/// for side-by-side comparison. `Qt::WA_DeleteOnClose`; owners hold
-/// `QPointer<RecordDetailsWindow>` for self-cleaning lists.
+/**
+ * @brief Shows a copy of one record.
+ *
+ * It does not follow the log, so it stays as it is when the record is dropped or the log is closed. The window deletes
+ * itself when it is closed.
+ */
 class RecordDetailsWindow : public QWidget
 {
     Q_OBJECT
 
 public:
-    /// Construct a frozen snapshot view. The "Open in new window"
-    /// button is hidden -- this *is* a new window.
+    /** @brief Creates a window for a record. It has no button that opens another window. */
     RecordDetailsWindow(const RecordDetailsContent &content, RememberedState &remembered, QWidget *parent = nullptr);
 
     /** @brief Sets the font of the field values and of the raw record. */
     void SetLogFont(const QFont &font);
 
-    /// Re-render against the current palette. Called by
-    /// `MainWindow`'s theme-change broadcast. Idempotent.
+    /** @brief Takes the colors of a new theme. */
     void RefreshPalette();
 
 private:

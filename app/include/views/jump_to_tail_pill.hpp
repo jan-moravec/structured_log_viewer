@@ -1,3 +1,9 @@
+/**
+ * @brief The button over the log table that counts the new rows and jumps to them.
+ *
+ * It appears when rows arrive while the user looks at another part of the log. LogTableView owns it, puts it on its
+ * viewport and places it at the edge where new rows arrive.
+ */
 #pragma once
 
 #include <QToolButton>
@@ -9,14 +15,11 @@ class QPropertyAnimation;
 namespace logapp
 {
 
-/// Floating "N new lines" pill (Slack / YouTube pattern) shown on
-/// the log table viewport. When the user has scrolled away from
-/// the tail and new rows arrive, the pill fades in with a running
-/// count; clicking it jumps to the newest row.
-///
-/// Owned by `LogTableView` and parented to its viewport. The arrow
-/// direction tracks the configured `TailEdge` (Down for Bottom, Up
-/// for Top); the host repositions the pill near that edge.
+/**
+ * @brief A rounded button with an arrow and the number of new rows.
+ *
+ * It fades in and out. The arrow points down or up, to the end of the table where new rows arrive.
+ */
 class JumpToTailPill : public QToolButton
 {
     Q_OBJECT
@@ -24,21 +27,20 @@ class JumpToTailPill : public QToolButton
 public:
     enum class ArrowDirection
     {
-        Down, ///< matches `LogTableView::TailEdge::Bottom`
-        Up,   ///< matches `LogTableView::TailEdge::Top`
+        Down, // New rows arrive at the bottom.
+        Up,   // New rows arrive at the top.
     };
 
     explicit JumpToTailPill(QWidget *parent);
 
-    /// Set the displayed count and fade in / out. Positive counts
-    /// fade in; `<= 0` fades out and hides. Text caps at "999+" to
-    /// bound the pill width. Emits `contentSizeChanged` so the
-    /// host can re-anchor when `sizeHint` shifts (count growth,
-    /// shrink, or crossing the cap).
+    /**
+     * @brief Shows a number of new rows, or hides the button for none.
+     *
+     * A number above 999 is shown as 999+. It emits contentSizeChanged, so that the button can be placed again.
+     */
     void SetCount(int count);
 
-    /// Set the arrow direction. Idempotent. The icon is re-tinted
-    /// from this widget's palette so theme changes refresh it.
+    /** @brief Points the arrow down or up. */
     void SetArrowDirection(ArrowDirection direction);
 
     [[nodiscard]] ArrowDirection Direction() const noexcept
@@ -52,31 +54,24 @@ public:
     }
 
 signals:
-    /// Rendered text changed and the pill's `sizeHint` may have
-    /// moved (in either direction). The host re-runs
-    /// `PositionTailPill` so the pill stays centred at the edge.
+    /** @brief Emitted when the text has changed, and with it perhaps the size that the button wants. */
     void contentSizeChanged();
 
 protected:
-    /// Re-tint the icon and re-apply the QSS on palette / style
-    /// changes so the pill tracks theme switches without restart.
+    /** @brief Takes the colors of a new theme or style. */
     void changeEvent(QEvent *event) override;
 
 private:
-    /// Rebuild the visible text and accessible name from `mCount`.
+    /** @brief Sets the text and the accessible name for the current number. */
     void RebuildText();
 
-    /// Re-rasterise the arrow icon in the current `HighlightedText`
-    /// colour at the current device pixel ratio.
+    /** @brief Paints the arrow in the color of the text, for the resolution of the screen. */
     void RefreshIcon();
 
-    /// Apply the rounded-pill QSS resolved against the current
-    /// palette. Pulled out so `changeEvent` can re-run it.
+    /** @brief Sets the style sheet with the colors of the current palette. */
     void ApplyStyleSheet();
 
-    /// Run the fade animation, retargeting any in-flight run so a
-    /// fade-in interrupted by a fade-out (or vice versa) stays
-    /// smooth.
+    /** @brief Fades to an opacity, from where a running fade is. */
     void FadeTo(qreal endOpacity);
 
     QGraphicsOpacityEffect *mOpacity = nullptr;
@@ -84,12 +79,10 @@ private:
     int mCount = 0;
     ArrowDirection mDirection = ArrowDirection::Down;
 
-    /// Re-entrancy guard. On Qt 6, `setStyleSheet` synchronously
-    /// emits `StyleChange` / `PaletteChange`, which would route
-    /// back into `ApplyStyleSheet` and recurse forever (this
-    /// crashed the test suite during construction). External
-    /// theme switches arrive outside our `setStyleSheet`, so the
-    /// guard is clear and the refresh still runs.
+    /**
+     * @brief Set while the style sheet is applied. Qt announces a new style then, which would apply it again without
+     * end.
+     */
     bool mApplyingPalette = false;
 };
 

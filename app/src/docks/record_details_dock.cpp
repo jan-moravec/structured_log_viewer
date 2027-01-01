@@ -30,10 +30,8 @@ RecordDetailsDock::RecordDetailsDock(RememberedState &remembered, QWidget *paren
         mWidget, &RecordDetailsWidget::openInNewWindowRequested, this, &RecordDetailsDock::OnOpenInNewWindowRequested
     );
 
-    // Track "is the user actually seeing this pane". `isHidden()`
-    // alone misses tabified-dock cases where our tab is buried but
-    // the explicit-hide flag is still false. On resume, refresh once
-    // to catch up on changes we ignored while invisible.
+    // isHidden does not see a dock behind another tab, so the visibility signal is followed. A dock that comes back
+    // reads its record again.
     connect(this, &QDockWidget::visibilityChanged, this, [this](bool visible) {
         const bool wasVisible = mPerceivedVisible;
         mPerceivedVisible = visible;
@@ -56,16 +54,13 @@ void RecordDetailsDock::SubscribeToModel()
 {
     if (mModel != nullptr)
     {
-        // `modelReset` (file open, `LogModel::Reset`) drops every row
-        // without firing `rowsRemoved`. Listening here keeps the dock
-        // self-contained -- callers don't have to wire it.
+        // A reset drops every row without rowsRemoved.
         mSourceConnections += connect(mModel, &QAbstractItemModel::modelReset, this, &RecordDetailsDock::Clear);
         mSourceConnections +=
             connect(mModel, &QAbstractItemModel::rowsRemoved, this, [this](const QModelIndex &, int, int) {
                 if (mCurrentSourceIndex.isValid())
                 {
-                    // Pinned row survives, only its index shifted; refresh
-                    // so the summary's row number is current.
+                    // The record is still there but may have moved, and the widget shows its row number.
                     if (!IsVisibleForRefresh())
                     {
                         return;
@@ -74,17 +69,11 @@ void RecordDetailsDock::SubscribeToModel()
                 }
                 else if (mEverPinned)
                 {
-                    // Pinned row was just evicted. Always swap to the
-                    // dedicated placeholder (cheap; no field rebuild) so
-                    // the next show surfaces "record is gone" instead of
-                    // the default "select a row" prompt.
+                    // The shown record was removed. Saying so costs little, so it is done while the dock is hidden too.
                     ShowEvictedPlaceholder();
                 }
-                // else: never pinned -- nothing to invalidate.
             });
-        // Pinned-row edits (back-fill, header rename, enum promotion)
-        // emit `dataChanged` covering the row. Without this the pane
-        // would show stale values until the user re-selects the row.
+        // Back-filled and newly typed values arrive as dataChanged for the row.
         mSourceConnections += connect(
             mModel,
             &QAbstractItemModel::dataChanged,
@@ -98,9 +87,7 @@ void RecordDetailsDock::SubscribeToModel()
                 {
                     return;
                 }
-                // Skip style-only emits (theme-switch repaints): the
-                // pane renders display-role text, so Background /
-                // Foreground / Font flips don't change what we show.
+                // A change of colors or fonts does not change what the widget shows.
                 if (LogModel::IsStyleOnlyRoleChange(roles))
                 {
                     return;
@@ -112,10 +99,7 @@ void RecordDetailsDock::SubscribeToModel()
                 }
             }
         );
-        // Column reorders (header drag, streaming `Time` bubble) and
-        // new-key inserts change the order the Field/Value table
-        // renders, so rebuild the field list. The pinned row itself
-        // is unaffected -- column 0 is never removed.
+        // Moved and new columns change the order of the fields.
         auto columnsLayoutChanged = [this]() {
             if (!IsVisibleForRefresh() || !mCurrentSourceIndex.isValid())
             {
@@ -130,16 +114,11 @@ void RecordDetailsDock::SubscribeToModel()
 
 void RecordDetailsDock::SubscribeToAnchors()
 {
-    // Subscribe directly to anchor signals so the pinned row's note
-    // subline tracks edits from the Anchors dock / F4 shortcut. The
-    // model's `dataChanged` emits pass `IsStyleOnlyRoleChange`, so
-    // `RefreshFromModel` (raw-line read + JSON pretty-print + cell
-    // rebuild) won't fire off them.
+    // The note under the fields follows the anchors. The model announces anchors only as a change of colors, which is
+    // skipped above.
     if (mAnchors != nullptr)
     {
-        // `anchorChanged`: add / remove flips subline visibility;
-        // a pure recolour on an already-anchored row changes
-        // nothing the widget renders, so skip the rebuild.
+        // A change of color alone changes nothing that the widget shows.
         mSourceConnections +=
             connect(mAnchors, &AnchorManager::anchorChanged, this, [this](const AnchorManager::Key &changedKey) {
                 if (!IsVisibleForRefresh() || !mCurrentSourceIndex.isValid() || mModel.isNull())
@@ -160,7 +139,7 @@ void RecordDetailsDock::SubscribeToAnchors()
                 }
                 RefreshFromModel();
             });
-        // `anchorNoteChanged`: always changes visible text.
+        // A note is shown, so every change of it counts.
         mSourceConnections +=
             connect(mAnchors, &AnchorManager::anchorNoteChanged, this, [this](const AnchorManager::Key &changedKey) {
                 if (!IsVisibleForRefresh() || !mCurrentSourceIndex.isValid() || mModel.isNull())
@@ -174,8 +153,7 @@ void RecordDetailsDock::SubscribeToAnchors()
                     RefreshFromModel();
                 }
             });
-        // Bulk mutation: refresh unconditionally, the pinned row's
-        // anchor state may have changed even if the key didn't.
+        // Many anchors changed at once, and the shown one may be among them.
         mSourceConnections += connect(mAnchors, &AnchorManager::anchorsReset, this, [this]() {
             if (!IsVisibleForRefresh() || !mCurrentSourceIndex.isValid())
             {
@@ -272,9 +250,7 @@ void RecordDetailsDock::ShowSourceRow(int sourceRow)
     mCurrentSourceIndex = QPersistentModelIndex(mModel->index(sourceRow, 0));
     if (!mCurrentSourceIndex.isValid())
     {
-        // Defensive: only happens if a future `LogModel` layout
-        // produces zero columns with positive `rowCount`. Avoids
-        // latching `mEverPinned` on a useless pin.
+        // A model without columns gives no index to keep.
         Clear();
         return;
     }
@@ -296,8 +272,7 @@ void RecordDetailsDock::Clear()
 
 void RecordDetailsDock::ShowEvictedPlaceholder()
 {
-    // Qt invalidated the persistent index during `rowsRemoved`;
-    // reset it explicitly so `CurrentSourceRow()` is deterministic.
+    // The row is gone, so CurrentSourceRow returns -1.
     mCurrentSourceIndex = QPersistentModelIndex();
     RecordDetailsContent placeholder;
     placeholder.valid = false;
@@ -317,17 +292,13 @@ void RecordDetailsDock::RefreshFromModel()
 
 bool RecordDetailsDock::IsVisibleForRefresh() const noexcept
 {
-    // `mPerceivedVisible` already tracks `visibilityChanged`, which
-    // covers tabified docks (Qt fires `visibilityChanged(false)`
-    // while `isHidden()` stays false) and lets headless tests drive
-    // the gate by emitting the signal directly.
+    // Set by the visibility signal, which Qt also sends for a dock behind another tab, where isHidden stays false.
     return mPerceivedVisible;
 }
 
 void RecordDetailsDock::OnOpenInNewWindowRequested()
 {
-    // Read the row through the persistent index so eviction shifts
-    // are reflected and the snapshot points at the actual record.
+    // The persistent index gives the row where the record is now.
     emit openInNewWindowRequested(CurrentSourceRow());
 }
 

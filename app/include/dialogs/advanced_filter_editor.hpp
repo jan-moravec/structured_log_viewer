@@ -1,3 +1,9 @@
+/**
+ * @brief The dialog for a filter that is written as a query.
+ *
+ * A query can combine conditions with AND, OR and NOT, which the fields of FilterEditor cannot. FilterController opens
+ * the dialog and keeps the filter that it returns.
+ */
 #pragma once
 
 #include <loglib/config/column_layout.hpp>
@@ -25,19 +31,19 @@ namespace logapp
 
 class AdvancedFilterHighlighter;
 
-/// Modal text editor for boolean filter expressions
-/// (`loglib::ParseQuery` grammar).
-///
-/// Every keystroke re-parses; the status label says that the query
-/// is valid, or what is wrong and where, and OK is enabled only on a
-/// clean parse. A column that the log does not have gives a warning. Callers seed the field via `LoadFromExpression`
-/// before `exec()` and read `Result()` on `Accepted`.
+/**
+ * @brief Edits a filter expression as text, in the syntax of loglib::ParseQuery.
+ *
+ * The query is read again after each change. A line below says that it is valid, or what is wrong and where, and OK
+ * works only for a valid one. A column that the log does not have gives a warning. Fill the field with
+ * LoadFromExpression, and read Result after the dialog is accepted.
+ */
 class AdvancedFilterEditor : public QDialog
 {
     Q_OBJECT
 
 public:
-    /// @p timeZone is the zone in which the query text reads times that carry no offset.
+    /** @brief Creates an empty dialog. Times in the query without an offset are read in the time zone. */
     explicit AdvancedFilterEditor(loglib::TimeZoneContext timeZone, QWidget *parent = nullptr);
     ~AdvancedFilterEditor() override = default;
 
@@ -56,15 +62,13 @@ public:
     /** @brief Sets the font of the query. The field keeps room for a few lines of it. */
     void SetLogFont(const QFont &font);
 
-    /// Seed the field from @p expression via `FormatExpression`.
-    /// Match-all renders as the empty string.
+    /** @brief Fills the field with an expression as text. An expression that keeps every row leaves it empty. */
     void LoadFromExpression(const loglib::FilterExpression &expression);
 
-    /// Last successfully-parsed expression, or `nullopt` before any
-    /// clean parse.
+    /** @brief Returns the expression of the last valid query, or no value before there was one. */
     [[nodiscard]] std::optional<loglib::FilterExpression> Result() const;
 
-    /// Direct text setter/getter for tests and pre-stringified callers.
+    /** @brief Sets or returns the text of the field. */
     void SetQueryText(const QString &text);
     [[nodiscard]] QString QueryText() const;
 
@@ -76,11 +80,9 @@ private:
     void SetupLayout();
     /** @brief Makes the dialog high enough for the whole help text. */
     void GrowToFitHelp();
-    /// `textChanged` slot: reparse and refresh status label + OK button.
+    /** @brief Reads the query and updates the line below it and the OK button. */
     void ReparseAndUpdate();
-    /// Wavy-underline the character at @p byteOffset (a
-    /// `ValidationError::offset`) so the offender is visible in the
-    /// text field, not just the status line.
+    /** @brief Underlines the character at a byte offset of the query, so that a mistake can be seen in the text. */
     void HighlightErrorAt(const QString &queryText, std::size_t byteOffset);
     void ClearErrorHighlight();
 

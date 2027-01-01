@@ -263,8 +263,7 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     const QString newName = QString::fromStdString(chosen.name);
     const bool unchanged = (newName == mActiveName);
 
-    // A Force<->Auto flip with the same resolved name still needs
-    // `ApplyColorSchemeHint` to pin or release the scheme of the desktop.
+    // Switching between Auto and a chosen theme of the same name still has to pin or release the scheme of the desktop.
     const bool selectionModeChanged = mActiveSelection.isEmpty() != mAppliedSelection.isEmpty();
 
     // A theme of the same name is not announced again.
@@ -272,15 +271,13 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     {
         if (selectionModeChanged)
         {
-            // Only the colour-scheme hint needs updating; palette
-            // and caches are still valid.
             ApplyColorSchemeHint(mActive);
             mAppliedSelection = mActiveSelection;
         }
         return;
     }
 
-    // ReloadAll fast-path: byte-equal theme means nothing to do.
+    // The theme files were read again, and the active one did not change.
     if (unchanged && emitWhenUnchanged && chosen == mActive && !selectionModeChanged)
     {
         return;

@@ -18,7 +18,7 @@ namespace logapp
 class ColumnWidthScaler
 {
 public:
-    /** @param table Not owned, and must outlive this object. */
+    /** @brief Creates the scaler of a table, which is not owned and must outlive it. */
     explicit ColumnWidthScaler(QTableView *table);
 
     /**

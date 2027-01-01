@@ -4,7 +4,7 @@
  * On macOS, a file that the user opens in the Finder arrives as an event and not on the command line. The first ones
  * come before the program has a window, so FileOpenEvents keeps them until someone takes them.
  *
- * The main function installs it on the application object and passes the files to Application.
+ * main.cpp installs it on the application object and passes the files to Application.
  */
 #pragma once
 

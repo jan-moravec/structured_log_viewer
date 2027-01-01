@@ -94,8 +94,7 @@ ParseErrorsDock::ParseErrorsDock(QWidget *parent)
     connect(mList, &QWidget::customContextMenuRequested, this, &ParseErrorsDock::ShowMenu);
     OpenMenuWithKeys(mList);
 
-    // Ctrl+C on `body` (not `mList`) so the shortcut still fires
-    // after the user clicks Clear (which moves focus off the list).
+    // On the body and not on the list, so that the shortcut also works after a click on Clear, which takes the focus.
     auto *copyShortcut = new QShortcut(QKeySequence::Copy, body);
     copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(copyShortcut, &QShortcut::activated, this, &ParseErrorsDock::CopySelection);

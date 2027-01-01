@@ -105,10 +105,8 @@ void LogSessionView::Initialise()
 {
     const ThemeControl *const theme = &mSession.Theme();
 
-    // The rail borrows the table, so construct the table first.
-    // Parent both to this view and keep the hidden rail alive.
-    // The rail stays outside the layout because `AttachOverviewRail`
-    // reparents it into the table's reserved viewport margin.
+    // The rail needs the table, so the table is made first. The view owns both. The rail is not in the layout, because
+    // it is put into a margin of the table.
     mTableView = new LogTableView(this);
     mTableView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
@@ -146,20 +144,13 @@ void LogSessionView::Initialise()
     mTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     // The arrow keys go from cell to cell. Tab has to lead out of the table.
     mTableView->setTabKeyNavigation(false);
-    // ExtendedSelection: plain click replaces, Ctrl toggles, Shift
-    // extends a range, drag is contiguous (Explorer/Excel idiom).
+    // A click selects one row, Ctrl adds and removes rows, and Shift and dragging select a range.
     mTableView->setSelectionMode(QAbstractItemView::ExtendedSelection);
     mTableView->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    // Per-level theme colours already partition rows; an extra
-    // alternation stripe would make two rows of the same level
-    // read as different. Secondary tables (Record Details,
-    // Columns Manager) keep alternation since they're plain
-    // property lists.
+    // The rows have the colors of their levels. Alternating colors would make two rows of one level look different.
     mTableView->setAlternatingRowColors(false);
     mTableView->setSortingEnabled(true);
-    // Start unsorted so the initial view matches source order; the
-    // shell restores the persisted sort column after configuration
-    // load. `-1` on a sortable header means "no sort indicator".
+    // Start without a sort, so the rows are in the order of the source. A saved sort comes back with sortRestored.
     mTableView->sortByColumn(-1, Qt::SortOrder::AscendingOrder);
 
     mTableView->setShowGrid(true);
@@ -282,12 +273,12 @@ void LogSessionView::UpdateOverviewRail()
 
 void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
 {
-    // Explicit navigation requests follow-tail disengagement before scrolling.
+    // Stop following first.
     auto *filterProxy = mSession.FilterProxy();
     if (proxyRow < 0 || proxyRow >= filterProxy->rowCount())
     {
-        // Silently no-op on a transient out-of-range so a drag
-        // scrub stays smooth during insert / filter races.
+        // A row can be gone for a moment while rows are added or filtered, which must not interrupt dragging on the
+        // rail.
         return;
     }
     const QModelIndex proxyIdx = mTableView->FirstShownCell(proxyRow);
@@ -295,22 +286,17 @@ void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
     {
         return;
     }
-    // Rail navigation is intentional browsing; ask the shell to
-    // disengage Follow newest so a live-tail batch can't yank the
-    // viewport back to the tail. `scrollTo` is programmatic and
-    // wouldn't fire `userScrolledAwayFromTail` on its own.
+    // Following would scroll away again with the next rows. Scrolling from code does not report that the user scrolled.
     emit followTailDisengageRequested();
     mTableView->scrollTo(proxyIdx, QAbstractItemView::PositionAtCenter);
     if (replaceSelection)
     {
-        // Fresh click: same "commit to row" semantics as
-        // `SelectSourceRow`.
+        // A click selects the row, as GotoNavigator::SelectSourceRow does.
         mTableView->clearSelection();
         mTableView->selectionModel()->select(proxyIdx, QItemSelectionModel::Select | QItemSelectionModel::Rows);
         mTableView->selectionModel()->setCurrentIndex(proxyIdx, QItemSelectionModel::NoUpdate);
     }
-    // Drag scrub: scroll only, leave selection + current index
-    // untouched so exploration doesn't clobber the last-clicked row.
+    // Dragging only scrolls, so that the selected row stays selected.
 }
 
 void LogSessionView::CopyCurrentCell() const
@@ -385,19 +371,14 @@ void LogSessionView::UpdateLevelColumn()
 {
     const LogModel *const model = mSession.Model();
 
-    // Detach in text mode (don't just rely on the delegate's
-    // self-gate) so text-mode paints skip the proxy-chain walk
-    // inside the delegate.
+    // Without icons the delegate is taken away, so that painting does not have to look for the model.
     const bool iconMode = model->LevelColumnInfo().ShowsIcons();
     const int newColumn = iconMode ? model->LevelColumnInfo().Index() : -1;
 
-    // Detach from the previous column when the level column has
-    // moved -- otherwise the delegate would suppress text on the
-    // old column after a reload.
+    // The level column can have moved, and the old one must show its text again.
     if (mInstalledLevelDelegateColumn >= 0 && mInstalledLevelDelegateColumn != newColumn)
     {
-        // `nullptr` reverts to the default delegate; Qt keeps
-        // ownership of the delegate via the object tree.
+        // A null delegate brings back the usual one. The object tree still owns this one.
         mTableView->setItemDelegateForColumn(mInstalledLevelDelegateColumn, nullptr);
         mInstalledLevelDelegateColumn = -1;
     }
@@ -427,23 +408,16 @@ void LogSessionView::JumpToNewestRow()
         return;
     }
 
-    // Use the view's tail edge as the single source of truth.
-    // `RowOrderProxyModel::IsReversed()` is kept in lockstep with
-    // it, but the view is what the user actually sees.
+    // The edge of the view says where the newest rows are.
     const bool tailIsTop = (mTableView->GetTailEdge() == LogTableView::TailEdge::Top);
 
-    // Stage 1: map source-newest through the proxy chain. Lands
-    // on the absolute newest line under sort + filter when it
-    // survives the filter.
+    // First the newest row of the source, which is the newest one shown if the filter keeps it.
     const QModelIndex sourceIndex = model->index(sourceRowCount - 1, 0);
     const QModelIndex midIndex = rowOrder->mapFromSource(sourceIndex);
     QModelIndex proxyIndex = filterProxy->mapFromSource(midIndex);
 
-    // Stage 2: source-newest is filtered out (common under live
-    // tail with a level/error filter). Walk backwards from newest
-    // and take the first source row that survives the proxy. The
-    // walk is bounded so a filter excluding the entire tail can't
-    // turn an O(1) jump into an O(N) GUI-thread scan.
+    // A filter can hide it. Walk back to the newest row that it keeps, but only so far that a filter that hides all new
+    // rows does not freeze the window.
     if (!proxyIndex.isValid())
     {
         constexpr int JUMP_FALLBACK_WALK_LIMIT = 256;
@@ -461,15 +435,13 @@ void LogSessionView::JumpToNewestRow()
         }
     }
 
-    // Stage 3: snap to the proxy's visual tail so the pill click
-    // always moves the viewport instead of silently doing nothing.
+    // Otherwise go to the end of the table, so that a click on the button always moves.
     if (!proxyIndex.isValid())
     {
         const int proxyRowCount = filterProxy->rowCount();
         if (proxyRowCount <= 0)
         {
-            // Nothing visible to scroll to. Clear the pending
-            // announcement -- it can't refer to any row.
+            // There is no row to go to, so the count of new rows is done with.
             mTableView->AcknowledgePendingNewRows();
             return;
         }
@@ -483,7 +455,7 @@ void LogSessionView::JumpToNewestRow()
 
     const auto position = tailIsTop ? QAbstractItemView::PositionAtTop : QAbstractItemView::PositionAtBottom;
     // New rows reach the scroll bar's range only in the next layout pass.
-    // Without this, `scrollTo` stops at the old maximum, one batch short.
+    // Without this, scrollTo stops at the old maximum, one batch short.
     mTableView->doItemsLayout();
     mTableView->scrollTo(mTableView->FirstShownCell(proxyIndex.row()), position);
 }

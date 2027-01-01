@@ -20,9 +20,7 @@ RecordDetailsWindow::RecordDetailsWindow(
     : QWidget(parent, Qt::Window)
 {
     setObjectName(QStringLiteral("RecordDetailWindow"));
-    // Self-delete on close so the owner's tracker self-cleans via
-    // `destroyed`. Parent-destruction also fires `destroyed`, so the
-    // tracker is correct on both teardown paths.
+    // Whoever keeps a pointer to the window learns of the end from destroyed.
     setAttribute(Qt::WA_DeleteOnClose);
 
     const QString titleSummary = content.valid && !content.summary.isEmpty() ? content.summary : tr("Record Details");
@@ -35,8 +33,7 @@ RecordDetailsWindow::RecordDetailsWindow(
 
     mWidget = new RecordDetailsWidget(remembered, this);
     mWidget->SetContent(content);
-    // Already in a new window -- another tear-off button would just
-    // multiply identical snapshots.
+    // This is a window of its own already.
     mWidget->SetOpenInNewWindowVisible(false);
     mWidget->UseAccessKeys();
     layout->addWidget(mWidget);

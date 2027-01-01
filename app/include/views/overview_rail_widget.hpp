@@ -1,3 +1,9 @@
+/**
+ * @brief The strip beside the log table that shows the whole log at a glance.
+ *
+ * OverviewRailModel divides the rows into one bucket for each row of pixels. LogSessionView owns the widget and the
+ * model, and LogTableView keeps a margin for the widget and places it there.
+ */
 #pragma once
 
 #include "settings/app_settings.hpp"
@@ -28,33 +34,13 @@ namespace logapp
 class OverviewRailModel;
 class ThemeControl;
 
-/// Klogg / Qt-Creator-inspired match overview rail. A vertical
-/// strip painted in a reserved right-hand viewport margin of
-/// `LogTableView` (via `LogTableView::AttachOverviewRail`).
-///
-/// Paint layers, bottom-up:
-///
-/// - **Base wash** in `QPalette::Base` so the rail reads as an
-///   extension of the table's data area.
-/// - **Stacked-severity bin bar** per non-empty bucket. Bar width
-///   encodes total density (log-scaled); the bar splits into
-///   per-level segments in severity-descending order, each sized
-///   by that level's `log2(count + 1)` share with a 1 px floor
-///   so rare severities never round away. Colours come from
-///   `ThemeStyle::ChartColorFor`.
-/// - **Match overlay** has a narrow lane at the right edge while a
-///   search is active, and the bars end before it.
-/// - **Anchor overlay** repaints the full content width of a bucket
-///   with an anchor, so a user marker wins over live search state.
-/// - **Viewport indicator** — anti-aliased translucent fill with
-///   a cosmetic outline, tracking the attached view's scrollbar
-///   (the "glass thumb" look).
-///
-/// Width is DPI-fluent: `sizeHint()` uses
-/// `2 × max(PM_ScrollBarExtent, font 'M')` scaled by the active
-/// width mode (Narrow 1.0 / Medium 1.5 / Wide 2.0). Repositioning
-/// is `LogTableView`'s job; the widget only paints and forwards
-/// mouse events.
+/**
+ * @brief Paints the levels, search matches and anchors of the whole log, and the part that the table shows.
+ *
+ * Each row of pixels stands for a part of the rows. Its bar is wider the more rows it has, and is split by their
+ * levels. While a search is active, its matches have a lane at the right edge. An anchor marks the whole width. A click
+ * or a drag asks to go to a row, and the wheel scrolls the table.
+ */
 class OverviewRailWidget : public QWidget
 {
     Q_OBJECT
@@ -63,8 +49,8 @@ public:
     /**
      * @brief Creates the rail of a table.
      *
-     * The model, the theme and the table view are borrowed and must outlive the widget. The view only tells where the
-     * viewport indicator goes.
+     * The model, the theme and the table view are not owned and must outlive the widget. The view only tells which rows
+     * are visible.
      */
     OverviewRailWidget(
         OverviewRailModel *model, const ThemeControl &theme, QAbstractItemView *tableView, QWidget *parent = nullptr
@@ -73,9 +59,7 @@ public:
     [[nodiscard]] QSize sizeHint() const override;
     [[nodiscard]] QSize minimumSizeHint() const override;
 
-    /// Select the DPI-fluent width preset. No-op when unchanged.
-    /// Calls `updateGeometry()` so `LogTableView` can re-reserve
-    /// the right viewport margin.
+    /** @brief Makes the rail narrow, medium or wide. The table has to reserve its margin again. */
     void SetWidthMode(OverviewRailWidthMode mode);
 
     [[nodiscard]] OverviewRailWidthMode WidthMode() const noexcept
@@ -83,25 +67,26 @@ public:
         return mWidthMode;
     }
 
-    /// Rail rect for the viewport indicator overlay. Empty
-    /// when there is no attached table view or it has no rows.
+    /** @brief The box that marks the rows that the table shows. Empty without a table or rows. */
     [[nodiscard]] QRect ViewportIndicatorRect() const;
 
-    /// Y coordinate of the top of bucket @p bucket. The bucket count
-    /// itself gives the bottom of the last one. -1 when the rail has
-    /// no buckets or no height.
+    /**
+     * @brief The top of a bucket. The number of buckets gives the bottom of the last one. -1 without buckets or
+     * height.
+     */
     [[nodiscard]] int BucketTop(std::size_t bucket) const;
 
-    /// Width of the level bar for a bucket with @p count rows, where
-    /// the fullest bucket has @p maxCount and gets the full
-    /// @p columnWidth. The scale is logarithmic, and a bucket with
-    /// any row stays visible. An empty one has no bar.
+    /**
+     * @brief The width of the bar of a bucket, on a logarithmic scale, so that the fullest bucket has the whole width.
+     * A bucket with rows has a bar, and an empty one has none.
+     */
     [[nodiscard]] static int BarWidth(std::uint32_t count, std::uint32_t maxCount, int columnWidth);
 
 signals:
-    /// Emitted after resolving a click / drag Y to a proxy row.
-    /// @p replaceSelection is `true` on a fresh click (commit) and
-    /// `false` during a drag scrub (leave the selection alone).
+    /**
+     * @brief Emitted for a click or a drag on the rail. A click asks to select the row too, and a drag only to scroll
+     * there.
+     */
     void proxyRowClicked(int proxyRow, bool replaceSelection);
 
     /** @brief The user does not want to see the rail any more. */
@@ -117,63 +102,42 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
 
-    /// Re-sync the model's bucket count on show. Needed because
-    /// `MainWindow::SetOverviewRailVisible(false)` drops the
-    /// bucket vector, and a same-height re-show wouldn't fire
-    /// `resizeEvent`. Runs synchronously so the first paint has
-    /// correct geometry.
+    /** @brief Fills the buckets, which a hidden rail has dropped. It does not wait for a change of the size. */
     void showEvent(QShowEvent *event) override;
 
-    /// Cancel any pending debounced bucket-sync on hide. Without
-    /// this, a queued `SyncBucketCountToHeight()` firing after
-    /// `SetOverviewRailVisible(false)` would immediately
-    /// re-populate the buckets and undo the toggle optimisation.
+    /** @brief Cancels a waiting update of the buckets, which would fill them again after the rail was turned off. */
     void hideEvent(QHideEvent *event) override;
 
 private:
-    /// Rail Y range that maps 1-to-1 to proxy rows. Excludes a
-    /// 2 px inset at the top and bottom so tick outlines don't
-    /// clip against the widget edges.
+    /** @brief The part of the rail that stands for the rows, which leaves a small space at the top and bottom. */
     [[nodiscard]] QRect InteractiveRailRect() const;
 
-    /// Push the current widget height into the model. Idempotent
-    /// when the height matches. Called synchronously on `showEvent`
-    /// and coalesced via `mBucketSyncTimer` on `resizeEvent` (see
-    /// `BUCKET_SYNC_DEBOUNCE_MS`).
+    /** @brief Gives the model one bucket for each row of pixels. */
     void SyncBucketCountToHeight();
 
-    /// Resolve mouse Y to a proxy row and emit `proxyRowClicked`.
-    /// De-duplicates consecutive same-row emissions during a drag.
+    /** @brief Emits proxyRowClicked for a position. A drag does not repeat the same row. */
     void EmitProxyRowForY(int y, bool replaceSelection);
 
     QPointer<OverviewRailModel> mModel;
     QPointer<const ThemeControl> mTheme;
     QPointer<QAbstractItemView> mTableView;
 
-    /// Last emitted proxy row during an active drag; `INT_MIN`
-    /// while idle so the first click still emits.
+    /** @brief The row that a drag emitted last, or INT_MIN before the first one. */
     int mLastEmittedRow = INT_MIN;
 
-    /// True while the left button is held on the rail. Used to
-    /// route wheel events (forward to scrollbar when idle; swallow
-    /// during a drag scrub).
+    /** @brief Whether the left button is down on the rail. The wheel does nothing then. */
     bool mDragging = false;
 
     /** @brief The width that the preference asks for. */
     OverviewRailWidthMode mWidthMode = OverviewRailWidthMode::Medium;
 
-    /// Bucket-edge Y cache (`nBuckets + 1` entries). Recomputed
-    /// only when `(nBuckets, railTop, railHeight)` changes so
-    /// drag-scroll bursts skip the ~2 KB alloc per paint.
+    /** @brief The tops of the buckets, kept while the buckets and the height stay the same. */
     std::vector<int> mCachedYEdges;
     std::size_t mCachedYEdgesBuckets = 0;
     int mCachedYEdgesRailTop = INT_MIN;
     int mCachedYEdgesRailHeight = INT_MIN;
 
-    /// Debounce for `SyncBucketCountToHeight()` on `resizeEvent`.
-    /// Each `SetBucketCount(H)` invalidates the durable find-match
-    /// counts and (with Find open) forces a full rescan, so a
-    /// per-pixel drag burst needs to be coalesced.
+    /** @brief Waits for a drag of the window border to stop, because new buckets make a search read the log again. */
     QTimer *mBucketSyncTimer = nullptr;
 };
 

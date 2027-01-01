@@ -1,7 +1,7 @@
 /**
  * @brief Reads the command line of the program.
  *
- * The main function uses it first of all. The result decides whether this launch runs as a program of its own and what
+ * main.cpp uses it first of all. The result decides whether this launch runs as a program of its own and what
  * Application opens in the first window.
  */
 #pragma once

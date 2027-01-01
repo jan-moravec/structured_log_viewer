@@ -1,3 +1,9 @@
+/**
+ * @brief The panel with the fields of one record of the selected tab.
+ *
+ * The user picks the record in the table. The dock keeps showing it while rows are added and removed, and remembers it
+ * for each tab in its view. WindowDocks creates the dock and binds it to the selected tab.
+ */
 #pragma once
 
 #include "models/anchor_manager.hpp"
@@ -23,12 +29,10 @@ class RememberedState;
 struct SessionBindContext;
 
 /**
- * @brief Dockable details view pinned to one source-model row.
+ * @brief Shows one record of a session.
  *
- * A `QPersistentModelIndex` follows surviving rows through insertions
- * and removals. Eviction invalidates the pin and displays a dedicated
- * placeholder. Expensive refreshes are skipped while the dock is not
- * perceptually visible.
+ * It follows the record through changes of the log, and says so when the record is dropped from it. While the dock
+ * cannot be seen it does not fill its fields again.
  */
 class RecordDetailsDock : public QDockWidget
 {
@@ -38,82 +42,57 @@ public:
     /** @brief Creates a dock without a session. Bind gives it one. */
     explicit RecordDetailsDock(RememberedState &remembered, QWidget *parent = nullptr);
 
-    /**
-     * @brief Pins and displays a source row.
-     * @param sourceRow Source-model row; invalid rows clear the view.
-     */
+    /** @brief Shows a row of the model of the session. A row that does not exist clears the dock. */
     void ShowSourceRow(int sourceRow);
 
-    /** @brief Clears the pin and shows the default placeholder. */
+    /** @brief Forgets the record and says that none is selected. */
     void Clear();
 
-    /**
-     * @brief Returns the current pinned source row.
-     * @return Source row, or -1 when no live row is pinned.
-     */
+    /** @brief Returns the row that is shown, in the model of the session, or -1 if none is. */
     [[nodiscard]] int CurrentSourceRow() const noexcept;
 
-    /**
-     * @brief Returns the hosted detail widget.
-     * @return A borrowed pointer owned by the dock.
-     */
+    /** @brief Returns the widget with the fields, which the dock owns. */
     [[nodiscard]] RecordDetailsWidget *Widget() const noexcept
     {
         return mWidget;
     }
 
     /**
-     * @brief Binds the detail dock to a session context.
-     * @param context Incoming session, model, and anchor sources.
+     * @brief Shows the record that the view of a tab remembers.
      *
-     * A changed binding invalidates the persistent index before
-     * replacing its model, reconnects source subscriptions, and shows
-     * the record that the view of the tab remembers. An identical
-     * non-null binding is a no-op. An unbound context detaches sources
-     * and shows the default placeholder. No ownership is transferred.
+     * Nothing happens for the session that is shown already. An unbound context empties the dock. The dock owns nothing
+     * of the context.
      */
     void Bind(const SessionBindContext &context);
 
-    /** @brief Releases borrowed session sources. */
+    /** @brief Empties the dock and lets go of the session. */
     void Unbind();
 
-    /**
-     * @brief Returns the currently bound session.
-     * @return The borrowed session, or `nullptr` when unbound.
-     */
+    /** @brief Returns the session that is shown, or null. */
     [[nodiscard]] LogSession *BoundSession() const noexcept;
 
-    /**
-     * @brief Reports whether model-driven refresh work should run.
-     * @return True when the dock is perceptually visible.
-     */
+    /** @brief Whether the user can see the dock, so that changes are worth showing. */
     [[nodiscard]] bool IsVisibleForRefresh() const noexcept;
 
 signals:
-    /**
-     * @brief Requests opening the current record in another window.
-     * @param sourceRow Current source row, or -1 when no row is pinned.
-     */
+    /** @brief Emitted to show the record in a window of its own. The row is -1 if none is shown. */
     void openInNewWindowRequested(int sourceRow);
 
     /** @brief Emitted when the user closes the dock. */
     void closed();
 
 protected:
-    /**
-     * @brief Emits `closed()` after an accepted close.
-     * @param event Close event.
-     */
+    /** @brief Emits closed if the close goes through. */
     void closeEvent(QCloseEvent *event) override;
 
 private:
     void RefreshFromModel();
     void OnOpenInNewWindowRequested();
 
-    /** @brief Shows the evicted-record placeholder while retaining pin history. */
+    /** @brief Says that the record is no longer in the log. */
     void ShowEvictedPlaceholder();
 
-    /** @brief Installs subscriptions for the current source aliases. */
+    /** @brief Connects to the model and the anchors of the session. */
     void InstallSourceSubscriptions();
 
     /** @brief Follows what changes the rows and columns of the shown record. */
@@ -131,17 +110,17 @@ private:
     QPointer<LogModel> mModel;
     QPointer<AnchorManager> mAnchors;
     RecordDetailsWidget *mWidget = nullptr;
-    // Persistent source-model pin; invalid when absent or evicted.
+    // The shown row in the model of the session. Invalid if no record is shown, or if it was removed.
     QPersistentModelIndex mCurrentSourceIndex;
-    // Distinguishes a never-pinned record from an evicted pin.
+    // Tells a record that was removed from the log apart from none having been chosen.
     bool mEverPinned = false;
-    // Tracks whether updates should refresh the visible dock.
+    // Whether the last change of visibility showed the dock.
     bool mPerceivedVisible = true;
 
-    // Subscriptions owned by the current source binding.
+    // The connections to the session that is shown.
     ScopedConnections mSourceConnections;
 
-    // The session that the sources belong to.
+    // The session that is shown, or null.
     QPointer<LogSession> mBoundSession;
 
     // The view that keeps the choices of the user for that session.

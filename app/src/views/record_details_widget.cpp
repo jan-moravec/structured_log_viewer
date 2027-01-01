@@ -54,21 +54,15 @@ constexpr int RAW_MIN_HEIGHT = 120;
 constexpr int RAW_MAX_HEIGHT = 600;
 constexpr int FIELDS_KEY_COLUMN = 0;
 constexpr int FIELDS_VALUE_COLUMN = 1;
-/// Render-side cap for the Raw JSON edit. Multi-megabyte log lines
-/// would otherwise lock the UI for hundreds of ms in `fromJson` +
-/// `setPlainText`. The clipboard payload (`rawJson`) is uncapped, so
-/// "Copy Raw JSON" still pushes every byte.
+/**
+ * A longer line is shown cut and not indented, because indenting it would freeze the window. Copying gives the whole
+ * line.
+ */
 constexpr qsizetype RAW_FORMAT_INPUT_CAP_BYTES = 256 * 1024;
-/// Debounce window (~one 60 Hz frame) for the post-resize row-height
-/// reflow. Long enough to coalesce a fast drag's resize burst, short
-/// enough that the wrap appears live.
+/** How long the rows wait after a change of the width, about one frame. */
 constexpr int RESIZE_REFLOW_DEBOUNCE_MS = 16;
 
-/// Pretty-print @p raw as indented JSON, or return the original bytes
-/// (UTF-8) if it doesn't parse. Empty input returns an empty string.
-/// Uses `fromRawData` for a zero-copy view; safe because neither
-/// `QJsonDocument::fromJson` nor `QString::fromUtf8` retain the
-/// pointer.
+/** Returns a line as indented JSON, or as it is if it is not JSON. */
 QString FormatRawLineForDisplay(const std::string &raw)
 {
     if (raw.empty())
@@ -78,10 +72,7 @@ QString FormatRawLineForDisplay(const std::string &raw)
     const auto rawSize = static_cast<qsizetype>(raw.size());
     if (rawSize > RAW_FORMAT_INPUT_CAP_BYTES)
     {
-        // Skip the parse+indent for over-cap inputs and render a UTF-8
-        // preview with a footer pointing at "Copy Raw JSON". The
-        // truncation may split a UTF-8 sequence; `fromUtf8` substitutes
-        // U+FFFD, which is fine for a human-readable preview.
+        // The cut can go through a character, which then shows as a replacement character.
         QString truncated = QString::fromUtf8(raw.data(), RAW_FORMAT_INPUT_CAP_BYTES);
         truncated += QStringLiteral("\n\n");
         truncated +=
@@ -99,9 +90,7 @@ QString FormatRawLineForDisplay(const std::string &raw)
     return QString::fromUtf8(bytes);
 }
 
-/// C-style escape (`\n`, `\r`, `\t`, `\\`) for the `header: value`
-/// clipboard output so each pair stays on one line. Other characters
-/// pass through unchanged.
+/** Writes line breaks, tabs and backslashes as escapes, so that each field stays on one line. */
 QString EscapeForKeyValueCopy(const QString &text)
 {
     QString out;
@@ -132,9 +121,7 @@ QString EscapeForKeyValueCopy(const QString &text)
     return out;
 }
 
-/// Configure @p item as a read-only, bold key cell. Resets every
-/// mutable property the placeholder path could have touched, so this
-/// is safe to call on a recycled item too.
+/** Makes an item the bold, read-only name of a field. It resets what an item used before may carry. */
 void ConfigureKeyItem(QTableWidgetItem *item, const QString &text)
 {
     item->setText(text);
@@ -148,22 +135,20 @@ void ConfigureKeyItem(QTableWidgetItem *item, const QString &text)
     item->setFont(font);
 }
 
-/// Configure @p item as a read-only value cell. Empty input yields
-/// the muted em-dash placeholder; non-empty resets every placeholder
-/// property so a recycled cell doesn't keep the italic/muted look.
-/// The value is log text, so it gets @p logFont.
+/**
+ * Makes an item the read-only value of a field, which is log text and gets its font. An empty value shows as a muted
+ * dash. It resets what an item used before may carry.
+ */
 void ConfigureValueItem(QTableWidgetItem *item, const QString &text, const QPalette &palette, const QFont &logFont)
 {
-    // Selectable for Ctrl+C copy via the widget's `QShortcut`.
+    // Selectable, so that it can be copied.
     item->setFlags(item->flags() & ~Qt::ItemIsEditable);
     QFont font = logFont;
     font.setBold(false);
     if (text.isEmpty())
     {
-        // Muted em-dash with a role-flagged marker so consumers can
-        // tell this placeholder from a real em-dash value. Palette
-        // comes from the host so stylesheet / dark-mode overrides
-        // drive the muted colour.
+        // A dash that is marked, to tell it apart from a value that is a dash. The palette is that of the table, so
+        // that a style sheet or a dark theme sets the color.
         item->setText(QStringLiteral("\u2014"));
         item->setToolTip(RecordDetailsWidget::tr("This field is present but has an empty value."));
         item->setData(RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE, true);
@@ -176,8 +161,7 @@ void ConfigureValueItem(QTableWidgetItem *item, const QString &text, const QPale
         item->setToolTip(QString());
         item->setData(RECORD_DETAILS_EMPTY_PLACEHOLDER_ROLE, QVariant());
         font.setItalic(false);
-        // Default foreground so a recycled placeholder cell loses
-        // its muted colour.
+        // An item used before can still have the muted color.
         item->setForeground(QBrush());
     }
     item->setFont(font);
@@ -186,8 +170,7 @@ void ConfigureValueItem(QTableWidgetItem *item, const QString &text, const QPale
 
 QString DefaultRecordDetailsPlaceholder()
 {
-    // `RecordDetailsWidget::tr` (not `QObject::tr`) so translators see
-    // this screen's strings grouped together.
+    // With the context of the widget, like its other texts.
     return RecordDetailsWidget::tr(
         "Select a row in the table to inspect it here, or double-click any row to open this pane."
     );
@@ -195,9 +178,7 @@ QString DefaultRecordDetailsPlaceholder()
 
 QString EvictedRecordPlaceholder()
 {
-    // Used by the FIFO-eviction path; `modelReset` deliberately
-    // routes through `Clear()` and shows the default placeholder
-    // instead.
+    // A reset of the model shows the text that asks for a row instead.
     return RecordDetailsWidget::tr("The pinned record is no longer available (evicted from a streaming buffer).");
 }
 
@@ -215,8 +196,7 @@ RecordDetailsContent BuildRecordDetailsContent(const LogModel &model, int source
     const auto &table = model.Table();
     const auto &layout = model.Layout();
     const auto &lines = table.Data().Lines();
-    // Belt-and-braces against future divergence between `rowCount()`
-    // and `Lines().size()`.
+    // The rows and the lines should match.
     if (row >= lines.size())
     {
         content.placeholderText = EvictedRecordPlaceholder();
@@ -241,9 +221,7 @@ RecordDetailsContent BuildRecordDetailsContent(const LogModel &model, int source
         }
         catch (const std::exception &e)
         {
-            // Line source threw (streaming eviction or other failure).
-            // Keep the parsed fields visible; log so unexpected
-            // failure modes are observable.
+            // The line may be gone. The fields are still shown.
             qWarning() << "BuildRecordDetailsContent: line source threw for row" << sourceRow << "line id"
                        << static_cast<qulonglong>(line.LineId()) << ":" << e.what();
             rawLineBytes.clear();
@@ -263,14 +241,11 @@ RecordDetailsContent BuildRecordDetailsContent(const LogModel &model, int source
     }
     content.summary = summary;
 
-    // Anchor snapshot captured on the content so a frozen copy
-    // (snapshot window) keeps rendering after the source anchor is
-    // edited or the row is evicted.
+    // Copied with the anchor, so that a window keeps showing it.
     content.anchorColorIndex = model.Anchors().ColorOf(sourceRow);
     if (content.anchorColorIndex.has_value())
     {
-        // Present-but-empty optional == "anchored, no note" -- the
-        // widget renders that as a plain "Anchored" subline.
+        // An anchor without a note still has its line.
         content.anchorNote = model.Anchors().NoteOf(sourceRow).value_or(QString{});
     }
 
@@ -309,11 +284,7 @@ void RecordDetailsWidget::CreateLabels(QVBoxLayout *layout)
     mSummaryLabel->setFont(summaryFont);
     layout->addWidget(mSummaryLabel);
 
-    // Anchor-note subline: italic + muted foreground so it reads
-    // as metadata. `Qt::PlainText` is critical -- user notes
-    // routinely contain `<`, `&`, `>`, which `Qt::AutoText` would
-    // parse as rich-text markup. Palette override is baked in
-    // here and refreshed on theme flips via `RefreshPalette`.
+    // Plain text, because a note can contain characters that would be read as markup.
     mAnchorNoteLabel = new QLabel(this);
     mAnchorNoteLabel->setObjectName(QStringLiteral("anchorNoteLabel"));
     mAnchorNoteLabel->setTextFormat(Qt::PlainText);
@@ -332,7 +303,7 @@ void RecordDetailsWidget::CreateLabels(QVBoxLayout *layout)
     mPlaceholderLabel->setObjectName(QStringLiteral("placeholderLabel"));
     mPlaceholderLabel->setWordWrap(true);
     {
-        // Muted tone so placeholder text doesn't compete with real content.
+        // Muted, unlike the fields.
         QPalette palette = mPlaceholderLabel->palette();
         palette.setColor(mPlaceholderLabel->foregroundRole(), palette.color(QPalette::PlaceholderText));
         mPlaceholderLabel->setPalette(palette);
@@ -351,7 +322,7 @@ void RecordDetailsWidget::CreateFieldsTable(RememberedState &remembered)
     // Tab leads to the buttons below.
     mFieldsTable->setTabKeyNavigation(false);
     setFocusProxy(mFieldsTable);
-    // Spreadsheet-style: Ctrl-click toggles cells, Shift-click extends.
+    // Ctrl and Shift select several cells, as in a spreadsheet.
     mFieldsTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
     mFieldsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     mFieldsTable->setAlternatingRowColors(true);
@@ -373,8 +344,7 @@ void RecordDetailsWidget::CreateFieldsTable(RememberedState &remembered)
     mFieldsTable->setAccessibleName(tr("Fields of the record"));
     mNameColumn = new FieldNameColumn(remembered, mFieldsTable);
 
-    // Ctrl+C inside the fields table copies as TSV. Scope to the
-    // table so it doesn't shadow the host window's Ctrl+C.
+    // Only in the table, so that the Ctrl+C of the window still works elsewhere.
     auto *copyShortcut = new QShortcut(QKeySequence::Copy, mFieldsTable);
     copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(copyShortcut, &QShortcut::activated, this, &RecordDetailsWidget::CopyFieldsSelectionToClipboard);
@@ -393,16 +363,13 @@ void RecordDetailsWidget::CreateRawText(QVBoxLayout *layout)
     mRawEdit->setObjectName(QStringLiteral("rawJsonEdit"));
     mRawEdit->setAccessibleName(tr("Raw JSON"));
     mRawEdit->setReadOnly(true);
-    // Wrap at widget width; the `RAW_MAX_HEIGHT` cap keeps long
-    // payloads from pushing the buttons row off-screen.
+    // Wraps at the width of the widget, and its height is limited so that the buttons stay visible.
     mRawEdit->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     mRawEdit->setMinimumHeight(RAW_MIN_HEIGHT);
     mRawEdit->setMaximumHeight(RAW_MAX_HEIGHT);
     layout->addWidget(mRawEdit);
     connect(mRawCheckBox, &QCheckBox::toggled, mRawEdit, &QWidget::setVisible);
-    // Record the user's choice so a follow-up no-raw record
-    // (force-unchecked below) doesn't overwrite it. Programmatic
-    // toggles set `mSuppressRawToggleHandler` to skip this.
+    // Keep the choice of the user, which changes by the code are not.
     connect(mRawCheckBox, &QCheckBox::toggled, this, [this](bool on) {
         if (!mSuppressRawToggleHandler)
         {
@@ -435,7 +402,7 @@ void RecordDetailsWidget::CreateButtons(QVBoxLayout *layout)
 
 void RecordDetailsWidget::CreateReflowTimer()
 {
-    // Debounced row-height reflow on width changes (see member docstring).
+    // Fit the rows after the width has stopped changing.
     mResizeReflowTimer = new QTimer(this);
     mResizeReflowTimer->setSingleShot(true);
     mResizeReflowTimer->setInterval(RESIZE_REFLOW_DEBOUNCE_MS);
@@ -513,8 +480,7 @@ void RecordDetailsWidget::PopulateUi()
     mFieldsTable->setVisible(hasContent);
     mRawCheckBox->setVisible(hasContent);
     UpdateTexts();
-    // Gate on having raw bytes too: an evicted line can produce a
-    // valid content with empty `rawJson`, where a click would no-op.
+    // A record can be there without its original line.
     mCopyJsonButton->setEnabled(hasContent && !mContent.rawJson.isEmpty());
     mCopyKvButton->setEnabled(hasContent);
     mOpenInNewWindowButton->setEnabled(hasContent);
@@ -542,9 +508,7 @@ void RecordDetailsWidget::PopulateUi()
 
 void RecordDetailsWidget::ShowAnchorLine()
 {
-    // Anchor subline visible only when content-valid AND anchored.
-    // Empty-note anchored rows show a low-key "Anchored" so the
-    // record's status stays legible.
+    // Shown for an anchored record, also one without a note.
     const bool showAnchorLine = mContent.valid && mContent.anchorColorIndex.has_value();
     mAnchorNoteLabel->setVisible(showAnchorLine);
     if (showAnchorLine)
@@ -567,19 +531,14 @@ void RecordDetailsWidget::ShowAnchorLine()
 
 void RecordDetailsWidget::FillFieldsTable()
 {
-    // Recycle items in place when the row count is unchanged.
-    // Arrow-key navigation across rows of the same shape would
-    // otherwise allocate 2N items per step, visibly stuttering on
-    // wide schemas. The configure helpers reset every placeholder
-    // property, so recycled items don't carry stale state.
+    // Reuse the items while the number of fields stays the same, which keeps moving through the rows smooth.
     const int newRowCount = static_cast<int>(mContent.fields.size());
     const int oldRowCount = mFieldsTable->rowCount();
     if (newRowCount != oldRowCount)
     {
         mFieldsTable->setRowCount(newRowCount);
     }
-    // Snapshot the host palette so cell builders see parent overrides
-    // and we don't re-fetch it per cell.
+    // The palette of the table, which may differ from that of the application.
     const QPalette tablePalette = mFieldsTable->palette();
     for (int i = 0; i < newRowCount; ++i)
     {
@@ -600,21 +559,17 @@ void RecordDetailsWidget::FillFieldsTable()
         ConfigureValueItem(valueItem, pair.second, tablePalette, mLogFont);
     }
     mNameColumn->Update();
-    // Wraps + explicit newlines drive row height; rerun on resize so
-    // a column-width change reflows.
+    // Values wrap and contain line breaks, so the height of a row follows its text.
     mFieldsTable->resizeRowsToContents();
 }
 
 void RecordDetailsWidget::ShowRawText()
 {
     mRawEdit->setPlainText(mContent.formattedJson);
-    // No raw bytes (eviction, line source threw, truncated file, ...)
-    // -> disable and retitle the check box so the empty state is visible.
-    // The user's choice is held in `mUserPrefersRawExpanded` and
-    // restored on the next record with raw bytes.
+    // Without an original line, the box is disabled and says so.
     const bool hasRaw = !mContent.rawJson.isEmpty();
     const bool desiredChecked = hasRaw && mUserPrefersRawExpanded;
-    // Suppress the user-preference recorder during this programmatic flip.
+    // This change is not a choice of the user.
     mSuppressRawToggleHandler = true;
     mRawCheckBox->setChecked(desiredChecked);
     mSuppressRawToggleHandler = false;
@@ -629,9 +584,7 @@ void RecordDetailsWidget::ShowRawText()
 void RecordDetailsWidget::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    // Only width changes affect the wrap point. Debounced via
-    // `mResizeReflowTimer` so a fast drag's resize burst collapses
-    // into one `resizeRowsToContents` call.
+    // Only the width changes where the values wrap.
     if (mFieldsTable->rowCount() > 0 && event->oldSize().width() != event->size().width())
     {
         mResizeReflowTimer->start();
@@ -648,20 +601,15 @@ void RecordDetailsWidget::SetLogFont(const QFont &font)
 
 void RecordDetailsWidget::RefreshPalette()
 {
-    // The placeholder label has an explicit foreground override
-    // so it doesn't track palette changes on its own. Read the
-    // theme colour from the app palette (not this label's own,
-    // which carries the override).
+    // The label has a color of its own, which a new theme does not replace. The application palette has the new color.
     QPalette placeholderPalette = mPlaceholderLabel->palette();
     placeholderPalette.setColor(mPlaceholderLabel->foregroundRole(), qApp->palette().color(QPalette::PlaceholderText));
     mPlaceholderLabel->setPalette(placeholderPalette);
 
-    // Anchor-note subline needs the same treatment -- its palette
-    // carries a `PlaceholderText` override baked in at ctor time.
+    // The line about the anchor has a color of its own too.
     ApplyAnchorNoteLabelPalette();
 
-    // Rebuild cells so placeholder-row foregrounds re-pick the
-    // theme colour. No-op when there's no displayed content.
+    // The cells take the new colors.
     PopulateUi();
 }
 
@@ -671,8 +619,7 @@ void RecordDetailsWidget::ApplyAnchorNoteLabelPalette()
     {
         return;
     }
-    // Source colour from the app palette (the label's own already
-    // carries the override we're about to overwrite).
+    // From the application palette, because the label has the old color.
     QPalette palette = mAnchorNoteLabel->palette();
     palette.setColor(mAnchorNoteLabel->foregroundRole(), qApp->palette().color(QPalette::PlaceholderText));
     mAnchorNoteLabel->setPalette(palette);
@@ -684,8 +631,7 @@ void RecordDetailsWidget::CopyAsJsonClicked() const
     {
         return;
     }
-    // Copy the on-disk bytes, not the pretty-printed display form,
-    // so pasting round-trips the JSON the parser saw.
+    // The original line, not the indented one.
     QApplication::clipboard()->setText(mContent.rawJson);
 }
 
@@ -696,10 +642,9 @@ void RecordDetailsWidget::CopyAsKeyValueClicked() const
         return;
     }
     QStringList lines;
-    // Reserve fields + one synthetic `anchor.note` line.
+    // The fields and a line for the note of the anchor.
     lines.reserve(static_cast<int>(mContent.fields.size()) + 1);
-    // Prepend `anchor.note` when the row is anchored with a note --
-    // matches the visual reading order (subline above fields).
+    // The note comes first, as it is shown above the fields.
     if (mContent.anchorColorIndex.has_value() && !mContent.anchorNote.isEmpty())
     {
         lines.append(QStringLiteral("%1: %2").arg(
@@ -708,8 +653,7 @@ void RecordDetailsWidget::CopyAsKeyValueClicked() const
     }
     for (const auto &pair : mContent.fields)
     {
-        // Escape both sides so embedded newlines / tabs don't break
-        // the one-line-per-field structure on the receiver.
+        // Both are escaped, so that each field stays on one line.
         lines.append(
             QStringLiteral("%1: %2").arg(EscapeForKeyValueCopy(pair.first), EscapeForKeyValueCopy(pair.second))
         );
@@ -724,14 +668,8 @@ void RecordDetailsWidget::CopyFieldsSelectionToClipboard() const
     {
         return;
     }
-    // Coalesce selection rectangles into per-row column sets. Under
-    // `ExtendedSelection`, Qt returns one range per Ctrl-click and
-    // doesn't merge them, so a naive emit duplicates rows and can
-    // emit cells in click order. `QMap<int, QSet<int>>` sorts rows
-    // and forces (key, value) column order.
-    //
-    // Reading from `mContent.fields` keeps the em-dash placeholder
-    // out of the clipboard -- we copy the underlying text.
+    // Selected ranges can overlap and come in the order of the clicks, so collect the cells by row and column first.
+    // The texts come from the record, so that the dash for an empty value is not copied.
     QMap<int, QSet<int>> selectedCells;
     for (const QTableWidgetSelectionRange &range : ranges)
     {

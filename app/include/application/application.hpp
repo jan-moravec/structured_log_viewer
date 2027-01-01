@@ -5,7 +5,7 @@
  * back, chooses a window for files that arrive later, and saves sessions and windows while the program runs and when it
  * quits.
  *
- * The main function reads the command line and passes the result to it. WindowRegistry keeps the open windows for it.
+ * main.cpp reads the command line and passes the result to it. WindowRegistry keeps the open windows for it.
  */
 #pragma once
 

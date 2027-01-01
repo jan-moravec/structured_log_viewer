@@ -34,16 +34,16 @@ namespace
 {
 constexpr int DIALOG_INITIAL_WIDTH = 720;
 constexpr int DIALOG_INITIAL_HEIGHT = 480;
-/// Lightness fallback for "is this dark?" when `colorScheme()` returns Unknown.
+/** Below this lightness of the base color the theme counts as dark, if the desktop reports no color scheme. */
 constexpr int BASE_LUMA_DARK_THRESHOLD = 128;
-/// Warning-tint alpha: low enough to let alternate-row banding through.
+/** The alpha of the red behind a warning row, low enough that the alternating row colors show through. */
 constexpr int WARNING_TINT_ALPHA = 64;
-/// HSV saturation for the warning tint; dark themes need a punchier red.
+/** The saturation of that red. A dark theme needs a stronger one. */
 constexpr int WARNING_HSV_SATURATION_DARK = 200;
 constexpr int WARNING_HSV_SATURATION_LIGHT = 110;
-/// Floor on surface value so a near-black base doesn't render an invisible red.
+/** The lowest value of that red, so that it can be seen on a nearly black surface. */
 constexpr int WARNING_HSV_VALUE_FLOOR = 40;
-/// Warning-text colour biases per theme: nudge red up on dark, clamp down on light.
+/** How far the text of a warning row moves toward red on a dark and on a light theme. */
 constexpr int WARNING_FG_RED_BIAS_DARK = 40;
 constexpr int WARNING_FG_GREEN_BLUE_DARK = 200;
 constexpr int WARNING_FG_RED_FLOOR_LIGHT = 100;
@@ -83,8 +83,7 @@ QTableWidgetItem *MakeReadOnlyItem(const QString &text)
     return item;
 }
 
-/// Item that sorts numerically (using `Qt::UserRole`) so "10" beats
-/// "2" instead of losing on string comparison.
+/** An item that sorts by the number in Qt::UserRole, so that 10 comes after 2. */
 class NumericTableWidgetItem : public QTableWidgetItem
 {
 public:
@@ -136,8 +135,7 @@ RowBrushes WarningBrushes(const QPalette &palette)
     const bool darkMode =
         (scheme == Qt::ColorScheme::Dark) ||
         (scheme == Qt::ColorScheme::Unknown && palette.color(QPalette::Base).lightness() < BASE_LUMA_DARK_THRESHOLD);
-    // Tint anchored to the surface (instead of a fixed colour) so the
-    // highlight sits inside the dialog rather than punching through it.
+    // Based on the surface of the palette, so that the tint fits the theme.
     const QColor surface = palette.color(QPalette::Base);
     QColor warningBg = QColor::fromHsv(
         /*h=*/0,
@@ -206,9 +204,7 @@ ConfigurationDiagnosticsDialog::ConfigurationDiagnosticsDialog(LogModel *model, 
     layout->addLayout(buttonRow);
 
     connect(mRefreshButton, &QPushButton::clicked, this, [this]() {
-        // The cache recompute below emits `columnHealthChanged`,
-        // which is already wired to `Refresh()` -- avoids a double
-        // rebuild on the common "no change" path.
+        // The counting emits columnHealthChanged, which calls Refresh.
         if (mModel)
         {
             mModel->RefreshColumnHealth();
@@ -220,9 +216,8 @@ ConfigurationDiagnosticsDialog::ConfigurationDiagnosticsDialog(LogModel *model, 
     });
     connect(mCloseButton, &QPushButton::clicked, this, &QDialog::close);
 
-    // Double-click drills into the column editor. The source column
-    // index lives in the row's first item's `Qt::UserRole` so it
-    // survives user-driven sorting.
+    // A double click opens the editor of the column. The first item of the row keeps the index, because the user can
+    // sort the rows.
     connect(mTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int /*col*/) {
         if (auto *item = mTable->item(row, COL_HEADER); item != nullptr)
         {
@@ -238,9 +233,7 @@ ConfigurationDiagnosticsDialog::ConfigurationDiagnosticsDialog(LogModel *model, 
 
     if (mModel)
     {
-        // Skip rebuilds while hidden -- frequent streaming
-        // promote/demote events would otherwise churn O(columns)
-        // per batch on a widget the user can't see.
+        // Streaming changes the health often, so a hidden dialog does not fill its table.
         connect(mModel, &LogModel::columnHealthChanged, this, [this]() {
             if (isVisible())
             {
@@ -323,8 +316,7 @@ bool ConfigurationDiagnosticsDialog::FillRow(int i)
     {
         headerItem->setIcon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning));
     }
-    // Stash the source-table index so the double-click drill-down
-    // works after user sorting.
+    // The index of the column, which sorting the rows would otherwise lose.
     headerItem->setData(Qt::UserRole, i);
     mTable->setItem(i, COL_HEADER, headerItem);
     mTable->setItem(i, COL_TYPE, MakeReadOnlyItem(ColumnTypeName(column.type)));
@@ -360,7 +352,7 @@ void ConfigurationDiagnosticsDialog::changeEvent(QEvent *event)
         if (type == QEvent::PaletteChange || type == QEvent::StyleChange || type == QEvent::ApplicationPaletteChange ||
             type == QEvent::ThemeChange)
         {
-            // Re-render so the warning-row brushes follow the new palette.
+            // The warning rows take the colors of the new palette.
             if (mModel != nullptr)
             {
                 Refresh();
