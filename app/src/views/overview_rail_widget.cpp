@@ -209,8 +209,8 @@ SegmentWidths SplitBar(const loglib::LevelBucket &levels, int barWidth)
         // What rounding leaves over goes to the level with the most rows, so that the bar ends at its width.
         if (allocated < barWidth)
         {
-            const auto *const heaviest = std::max_element(weights.begin(), weights.end());
-            widths[static_cast<std::size_t>(heaviest - weights.begin())] += barWidth - allocated;
+            const auto heaviest = std::distance(weights.begin(), std::max_element(weights.begin(), weights.end()));
+            widths[static_cast<std::size_t>(heaviest)] += barWidth - allocated;
         }
     }
 
