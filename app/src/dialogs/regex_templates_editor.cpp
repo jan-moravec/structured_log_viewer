@@ -32,9 +32,8 @@
 
 #include <cstddef>
 #include <exception>
-#include <utility>
-
 #include <optional>
+#include <utility>
 
 namespace logapp
 {

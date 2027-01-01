@@ -14,6 +14,7 @@
 #include <QString>
 #include <QTimer>
 
+#include <optional>
 #include <utility>
 
 #ifdef Q_OS_WIN
@@ -25,8 +26,6 @@
 #include <unistd.h>
 #include <vector>
 #endif
-
-#include <optional>
 
 namespace logapp
 {
