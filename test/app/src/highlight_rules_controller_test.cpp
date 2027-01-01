@@ -18,10 +18,12 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFont>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
+#include <QPoint>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTest>
@@ -242,6 +244,23 @@ private slots:
         mDialog->Open();
         QVERIFY(Field<QComboBox>("conditionColumn")->currentText().startsWith(QStringLiteral("nowhere")));
         QVERIFY(Field<QLabel>("highlightRuleStatus")->text().contains(QStringLiteral("nowhere")));
+    }
+
+    void TestTheFieldsOfARuleLineUp()
+    {
+        mDialog->Open();
+        Click("highlightRuleNew");
+        const auto left = [this](QWidget *field) { return field->mapTo(Editor(), QPoint(0, 0)).x(); };
+        const auto linesUp = [&] {
+            const int name = left(Field<QLineEdit>("highlightRuleName"));
+            return left(Field<QComboBox>("conditionColumn")) == name && left(Field<QLineEdit>("filterText")) == name;
+        };
+        QTRY_VERIFY(linesUp());
+
+        QFont larger = Editor()->font();
+        larger.setPointSize(larger.pointSize() * 2);
+        Editor()->setFont(larger);
+        QTRY_VERIFY(linesUp());
     }
 
     void TestTheColumnListFollowsTheTable()

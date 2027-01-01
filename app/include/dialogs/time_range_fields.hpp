@@ -2,7 +2,8 @@
  * @brief The fields for a range of time, with a limit that can be left out on either side.
  *
  * ConditionForm contains one for its time conditions. The fields show the local time of the log in milliseconds, which
- * cannot express every time, so the widget remembers what it was given and returns it for a side that nobody changed.
+ * cannot express every time, so the widget remembers the exact times behind them and returns them for a side that
+ * nobody changed.
  */
 #pragma once
 
@@ -73,9 +74,7 @@ private:
     void SyncTimeLimits();
 
     /** @brief The time that the fields of one side say, or the loaded time while they still show it. */
-    [[nodiscard]] std::int64_t TimeFromEdits(
-        const QDate &date, const QTime &time, std::optional<std::int64_t> loaded
-    ) const;
+    [[nodiscard]] std::int64_t TimeFromEdits(const QDate &date, const QTime &time, std::int64_t loaded) const;
 
     /** @brief The local time of the log for a time, held in a UTC QDateTime, so Qt applies no zone of its own. */
     [[nodiscard]] QDateTime ToWallClock(std::int64_t timestamp) const;
@@ -90,8 +89,9 @@ private:
     QCheckBox *mEndUnbounded;
     QList<QLabel *> mLabels;
 
-    std::optional<std::int64_t> mLoadedBegin;
-    std::optional<std::int64_t> mLoadedEnd;
+    // The exact times that SetRange put into the fields.
+    std::int64_t mLoadedBegin = 0;
+    std::int64_t mLoadedEnd = 0;
 
     // Set while the fields are filled, because they report that as changes too.
     bool mLoading = false;

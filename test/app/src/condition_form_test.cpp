@@ -204,6 +204,21 @@ private slots:
         QVERIFY((values.values == std::vector<std::string>{"get", "put", "gone"}));
     }
 
+    void TestANewLimitHasTheExactTimeThatItShows()
+    {
+        // The last row is 678 microseconds after the millisecond that the fields show.
+        TestTab tab;
+        QVERIFY(tab.Open(R"({"timestamp":"2026-03-01T00:00:00.000123Z","msg":"first"}
+{"timestamp":"2026-03-01T00:00:39.000678Z","msg":"last"}
+)"));
+        ConditionForm form(*tab.Model(), ConditionForm::Use::HighlightRule, nullptr);
+        form.PickColumn(FindColumnByKeys(*tab.Model(), {"timestamp"}));
+        Field<QCheckBox>(form, "endUnboundedCheckBox")->setChecked(false);
+        QVERIFY(form.Condition() == On("timestamp", TimeCondition{.begin = std::nullopt, .end = LAST_TIME + 678}));
+        Field<QCheckBox>(form, "beginUnboundedCheckBox")->setChecked(false);
+        QVERIFY(form.Condition() == On("timestamp", TimeCondition{.begin = FIRST_TIME + 123, .end = LAST_TIME + 678}));
+    }
+
     void TestPickingAColumnStartsATestOfItsKind()
     {
         ConditionForm filter(Model(), ConditionForm::Use::Filter, nullptr);
@@ -336,6 +351,57 @@ private slots:
             Field<QLineEdit>(form, "filterText")->setText(QStringLiteral("x"));
             QVERIFY(note->isHidden());
         }
+    }
+
+    void TestARuleThatCanMatchATextColumnHasNoProblem()
+    {
+        ConditionForm filter(Model(), ConditionForm::Use::Filter, nullptr);
+        ConditionForm rule(Model(), ConditionForm::Use::HighlightRule, nullptr);
+        // As after a live log turned a list of values into text. The rule compares the text then.
+        const FilterCondition values = On("msg", EnumerationCondition{.values = {"message number 1"}});
+        filter.SetCondition(values);
+        rule.SetCondition(values);
+        QVERIFY(!filter.Problem().isEmpty());
+        QCOMPARE(rule.Problem(), QString());
+        rule.SetCondition(On("msg", NumberCondition{.min = 1.0, .max = std::nullopt}));
+        QVERIFY(!rule.Problem().isEmpty());
+    }
+
+    void TestNewValuesOfALiveLogAreOfferedAfterTheListedOnes()
+    {
+        TestTab live;
+        LogModel &model = *live.Model();
+        LevelStream stream(model);
+        stream.Append({"info", "audit", "access"});
+        QCOMPARE(stream.Type(), ColumnType::Enumeration);
+
+        ConditionForm form(model, ConditionForm::Use::HighlightRule, nullptr);
+        const QSignalSpy changed(&form, &ConditionForm::changed);
+        const FilterCondition condition =
+            On("level", EnumerationCondition{.values = {"audit", "zulu"}, .exactValues = true});
+        form.SetCondition(condition);
+        const auto offered = [&form] {
+            const QAbstractItemModel *const values = Field<QListView>(form, "enumValues")->model();
+            QStringList texts;
+            for (int row = 0; row < values->rowCount(); ++row)
+            {
+                texts.append(values->index(row, 0).data().toString());
+            }
+            return texts;
+        };
+        QCOMPARE(offered(), QStringList({"access", "audit", "info", "zulu (not in this log)"}));
+
+        stream.Append({"zulu", "", "backup", "info"});
+        QCOMPARE(offered(), QStringList({"access", "audit", "info", "zulu", "(empty)", "backup"}));
+        QCOMPARE(TickedValues(form), QStringList({"audit", "zulu"}));
+        QVERIFY(form.Condition() == condition);
+        QVERIFY(changed.isEmpty());
+
+        // What the user searches for stays too.
+        Field<QLineEdit>(form, "enumSearchEdit")->setText(QStringLiteral("ac"));
+        stream.Append({"accept"});
+        QCOMPARE(offered(), QStringList({"access", "backup", "accept"}));
+        model.EndStreaming(false);
     }
 
     void TestTheConditionStaysWhileALiveLogChanges()

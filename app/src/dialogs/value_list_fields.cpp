@@ -9,12 +9,14 @@
 #include <QApplication>
 #include <QFont>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
 #include <QPalette>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QScrollBar>
 #include <QSortFilterProxyModel>
 #include <QStandardItem>
 #include <QStandardItemModel>
@@ -36,9 +38,10 @@ namespace
 /** Holds the text of the value of an entry, which can differ from the text that the entry shows. */
 constexpr int VALUE_ROLE = Qt::UserRole + 1;
 
-std::string_view ViewOf(const QByteArray &bytes)
+/** What the list shows for a value. An entry without a text would look like a mistake. */
+QString TextFor(const QString &value)
 {
-    return {bytes.constData(), static_cast<std::size_t>(bytes.size())};
+    return value.isEmpty() ? ValueListFields::tr("(empty)") : value;
 }
 
 } // namespace
@@ -103,10 +106,32 @@ ValueListFields::ValueListFields(const LogModel &model, QWidget *parent)
 
 void ValueListFields::SetValues(std::optional<std::size_t> column, const EnumerationCondition &condition)
 {
+    mSearch->clear();
+    Fill(column, condition, {});
+}
+
+void ValueListFields::UpdateValues(std::optional<std::size_t> column, const EnumerationCondition &condition)
+{
+    QStringList listed;
+    for (int row = 0; row < mValues->rowCount(); ++row)
+    {
+        listed.append(mValues->item(row)->data(VALUE_ROLE).toString());
+    }
+    const int scrolled = mView->verticalScrollBar()->value();
+    const int current = mView->currentIndex().row();
+    Fill(column, condition, listed);
+    mView->setCurrentIndex(mShown->index(current, 0));
+    mView->doItemsLayout();
+    mView->verticalScrollBar()->setValue(scrolled);
+}
+
+void ValueListFields::Fill(
+    std::optional<std::size_t> column, const EnumerationCondition &condition, const QStringList &first
+)
+{
     mLoading = true;
     const auto guard = qScopeGuard([this] { mLoading = false; });
     mValues->clear();
-    mSearch->clear();
 
     const Column *const target = column.has_value() ? &mModel.Layout().Columns()[*column] : nullptr;
     const bool isLevel = target != nullptr && target->type == ColumnType::Level;
@@ -118,7 +143,7 @@ void ValueListFields::SetValues(std::optional<std::size_t> column, const Enumera
         }
         else if (target->type == ColumnType::Enumeration)
         {
-            AddDictionary(*column);
+            AddDictionary(*column, first);
         }
     }
 
@@ -165,7 +190,7 @@ void ValueListFields::SetValues(std::optional<std::size_t> column, const Enumera
         const bool isOffered = level.has_value() ? offeredLevels.contains(*level) : offered.contains(value);
         if (!isOffered)
         {
-            const QString text = QString::fromStdString(value);
+            const QString text = TextFor(QString::fromStdString(value));
             AddValue(hasList ? tr("%1 (not in this log)").arg(text) : text, value, true);
             offered.insert(value);
         }
@@ -226,7 +251,7 @@ void ValueListFields::AddLevels(std::size_t column)
     }
 }
 
-void ValueListFields::AddDictionary(std::size_t column)
+void ValueListFields::AddDictionary(std::size_t column, const QStringList &first)
 {
     // The keys of a column share one dictionary.
     const auto &keys = mModel.Table().Keys();
@@ -250,10 +275,19 @@ void ValueListFields::AddDictionary(std::size_t column)
     {
         values.append(QString::fromStdString(value));
     }
-    std::ranges::sort(values, [](const QString &a, const QString &b) { return a.localeAwareCompare(b) < 0; });
+    QHash<QString, qsizetype> places;
+    for (const QString &value : first)
+    {
+        places.insert(value, places.size());
+    }
+    std::ranges::sort(values, [&places](const QString &a, const QString &b) {
+        const qsizetype placeOfA = places.value(a, places.size());
+        const qsizetype placeOfB = places.value(b, places.size());
+        return placeOfA != placeOfB ? placeOfA < placeOfB : a.localeAwareCompare(b) < 0;
+    });
     for (const QString &value : std::as_const(values))
     {
-        AddValue(value, value.toStdString(), false);
+        AddValue(TextFor(value), value.toStdString(), false);
     }
 }
 

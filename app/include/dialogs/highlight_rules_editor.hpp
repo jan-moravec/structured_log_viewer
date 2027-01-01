@@ -86,6 +86,7 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private:
     /** @brief Creates the list of rules with the buttons that add, remove and move them. */
@@ -182,6 +183,7 @@ private:
 
     QListWidget *mListWidget = nullptr;
 
+    QLabel *mNameLabel = nullptr;
     QLineEdit *mNameEdit = nullptr;
     QCheckBox *mEnabledCheck = nullptr;
 

@@ -99,17 +99,19 @@ void TimeRangeFields::SetRange(
 
     // A side without a limit shows a time of the log, of the other side, or now, in this order.
     const auto seedFor =
-        [this](
-            std::optional<std::int64_t> own, std::optional<std::int64_t> fromLog, std::optional<std::int64_t> other
-        ) {
+        [](std::optional<std::int64_t> own, std::optional<std::int64_t> fromLog, std::optional<std::int64_t> other) {
             const std::int64_t now = QDateTime::currentMSecsSinceEpoch() * MICROSECONDS_PER_MILLISECOND;
-            return ToWallClock(own.value_or(fromLog.value_or(other.value_or(now))));
+            return own.value_or(fromLog.value_or(other.value_or(now)));
         };
     const auto fromLog = [&seed](bool end) {
         return seed.has_value() ? std::optional(end ? seed->second : seed->first) : std::nullopt;
     };
-    const QDateTime begin = seedFor(range.begin, fromLog(false), range.end);
-    const QDateTime end = seedFor(range.end, fromLog(true), range.begin);
+    // Kept exactly, because the fields cut microseconds. Without them, a limit at the last time of the log would leave
+    // out the last row.
+    mLoadedBegin = seedFor(range.begin, fromLog(false), range.end);
+    mLoadedEnd = seedFor(range.end, fromLog(true), range.begin);
+    const QDateTime begin = ToWallClock(mLoadedBegin);
+    const QDateTime end = ToWallClock(mLoadedEnd);
 
     // Drop the old limits first, so that they cannot clamp the new values.
     ClearTimeLimits();
@@ -132,8 +134,6 @@ void TimeRangeFields::SetRange(
     {
         SyncTimeLimits();
     }
-    mLoadedBegin = range.begin;
-    mLoadedEnd = range.end;
 }
 
 loglib::TimeCondition TimeRangeFields::Range() const
@@ -201,15 +201,13 @@ void TimeRangeFields::SyncTimeLimits()
     }
 }
 
-std::int64_t TimeRangeFields::TimeFromEdits(
-    const QDate &date, const QTime &time, std::optional<std::int64_t> loaded
-) const
+std::int64_t TimeRangeFields::TimeFromEdits(const QDate &date, const QTime &time, std::int64_t loaded) const
 {
     const QDateTime wallClock(date, time, QTimeZone::utc());
     // Cut microseconds, and an hour that occurs twice when the clocks go back, would move the limit otherwise.
-    if (loaded.has_value() && ToWallClock(*loaded) == wallClock)
+    if (ToWallClock(loaded) == wallClock)
     {
-        return *loaded;
+        return loaded;
     }
     return mModel.TimeZone().LocalToUtc(wallClock.toMSecsSinceEpoch() * MICROSECONDS_PER_MILLISECOND);
 }

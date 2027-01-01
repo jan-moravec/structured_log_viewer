@@ -9,8 +9,10 @@
 
 #include <loglib/config/filter_expression.hpp>
 
+#include <QStringList>
 #include <QWidget>
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -47,6 +49,13 @@ public:
      */
     void SetValues(std::optional<std::size_t> column, const loglib::EnumerationCondition &condition);
 
+    /**
+     * @brief Offers what a live log brought since SetValues, with the same arguments. Sends no edited.
+     *
+     * The listed values keep their places and new ones follow them, so that nothing moves under the hands of the user.
+     */
+    void UpdateValues(std::optional<std::size_t> column, const loglib::EnumerationCondition &condition);
+
     /** @brief The ticked values, also those that the search hides, in the order of the list. */
     [[nodiscard]] std::vector<std::string> Checked() const;
 
@@ -55,14 +64,19 @@ signals:
     void edited();
 
 private:
+    /** @brief Fills the list. The values of first come before the others, in this order. */
+    void Fill(
+        std::optional<std::size_t> column, const loglib::EnumerationCondition &condition, const QStringList &first
+    );
+
     /** @brief Adds an entry. Its value is what Checked returns for it. */
     void AddValue(const QString &text, const std::string &value, bool checked);
 
     /** @brief Adds the names of the six levels. A level that the column has not shown yet is in italics. */
     void AddLevels(std::size_t column);
 
-    /** @brief Adds the values that the dictionary of the column holds, in the order of the alphabet. */
-    void AddDictionary(std::size_t column);
+    /** @brief Adds the values that the dictionary of the column holds: those of first, then by the alphabet. */
+    void AddDictionary(std::size_t column, const QStringList &first);
 
     /** @brief Ticks every entry that the search shows, or unticks it. */
     void CheckShown(bool checked);

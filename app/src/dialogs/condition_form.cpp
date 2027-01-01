@@ -128,10 +128,18 @@ ConditionForm::ConditionForm(const LogModel &model, Use use, QWidget *parent)
     connect(&mModel, &LogModel::headerDataChanged, this, follow);
     connect(&mModel, &LogModel::modelReset, this, follow);
     connect(&mModel, &LogModel::enumColumnsChanged, this, [this](EnumColumnsChangeReason reason, int column) {
-        // The list of a column that turned into another type offers other names for the same values.
-        if (reason != EnumColumnsChangeReason::Grew && Column() == static_cast<std::size_t>(column))
+        if (Column() != static_cast<std::size_t>(column))
         {
+            return;
+        }
+        if (reason != EnumColumnsChangeReason::Grew)
+        {
+            // The list of a column that turned into another type offers other names for the same values.
             ShowFields();
+        }
+        else if (const auto *const values = std::get_if<EnumerationCondition>(&mCondition.test))
+        {
+            mValues->UpdateValues(Column(), *values);
         }
     });
 
@@ -555,12 +563,15 @@ QString ConditionForm::ProblemOf(const FilterCondition &condition, const LogTabl
         return tr("The column \"%1\" is not in this log.").arg(QString::fromStdString(condition.columnKeys.front()));
     }
 
-    // A column that still waits for its type can get any type but that of a time. A rule can test the text of any.
+    // A column that still waits for its type can get any type but that of a time.
     const std::size_t kind = condition.test.index();
-    const bool fits = kind == KindOf(columns[*column].type) ||
-                      (kind != KIND_TIME && table.IsAwaitingDetection(*column)) ||
-                      (kind == KIND_TEXT && use == Use::HighlightRule);
-    if (!fits)
+    const ColumnType type = columns[*column].type;
+    const bool fits = kind == KindOf(type) || (kind != KIND_TIME && table.IsAwaitingDetection(*column));
+    // A rule can also test the text of any column. A list of values is compared with the text of a text column, and a
+    // column with values of several kinds can have some for every test.
+    const bool fitsRule = use == Use::HighlightRule && (kind == KIND_TEXT || type == ColumnType::Any ||
+                                                        (kind == KIND_VALUES && type == ColumnType::String));
+    if (!fits && !fitsRule)
     {
         return tr("This test does not fit the column \"%1\".").arg(QString::fromStdString(columns[*column].header));
     }

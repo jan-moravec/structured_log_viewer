@@ -12,7 +12,8 @@
 
 #include <QCheckBox>
 #include <QCloseEvent>
-#include <QGridLayout>
+#include <QEvent>
+#include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -201,13 +202,11 @@ QWidget *HighlightRulesEditor::CreateRulePane()
     });
     mFormSlot = new QVBoxLayout();
 
-    auto *nameLayout = new QGridLayout();
-    auto *const nameLabel = new QLabel(tr("N&ame:"), this);
-    nameLabel->setBuddy(mNameEdit);
-    nameLayout->addWidget(nameLabel, 0, 0);
-    nameLayout->addWidget(mNameEdit, 0, 1);
-    nameLayout->addWidget(mEnabledCheck, 1, 1);
-    nameLayout->setColumnStretch(1, 1);
+    auto *nameLayout = new QFormLayout();
+    mNameLabel = new QLabel(tr("N&ame:"), this);
+    mNameLabel->setBuddy(mNameEdit);
+    nameLayout->addRow(mNameLabel, mNameEdit);
+    nameLayout->addRow(QString(), mEnabledCheck);
 
     auto *rightLayout = new QVBoxLayout();
     rightLayout->addLayout(nameLayout);
@@ -293,6 +292,7 @@ void HighlightRulesEditor::SetModel(const LogModel *model)
 
     mForm = new ConditionForm(*mModel, ConditionForm::Use::HighlightRule, this);
     mFormSlot->addWidget(mForm);
+    mForm->AlignLabels({mNameLabel});
     mForm->show();
     // The form is new, so it is last in the order of the Tab key. Move it after the box for Enabled.
     const std::array<QWidget *, 7> after = {
@@ -623,7 +623,7 @@ void HighlightRulesEditor::OnNewClicked()
     rule.style.foregroundIndex = UnusedColor(mRules);
     rule.style.backgroundIndex = rule.style.foregroundIndex;
     // Contains with no text highlights nothing until the user types.
-    rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains};
+    rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = {}};
     rule.name = AutomaticName(rule);
     if (mModel != nullptr)
     {
@@ -686,6 +686,15 @@ void HighlightRulesEditor::OnUndoClicked()
 {
     mRules = mRulesBeforeEditing;
     RulesRearranged(mCurrentRow);
+}
+
+void HighlightRulesEditor::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::FontChange && mForm != nullptr)
+    {
+        mForm->AlignLabels({mNameLabel});
+    }
 }
 
 void HighlightRulesEditor::closeEvent(QCloseEvent *event)
