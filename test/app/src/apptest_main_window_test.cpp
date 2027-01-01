@@ -23,6 +23,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_store.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "support/qstring_path.hpp"
@@ -3413,7 +3414,7 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         QCOMPARE(editor->GetRowToFilter(), levelCol);
         QVERIFY2(
-            mWindow->activeSession()->Filters().contains(filterId.toStdString()),
+            mWindow->activeSession()->Filters().ById().contains(filterId.toStdString()),
             "Edit must not drop the filter; the lambda re-resolves mFilters[id] live"
         );
 
@@ -3538,7 +3539,7 @@ private slots:
             mWindow->activeSession(), preSeededId, timeCol, loglib::TimeCondition{.begin = preBegin, .end = preEnd}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
 
         QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
@@ -3550,10 +3551,12 @@ private slots:
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(2));
         // Pre-seeded filter survives unchanged; the menu added a sibling.
-        const auto it = mWindow->activeSession()->Filters().find(preSeededId.toStdString());
-        QVERIFY2(it != mWindow->activeSession()->Filters().end(), "pre-seeded filter must survive the menu trigger");
+        const auto it = mWindow->activeSession()->Filters().ById().find(preSeededId.toStdString());
+        QVERIFY2(
+            it != mWindow->activeSession()->Filters().ById().end(), "pre-seeded filter must survive the menu trigger"
+        );
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.condition.test));
         QVERIFY(std::get<loglib::TimeCondition>(it->second.condition.test).begin.has_value());
@@ -3587,10 +3590,10 @@ private slots:
         olderAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
-        const QString filterId = QString::fromStdString(mWindow->activeSession()->Filters().begin()->first);
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
+        const QString filterId = QString::fromStdString(mWindow->activeSession()->Filters().ById().begin()->first);
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(mWindow->activeSession()->Filters().begin()->second.condition.test)
+            !std::get<loglib::TimeCondition>(mWindow->activeSession()->Filters().ById().begin()->second.condition.test)
                  .begin.has_value(),
             "installed filter must carry an open lower bound (nullopt)"
         );
@@ -3676,9 +3679,9 @@ private slots:
         ok->click();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
-        const auto it = mWindow->activeSession()->Filters().find(filterId.toStdString());
-        QVERIFY2(it != mWindow->activeSession()->Filters().end(), "filter id must survive Edit -> OK");
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
+        const auto it = mWindow->activeSession()->Filters().ById().find(filterId.toStdString());
+        QVERIFY2(it != mWindow->activeSession()->Filters().ById().end(), "filter id must survive Edit -> OK");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.condition.test));
         QCOMPARE(it->second.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
@@ -3739,13 +3742,13 @@ private slots:
                 }
             ),
         });
-        mWindow->activeSession()->SetFilterExpression(std::move(advancedTree));
+        mWindow->activeSession()->Filters().SetExpression(std::move(advancedTree));
         QCoreApplication::processEvents();
 
         // The invariant this test pins: even with `mFilters`
         // empty, the button follows the compiled expression like the
         // action does.
-        QVERIFY2(mWindow->activeSession()->Filters().empty(), "Advanced-only commit must not populate mFilters");
+        QVERIFY2(mWindow->activeSession()->Filters().ById().empty(), "Advanced-only commit must not populate mFilters");
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
             "Advanced OR tree must produce a non-match-all expression"

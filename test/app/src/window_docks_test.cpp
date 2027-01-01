@@ -6,6 +6,7 @@
 #include "docks/record_detail_dock.hpp"
 #include "models/histogram_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
 #include "window/filter_controller.hpp"
@@ -19,6 +20,7 @@
 #include <QDockWidget>
 #include <QMainWindow>
 #include <QMenu>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -150,26 +152,23 @@ private slots:
         QVERIFY(Toggle(QStringLiteral("actionToggleParseErrors"))->isChecked());
     }
 
-    void TestErrorsOfAnotherTabWaitForIt()
+    void TestThePanelShowsTheErrorsOfTheSelectedTab()
     {
         Show();
         const std::vector<loglib::ParseError> errors = MessagesAsParseErrors({"broken"});
-        mDocks->ShowParseErrors(&mOtherTab->session, QStringLiteral("Other"), errors, {});
         auto *const dock = Find<ParseErrorsDock>();
-        QCOMPARE(dock->Count(), 0);
-        QVERIFY(mOtherTab->session.PendingPresentation().raiseParseErrors);
+        mOtherTab->session.ReportErrors(QStringLiteral("Other"), errors);
+        QCOMPARE(dock->windowTitle(), QStringLiteral("Parse Errors"));
         QVERIFY(dock->isHidden());
-        mDocks->ForgetParseErrors(&mOtherTab->session);
 
-        mDocks->ShowParseErrors(&mTab->session, QStringLiteral("This"), errors, {});
-        QCOMPARE(dock->Count(), 1);
+        mTab->session.ReportErrors(QStringLiteral("This"), errors);
+        mTab->session.ReportErrors(QStringLiteral("This"), errors);
+        QCOMPARE(dock->windowTitle(), QStringLiteral("Parse Errors (2)"));
         QTRY_VERIFY(dock->isVisible());
         mDocks->Bind(&mOtherTab->session, &mOtherTab->view);
-        QCOMPARE(dock->Count(), 1);
-        mDocks->ForgetParseErrors(&mOtherTab->session);
-        QCOMPARE(dock->Count(), 0);
+        QCOMPARE(dock->windowTitle(), QStringLiteral("Parse Errors (1)"));
         mDocks->Bind(&mTab->session, &mTab->view);
-        QCOMPARE(dock->Count(), 1);
+        QCOMPARE(dock->windowTitle(), QStringLiteral("Parse Errors (2)"));
     }
 
     void TestAFirstErrorDoesNotCoverTheHistogram()
@@ -181,7 +180,7 @@ private slots:
         mDocks->ToggleHistogram()->trigger();
         QTRY_VERIFY(!histogram->visibleRegion().isEmpty());
 
-        mDocks->ShowParseErrors(&mTab->session, QStringLiteral("This"), MessagesAsParseErrors({"broken"}), {});
+        mTab->session.ReportErrors(QStringLiteral("This"), MessagesAsParseErrors({"broken"}));
         QCoreApplication::processEvents();
         QVERIFY(!errors->isHidden());
         QVERIFY(mWindow->tabifiedDockWidgets(histogram).contains(errors));
@@ -191,7 +190,7 @@ private slots:
 
         mDocks->RevealParseErrors();
         QTRY_VERIFY(!errors->visibleRegion().isEmpty());
-        errors->ClearErrors();
+        errors->findChild<QPushButton *>(QStringLiteral("parseErrorsClear"))->click();
         QCOMPARE(errors->windowTitle(), QStringLiteral("Parse Errors"));
     }
 
@@ -212,7 +211,7 @@ private slots:
         QVERIFY(range.has_value());
         const qint64 from = range->min.time_since_epoch().count();
         emit dock->timeRangeSelected(from, from);
-        QCOMPARE(mTab->session.Filters().size(), std::size_t{1});
+        QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
         QTRY_COMPARE(mTab->Table()->model()->rowCount(), 1);
     }
 

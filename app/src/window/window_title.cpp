@@ -17,7 +17,7 @@ namespace
 /** Returns the path of the main file of a session, or an empty text if it does not show files. */
 QString FilePath(const LogSession &session)
 {
-    const auto &source = session.CurrentSource();
+    const auto &source = session.Source().Descriptor();
     if (!source.has_value() || source->kind != loglib::SourceDescriptor::Kind::File || source->locators.empty())
     {
         return {};
@@ -28,11 +28,11 @@ QString FilePath(const LogSession &session)
 /** Returns the name of the file, or the address or label of a stream. */
 QString SourceName(const LogSession &session)
 {
-    const auto &source = session.CurrentSource();
+    const auto &source = session.Source().Descriptor();
     if (!source.has_value() || source->locators.empty())
     {
         // A stream has a name before it has delivered anything.
-        return session.StreamingFileName();
+        return session.Source().Name();
     }
     const QString name = QFileInfo(FilePath(session)).fileName();
     return name.isEmpty() ? QString::fromStdString(source->locators.front().path) : name;
@@ -62,7 +62,7 @@ QString WindowTitle(const LogSession &session)
     const qsizetype lines = counted > 0 ? counted : session.Model()->rowCount();
     const QString count = QLocale::system().toString(static_cast<qlonglong>(lines));
     QString details;
-    if (session.IsLiveTailSession())
+    if (session.Source().IsLive())
     {
         details = Translate("Live tail \u00B7 %1 lines").arg(count);
     }

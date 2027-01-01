@@ -19,10 +19,12 @@
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "row_rules.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "settings/regex_template_registry.hpp"
@@ -96,8 +98,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
-#include <QListWidget>
-#include <QListWidgetItem>
 #include <QLocalSocket>
 #include <QLockFile>
 #include <QMenu>
@@ -168,6 +168,19 @@ namespace
 loglib::TimeCondition SubmittedTimes(const QSignalSpy &spy)
 {
     return std::get<loglib::TimeCondition>(spy.at(0).at(1).value<loglib::FilterCondition>().test);
+}
+
+/** The first row of the list whose text holds the part, or an invalid index. */
+QModelIndex RowContaining(const ParseErrorModel &errors, const QString &part)
+{
+    for (int row = 0; row < errors.rowCount(); ++row)
+    {
+        if (errors.index(row).data().toString().contains(part))
+        {
+            return errors.index(row);
+        }
+    }
+    return {};
 }
 
 } // namespace
@@ -443,7 +456,8 @@ private slots:
         auto *view = mWindow->findChild<LogTableView *>();
         auto *dock = mWindow->findChild<ParseErrorsDock *>();
         QVERIFY(model != nullptr && view != nullptr && dock != nullptr);
-        dock->ResetSessionState();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
 
         QStringList lines;
         for (int i = 1; i <= 10; ++i)
@@ -457,32 +471,21 @@ private slots:
             return model->rowCount() == 10 && !model->IsStreamingActive();
         }));
 
-        dock->AppendParseErrors(
+        mWindow->activeSession()->ReportErrors(
             QStringLiteral("Test errors"),
             {
                 loglib::ParseError{.firstLine = 5, .lastLine = 5, .message = "bad value"},
                 loglib::ParseError{.firstLine = 99, .lastLine = 99, .message = "gone"},
             }
         );
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
+        auto *list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
         QVERIFY(list != nullptr);
-        QListWidgetItem *lineFive = nullptr;
-        QListWidgetItem *lineGone = nullptr;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            if (list->item(i)->text().contains(QStringLiteral("bad value")))
-            {
-                lineFive = list->item(i);
-            }
-            if (list->item(i)->text().contains(QStringLiteral("gone")))
-            {
-                lineGone = list->item(i);
-            }
-        }
-        QVERIFY(lineFive != nullptr && lineGone != nullptr);
+        const QModelIndex lineFive = RowContaining(*errors, QStringLiteral("bad value"));
+        const QModelIndex lineGone = RowContaining(*errors, QStringLiteral("gone"));
+        QVERIFY(lineFive.isValid() && lineGone.isValid());
 
         view->selectionModel()->clearSelection();
-        emit list->itemActivated(lineFive);
+        emit list->activated(lineFive);
         QCoreApplication::processEvents();
         const QModelIndexList selected = view->selectionModel()->selectedRows();
         QCOMPARE(selected.size(), 1);
@@ -490,7 +493,7 @@ private slots:
 
         view->selectionModel()->clearSelection();
         mWindow->statusBar()->clearMessage();
-        emit list->itemActivated(lineGone);
+        emit list->activated(lineGone);
         QCoreApplication::processEvents();
         QVERIFY(view->selectionModel()->selectedRows().isEmpty());
         QVERIFY(mWindow->statusBar()->currentMessage().contains(QStringLiteral("99")));
@@ -500,9 +503,8 @@ private slots:
     // as one error without a line, titled with the configuration file.
     void TestConfigurationWithBadPrintFormatShowsOneWarning()
     {
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY(dock != nullptr);
-        dock->ResetSessionState();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
 
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -515,25 +517,23 @@ private slots:
         mWindow->UseConfiguration(configPath);
         QCoreApplication::processEvents();
 
-        QCOMPARE(dock->Count(), 1);
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        QVERIFY(list != nullptr);
+        QCOMPARE(errors->ErrorCount(), 1);
         QStringList texts;
-        for (int i = 0; i < list->count(); ++i)
+        for (int i = 0; i < errors->rowCount(); ++i)
         {
-            texts.append(list->item(i)->text());
+            texts.append(errors->index(i).data().toString());
         }
         const QString all = texts.join(QChar::fromLatin1('\n'));
         QVERIFY2(all.contains(QStringLiteral("bad_format.json")), qPrintable(all));
         QVERIFY2(all.contains(QStringLiteral("{:q}")), qPrintable(all));
 
         // Applying the same file again as a lone configuration shows its warning too.
-        dock->ResetSessionState();
+        errors->Reset();
         mWindow->activeSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(configPath)), configPath
         );
         QCoreApplication::processEvents();
-        QCOMPARE(dock->Count(), 1);
+        QCOMPARE(errors->ErrorCount(), 1);
     }
 
     // The dialog returns the picked template's pattern with its continuation settings, and for a custom pattern the
@@ -748,7 +748,7 @@ private slots:
         cfg.port = 0;
 
         mWindow->Opener()->OpenNetworkStream(cfg, 1024 * 1024);
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         QCOMPARE(source->format.regex.pattern, tmpl.regex.pattern);
         QCOMPARE(source->format.continuation, userMode);
@@ -773,8 +773,8 @@ private slots:
         QVERIFY(!label->text().contains(QStringLiteral("bytes dropped")));
 
         const QRegularExpressionMatch portMatch =
-            QRegularExpression(QStringLiteral(R"(:(\d+)$)")).match(mWindow->activeSession()->StreamingFileName());
-        QVERIFY2(portMatch.hasMatch(), qPrintable(mWindow->activeSession()->StreamingFileName()));
+            QRegularExpression(QStringLiteral(R"(:(\d+)$)")).match(mWindow->activeSession()->Source().Name());
+        QVERIFY2(portMatch.hasMatch(), qPrintable(mWindow->activeSession()->Source().Name()));
         const auto port = static_cast<uint16_t>(portMatch.captured(1).toUInt());
 
         std::string blob;
@@ -802,7 +802,8 @@ private slots:
         auto *view = mWindow->findChild<LogTableView *>();
         auto *dock = mWindow->findChild<ParseErrorsDock *>();
         QVERIFY(model != nullptr && view != nullptr && dock != nullptr);
-        dock->ResetSessionState();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
 
         const TempJsonFile first({
             QStringLiteral(R"({"msg": "a-1"})"),
@@ -815,49 +816,34 @@ private slots:
         mWindow->Opener()->Open({first.Path(), second.Path()});
         QVERIFY(test_common::WaitUntil([&] {
             QCoreApplication::processEvents();
-            return model->rowCount() == 5 && !model->IsStreamingActive() && dock->Count() > 0;
+            return model->rowCount() == 5 && !model->IsStreamingActive() && errors->ErrorCount() > 0;
         }));
 
-        auto *list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
+        auto *list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
         QVERIFY(list != nullptr);
-        QListWidgetItem *lineTwo = nullptr;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            if (list->item(i)->text().contains(QStringLiteral("line 2")))
-            {
-                lineTwo = list->item(i);
-            }
-        }
-        QVERIFY(lineTwo != nullptr);
+        const QModelIndex lineTwo = RowContaining(*errors, QStringLiteral("line 2"));
+        QVERIFY(lineTwo.isValid());
 
         // Line 2 of the second file did not parse, so it has no row. The jump goes to the row after it, the second
         // file's line 3, which is the fifth row. The first file's line 2 must not be selected.
         view->selectionModel()->clearSelection();
-        emit list->itemActivated(lineTwo);
+        emit list->activated(lineTwo);
         QCoreApplication::processEvents();
         const QModelIndexList selected = view->selectionModel()->selectedRows();
         QCOMPARE(selected.size(), 1);
         QCOMPARE(selected.front().row(), 4);
 
         // No row of the second file is at or after line 9, even though the jump could have gone to another file.
-        dock->AppendParseErrorsForSession(
-            nullptr,
+        mWindow->activeSession()->ReportErrors(
             QStringLiteral("Second file"),
             {loglib::ParseError{.firstLine = 9, .lastLine = 9, .message = "past the end"}},
             second.Path()
         );
-        QListWidgetItem *pastEnd = nullptr;
-        for (int i = 0; i < list->count(); ++i)
-        {
-            if (list->item(i)->text().contains(QStringLiteral("past the end")))
-            {
-                pastEnd = list->item(i);
-            }
-        }
-        QVERIFY(pastEnd != nullptr);
+        const QModelIndex pastEnd = RowContaining(*errors, QStringLiteral("past the end"));
+        QVERIFY(pastEnd.isValid());
         view->selectionModel()->clearSelection();
         mWindow->statusBar()->clearMessage();
-        emit list->itemActivated(pastEnd);
+        emit list->activated(pastEnd);
         QCoreApplication::processEvents();
         QVERIFY(view->selectionModel()->selectedRows().isEmpty());
         QVERIFY(mWindow->statusBar()->currentMessage().contains(QStringLiteral("No row at or after line 9")));
@@ -1035,7 +1021,7 @@ private slots:
     // Goto Timestamp binary search: no user sort active. The
     // fixture streams three timestamps 1 s apart; the query
     // targets the middle row exactly.
-    void TestFindFirstRowAtOrAfterBinarySearchesWhenUnsorted()
+    void TestFindRowAtOrAfterBinarySearchesWhenUnsorted()
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
@@ -1049,15 +1035,15 @@ private slots:
         const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
 
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros), 1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *midMicros), 1);
 
         // A tick earlier still lands on the middle row.
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros - 1), 1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *midMicros - 1), 1);
 
         // Way past the last timestamp: no row qualifies.
         const auto lastMicros = loglib::AsEpochMicroseconds(table->ValueAt(2, static_cast<std::size_t>(timeCol)));
         QVERIFY(lastMicros.has_value());
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *lastMicros + 1), -1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *lastMicros + 1), -1);
     }
 
     // Regression pin: a mid-file *missing* timestamp must not
@@ -1065,7 +1051,7 @@ private slots:
     // `timestamp` key entirely. Covers every boundary: before /
     // at-first, between valid rows (skip the missing one), at /
     // past last.
-    void TestFindFirstRowAtOrAfterHandlesInterleavedMissingTimestamps()
+    void TestFindRowAtOrAfterHandlesInterleavedMissingTimestamps()
     {
         auto *model = mWindow->activeSession()->Model();
         Q_ASSERT(model != nullptr);
@@ -1105,22 +1091,22 @@ private slots:
 
         // Before the earliest timestamp -> row 0 (row 1 is missing
         // and must be skipped over, not treated as a match).
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *firstMicros - 1'000'000), 0);
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *firstMicros), 0);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *firstMicros - 1'000'000), 0);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *firstMicros), 0);
 
         // Between the two valid timestamps -> row 2 (row 1 is
         // missing; must NOT be returned).
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *firstMicros + 1), 2);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *firstMicros + 1), 2);
 
         // Exactly-last / past-last.
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *lastMicros), 2);
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *lastMicros + 1), -1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *lastMicros), 2);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *lastMicros + 1), -1);
     }
 
     // Regression pin: with a filter that hides source rows 0 and 1
     // (keeps only row 2), the fast path must jump forward to the
     // visible row rather than returning the hidden one.
-    void TestFindFirstRowAtOrAfterSkipsFilterHiddenRowsInFastPath()
+    void TestFindRowAtOrAfterSkipsFilterHiddenRowsInFastPath()
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
@@ -1153,14 +1139,14 @@ private slots:
         const auto *table = &model->Table();
         const auto firstMicros = loglib::AsEpochMicroseconds(table->ValueAt(0, static_cast<std::size_t>(timeCol)));
         QVERIFY(firstMicros.has_value());
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *firstMicros - 1'000'000), 2);
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *firstMicros), 2);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *firstMicros - 1'000'000), 2);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *firstMicros), 2);
 
         // Target past the only visible row's ts: no live row
         // qualifies -- must be -1, not a hidden row further down.
         const auto lastMicros = loglib::AsEpochMicroseconds(table->ValueAt(2, static_cast<std::size_t>(timeCol)));
         QVERIFY(lastMicros.has_value());
-        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *lastMicros + 1), -1);
+        QCOMPARE(FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, *lastMicros + 1), -1);
 
         // Restore the pristine "no filter" state so downstream
         // tests in this suite see the fixture unchanged.
@@ -1172,7 +1158,7 @@ private slots:
     // permutation. The scan walks proxy rows in display order,
     // so the "first" qualifying row is the last-in-file
     // ("third", source row 2).
-    void TestFindFirstRowAtOrAfterLinearScansWhenUserSortActive()
+    void TestFindRowAtOrAfterLinearScansWhenUserSortActive()
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
@@ -1192,7 +1178,7 @@ private slots:
         // *first* row in display order, which under `msg DESC` is
         // source row 2 ("third").
         const int found =
-            mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, std::numeric_limits<int64_t>::min());
+            FindRowAtOrAfter(*mWindow->activeSession()->FilterProxy(), timeCol, std::numeric_limits<int64_t>::min());
         QCOMPARE(found, 2);
     }
 
@@ -1326,7 +1312,7 @@ private slots:
     // Timestamps out of order: a binary search would be wrong here.
     // The jump picks the earliest timestamp at or after the target,
     // wherever its row is.
-    void TestFindFirstRowAtOrAfterUsesProxyIterationWhenNonMonotonic()
+    void TestFindRowAtOrAfterUsesProxyIterationWhenNonMonotonic()
     {
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests({2, 1, 3});
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
@@ -1338,11 +1324,11 @@ private slots:
             return loglib::AsEpochMicroseconds(table.ValueAt(row, static_cast<std::size_t>(timeCol))).value_or(0);
         };
         QVERIFY(timestampOf(0) > timestampOf(1));
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(0)), 0);
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(0) - 1), 0);
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(1)), 1);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), timeCol, timestampOf(0)), 0);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), timeCol, timestampOf(0) - 1), 0);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), timeCol, timestampOf(1)), 1);
         // Past the last row -> -1.
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(2) + 1), -1);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), timeCol, timestampOf(2) + 1), -1);
     }
 
     // Streaming path: the monotonicity flag flips false when a
@@ -1651,7 +1637,7 @@ private slots:
         SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
         QVERIFY2(
-            mWindow->activeSession()->Filters().contains(filterId.toStdString()),
+            mWindow->activeSession()->Filters().ById().contains(filterId.toStdString()),
             "filter must land in mFilters before remove"
         );
 
@@ -1679,7 +1665,7 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY2(
-            !mWindow->activeSession()->Filters().contains(filterId.toStdString()),
+            !mWindow->activeSession()->Filters().ById().contains(filterId.toStdString()),
             "Remove must drop the filter from mFilters"
         );
     }
@@ -1834,13 +1820,13 @@ private slots:
 
         QAction *newerAction = FindMenuActionByText(menu, MainWindow::tr("Show Only Newer"));
         QVERIFY2(newerAction != nullptr, "menu must carry the newer-logs action");
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(0));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(0));
 
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
-        const auto &installed = mWindow->activeSession()->Filters().begin()->second;
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
+        const auto &installed = mWindow->activeSession()->Filters().ById().begin()->second;
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(installed.condition.test));
         QCOMPARE(installed.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
         QVERIFY(std::get<loglib::TimeCondition>(installed.condition.test).begin.has_value());
@@ -1873,8 +1859,8 @@ private slots:
         olderAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
-        const auto &installed = mWindow->activeSession()->Filters().begin()->second;
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
+        const auto &installed = mWindow->activeSession()->Filters().ById().begin()->second;
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(installed.condition.test));
         QCOMPARE(installed.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
         QVERIFY2(
@@ -1907,10 +1893,10 @@ private slots:
         newerAction->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
-        const QString filterId = QString::fromStdString(mWindow->activeSession()->Filters().begin()->first);
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
+        const QString filterId = QString::fromStdString(mWindow->activeSession()->Filters().ById().begin()->first);
         QVERIFY2(
-            !std::get<loglib::TimeCondition>(mWindow->activeSession()->Filters().begin()->second.condition.test)
+            !std::get<loglib::TimeCondition>(mWindow->activeSession()->Filters().ById().begin()->second.condition.test)
                  .end.has_value(),
             "installed filter must carry an open upper bound (nullopt)"
         );
@@ -1959,9 +1945,9 @@ private slots:
         QCoreApplication::processEvents();
 
         // Step 4: filter must keep its `(row1Micros, nullopt)` shape.
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
-        const auto it = mWindow->activeSession()->Filters().find(filterId.toStdString());
-        QVERIFY2(it != mWindow->activeSession()->Filters().end(), "filter id must survive Edit -> OK");
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
+        const auto it = mWindow->activeSession()->Filters().ById().find(filterId.toStdString());
+        QVERIFY2(it != mWindow->activeSession()->Filters().ById().end(), "filter id must survive Edit -> OK");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
         QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.condition.test));
         QCOMPARE(it->second.condition.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
@@ -2295,7 +2281,7 @@ private slots:
                 }
             )
         );
-        mWindow->activeSession()->SetFilterExpression(loglib::MakeOr(std::move(orChildren)));
+        mWindow->activeSession()->Filters().SetExpression(loglib::MakeOr(std::move(orChildren)));
 
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
@@ -2303,14 +2289,16 @@ private slots:
         mWindow->activeSession()->SaveToFile(savedPath, loglib::SaveScope::Full);
 
         // Remove the filter, so that only the load can bring it back.
-        mWindow->activeSession()->ClearFilters();
+        mWindow->activeSession()->Filters().Clear();
         QCoreApplication::processEvents();
         QVERIFY2(!clearAction->isEnabled(), "precondition: action starts disabled with no simple filters");
 
         mWindow->UseConfiguration(savedPath);
         QCoreApplication::processEvents();
 
-        QVERIFY2(mWindow->activeSession()->Filters().empty(), "an Advanced-only expression must not populate mFilters");
+        QVERIFY2(
+            mWindow->activeSession()->Filters().ById().empty(), "an Advanced-only expression must not populate mFilters"
+        );
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
             "precondition: the loaded Advanced tree must still be filtering rows"
@@ -2355,7 +2343,7 @@ private slots:
                 }
             )
         );
-        mWindow->activeSession()->SetFilterExpression(advancedTree);
+        mWindow->activeSession()->Filters().SetExpression(advancedTree);
 
         // A filter from the filter editor must keep the advanced tree.
         SetFilter(
@@ -2405,10 +2393,10 @@ private slots:
         loglib::FilterCondition exactEmpty;
         exactEmpty.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = ""};
         exactEmpty.columnKeys = msgKeys;
-        mWindow->activeSession()->SetFilterExpression(loglib::MakeLeaf(std::move(exactEmpty)));
+        mWindow->activeSession()->Filters().SetExpression(loglib::MakeLeaf(std::move(exactEmpty)));
         QCoreApplication::processEvents();
 
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 1);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().ById().size()), 1);
         const auto *filtersMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuFilters"));
         QVERIFY2(filtersMenu != nullptr, "MainWindow must expose its Filters menu");
         bool foundExactEmptyTitle = false;
@@ -2486,12 +2474,12 @@ private slots:
         andChildren.push_back(std::move(leafM2));
         andChildren.push_back(std::move(orNode));
 
-        mWindow->activeSession()->SetFilterExpression(loglib::MakeAnd(std::move(andChildren)));
+        mWindow->activeSession()->Filters().SetExpression(loglib::MakeAnd(std::move(andChildren)));
         QCoreApplication::processEvents();
 
         // Two Filters-menu entries (the extracted Leaves); the Or
         // stays under the wire as a non-Leaf child.
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 2);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().ById().size()), 2);
 
         const auto &current = mWindow->activeSession()->View().expression;
         const auto *asAnd = std::get_if<loglib::FilterExpression::And>(&current.node);
@@ -2568,21 +2556,21 @@ private slots:
             )
         );
         andChildren.push_back(loglib::MakeOr(std::move(orChildren)));
-        mWindow->activeSession()->SetFilterExpression(loglib::MakeAnd(std::move(andChildren)));
+        mWindow->activeSession()->Filters().SetExpression(loglib::MakeAnd(std::move(andChildren)));
         QCoreApplication::processEvents();
 
-        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().size()), 1);
+        QCOMPARE(static_cast<int>(mWindow->activeSession()->Filters().ById().size()), 1);
         QVERIFY2(clearAction->isEnabled(), "precondition: action must be enabled with a mixed Advanced tree");
         QVERIFY2(!button->isHidden(), "precondition: button must be visible with a mixed Advanced tree");
 
         // Remove the sole simple leaf. `mFilters` empties, but
         // the Or child stays on the expression -- the action / button
         // must not react as if all filters are gone.
-        const QString simpleLeafId = QString::fromStdString(mWindow->activeSession()->Filters().begin()->first);
-        mWindow->activeSession()->RemoveFilter(simpleLeafId.toStdString());
+        const QString simpleLeafId = QString::fromStdString(mWindow->activeSession()->Filters().ById().begin()->first);
+        mWindow->activeSession()->Filters().Remove(simpleLeafId.toStdString());
         QCoreApplication::processEvents();
 
-        QVERIFY2(mWindow->activeSession()->Filters().empty(), "simple leaf must be gone after ClearFilter");
+        QVERIFY2(mWindow->activeSession()->Filters().ById().empty(), "simple leaf must be gone after ClearFilter");
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
             "the Advanced Or subtree must survive ClearFilter of the sibling simple leaf"
@@ -2626,14 +2614,14 @@ private slots:
                 }
             )
         );
-        mWindow->activeSession()->SetFilterExpression(advancedTree);
+        mWindow->activeSession()->Filters().SetExpression(advancedTree);
         QCoreApplication::processEvents();
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
             "precondition: Advanced tree must be live before ClearAllFilters"
         );
 
-        mWindow->activeSession()->ClearFilters();
+        mWindow->activeSession()->Filters().Clear();
         QCoreApplication::processEvents();
 
         QVERIFY2(
@@ -2641,7 +2629,7 @@ private slots:
             "ClearAllFilters must reset the expression to match-all even when the "
             "root is an Advanced Or/Not/And-with-non-Leaf subtree"
         );
-        QVERIFY2(mWindow->activeSession()->Filters().empty(), "simple-mode leaves must be drained too");
+        QVERIFY2(mWindow->activeSession()->Filters().ById().empty(), "simple-mode leaves must be drained too");
     }
 
     // With no active filter, the header has no decoration and no
@@ -2654,7 +2642,7 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        QVERIFY2(mWindow->activeSession()->Filters().empty(), "no filters submitted; baseline state");
+        QVERIFY2(mWindow->activeSession()->Filters().ById().empty(), "no filters submitted; baseline state");
         // Fixture precondition: `msg` is type-clean (every cell is
         // a string), so no warning glyph competes for the slot.
         const auto msgHealth = model->ColumnHealth(msgCol);
@@ -2699,7 +2687,7 @@ private slots:
         );
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
 
         const QVariant decoration = model->headerData(msgCol, Qt::Horizontal, Qt::DecorationRole);
         QVERIFY(decoration.canConvert<QIcon>());
@@ -2739,7 +2727,7 @@ private slots:
         );
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(2));
 
         const QString tooltip = model->headerData(msgCol, Qt::Horizontal, Qt::ToolTipRole).toString();
         const qsizetype applePos = tooltip.indexOf(QStringLiteral("apple"));
@@ -2766,13 +2754,13 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
         QVERIFY2(HeaderShowsFilter(*model, msgCol), "precondition: filter recorded on msg column");
 
-        mWindow->activeSession()->ClearFilters();
+        mWindow->activeSession()->Filters().Clear();
         QCoreApplication::processEvents();
 
-        QVERIFY2(mWindow->activeSession()->Filters().empty(), "ClearAllFilters must drain mFilters");
+        QVERIFY2(mWindow->activeSession()->Filters().ById().empty(), "ClearAllFilters must drain mFilters");
         QVERIFY2(!HeaderShowsFilter(*model, msgCol), "ClearAllFilters must remove the filter from the header");
 
         const QVariant decoration = model->headerData(msgCol, Qt::Horizontal, Qt::DecorationRole);
@@ -3157,7 +3145,7 @@ private slots:
         };
 
         const auto clearFilter = [&](const QString &filterId) {
-            mWindow->activeSession()->RemoveFilter(filterId.toStdString());
+            mWindow->activeSession()->Filters().Remove(filterId.toStdString());
             QCoreApplication::processEvents();
             QCOMPARE(filterModel->rowCount(), 2);
         };
@@ -3909,7 +3897,7 @@ private slots:
         auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("clearFiltersSplitMenu"));
         QVERIFY2(menu != nullptr, "clear-filters dropdown must exist");
         // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): prior QVERIFY2 aborts on null.
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(0));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(0));
         emit menu->aboutToShow();
 
         const QList<QAction *> entries = menu->actions();
@@ -3949,7 +3937,7 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(3));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(3));
 
         auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("clearFiltersSplitMenu"));
         QVERIFY2(menu != nullptr, "clear-filters dropdown must exist");
@@ -4014,7 +4002,7 @@ private slots:
             loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "noise"}
         );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(2));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(2));
 
         auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("clearFiltersSplitMenu"));
         QVERIFY2(menu != nullptr, "clear-filters dropdown must exist");
@@ -4035,13 +4023,13 @@ private slots:
         dropEntry->trigger();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
         QVERIFY2(
-            mWindow->activeSession()->Filters().contains(keepId.toStdString()),
+            mWindow->activeSession()->Filters().ById().contains(keepId.toStdString()),
             "the un-triggered filter must survive a single-entry remove"
         );
         QVERIFY2(
-            !mWindow->activeSession()->Filters().contains(dropId.toStdString()),
+            !mWindow->activeSession()->Filters().ById().contains(dropId.toStdString()),
             "the triggered filter must be gone after a single-entry remove"
         );
         // NOLINTEND(clang-analyzer-core.CallAndMessage)

@@ -281,25 +281,6 @@ void WindowDocks::AppendToggles(QMenu *menu) const
     menu->addActions({mToggleAnchors, mToggleRecordDetails, mToggleHistogram, mToggleOverviewRail, mToggleParseErrors});
 }
 
-void WindowDocks::ShowParseErrors(
-    LogSession *session, const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source
-)
-{
-    mParseErrors->AppendParseErrorsForSession(session, title, errors, source);
-    if (session != mSession)
-    {
-        session->QueueParseErrorsRaise();
-    }
-}
-
-void WindowDocks::ForgetParseErrors(const LogSession *session)
-{
-    if (session == mSession)
-    {
-        mParseErrors->ResetSessionState();
-    }
-}
-
 void WindowDocks::ShowRecordDetails(const QModelIndex &row)
 {
     mDetails->ShowRow(row);

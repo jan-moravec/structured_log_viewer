@@ -17,8 +17,11 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <limits>
 #include <mutex>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <utility>
@@ -1125,4 +1128,168 @@ QList<QModelIndex> LogFilterModel::MatchRow(
         return unlimited || result.size() < hits;
     });
     return result;
+}
+
+int FindRowAtOrAfter(const LogFilterModel &proxy, int column, std::int64_t time)
+{
+    const auto *const rowOrder = qobject_cast<const QAbstractProxyModel *>(proxy.sourceModel());
+    const auto *const model = rowOrder != nullptr ? qobject_cast<const LogModel *>(rowOrder->sourceModel()) : nullptr;
+    const int sourceRowCount = model != nullptr ? model->rowCount() : 0;
+    if (column < 0 || sourceRowCount == 0)
+    {
+        return -1;
+    }
+
+    // Rows without a timestamp are skipped. Treating them as very old or very new would break the binary search.
+    const auto tsFor = [model, column](int sourceRow) -> std::optional<std::int64_t> {
+        return loglib::AsEpochMicroseconds(
+            model->Table().ValueAt(static_cast<std::size_t>(sourceRow), static_cast<std::size_t>(column))
+        );
+    };
+
+    const auto isVisible = [&proxy, model, rowOrder](int sourceRow) -> bool {
+        const QModelIndex sourceIdx = model->index(sourceRow, 0);
+        const QModelIndex midIdx = rowOrder->mapFromSource(sourceIdx);
+        if (!midIdx.isValid())
+        {
+            return false;
+        }
+        return proxy.mapFromSource(midIdx).isValid();
+    };
+
+    // Gives -1 while the proxies are being rearranged.
+    const auto proxyRowToSource = [&proxy, rowOrder](int proxyRow) -> int {
+        const QModelIndex proxyIdx = proxy.index(proxyRow, 0);
+        const QModelIndex midIdx = proxy.mapToSource(proxyIdx);
+        if (!midIdx.isValid())
+        {
+            return -1;
+        }
+        const QModelIndex sourceIdx = rowOrder->mapToSource(midIdx);
+        return sourceIdx.isValid() ? sourceIdx.row() : -1;
+    };
+
+    const int userSortColumn = proxy.SortColumn();
+    const bool timestampsMonotonic = model->TimestampsAreMonotonic();
+
+    if (userSortColumn < 0 && timestampsMonotonic)
+    {
+        // Search the rows directly, because an index of them would cost about 40 MiB for 10 million rows.
+        //
+        // A row without a timestamp says nothing about the order, so each step walks forward to the next row that has
+        // one. Before lo, every row is too early or has no timestamp. From hi on, every row is late enough or has no
+        // timestamp.
+        int lo = 0;
+        int hi = sourceRowCount;
+        while (lo < hi)
+        {
+            const int mid = lo + ((hi - lo) / 2);
+            int probe = mid;
+            std::int64_t probeTsValue = 0;
+            bool probeHasTs = false;
+            for (; probe < hi; ++probe)
+            {
+                if (const auto probeTs = tsFor(probe); probeTs.has_value())
+                {
+                    probeTsValue = *probeTs;
+                    probeHasTs = true;
+                    break;
+                }
+            }
+            if (!probeHasTs)
+            {
+                // No row from mid to hi has a timestamp.
+                hi = mid;
+            }
+            else if (probeTsValue < time)
+            {
+                lo = probe + 1;
+            }
+            else
+            {
+                hi = probe;
+            }
+        }
+
+        if (lo >= sourceRowCount)
+        {
+            return -1;
+        }
+
+        // Without a filter this row is usually visible, so the walk below is not needed.
+        {
+            const auto ts = tsFor(lo);
+            if (ts.has_value() && *ts >= time && isVisible(lo))
+            {
+                return lo;
+            }
+        }
+
+        // Every later row with a timestamp is late enough, so take the first visible one. Walk the visible rows,
+        // because a strict filter leaves only a few of them.
+        int best = -1;
+        const int proxyRowCount = proxy.rowCount();
+        for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
+        {
+            const int sourceRow = proxyRowToSource(proxyRow);
+            if (sourceRow < lo)
+            {
+                continue;
+            }
+            const auto ts = tsFor(sourceRow);
+            if (!ts.has_value() || *ts < time)
+            {
+                continue;
+            }
+            if (best < 0 || sourceRow < best)
+            {
+                best = sourceRow;
+            }
+        }
+        return best;
+    }
+
+    if (userSortColumn < 0)
+    {
+        // The times are not in order, so look at every visible row for the earliest one that is late enough.
+        int best = -1;
+        std::int64_t bestTs = std::numeric_limits<std::int64_t>::max();
+        const int proxyRowCount = proxy.rowCount();
+        for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
+        {
+            const int sourceRow = proxyRowToSource(proxyRow);
+            if (sourceRow < 0)
+            {
+                continue;
+            }
+            const auto ts = tsFor(sourceRow);
+            if (!ts.has_value() || *ts < time)
+            {
+                continue;
+            }
+            if (*ts < bestTs)
+            {
+                bestTs = *ts;
+                best = sourceRow;
+            }
+        }
+        return best;
+    }
+
+    // With a user sort, the first row on the screen counts, even if it is not the earliest one.
+    const int proxyRowCount = proxy.rowCount();
+    for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
+    {
+        const int sourceRow = proxyRowToSource(proxyRow);
+        if (sourceRow < 0)
+        {
+            continue;
+        }
+        const auto ts = tsFor(sourceRow);
+        if (ts.has_value() && *ts >= time)
+        {
+            return sourceRow;
+        }
+    }
+    return -1;
 }

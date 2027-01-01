@@ -4,7 +4,7 @@
 #include "models/anchor_manager.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
-#include "session/log_session_presentation.hpp"
+#include "views/log_session_view.hpp"
 #include "views/record_detail_widget.hpp"
 
 #include <QAbstractItemModel>
@@ -176,20 +176,14 @@ void RecordDetailDock::InstallSourceSubscriptions()
 
 void RecordDetailDock::Bind(const SessionBindContext &context)
 {
-    // Save first, then invalidate the persistent index and disconnect
-    // before replacing its model. Restore only after new subscriptions
-    // and the incoming session alias are installed.
-
-    // Session source objects are stable for a session's lifetime,
-    // so a live same-session bind preserves the persistent index.
+    // The sources of a session stay the same objects, so a second bind to it keeps the persistent index.
     LogSession *incoming = context.session.data();
     if (!mBoundSession.isNull() && mBoundSession.data() == incoming)
     {
         return;
     }
 
-    SaveStateIntoBoundSession();
-
+    // Invalidate the persistent index and disconnect before replacing its model.
     mCurrentSourceIndex = QPersistentModelIndex();
     mEverPinned = false;
 
@@ -202,7 +196,7 @@ void RecordDetailDock::Bind(const SessionBindContext &context)
 
     mBoundSession = incoming;
 
-    RestoreStateFromSession(mBoundSession.data());
+    ShowRecordOf(context.view.data());
 }
 
 void RecordDetailDock::Unbind()
@@ -215,79 +209,35 @@ LogSession *RecordDetailDock::BoundSession() const noexcept
     return mBoundSession.data();
 }
 
-void RecordDetailDock::SaveStateIntoBoundSession()
+void RecordDetailDock::ShowRecordOf(LogSessionView *view)
 {
-    if (mBoundSession.isNull())
+    // Until the view is set below, nothing that is shown counts as a choice of the user.
+    mView = nullptr;
+    const std::optional<AnchorManager::Key> record = view != nullptr ? view->UiState().record : std::nullopt;
+    const int row = record.has_value() && mModel != nullptr ? mModel->Anchors().RowOf(*record) : -1;
+    if (row >= 0)
     {
-        return;
+        ShowSourceRow(row);
     }
-    SessionRecordDetailPin pin;
-    const int currentRow = CurrentSourceRow();
-    pin.pinnedSourceRow = currentRow;
-    pin.everPinned = mEverPinned;
-    // Persist a stable identity so leading-row eviction cannot retarget
-    // the saved numeric row to a different record.
-    if (currentRow >= 0 && mModel != nullptr)
+    else
     {
-        if (const auto key = mModel->Anchors().KeyOf(currentRow); key.has_value())
+        Clear();
+        // The record that the user chose was dropped from the log since then.
+        if (record.has_value())
         {
-            pin.keyLocator = key->locator;
-            pin.keyLineId = key->lineId;
+            mEverPinned = true;
+            ShowEvictedPlaceholder();
         }
     }
-    mBoundSession->SetRecordDetailPin(std::move(pin));
+    mView = view;
 }
 
-void RecordDetailDock::RestoreStateFromSession(LogSession *session)
+void RecordDetailDock::Remember(std::optional<AnchorManager::Key> record)
 {
-    if (session == nullptr)
+    if (!mView.isNull())
     {
-        // Fully unbound: show the default placeholder (no session
-        // context means no possible row to restore, and the
-        // "select a row" prompt reads better than the evicted
-        // variant).
-        Clear();
-        return;
+        mView->UiState().record = std::move(record);
     }
-    const auto &pin = session->RecordDetailPin();
-
-    // Prefer stable identity over the numeric row, which can shift
-    // after leading-row eviction. Fall back to the saved row.
-    if (mModel != nullptr && !pin.keyLocator.empty() && pin.keyLineId != 0)
-    {
-        AnchorManager::Key key;
-        key.locator = pin.keyLocator;
-        key.lineId = pin.keyLineId;
-        const int resolvedRow = mModel->Anchors().RowOf(key);
-        if (resolvedRow >= 0)
-        {
-            ShowSourceRow(resolvedRow);
-            return;
-        }
-        // Key did not resolve. If the fallback row number is also
-        // gone, fall through to the eviction placeholder below;
-        // otherwise the row-number branch will show the row at
-        // the persisted index (best-effort continuity).
-    }
-
-    if (pin.pinnedSourceRow >= 0)
-    {
-        // ShowSourceRow revalidates against the current model.
-        ShowSourceRow(pin.pinnedSourceRow);
-        return;
-    }
-    if (pin.everPinned)
-    {
-        // The session had a row pinned that was later evicted;
-        // surface the dedicated placeholder rather than the
-        // default so the user sees continuity across the
-        // rebind.
-        Clear();
-        mEverPinned = true;
-        ShowEvictedPlaceholder();
-        return;
-    }
-    Clear();
 }
 
 int RecordDetailDock::CurrentSourceRow() const noexcept
@@ -317,6 +267,7 @@ void RecordDetailDock::ShowSourceRow(int sourceRow)
         return;
     }
     mEverPinned = true;
+    Remember(mModel->Anchors().KeyOf(sourceRow));
     RefreshFromModel();
 }
 
@@ -328,6 +279,7 @@ void RecordDetailDock::Clear()
     placeholder.valid = false;
     placeholder.placeholderText = DefaultRecordDetailPlaceholder();
     mWidget->SetContent(placeholder);
+    Remember(std::nullopt);
 }
 
 void RecordDetailDock::ShowEvictedPlaceholder()

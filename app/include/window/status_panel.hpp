@@ -12,6 +12,7 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 
 #include <chrono>
 
@@ -29,6 +30,9 @@ public:
     /** @brief How long a message about something that just happened stays in the status bar. */
     static constexpr std::chrono::milliseconds MESSAGE_TIMEOUT{5000};
 
+    /** @brief How long the panel mentions that a followed file was rotated. */
+    static constexpr std::chrono::milliseconds ROTATION_NOTICE_TIME{3000};
+
     /** @brief Adds the labels and buttons to the bar, which also becomes the parent. They are hidden until Bind. */
     explicit StatusPanel(QStatusBar *bar);
 
@@ -41,9 +45,6 @@ public:
     /** @brief Shows how many columns have values of another type than the configured one. */
     void RefreshMismatchedColumns();
 
-    /** @brief Shows how many parse errors are listed, and how many older ones were dropped from the list. */
-    void ShowParseErrorCount(int count, int droppedCount);
-
 signals:
     void clearFiltersClicked();
     void clearSortClicked();
@@ -52,6 +53,9 @@ signals:
     void undoRemovalClicked();
 
 private:
+    /** @brief Shows how many parse errors are listed, and how many older ones were dropped from the list. */
+    void ShowParseErrorCount(int count, int droppedCount);
+
     void RefreshRows();
     void RefreshFilterProblem();
     void RefreshSort();
@@ -71,4 +75,7 @@ private:
 
     QPointer<LogSession> mSession;
     ScopedConnections mConnections;
+
+    /** @brief Runs while the panel mentions a rotation of the shown session. */
+    QTimer mRotationNotice;
 };

@@ -5,7 +5,6 @@
 #include "dialogs/preferences_editor.hpp"
 #include "dialogs/regex_templates_editor.hpp"
 #include "dialogs/shortcuts_dialog.hpp"
-#include "docks/parse_errors_dock.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
@@ -150,8 +149,8 @@ void MainWindow::CreateParts()
     auto *const layout = new QVBoxLayout(mUi->centralWidget);
     layout->addWidget(mTabs, 1);
 
-    mHighlightRules = new HighlightRulesDialog(mServices.prompts, mServices.theme, this);
-    mArchive = new SessionArchive(mTabs, mHighlightRules, mServices, this);
+    mHighlightRules = new HighlightRulesDialog(mServices.theme, this);
+    mArchive = new SessionArchive(mTabs, mServices, this);
     mOpener = new SessionOpener(mTabs, mArchive, mServices, this);
     mProgress = new ProgressPresenter(this);
     mIcons = new ThemedIcons(this);
@@ -219,7 +218,6 @@ void MainWindow::ConnectParts()
     connect(mStatusPanel, &StatusPanel::mismatchedColumnsClicked, mColumnMenus, &ColumnMenus::ShowDiagnostics);
     connect(mStatusPanel, &StatusPanel::undoRemovalClicked, mRowActions, &RowActions::UndoRemoval);
     connect(mStatusPanel, &StatusPanel::parseErrorsClicked, mDocks, &WindowDocks::RevealParseErrors);
-    connect(mDocks->ParseErrors(), &ParseErrorsDock::countChanged, mStatusPanel, &StatusPanel::ShowParseErrorCount);
 
     connect(&mServices.theme, &ThemeControl::themeChanged, this, [this] { mIcons->Refresh(); });
 }
@@ -405,16 +403,12 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     connect(session, &LogSession::failed, this, [this, session](const QString &title, const QString &message) {
         ShowFailure(session, title, message);
     });
-    connect(
-        session,
-        &LogSession::errorsReported,
-        this,
-        [this, session](const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source) {
-            mDocks->ShowParseErrors(session, title, errors, source);
+    connect(session, &LogSession::errorsReported, this, [this, session] {
+        // The panel shows the errors of the selected tab by itself. Another tab offers them when it is selected.
+        if (session != activeSession())
+        {
+            mTabs->Notices().OfferParseErrors(session->InstanceId());
         }
-    );
-    connect(session->Loader(), &SessionLoader::sourceReset, this, [this, session] {
-        mDocks->ForgetParseErrors(session);
     });
 
     connect(view, &LogSessionView::statusMessageRequested, this, [this, session](const QString &message) {
@@ -526,18 +520,18 @@ void MainWindow::BindParts(LogSession *session, LogSessionView *view)
     mRowActions->Bind(session, view);
     mRotationActions->Bind(session);
     mExportActions->Bind(session, view);
-    mHighlightRules->Bind(session);
+    mHighlightRules->Bind(session, view);
     mProgress->SetActiveSession(session);
 }
 
 void MainWindow::ShowPendingMessages()
 {
-    const SessionPendingPresentation pending = activeSession()->TakePendingPresentation();
+    const TabNotice pending = mTabs->Notices().Take(activeSession()->InstanceId());
     if (!pending.statusMessage.isEmpty())
     {
         statusBar()->showMessage(pending.statusMessage, pending.statusTimeoutMs);
     }
-    if (pending.raiseParseErrors)
+    if (pending.offerParseErrors)
     {
         mDocks->OfferParseErrors();
     }
@@ -555,7 +549,7 @@ void MainWindow::ShowStatus(LogSession *session, const QString &message)
     }
     else
     {
-        session->QueueStatusMessage(message, STATUS_TIMEOUT_MS);
+        mTabs->Notices().AddStatus(session->InstanceId(), message, STATUS_TIMEOUT_MS);
     }
 }
 
@@ -567,7 +561,7 @@ void MainWindow::ShowFailure(LogSession *session, const QString &title, const QS
     }
     else
     {
-        session->QueueFailureNotice(title, message);
+        mTabs->Notices().AddFailure(session->InstanceId(), title, message);
     }
 }
 
@@ -581,10 +575,10 @@ void MainWindow::UpdateActions()
 {
     // The parser works with a copy of the columns, so they are neither replaced nor saved before it ends.
     QString reason;
-    if (activeSession()->IsSessionActive())
+    if (activeSession()->Source().IsActive())
     {
-        reason = activeSession()->IsLiveTailSession() ? tr("Stop the stream first.")
-                                                      : tr("Wait until the log has been read.");
+        reason =
+            activeSession()->Source().IsLive() ? tr("Stop the stream first.") : tr("Wait until the log has been read.");
     }
     for (QAction *const action : {mUi->actionLoadConfiguration, mUi->actionSaveConfiguration})
     {
@@ -592,13 +586,13 @@ void MainWindow::UpdateActions()
     }
     // A tab without a log can still have a loaded configuration with changed filters.
     QString saveReason = reason;
-    if (saveReason.isEmpty() && !activeSession()->CurrentSource().has_value() &&
+    if (saveReason.isEmpty() && !activeSession()->Source().Descriptor().has_value() &&
         activeSession()->Model()->columnCount() == 0 && !activeSession()->HasUnsavedChanges())
     {
         saveReason = tr("There is nothing to save.");
     }
     logapp::SetDisabledReason(mUi->actionSaveSession, saveReason);
-    const QString noLog = activeSession()->HasNoLog() ? tr("This tab has no log.") : QString();
+    const QString noLog = activeSession()->Source().HasNoLog() ? tr("This tab has no log.") : QString();
     for (QAction *const action :
          {mUi->actionCopy, mUi->actionCopyCell, mUi->actionSelectAll, mUi->actionFindNext, mUi->actionFindPrevious})
     {
@@ -609,14 +603,14 @@ void MainWindow::UpdateActions()
     {
         addReason = tr("A stream cannot take more files.");
     }
-    else if (activeSession()->HasNoLog() && !activeSession()->Loader()->IsOpeningFile())
+    else if (activeSession()->Source().HasNoLog())
     {
         addReason = tr("This tab has no log to add to. Use Open instead.");
     }
     logapp::SetDisabledReason(mUi->actionAddToThisTab, addReason);
     logapp::SetDisabledReason(
         mUi->actionChangeAddress,
-        activeSession()->IsNetworkStream() ? QString() : tr("This tab does not listen on an address.")
+        activeSession()->Source().IsNetworkStream() ? QString() : tr("This tab does not listen on an address.")
     );
 }
 

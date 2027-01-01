@@ -261,6 +261,7 @@ private slots:
         rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "marked"};
         rule.style = {.bold = true, .italic = true};
         mTab->session.SetHighlightRules({rule});
+        mTab->session.ApplyPendingHighlightRules();
 
         Table()->setStyle(&mRecorder);
         Table()->viewport()->grab();
@@ -522,7 +523,7 @@ private slots:
     {
         QVERIFY(mTab->Follow(Lines(10)));
         QTRY_COMPARE(mTab->Model()->rowCount(), 10);
-        QVERIFY(mTab->session.FollowsNewest());
+        QVERIFY(mTab->view.FollowsNewest());
         const QScrollBar *const bar = Table()->verticalScrollBar();
         QTRY_COMPARE(bar->maximum(), 0);
         ChangeApplicationFont(Resized(mAppFont, 32));

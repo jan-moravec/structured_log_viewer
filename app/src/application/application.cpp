@@ -28,6 +28,12 @@ namespace
 /** Longer than for other messages, because these appear together with a new window. */
 constexpr int STATUS_TIMEOUT_MS = 8000;
 
+/** How the files of a launch are opened. */
+SessionLoader::RotatedHistory HistoryFor(bool disableRotationHistory)
+{
+    return disableRotationHistory ? SessionLoader::RotatedHistory::Off : SessionLoader::RotatedHistory::Add;
+}
+
 } // namespace
 
 Application::Application(Environment environment)
@@ -57,7 +63,6 @@ void Application::Start(const logapp::ParsedCli &commandLine)
 {
     mIsStarting = true;
     MainWindow &first = *CreateWindow(MainWindow::ChromeRestore::Deferred);
-    first.activeSession()->SetDisableRotationHistoryOverride(commandLine.disableRotationHistory);
 
     const bool opensNothing = commandLine.files.isEmpty() && !commandLine.readStdin;
     // Before anything opens, because opening can show a dialog, during which the timer runs.
@@ -67,7 +72,7 @@ void Application::Start(const logapp::ParsedCli &commandLine)
     {
         if (!commandLine.files.isEmpty())
         {
-            first.Opener()->OpenFromOutside(commandLine.files);
+            first.Opener()->OpenFromOutside(commandLine.files, HistoryFor(commandLine.disableRotationHistory));
         }
         // Standard input can be read only now, so it replaces the files.
         if (commandLine.readStdin)
@@ -210,11 +215,9 @@ void Application::OpenFiles(const OpenRequest &request)
     }
     // The files must not replace what the user is looking at.
     window->Opener()->SelectEmptyTab();
-    // This belongs to the session, so set it after the tab is selected.
-    window->activeSession()->SetDisableRotationHistoryOverride(request.disableRotationHistory);
     if (!request.files.isEmpty())
     {
-        window->Opener()->OpenFromOutside(request.files);
+        window->Opener()->OpenFromOutside(request.files, HistoryFor(request.disableRotationHistory));
     }
     if (request.droppedCount > 0)
     {

@@ -35,7 +35,7 @@ namespace
 /** Returns the name of the first log without its extension, or an empty text if the tab does not show a file. */
 QString NameOfLog(const LogSession &session)
 {
-    const auto &source = session.CurrentSource();
+    const auto &source = session.Source().Descriptor();
     if (!source.has_value() || source->locators.empty())
     {
         return {};
@@ -71,7 +71,7 @@ void ExportActions::Refuse(const QString &title, const QString &reason)
 bool ExportActions::IsLoadingFile() const
 {
     return mSession->Loader()->IsOpeningFile() ||
-           (mSession->Model()->IsStreamingActive() && !mSession->IsLiveTailSession());
+           (mSession->Model()->IsStreamingActive() && !mSession->Source().IsLive());
 }
 
 void ExportActions::ExportRows()
@@ -105,7 +105,7 @@ void ExportActions::ExportRows()
         static_cast<std::size_t>(table->selectionModel()->selectedRows().size()),
         name.isEmpty() ? QStringLiteral("export") : name,
         mRemembered.ExportFolder(),
-        mSession->IsLiveTailSession(),
+        mSession->Source().IsLive(),
         mWindow
     );
     if (dialog.exec() != QDialog::Accepted || mView.isNull())
@@ -179,7 +179,7 @@ void ExportActions::ExportBundle()
         model->Table().Data().Lines().size(),
         name,
         mRemembered.ExportFolder(),
-        mSession->IsLiveTailSession(),
+        mSession->Source().IsLive(),
         mWindow
     );
     if (dialog.exec() != QDialog::Accepted || mSession.isNull())

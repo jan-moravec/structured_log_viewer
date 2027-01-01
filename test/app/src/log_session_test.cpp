@@ -1,6 +1,7 @@
 // Direct `LogSession` unit tests for source, filter, sort, worker,
 // presentation, and autosave behavior.
 
+#include "fake_source.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/find_query.hpp"
 #include "models/highlight_rule_set.hpp"
@@ -8,11 +9,15 @@
 #include "models/log_model.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/filter_validation.hpp"
+#include "session/find_matches.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
+#include "session/session_description.hpp"
 #include "session/session_exporter.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
+#include "session_edits.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
@@ -241,17 +246,17 @@ private slots:
         const QSignalSpy spy(&session, &LogSession::filtersDirtyChanged);
         QVERIFY(spy.isValid());
 
-        QVERIFY(!session.IsFiltersDirty());
-        session.MarkFiltersDirty();
-        QVERIFY(session.IsFiltersDirty());
+        QVERIFY(!session.HasUnsavedChanges());
+        MakeUnsavedChange(session);
+        QVERIFY(session.HasUnsavedChanges());
         QCOMPARE(spy.count(), 1);
         QCOMPARE(spy.at(0).at(0).toBool(), true);
 
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(spy.count(), 1); // idempotent
 
         session.ClearFiltersDirty();
-        QVERIFY(!session.IsFiltersDirty());
+        QVERIFY(!session.HasUnsavedChanges());
         QCOMPARE(spy.count(), 2);
         QCOMPARE(spy.at(1).at(0).toBool(), false);
 
@@ -263,25 +268,25 @@ private slots:
     {
         LogSession session(Services().Session());
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
-        const QSignalSpy changed(&session, &LogSession::filtersChanged);
+        const QSignalSpy changed(&session.Filters(), &SessionFilters::changed);
         const loglib::FilterCondition level = TextFilter("level", "error");
         const loglib::FilterCondition message = TextFilter("message", "warn");
 
-        session.SetFilter("id-a", {.condition = level});
-        session.SetFilter("id-b", {.condition = message});
-        QCOMPARE(session.FilterOrder(), (std::vector<std::string>{"id-a", "id-b"}));
+        session.Filters().Set("id-a", {.condition = level});
+        session.Filters().Set("id-b", {.condition = message});
+        QCOMPARE(session.Filters().Order(), (std::vector<std::string>{"id-a", "id-b"}));
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(level), loglib::MakeLeaf(message)}));
 
         const loglib::FilterCondition edited = TextFilter("level", "fatal");
-        session.SetFilter("id-a", {.condition = edited});
-        QCOMPARE(session.FilterOrder(), (std::vector<std::string>{"id-b", "id-a"}));
+        session.Filters().Set("id-a", {.condition = edited});
+        QCOMPARE(session.Filters().Order(), (std::vector<std::string>{"id-b", "id-a"}));
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(message), loglib::MakeLeaf(edited)}));
 
-        session.RemoveFilter("id-b");
-        QCOMPARE(session.Filters().size(), std::size_t{1});
+        session.Filters().Remove("id-b");
+        QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(edited)}));
         QCOMPARE(changed.count(), 4);
-        QVERIFY(session.IsFiltersDirty());
+        QVERIFY(session.HasUnsavedChanges());
     }
 
     static void TestEditedFilterKeepsTheAdvancedExpression()
@@ -291,17 +296,17 @@ private slots:
         const loglib::FilterCondition simple = TextFilter("level", "warn");
 
         // The expression has no And at its root, so it becomes one part of a new one.
-        session.SetFilterExpression(advanced);
-        QVERIFY(session.Filters().empty());
-        session.SetFilter("id-a", {.condition = simple});
+        session.Filters().SetExpression(advanced);
+        QVERIFY(session.Filters().ById().empty());
+        session.Filters().Set("id-a", {.condition = simple});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(simple), advanced}));
 
-        session.RemoveFilter("id-a");
+        session.Filters().Remove("id-a");
         QCOMPARE(session.View().expression, And({advanced}));
 
-        session.ClearFilters();
+        session.Filters().Clear();
         QVERIFY(loglib::AcceptsEverything(session.View().expression));
-        QVERIFY(session.IsFiltersDirty());
+        QVERIFY(session.HasUnsavedChanges());
     }
 
     static void TestAdvancedExpressionIsSplit()
@@ -326,16 +331,16 @@ private slots:
         const loglib::FilterCondition editable = TextFilter("message", "slow");
         // The filter editor has no text filter for a level.
         const loglib::FilterExpression textOnLevel = loglib::MakeLeaf(TextFilter("level", "err"));
-        session.SetFilterExpression(And({loglib::MakeLeaf(editable), textOnLevel}));
+        session.Filters().SetExpression(And({loglib::MakeLeaf(editable), textOnLevel}));
 
-        QCOMPARE(session.Filters().size(), std::size_t{1});
+        QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         loglib::FilterCondition withAllKeys = editable;
         withAllKeys.columnKeys = {"msg", "message"};
-        QCOMPARE(session.Filters().begin()->second, SessionFilter{.condition = withAllKeys});
+        QCOMPARE(session.Filters().ById().begin()->second, SessionFilter{.condition = withAllKeys});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(withAllKeys), And({textOnLevel})}));
 
         // An edit must not lose the condition that the menu does not list.
-        session.RemoveFilter(session.FilterOrder().front());
+        session.Filters().Remove(session.Filters().Order().front());
         QCOMPARE(session.View().expression, And({And({textOnLevel})}));
     }
 
@@ -350,24 +355,21 @@ private slots:
 
         loglib::SessionView view;
         view.expression = And({loglib::MakeLeaf(fits), loglib::MakeLeaf(missing), advanced});
-        session.SetView(std::move(view));
-        session.Model()->ReplaceLayout(
-            loglib::ColumnLayout({
-                loglib::Column{
-                    .header = "Text",
-                    .keys = {"msg"},
-                    .type = loglib::ColumnType::String,
-                    .autoDetect = false,
-                },
-            })
+        // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
+        const QSignalSpy dropped(&session, &LogSession::failed);
+        session.ApplyConfiguration(
+            {
+                .columns =
+                    {{.header = "Text", .keys = {"msg"}, .type = loglib::ColumnType::String, .autoDetect = false}},
+                .view = std::move(view),
+            },
+            {},
+            LogSession::SortTime::Now
         );
-
-        const std::vector<FilterValidationFailure> dropped = session.RestoreFilters();
-        QCOMPARE(dropped.size(), std::size_t{1});
-        QCOMPARE(dropped.front().reason, FilterValidationReason::OutOfRangeRow);
-        QCOMPARE(session.Filters().size(), std::size_t{1});
+        QCOMPARE(dropped.count(), 1);
+        QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits), advanced}));
-        QVERIFY(!session.IsFiltersDirty());
+        QVERIFY(!session.HasUnsavedChanges());
         QCOMPARE(dirty.count(), 0);
     }
 
@@ -384,28 +386,30 @@ private slots:
                 },
             })
         );
+        // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
+        const QSignalSpy dropped(&session, &LogSession::failed);
         const auto restore = [&session](loglib::FilterExpression expression) {
             loglib::SessionView view;
             view.expression = std::move(expression);
-            session.SetView(std::move(view));
-            return session.RestoreFilters();
+            ApplyView(session, std::move(view));
         };
 
         const loglib::FilterCondition fits = TextFilter("msg", "slow");
-        QVERIFY(restore(loglib::MakeLeaf(fits)).empty());
-        QCOMPARE(session.Filters().size(), std::size_t{1});
+        restore(loglib::MakeLeaf(fits));
+        QCOMPARE(dropped.count(), 0);
+        QCOMPARE(session.Filters().ById().size(), std::size_t{1});
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits)}));
 
         // A condition that does not fit is gone from the view too, so the next save does not bring it back.
-        const std::vector<FilterValidationFailure> dropped = restore(loglib::MakeLeaf(TextFilter("gone", "x")));
-        QCOMPARE(dropped.size(), std::size_t{1});
-        QCOMPARE(dropped.front().reason, FilterValidationReason::OutOfRangeRow);
-        QVERIFY(session.Filters().empty());
+        restore(loglib::MakeLeaf(TextFilter("gone", "x")));
+        QCOMPARE(dropped.count(), 1);
+        QVERIFY(session.Filters().ById().empty());
         QVERIFY(loglib::AcceptsEverything(session.View().expression));
 
         const loglib::FilterExpression advanced = loglib::MakeOr({loglib::MakeLeaf(fits)});
-        QVERIFY(restore(advanced).empty());
-        QVERIFY(session.Filters().empty());
+        restore(advanced);
+        QCOMPARE(dropped.count(), 1);
+        QVERIFY(session.Filters().ById().empty());
         QCOMPARE(session.View().expression, And({advanced}));
     }
 
@@ -456,7 +460,7 @@ private slots:
     static void TestFilterFollowsColumnsThatArriveAndMove()
     {
         LogSession session(Services().Session());
-        session.SetFilter("id-a", {.condition = TextFilter("b", "x")});
+        session.Filters().Set("id-a", {.condition = TextFilter("b", "x")});
         RowFeed feed(session);
         // A filter without its column hides nothing.
         feed.Append({{"a", "x"}});
@@ -477,29 +481,25 @@ private slots:
         LogSession session(Services().Session());
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
         const QSignalSpy firstRows(&session, &LogSession::firstLiveRowsArrived);
-        session.SetMode(LogSession::Mode::LiveTail);
+        FakeSource(session).StartStream({});
 
         emit session.Model()->lineCountChanged(0);
-        QVERIFY(!session.FirstStreamingBatchSeen());
+        QCOMPARE(firstRows.count(), 0);
         emit session.Model()->lineCountChanged(5);
         emit session.Model()->lineCountChanged(9);
         QCOMPARE(session.StreamingLineCount(), qsizetype{9});
-        QVERIFY(session.FirstStreamingBatchSeen());
         QCOMPARE(firstRows.count(), 1);
 
         emit session.Model()->errorCountChanged(3);
         QCOMPARE(session.StreamingErrorCount(), qsizetype{3});
 
         emit session.Model()->sourceStatusChanged(loglib::SourceStatus::Waiting);
-        QVERIFY(session.IsSourceWaiting());
+        QVERIFY(session.Source().IsWaiting());
         emit session.Model()->sourceStatusChanged(loglib::SourceStatus::Running);
-        QVERIFY(!session.IsSourceWaiting());
-
-        emit session.Model()->rotationDetected();
-        QVERIFY(session.IsRotationFlashActive());
+        QVERIFY(!session.Source().IsWaiting());
     }
 
-    static void TestUpdateViewCopiesTheSort()
+    static void TestTheSavedViewHasTheSort()
     {
         LogSession session(Services().Session());
         loglib::ColumnLayout layout;
@@ -507,14 +507,13 @@ private slots:
         session.Model()->ReplaceLayout(std::move(layout));
 
         session.FilterProxy()->sort(2, Qt::DescendingOrder);
-        session.UpdateView();
 
-        const auto &sort = session.View().sort;
+        const auto sort = SavedConfigurationOf(session).view.sort;
         QCOMPARE(sort.columnKeys, session.Model()->Layout().Columns().at(2).keys);
         QCOMPARE(sort.direction, loglib::SortDirection::Descending);
     }
 
-    static void TestUpdateViewKeepsASortThatWaitsForTheRows()
+    static void TestTheSavedViewKeepsASortThatWaitsForTheRows()
     {
         LogSession session(Services().Session());
         loglib::LogConfiguration loaded;
@@ -522,474 +521,142 @@ private slots:
         session.ApplyConfiguration(loaded, QStringLiteral("view.json"), LogSession::SortTime::AfterLoading);
         QCOMPARE(session.FilterProxy()->SortColumn(), -1);
 
-        session.UpdateView();
-        QCOMPARE(session.View().sort.columnKeys, loaded.view.sort.columnKeys);
-        QCOMPARE(session.View().sort.direction, loaded.view.sort.direction);
+        const auto waiting = SavedConfigurationOf(session).view.sort;
+        QCOMPARE(waiting.columnKeys, loaded.view.sort.columnKeys);
+        QCOMPARE(waiting.direction, loaded.view.sort.direction);
 
         // No column of the loaded rows fits, so the table stays unsorted.
-        session.ApplyWaitingSort();
-        session.UpdateView();
-        QVERIFY(session.View().sort.columnKeys.empty());
+        emit session.Model()->streamingFinished(StreamingResult::Success);
+        QVERIFY(SavedConfigurationOf(session).view.sort.columnKeys.empty());
     }
 
-    static void TestUpdateViewCopiesTheAnchors()
+    static void TestTheSavedViewHasTheAnchors()
     {
         LogSession session(Services().Session());
         QVERIFY(session.Anchors()->SetAnchor({.locator = "log-a", .lineId = 42}, 3));
         // An anchor without a file only lives as long as the session.
         QVERIFY(session.Anchors()->SetAnchor({.locator = "", .lineId = 1}, 1));
 
-        session.UpdateView();
+        const auto anchors = SavedConfigurationOf(session).view.anchors;
 
-        const auto &anchors = session.View().anchors;
         QCOMPARE(anchors.size(), std::size_t{1});
         QCOMPARE(anchors.front().pathKey, std::string{"log-a"});
         QCOMPARE(anchors.front().lineId, std::uint64_t{42});
     }
 
-    static void TestSetModeLatchesPreviousModeOnIdleTransition()
+    static void TestStreamingCountersStartAgain()
     {
-        // An explicit
-        // `SetMode(Idle)` snapshots the previous non-`Idle` mode
-        // into `LastTerminalMode()`, which still says that a live
-        // tail ran after it has ended.
         LogSession session(Services().Session());
-
-        QCOMPARE(session.SessionMode(), LogSession::Mode::Idle);
-        QCOMPARE(session.LastTerminalMode(), LogSession::Mode::Idle);
-        QVERIFY(!session.IsSessionActive());
-        QVERIFY(!session.IsLiveTailSession());
-
-        session.SetMode(LogSession::Mode::LiveTail);
-        QCOMPARE(session.SessionMode(), LogSession::Mode::LiveTail);
-        QCOMPARE(session.LastTerminalMode(), LogSession::Mode::Idle);
-        QVERIFY(session.IsSessionActive());
-        QVERIFY(session.IsLiveTailSession());
-
-        session.SetMode(LogSession::Mode::Idle);
-        QCOMPARE(session.SessionMode(), LogSession::Mode::Idle);
-        QCOMPARE(session.LastTerminalMode(), LogSession::Mode::LiveTail);
-        QVERIFY(!session.IsSessionActive());
-        QVERIFY(!session.IsLiveTailSession());
-    }
-
-    static void TestSetModeNonIdleTransitionDoesNotOverwriteLastTerminalMode()
-    {
-        // A `Static -> LiveTail` transition (or vice versa) must
-        // leave `LastTerminalMode()` alone — it captures only the
-        // most recent terminated run.
-        LogSession session(Services().Session());
-        session.SetMode(LogSession::Mode::Static);
-        session.SetMode(LogSession::Mode::Idle);
-        QCOMPARE(session.LastTerminalMode(), LogSession::Mode::Static);
-
-        session.SetMode(LogSession::Mode::LiveTail);
-        // Reset had not happened between; the previous terminated
-        // mode still shines through until the next Idle transition.
-        QCOMPARE(session.LastTerminalMode(), LogSession::Mode::Static);
-    }
-
-    static void TestResetModeClearsBothFields()
-    {
-        // `ResetMode()` covers the load-configuration / session-
-        // switch paths that clear both fields at once so a stale
-        // `LiveTail` cannot bleed into the restored session.
-        LogSession session(Services().Session());
-        session.SetMode(LogSession::Mode::LiveTail);
-        session.SetMode(LogSession::Mode::Idle);
-        QCOMPARE(session.LastTerminalMode(), LogSession::Mode::LiveTail);
-
-        session.ResetMode();
-        QCOMPARE(session.SessionMode(), LogSession::Mode::Idle);
-        QCOMPARE(session.LastTerminalMode(), LogSession::Mode::Idle);
-    }
-
-    static void TestStreamingCountersDefaultAndRoundTrip()
-    {
-        // Streaming progress counters round-trip through session
-        // setters and accessors.
-        LogSession session(Services().Session());
-
         QCOMPARE(session.StreamingLineCount(), qsizetype{0});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{0});
-        QVERIFY(!session.FirstStreamingBatchSeen());
-        QVERIFY(!session.IsSourceWaiting());
-        QVERIFY(session.StreamingFileName().isEmpty());
 
-        session.SetStreamingLineCount(42);
-        session.SetStreamingErrorCount(3);
-        session.SetFirstStreamingBatchSeen(true);
-        session.SetSourceWaiting(true);
-        session.SetStreamingFileName(QStringLiteral("logs/app.log"));
-
+        emit session.Model()->lineCountChanged(42);
+        emit session.Model()->errorCountChanged(3);
         QCOMPARE(session.StreamingLineCount(), qsizetype{42});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{3});
-        QVERIFY(session.FirstStreamingBatchSeen());
-        QVERIFY(session.IsSourceWaiting());
-        QCOMPARE(session.StreamingFileName(), QStringLiteral("logs/app.log"));
-    }
 
-    static void TestTriggerRotationFlashLatchesAndAutoClears()
-    {
-        // Rotation-flash state is session-owned. Verify the rising
-        // edge, emitted signal, and session-owned auto-clear.
-        LogSession session(Services().Session());
-        QVERIFY(!session.IsRotationFlashActive());
-
-        QSignalSpy spy(&session, &LogSession::rotationFlashChanged);
-        QVERIFY(spy.isValid());
-
-        session.TriggerRotationFlash();
-        QVERIFY(session.IsRotationFlashActive());
-        QCOMPARE(spy.count(), 1);
-        QCOMPARE(spy.takeFirst().at(0).toBool(), true);
-
-        // A second trigger inside the same active window refreshes
-        // the deadline but must NOT re-emit (bool has not changed).
-        session.TriggerRotationFlash();
-        QVERIFY(session.IsRotationFlashActive());
-        QCOMPARE(spy.count(), 0);
-
-        // Wait for the session-owned singleShot (3 s window plus
-        // a modest fudge factor for scheduler jitter under load).
-        // `QTRY_VERIFY` polls until the predicate holds or the
-        // timeout expires.
-        QTRY_VERIFY_WITH_TIMEOUT(!session.IsRotationFlashActive(), LogSession::ROTATION_FLASH_DURATION_MS + 3000);
-        QCOMPARE(spy.count(), 1);
-        QCOMPARE(spy.takeFirst().at(0).toBool(), false);
-    }
-
-    static void TestTriggerRotationFlashExtendsDeadlineOnRepeatedCall()
-    {
-        // Repeated `TriggerRotationFlash()` calls
-        // within an active flash window extend the clear deadline
-        // by another full duration. A generation check prevents an
-        // earlier timer callback from clearing the refreshed flash.
-        LogSession session(Services().Session());
-        QSignalSpy spy(&session, &LogSession::rotationFlashChanged);
-        QVERIFY(spy.isValid());
-
-        session.TriggerRotationFlash();
-        QVERIFY(session.IsRotationFlashActive());
-        QCOMPARE(spy.count(), 1);
-        QCOMPARE(spy.takeFirst().at(0).toBool(), true);
-
-        // Wait ~500 ms so the first timer has ~2500 ms left,
-        // then re-trigger. The second lambda's generation
-        // supersedes the first. The wait models time passing between two
-        // triggers: the test needs the first timer to be partly spent, and
-        // nothing observable marks that.
-        QTest::qWait(500);
-        if (!session.IsRotationFlashActive())
-        {
-            QSKIP("The wait outlasted the whole flash window; nothing to extend");
-        }
-        QElapsedTimer sinceRetrigger;
-        sinceRetrigger.start();
-        session.TriggerRotationFlash();
-        QVERIFY(session.IsRotationFlashActive());
-        QCOMPARE(spy.count(), 0);
-
-        // The first timer's tick, ~2500 ms from here, must not clear
-        // the flash. The later lambda whose generation matches fires
-        // the auto-clear. Timers this long are coarse, by up to 5%.
-        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 60000);
-        constexpr qint64 EARLIEST_CLEAR_MS = LogSession::ROTATION_FLASH_DURATION_MS * 9 / 10;
-        QVERIFY2(
-            sinceRetrigger.elapsed() >= EARLIEST_CLEAR_MS,
-            "Repeated TriggerRotationFlash within the active window must EXTEND "
-            "the clear deadline. The first singleShot's tick must not clear the "
-            "flash once a later call has bumped the generation counter."
-        );
-        QVERIFY(!session.IsRotationFlashActive());
-        QCOMPARE(spy.takeFirst().at(0).toBool(), false);
-    }
-
-    static void TestRotationFlashIsIndependentAcrossSessions()
-    {
-        // Triggering the flash on session A must not change session B.
-        LogSession sessionA(Services().Session());
-        const LogSession sessionB(Services().Session());
-
-        sessionA.TriggerRotationFlash();
-
-        QVERIFY(sessionA.IsRotationFlashActive());
-        QVERIFY(!sessionB.IsRotationFlashActive());
-    }
-
-    static void TestRotationFlashSurvivesSessionDestruction()
-    {
-        // The session-owned `QTimer::singleShot(this, ...)` binds
-        // its callback to the session as receiver. Destroying the
-        // session while the timer is pending must not fire the
-        // callback into a torn-down object. `LogSession`'s
-        // `QObject` parentage handles the wire cleanup; the
-        // `QPointer` guard inside the lambda provides an additional
-        // receiver-lifetime check.
-        {
-            LogSession scoped(Services().Session());
-            scoped.TriggerRotationFlash();
-            QVERIFY(scoped.IsRotationFlashActive());
-            // Scope exits here; the timer is cancelled by Qt's
-            // receiver-destruction path. If this test crashes
-            // during the wait below or in a later test's setup,
-            // the receiver binding regressed.
-        }
-        // Spin the event loop briefly so Qt's receiver-destroy
-        // path processes any deferred cleanup. Firing the callback
-        // into the destroyed object would
-        // either crash or trip the address sanitizer during this
-        // window. The full 3 s wait is not needed -- Qt severs
-        // the connection synchronously in `~QObject` well before
-        // the singleShot deadline, so an immediate leak would
-        // surface here without adding wall-clock cost. This proves an
-        // absence (no callback into the destroyed receiver); time is the only
-        // signal, so the wait stays short.
-        QTest::qWait(50);
-    }
-
-    static void TestResetStreamingProgressClearsPerFileFieldsOnly()
-    {
-        // Per-file start on the streaming path resets line/error
-        // count and the first-batch gate; every other field must
-        // survive so a multi-file open keeps its file name and the
-        // errors-cut watermark stays in lockstep with the model's
-        // accumulated errors vector.
-        LogSession session(Services().Session());
-        session.SetStreamingLineCount(9);
-        session.SetStreamingErrorCount(4);
-        session.SetFirstStreamingBatchSeen(true);
-        session.SetSourceWaiting(true);
-        session.SetStreamingFileName(QStringLiteral("logs/app.log"));
-
-        session.ResetStreamingProgress();
-
+        session.Clear();
         QCOMPARE(session.StreamingLineCount(), qsizetype{0});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{0});
-        QVERIFY(!session.FirstStreamingBatchSeen());
-        QVERIFY(session.IsSourceWaiting());
-        QCOMPARE(session.StreamingFileName(), QStringLiteral("logs/app.log"));
     }
 
-    static void TestResetStreamingCountersAndFileNameClearsAll()
+    static void TestDescriptionFollowsTheStateOfTheSession()
     {
-        // Session-switch / retention-fail paths do a full clear.
-        LogSession session(Services().Session());
-        session.SetStreamingLineCount(9);
-        session.SetStreamingErrorCount(4);
-        session.SetFirstStreamingBatchSeen(true);
-        session.SetSourceWaiting(true);
-        session.SetStreamingFileName(QStringLiteral("logs/app.log"));
-
-        session.ResetStreamingCountersAndFileName();
-
-        QCOMPARE(session.StreamingLineCount(), qsizetype{0});
-        QCOMPARE(session.StreamingErrorCount(), qsizetype{0});
-        QVERIFY(!session.FirstStreamingBatchSeen());
-        QVERIFY(!session.IsSourceWaiting());
-        QVERIFY(session.StreamingFileName().isEmpty());
-    }
-
-    static void TestCurrentSourceStartsEmptyAndRoundTrips()
-    {
-        LogSession session(Services().Session());
-        QVERIFY(!session.CurrentSource().has_value());
-
-        loglib::SourceDescriptor src;
-        src.kind = loglib::SourceDescriptor::Kind::File;
-        src.locators = {{.path = "logs/app.log", .key = "logs/app.log"}};
-        session.SetCurrentSource(src);
-        QVERIFY(session.CurrentSource().has_value());
-        QCOMPARE(session.CurrentSource()->locators.size(), std::size_t{1});
-        QCOMPARE(session.CurrentSource()->locators.front().path, std::string{"logs/app.log"});
-
-        session.ApplyRotationHistoryPreference(true);
-        QVERIFY(session.CurrentSource()->followRotationSiblings);
-
-        session.ResetCurrentSource();
-        QVERIFY(!session.CurrentSource().has_value());
-    }
-
-    static void TestLiveTailElapsedTimerArmsOnStart()
-    {
-        // Before `StartLiveTailElapsedTimer()` runs,
-        // the timer reports invalid (`isValid()` false); after
-        // starting, subsequent calls to `elapsed()` return a
-        // non-negative monotonic delta. Deliberately do NOT check
-        // for a positive value -- the monotonic clock ticks in
-        // microseconds and QTest can complete the ``elapsed()``
-        // call inside a single tick, especially on Windows where
-        // ``QElapsedTimer`` uses ``QueryPerformanceCounter``.
-        LogSession session(Services().Session());
-        QVERIFY(!session.LiveTailElapsedTimer().isValid());
-
-        session.StartLiveTailElapsedTimer();
-        QVERIFY(session.LiveTailElapsedTimer().isValid());
-        QVERIFY(session.LiveTailElapsedTimer().elapsed() >= 0);
-
-        // Re-arming resets the "since start" clock without dropping
-        // the valid latch (matches the shell's re-open lifecycle:
-        // each live-tail open calls `StartLiveTailElapsedTimer()`
-        // again; `Stop*` leaves the timer armed for the final
-        // status line).
-        session.StartLiveTailElapsedTimer();
-        QVERIFY(session.LiveTailElapsedTimer().isValid());
-    }
-
-    static void TestPresentationSnapshotProjectsMigratedState()
-    {
-        // `SessionPresentationSnapshot` projects session state for
-        // the tab strip and status bar.
         LogSession session(Services().Session());
         {
-            const auto empty = session.PresentationSnapshot();
-            QCOMPARE(empty.operations, std::uint32_t{0});
+            const SessionLabels empty = LabelsOf(session);
             QVERIFY(empty.tooltip.isEmpty());
             QVERIFY(empty.sourceLabel.isEmpty());
             QVERIFY(empty.shortLabel.isEmpty());
-            QCOMPARE(empty.statusSummary, QStringLiteral("Idle"));
-            QCOMPARE(empty.errorCount, qsizetype{0});
+            QCOMPARE(ActivityOf(session), SessionActivity::Idle);
+            QVERIFY(!DescribeSession(session).hasParseErrors);
         }
 
-        // A dirty static file source should surface as StaticFile mode,
-        // restorable-in-place dirty, filtersDirty=true, and
-        // confirm-before-close=true (unsaved edits).
-        // Seed `mStreamingFileName` with a full
-        // path so we exercise the basename-extraction branch that
-        // splits `shortLabel` (tab title, no path) from `tooltip`
-        // and `sourceLabel` (full source).
+        // A read file is idle, also with unsaved filters.
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
-        session.SetMode(LogSession::Mode::Static);
-        session.SetStreamingFileName(QStringLiteral("C:/logs/app.log"));
-        session.SetStreamingLineCount(qsizetype{1234});
-        session.SetStreamingErrorCount(qsizetype{5});
-        session.SetFirstStreamingBatchSeen(true);
-        session.MarkFiltersDirty();
+        FakeSource(session).StartFile(fileSource, QStringLiteral("app.log"));
+        emit session.Model()->lineCountChanged(1234);
+        emit session.Model()->errorCountChanged(5);
+        FakeSource(session).Finish();
+        MakeUnsavedChange(session);
         {
-            const auto dirty = session.PresentationSnapshot();
-            QCOMPARE(dirty.operations, std::uint32_t{0});
+            const SessionLabels dirty = LabelsOf(session);
+            QCOMPARE(ActivityOf(session), SessionActivity::Idle);
             QCOMPARE(dirty.tooltip, QStringLiteral("C:/logs/app.log"));
             QCOMPARE(dirty.sourceLabel, QStringLiteral("C:/logs/app.log"));
             QCOMPARE(dirty.shortLabel, QStringLiteral("app.log"));
-            QCOMPARE(dirty.errorCount, qsizetype{5});
+            QVERIFY(DescribeSession(session).hasParseErrors);
         }
 
-        // In-flight decompression blocks mutations, requires close
-        // confirmation, sets the Decompressing flag, and promotes
-        // the source-mode projection from
-        // `StaticFile` to `Compressed` while the worker is armed.
+        // Unpacking a file.
         session.Loader()->OpenFiles({QStringLiteral("C:/logs/missing.log.gz")});
-        {
-            const auto midDecomp = session.PresentationSnapshot();
-            QVERIFY((midDecomp.operations & static_cast<std::uint32_t>(SessionOperationState::Decompressing)) != 0U);
-        }
+        QCOMPARE(ActivityOf(session), SessionActivity::Decompressing);
         QTRY_VERIFY_WITH_TIMEOUT(!session.Loader()->IsOpeningFile(), 60000);
+        session.Loader()->ClearOpenFailures();
+        QCOMPARE(session.Source().State(), SourceState::Finished);
 
-        // Live-tail on a file source: LiveTail mode, Ingesting flag
-        // set (no source-waiting latch).
-        // A fresh live-tail open with no data
-        // yet must NOT project `Parsing` alongside `Ingesting`;
-        // `Parsing` is static-only. Assert both bits explicitly.
-        session.SetFollowsFile(true);
-        session.SetMode(LogSession::Mode::LiveTail);
-        session.SetSourceWaiting(false);
-        session.SetFirstStreamingBatchSeen(false);
-        {
-            const auto live = session.PresentationSnapshot();
-            QVERIFY((live.operations & static_cast<std::uint32_t>(SessionOperationState::Ingesting)) != 0U);
-            QVERIFY((live.operations & static_cast<std::uint32_t>(SessionOperationState::Parsing)) == 0U);
-            QCOMPARE(live.statusSummary, QStringLiteral("Live"));
-        }
-        session.SetFirstStreamingBatchSeen(true);
+        // A followed file is live before its first rows, and is never shown as parsing.
+        loglib::SourceDescriptor followed = fileSource;
+        followed.follow = true;
+        FakeSource(session).Describe(followed);
+        FakeSource(session).StartStream(QStringLiteral("app.log"));
+        QCOMPARE(DescribeSession(session).state, QStringLiteral("Live"));
+        FakeSource(session).SetWaiting(true);
+        QCOMPARE(ActivityOf(session), SessionActivity::Waiting);
+        FakeSource(session).SetWaiting(false);
 
-        // Stdin source overrides the Static/LiveTail projection.
         loglib::SourceDescriptor stdinSource;
         stdinSource.kind = loglib::SourceDescriptor::Kind::Stdin;
         stdinSource.locators = {{.path = std::string{"<stdin>"}, .key = std::string{"<stdin>"}}};
-        session.SetCurrentSource(stdinSource);
-        session.SetMode(LogSession::Mode::Static);
 
-        // Network streams project the Network source mode.
         loglib::SourceDescriptor networkSource;
         networkSource.kind = loglib::SourceDescriptor::Kind::NetworkStream;
         networkSource.locators = {
             {.path = std::string{"tcp://logs.example.com:5514"}, .key = std::string{"tcp://logs.example.com:5514"}},
         };
-        session.SetCurrentSource(networkSource);
-        session.SetMode(LogSession::Mode::LiveTail);
-        session.SetSourceWaiting(true);
-        {
-            // A waiting network source is a listener with no sender yet.
-            const auto listening = session.PresentationSnapshot();
-            QVERIFY((listening.operations & static_cast<std::uint32_t>(SessionOperationState::Listening)) != 0U);
-            QVERIFY((listening.operations & static_cast<std::uint32_t>(SessionOperationState::Disconnected)) == 0U);
-            QVERIFY((listening.operations & static_cast<std::uint32_t>(SessionOperationState::SourceWaiting)) == 0U);
-            QCOMPARE(listening.statusSummary, QStringLiteral("Listening"));
-        }
-        session.SetSourceWaiting(false);
+        FakeSource(session).Describe(networkSource);
+        FakeSource(session).SetWaiting(true);
+        // A waiting network source is a listener with no sender yet.
+        QCOMPARE(DescribeSession(session).state, QStringLiteral("Listening"));
 
         // A waiting stdin source has lost its writer.
-        session.SetCurrentSource(stdinSource);
-        session.SetSourceWaiting(true);
-        {
-            const auto disconnected = session.PresentationSnapshot();
-            QVERIFY((disconnected.operations & static_cast<std::uint32_t>(SessionOperationState::Disconnected)) != 0U);
-            QCOMPARE(disconnected.statusSummary, QStringLiteral("Disconnected"));
-        }
-        session.SetSourceWaiting(false);
-        session.SetCurrentSource(networkSource);
+        FakeSource(session).Describe(stdinSource);
+        QCOMPARE(DescribeSession(session).state, QStringLiteral("Disconnected"));
+        FakeSource(session).SetWaiting(false);
 
-        session.QueueFailureNotice(QStringLiteral("Export Failed"), QStringLiteral("disk full"));
-        {
-            const auto failed = session.PresentationSnapshot();
-            QVERIFY((failed.operations & static_cast<std::uint32_t>(SessionOperationState::Failed)) != 0U);
-            QCOMPARE(failed.statusSummary, QStringLiteral("Failed"));
-        }
-        (void)session.TakePendingPresentation();
+        // A message about a failure that the user has not seen.
+        QCOMPARE(DescribeSession(session, true).state, QStringLiteral("Failed"));
 
-        // Reset to a static file source with
-        // no first-batch latch to isolate the `Parsing` gate; then
-        // flip the source-waiting latch and pin that bit
-        // independently.
-        session.SetCurrentSource(fileSource);
-        session.SetMode(LogSession::Mode::Static);
-        session.SetFirstStreamingBatchSeen(false);
-        session.SetSourceWaiting(false);
-        {
-            const auto parsingSnap = session.PresentationSnapshot();
-            QVERIFY((parsingSnap.operations & static_cast<std::uint32_t>(SessionOperationState::Parsing)) != 0U);
-            QVERIFY((parsingSnap.operations & static_cast<std::uint32_t>(SessionOperationState::Ingesting)) == 0U);
-        }
-        session.SetSourceWaiting(true);
-        {
-            const auto waitingSnap = session.PresentationSnapshot();
-            QVERIFY((waitingSnap.operations & static_cast<std::uint32_t>(SessionOperationState::SourceWaiting)) != 0U);
-        }
-        session.SetSourceWaiting(false);
+        // A file is being parsed until its last row is read.
+        FakeSource(session).Finish();
+        FakeSource(session).StartFile(fileSource, QStringLiteral("app.log"));
+        QCOMPARE(ActivityOf(session), SessionActivity::Parsing);
+        emit session.Model()->lineCountChanged(5);
+        QCOMPARE(ActivityOf(session), SessionActivity::Parsing);
+        FakeSource(session).Finish();
+        QCOMPARE(ActivityOf(session), SessionActivity::Idle);
     }
 
-    static void TestPresentationSnapshotShortLabelFallsBackWhenPathIsBare()
+    static void TestShortLabelFallsBackWhenPathIsBare()
     {
-        // `QFileInfo::fileName` returns an empty string for a bare
+        // QFileInfo::fileName returns an empty string for a bare
         // directory path ending in a separator. In
-        // that case `shortLabel` must fall back to the seed string
+        // that case shortLabel must fall back to the seed string
         // rather than surfacing an empty tab title.
         LogSession session(Services().Session());
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/"}, .key = std::string{"C:/logs/"}}};
-        session.SetCurrentSource(fileSource);
-        session.SetMode(LogSession::Mode::Static);
-        session.SetStreamingFileName(QStringLiteral("C:/logs/"));
-        const auto snap = session.PresentationSnapshot();
+        FakeSource(session).Describe(fileSource);
+        FakeSource(session).StartStream(QStringLiteral("C:/logs/"));
+        const SessionLabels snap = LabelsOf(session);
         QCOMPARE(snap.shortLabel, QStringLiteral("C:/logs/"));
         QCOMPARE(snap.tooltip, QStringLiteral("C:/logs/"));
     }
 
-    static void TestPresentationSnapshotUsesHistoryLabelForFileSource()
+    static void TestShortLabelUsesTheHistoryLabelOfAFileSource()
     {
         // Tab titles match Recent Sessions even when the ingest
         // display name has not been set yet (restore and config
@@ -1001,19 +668,18 @@ private slots:
             {.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}},
             {.path = std::string{"C:/logs/app.log.1"}, .key = std::string{"C:/logs/app.log.1"}},
         };
-        session.SetCurrentSource(fileSource);
-        session.SetMode(LogSession::Mode::Static);
-        const auto snap = session.PresentationSnapshot();
+        FakeSource(session).Describe(fileSource);
+        const SessionLabels snap = LabelsOf(session);
         QCOMPARE(snap.shortLabel, QStringLiteral("app.log + 1 more"));
         QCOMPARE(snap.tooltip, QStringLiteral("C:/logs/app.log"));
         QCOMPARE(snap.sourceLabel, QStringLiteral("C:/logs/app.log"));
     }
 
-    static void TestPresentationSnapshotFallbackLabelUsedWhenNoSource()
+    static void TestFallbackLabelIsUsedWithoutASource()
     {
         LogSession session(Services().Session());
         session.SetFallbackTabLabel(QStringLiteral("tcp://127.0.0.1:9000"));
-        const auto snap = session.PresentationSnapshot();
+        const SessionLabels snap = LabelsOf(session);
         QCOMPARE(snap.shortLabel, QStringLiteral("tcp://127.0.0.1:9000"));
         QCOMPARE(snap.tooltip, QStringLiteral("tcp://127.0.0.1:9000"));
         QCOMPARE(snap.sourceLabel, QStringLiteral("tcp://127.0.0.1:9000"));
@@ -1021,26 +687,26 @@ private slots:
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
-        const auto bound = session.PresentationSnapshot();
+        FakeSource(session).Describe(fileSource);
+        const SessionLabels bound = LabelsOf(session);
         QCOMPARE(bound.shortLabel, QStringLiteral("app.log"));
         QCOMPARE(bound.tooltip, QStringLiteral("C:/logs/app.log"));
     }
 
-    static void TestPresentationSnapshotCustomLabelOverridesAutomaticName()
+    static void TestCustomLabelOverridesTheAutomaticName()
     {
         LogSession session(Services().Session());
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
+        FakeSource(session).Describe(fileSource);
         session.SetCustomTabLabel(QStringLiteral("Incident 42"));
-        const auto custom = session.PresentationSnapshot();
+        const SessionLabels custom = LabelsOf(session);
         QCOMPARE(custom.shortLabel, QStringLiteral("Incident 42"));
         QCOMPARE(custom.tooltip, QStringLiteral("C:/logs/app.log"));
 
         session.SetCustomTabLabel({});
-        const auto restored = session.PresentationSnapshot();
+        const SessionLabels restored = LabelsOf(session);
         QCOMPARE(restored.shortLabel, QStringLiteral("app.log"));
     }
 
@@ -1052,33 +718,27 @@ private slots:
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
-        session.SetMode(LogSession::Mode::Static);
+        FakeSource(session).Describe(fileSource);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
     }
 
     static void TestCloseDecisionPromptsWhenDirtyAndNotAutosaveable()
     {
         LogSession session(Services().Session());
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
 
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
-        session.SetMode(LogSession::Mode::Static);
+        FakeSource(session).Describe(fileSource);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
-
-        session.SetFollowsFile(true);
-        session.SetMode(LogSession::Mode::LiveTail);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
 
         loglib::SourceDescriptor stdinSource;
         stdinSource.kind = loglib::SourceDescriptor::Kind::Stdin;
         stdinSource.locators = {{.path = std::string{"<stdin>"}, .key = std::string{"<stdin>"}}};
-        session.SetCurrentSource(stdinSource);
-        session.SetMode(LogSession::Mode::Static);
+        FakeSource(session).Describe(stdinSource);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
 
         loglib::SourceDescriptor networkSource;
@@ -1086,8 +746,7 @@ private slots:
         networkSource.locators = {
             {.path = std::string{"tcp://127.0.0.1:1234"}, .key = std::string{"tcp://127.0.0.1:1234"}},
         };
-        session.SetCurrentSource(networkSource);
-        session.SetMode(LogSession::Mode::LiveTail);
+        FakeSource(session).Describe(networkSource);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
     }
 
@@ -1097,122 +756,82 @@ private slots:
         QVERIFY(sessionsDir.isValid());
         SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         LogSession session(Services().Session(&manager));
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
 
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
-        session.SetMode(LogSession::Mode::Static);
+        FakeSource(session).Describe(fileSource);
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
-        QVERIFY(session.CanBeSaved());
-
-        session.SetFollowsFile(true);
-        session.SetMode(LogSession::Mode::LiveTail);
+        QVERIFY(session.Source().CanReopen());
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
-        QVERIFY(session.CanBeSaved());
+        QVERIFY(session.Source().CanReopen());
     }
 
-    static void TestCloseDecisionPromptsWhenOnlyHighlightEditorDraftIsDirty()
+    static void TestEditedHighlightRulesCountAsAChangeAtOnce()
     {
-        LogSession session(Services().Session());
-        QVERIFY(!session.HasUnsavedChanges());
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
-
-        HighlightRulesEditorDraft clean;
-        session.SetHighlightEditorDraft(clean);
-        QVERIFY(!session.HasDirtyHighlightEditorDraft());
-        QVERIFY(!session.HasUnsavedChanges());
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
-
-        HighlightRulesEditorDraft dirty;
-        loglib::HighlightRule rule;
-        rule.name = "draft";
-        dirty.localRules.push_back(rule);
-        session.SetHighlightEditorDraft(dirty);
-        QVERIFY(!session.IsFiltersDirty());
-        QVERIFY(session.HasDirtyHighlightEditorDraft());
-        QVERIFY(session.HasUnsavedChanges());
-        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
-
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
         SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
-        LogSession autosaveable(Services().Session(&manager));
+        LogSession session(Services().Session(&manager));
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        autosaveable.SetCurrentSource(fileSource);
-        autosaveable.SetMode(LogSession::Mode::Static);
-        autosaveable.SetHighlightEditorDraft(dirty);
-        QCOMPARE(autosaveable.CloseDecision(), SessionCloseDecision::Prompt);
+        FakeSource(session).Describe(fileSource);
+        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
 
-        autosaveable.ClearHighlightEditorDraft();
-        autosaveable.MarkFiltersDirty();
-        QCOMPARE(autosaveable.CloseDecision(), SessionCloseDecision::Autosave);
+        session.SetHighlightRules({{.name = "rule"}});
+        // The colors wait, but the rules are part of the session already.
+        QVERIFY(session.Highlights()->Rules().empty());
+        QVERIFY(session.HasUnsavedChanges());
+        QCOMPARE(session.CloseDecision(), SessionCloseDecision::Autosave);
+        QCOMPARE(SavedConfigurationOf(session).view.highlightRules.size(), std::size_t{1});
+
+        QTRY_COMPARE(session.Highlights()->Rules().size(), std::size_t{1});
     }
 
     static void TestEffectiveAutoDetectRotationHistoryFolds()
     {
-        // `Effective` is `Should` AND (no source OR
-        // followRotationSiblings). The CLI override flips
-        // `Should` to false unconditionally, so `Effective` follows.
+        // The preference decides, and a source can turn it off for itself.
         LogSession session(Services().Session());
-        // Clean QSettings state matters here because `Should` reads
-        // `ui/autoDetectRotatedHistory`. Reset it to the documented
-        // default (`true`) before probing.
         {
             QSettings &settings = TestStore();
             settings.setValue(QStringLiteral("ui/autoDetectRotatedHistory"), true);
             settings.sync();
         }
-
-        session.SetDisableRotationHistoryOverride(false);
-        QVERIFY(session.ShouldAutoDetectRotationHistory());
-        // No source -> Effective mirrors Should.
-        QVERIFY(session.EffectiveAutoDetectRotationHistory());
+        QVERIFY(session.Loader()->FollowsRotatedFiles());
 
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
         fileSource.followRotationSiblings = true;
-        session.SetCurrentSource(fileSource);
-        QVERIFY(session.EffectiveAutoDetectRotationHistory());
+        FakeSource(session).Describe(fileSource);
+        QVERIFY(session.Loader()->FollowsRotatedFiles());
 
-        // Source-level opt-out (user unchecked "follow rotation siblings"
-        // on this source) -> Effective is false even though Should
-        // stays true.
-        session.ApplyRotationHistoryPreference(false);
-        QVERIFY(session.ShouldAutoDetectRotationHistory());
-        QVERIFY(!session.EffectiveAutoDetectRotationHistory());
-
-        // CLI opt-out short-circuits Should (and therefore
-        // Effective) regardless of the source flag.
-        session.SetDisableRotationHistoryOverride(true);
-        QVERIFY(!session.ShouldAutoDetectRotationHistory());
-        QVERIFY(!session.EffectiveAutoDetectRotationHistory());
+        session.Loader()->ApplyRotationHistoryPreference(false);
+        QVERIFY(!session.Loader()->FollowsRotatedFiles());
     }
 
     static void TestFindMatchCacheRoundTripsAndResets()
     {
         LogSession session(Services().Session());
-        QVERIFY(!session.FindMatchCacheState().has_value());
+        QVERIFY(!session.Find().Kept().has_value());
 
-        session.SetFindMatchCache({
+        session.Find().Keep({
             .query = {.text = QStringLiteral("error"), .mode = FindMode::Regex},
             .sortedRows = {1, 4, 9, 16},
             .totalMatches = 4,
             .bucketCounts = {1U, 0U, 2U, 1U},
         });
-        QVERIFY(session.FindMatchCacheState().has_value());
-        const auto &cache = *session.FindMatchCacheState();
+        QVERIFY(session.Find().Kept().has_value());
+        const auto &cache = *session.Find().Kept();
         QCOMPARE(cache.query, (FindQuery{.text = QStringLiteral("error"), .mode = FindMode::Regex}));
         QCOMPARE(cache.sortedRows.size(), std::size_t{4});
         QCOMPARE(cache.totalMatches, uint32_t{4});
         QCOMPARE(cache.bucketCounts.size(), std::size_t{4});
 
-        session.ResetFindMatchCache();
-        QVERIFY(!session.FindMatchCacheState().has_value());
+        session.Find().Forget();
+        QVERIFY(!session.Find().Kept().has_value());
     }
 
     static void TestNewRowsMakeTheFindMatchesOutdated()
@@ -1220,21 +839,21 @@ private slots:
         LogSession session(Services().Session());
         RowFeed feed(session);
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
-        const QSignalSpy outdated(&session, &LogSession::findMatchesOutdated);
-        session.SetFindMatchCache({.query = {.text = QStringLiteral("error")}, .totalMatches = 4});
+        const QSignalSpy outdated(&session.Find(), &FindMatches::outdated);
+        session.Find().Keep({.query = {.text = QStringLiteral("error")}, .totalMatches = 4});
         feed.Append({{"a", "x"}});
-        QVERIFY(!session.FindMatchCacheState().has_value());
+        QVERIFY(!session.Find().Kept().has_value());
         QVERIFY(!outdated.isEmpty());
     }
 
-    static void TestFindColumnIndexByKeysLocatesConfiguredColumns()
+    static void TestAColumnIsFoundByItsKeys()
     {
-        // `FindColumnIndexByKeys` is an exact lookup over
+        // The lookup is exact over
         // `Model()->Layout().Columns()`.
         LogSession session(Services().Session());
 
         // No columns installed yet -> every lookup returns -1.
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"ts"}}), -1);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"ts"}}), -1);
 
         loglib::LogConfiguration cfg;
         cfg.columns.push_back(
@@ -1261,36 +880,36 @@ private slots:
         session.Model()->ReplaceLayout(loglib::ColumnLayout(cfg.columns));
 
         // Single-key column lookup.
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"ts"}}), 0);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"ts"}}), 0);
         // Multi-key column lookup: exact match on the full keys vector.
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"log"}, std::string{"level"}}), 1);
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"msg"}}), 2);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"log"}, std::string{"level"}}), 1);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"msg"}}), 2);
 
         // Empty keys -> -1 (documented behaviour; there is no
         // "unnamed" column to match).
-        QCOMPARE(session.FindColumnIndexByKeys({}), -1);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {}), -1);
 
         // Partial match on a multi-key column -> no match (the keys
         // vector must equal the column's keys exactly; a prefix
         // like {"log"} alone does not resolve to column 1).
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"log"}}), -1);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"log"}}), -1);
 
         // Unknown key -> -1.
-        QCOMPARE(session.FindColumnIndexByKeys({std::string{"unknown"}}), -1);
+        QCOMPARE(FindColumnByKeys(*session.Model(), {std::string{"unknown"}}), -1);
     }
 
-    static void TestFindFirstRowAtOrAfterTimestampGuardsInvalidInputs()
+    static void TestFindRowAtOrAfterGuardsInvalidInputs()
     {
         // Invalid inputs return before timestamp lookup. Populated
         // model paths require a full `LineSource` fixture.
         LogSession session(Services().Session());
 
         // No columns / no rows -> -1 regardless of the target.
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(0, 0), -1);
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(0, 1'700'000'000'000'000), -1);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), 0, 0), -1);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), 0, 1'700'000'000'000'000), -1);
 
         // Negative column index -> -1 without probing the model.
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(-1, 0), -1);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), -1, 0), -1);
 
         // Configuring columns without appending any rows keeps
         // `sourceRowCount == 0`, so the target column being in-range
@@ -1304,56 +923,13 @@ private slots:
             }
         );
         session.Model()->ReplaceLayout(loglib::ColumnLayout(cfg.columns));
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(0, 0), -1);
+        QCOMPARE(FindRowAtOrAfter(*session.FilterProxy(), 0, 0), -1);
     }
 
-    static void TestPresentationChangedFiresOnModeTransitionsOnly()
-    {
-        // `SetMode` and `ResetMode` both emit
-        // `presentationChanged()` -- but only on actual transitions.
-        // Idempotent writes stay silent to avoid redundant
-        // source-status updates.
-        LogSession session(Services().Session());
-        QSignalSpy spy(&session, &LogSession::presentationChanged);
-        QVERIFY(spy.isValid());
-
-        // Idle -> Idle: idempotent, no emit.
-        session.SetMode(LogSession::Mode::Idle);
-        QCOMPARE(spy.count(), 0);
-
-        // Idle -> Static: transition, one emit.
-        session.SetMode(LogSession::Mode::Static);
-        QCOMPARE(spy.count(), 1);
-
-        // Static -> Static: idempotent, still one emit total.
-        session.SetMode(LogSession::Mode::Static);
-        QCOMPARE(spy.count(), 1);
-
-        // Static -> LiveTail: transition, two emits total.
-        session.SetMode(LogSession::Mode::LiveTail);
-        QCOMPARE(spy.count(), 2);
-
-        // LiveTail -> Idle (via SetMode): transition, three emits.
-        session.SetMode(LogSession::Mode::Idle);
-        QCOMPARE(spy.count(), 3);
-
-        // ResetMode on an already-Idle session with an already-Idle
-        // last-terminal mirror is a no-op. `SetMode(Idle)` above
-        // latched `Static -> LiveTail -> Idle`'s prior LiveTail into
-        // `mLastTerminalMode`, so this first Reset transitions the
-        // mirror back to Idle and emits.
-        session.ResetMode();
-        QCOMPARE(spy.count(), 4);
-
-        // Second `ResetMode` on a fully-idle session: no emit.
-        session.ResetMode();
-        QCOMPARE(spy.count(), 4);
-    }
-
-    static void TestPresentationChangedFiresOnEverySnapshotAffectingMutator()
+    static void TestPresentationChangedFiresOncePerChange()
     {
         // The signal fires whenever the snapshot could have changed.
-        // Every non-mode field that projects into `SessionPresentationSnapshot`
+        // Every non-mode field that projects into the description of a session
         // (source descriptor, dirty state, decompression latch,
         // export latch, source-waiting, first-batch, streaming
         // errors, streaming file name) also emits on a real change and stays
@@ -1368,23 +944,16 @@ private slots:
         int expected = 0;
 
         // MarkFiltersDirty / ClearFiltersDirty: transition emits.
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(spy.count(), ++expected);
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(spy.count(), expected);
         session.ClearFiltersDirty();
         QCOMPARE(spy.count(), ++expected);
         session.ClearFiltersDirty();
         QCOMPARE(spy.count(), expected);
 
-        // The start and the end of an open and of an export each emit once. A failure emits once more when the session
-        // gets it, because the loader counts as failed until then.
-        session.Loader()->OpenFiles({QStringLiteral("C:/logs/missing.log.gz")});
-        QCOMPARE(spy.count(), ++expected);
-        QTRY_VERIFY_WITH_TIMEOUT(!session.Loader()->IsOpeningFile(), 60000);
-        QCOMPARE(session.OpenFailures().size(), std::size_t{1});
-        expected += 2;
-        QCOMPARE(spy.count(), expected);
+        // The start and the end of an export each emit once.
         session.Exporter()->ExportRows(loglib::ExportRequest(), QStringLiteral("no-such-folder/out.csv"), QString{});
         QCOMPARE(spy.count(), ++expected);
         session.Exporter()->Cancel();
@@ -1392,46 +961,6 @@ private slots:
         session.Exporter()->Cancel();
         QCOMPARE(spy.count(), expected);
 
-        // SetSourceWaiting / SetFirstStreamingBatchSeen: transition
-        // emits (SourceWaiting op bit, Parsing op bit).
-        session.SetSourceWaiting(true);
-        QCOMPARE(spy.count(), ++expected);
-        session.SetSourceWaiting(true);
-        QCOMPARE(spy.count(), expected);
-        session.SetSourceWaiting(false);
-        QCOMPARE(spy.count(), ++expected);
-        session.SetFirstStreamingBatchSeen(true);
-        QCOMPARE(spy.count(), ++expected);
-        session.SetFirstStreamingBatchSeen(true);
-        QCOMPARE(spy.count(), expected);
-        session.SetFirstStreamingBatchSeen(false);
-        QCOMPARE(spy.count(), ++expected);
-
-        // SetStreamingErrorCount: transition emits.
-        session.SetStreamingErrorCount(qsizetype{7});
-        QCOMPARE(spy.count(), ++expected);
-        session.SetStreamingErrorCount(qsizetype{7});
-        QCOMPARE(spy.count(), expected);
-        session.SetStreamingErrorCount(qsizetype{0});
-        QCOMPARE(spy.count(), ++expected);
-
-        // SetStreamingLineCount is deliberately signal-free (see
-        // the docstring): the model owns the row-count fan.
-        session.SetStreamingLineCount(qsizetype{9999});
-        QCOMPARE(spy.count(), expected);
-
-        // SetStreamingFileName / ClearStreamingFileName: labels
-        // (shortLabel / tooltip / sourceLabel) all flip on the
-        // string transition.
-        session.SetStreamingFileName(QStringLiteral("C:/logs/app.log"));
-        QCOMPARE(spy.count(), ++expected);
-        session.SetStreamingFileName(QStringLiteral("C:/logs/app.log"));
-        QCOMPARE(spy.count(), expected);
-        session.ClearStreamingFileName();
-        QCOMPARE(spy.count(), ++expected);
-        session.ClearStreamingFileName();
-        QCOMPARE(spy.count(), expected);
-
         session.SetFallbackTabLabel(QStringLiteral("app.log"));
         QCOMPARE(spy.count(), ++expected);
         session.SetFallbackTabLabel(QStringLiteral("app.log"));
@@ -1448,42 +977,6 @@ private slots:
         session.SetCustomTabLabel({});
         QCOMPARE(spy.count(), ++expected);
         session.SetCustomTabLabel({});
-        QCOMPARE(spy.count(), expected);
-
-        // SetCurrentSource / ResetCurrentSource. `Source` currently
-        // has no `operator==`, so `SetCurrentSource` only suppresses
-        // the emit on the "nullopt -> nullopt" corner; a same-source
-        // rewrite while a value is already set still emits. That is
-        // an intentional pragmatic trade-off documented on the
-        // implementation. `ResetCurrentSource` uses the cheaper
-        // `has_value()` short-circuit.
-        loglib::SourceDescriptor fileSource;
-        fileSource.kind = loglib::SourceDescriptor::Kind::File;
-        fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
-        QCOMPARE(spy.count(), ++expected);
-        // value -> value (same descriptor): still emits.
-        session.SetCurrentSource(fileSource);
-        QCOMPARE(spy.count(), ++expected);
-        session.ResetCurrentSource();
-        QCOMPARE(spy.count(), ++expected);
-        // nullopt -> nullopt via ResetCurrentSource: silent.
-        session.ResetCurrentSource();
-        QCOMPARE(spy.count(), expected);
-        // nullopt -> nullopt via SetCurrentSource: silent.
-        session.SetCurrentSource(std::nullopt);
-        QCOMPARE(spy.count(), expected);
-
-        // ResetStreamingCountersAndFileName coalesces every field
-        // update into a single emit when any of the tracked fields
-        // was non-default. On a session that just went through the
-        // sequence above, `mStreamingLineCount` is still 9999, so
-        // the call transitions at least that scalar and emits once.
-        session.ResetStreamingCountersAndFileName();
-        QCOMPARE(spy.count(), ++expected);
-        // Second call on an already-cleared session: everything is
-        // default, no emit.
-        session.ResetStreamingCountersAndFileName();
         QCOMPARE(spy.count(), expected);
     }
 
@@ -1491,98 +984,23 @@ private slots:
     {
         LogSession session(Services().Session());
         QSignalSpy spy(&session, &LogSession::presentationChanged);
-        session.AddSourceFile("C:/logs/app.log", "C:/logs/app.log");
-        QVERIFY2(!session.CurrentSource().has_value(), "a file joins a source, it does not start one");
+        FakeSource(session).AddFile("C:/logs/app.log", "C:/logs/app.log");
+        QVERIFY2(!session.Source().Descriptor().has_value(), "a file joins a source, it does not start one");
 
-        session.SetFileSource(loglib::FormatSpec(), "C:/logs/app.log", "C:/logs/app.log");
+        loglib::SourceDescriptor source = FileSource();
+        source.followRotationSiblings = false;
+        FakeSource(session).Describe(source);
         QCOMPARE(spy.count(), 1);
-        QCOMPARE(session.CurrentSource()->followRotationSiblings, session.ShouldAutoDetectRotationHistory());
+        QVERIFY(!session.Source().Descriptor()->followRotationSiblings);
         const std::string sibling = logapp::CanonicalDisplayPath(QStringLiteral("app.log.1")).toStdString();
         const std::string key = logapp::PathKeyOf(QStringLiteral("app.log.1"));
-        session.AddSourceFile(sibling, key);
-        QCOMPARE(session.CurrentSource()->locators.size(), std::size_t{2});
-        QCOMPARE(session.PresentationSnapshot().shortLabel, QStringLiteral("app.log + 1 more"));
+        FakeSource(session).AddFile(sibling, key);
+        QCOMPARE(session.Source().Descriptor()->locators.size(), std::size_t{2});
+        QCOMPARE(LabelsOf(session).shortLabel, QStringLiteral("app.log + 1 more"));
         QCOMPARE(spy.count(), 2);
-        session.AddSourceFile(sibling, key);
-        QCOMPARE(session.CurrentSource()->locators.size(), std::size_t{2});
+        FakeSource(session).AddFile(sibling, key);
+        QCOMPARE(session.Source().Descriptor()->locators.size(), std::size_t{2});
         QCOMPARE(spy.count(), 2);
-    }
-
-    static void TestStoredParseErrorsKeepTheNewestUpToTheLimit()
-    {
-        const auto batch = [](int count) {
-            return std::vector<loglib::ParseError>(static_cast<std::size_t>(count), {.message = "broken"});
-        };
-        LogSession session(Services().Session());
-        session.AppendParseErrors(QStringLiteral("none"), {}, {});
-        QVERIFY(session.ParseErrorLog().batches.empty());
-
-        session.AppendParseErrors(QStringLiteral("first"), {}, batch(10));
-        session.AppendParseErrors(QStringLiteral("second"), {}, batch(SessionParseErrorLog::MAX_ERRORS - 5));
-        QCOMPARE(session.ParseErrorLog().droppedCount, 5);
-        QCOMPARE(session.ParseErrorLog().batches.front().errors.size(), std::size_t{5});
-
-        session.AppendParseErrors(QStringLiteral("third"), {}, batch(SessionParseErrorLog::MAX_ERRORS + 1));
-        QCOMPARE(session.ParseErrorLog().batches.size(), std::size_t{1});
-        QCOMPARE(session.ParseErrorLog().batches.front().title, QStringLiteral("third"));
-        QCOMPARE(session.ParseErrorLog().batches.front().errors.size(), std::size_t{SessionParseErrorLog::MAX_ERRORS});
-        QCOMPARE(session.ParseErrorLog().droppedCount, SessionParseErrorLog::MAX_ERRORS + 6);
-
-        session.ClearParseErrors();
-        QVERIFY(session.ParseErrorLog().batches.empty());
-        QCOMPARE(session.ParseErrorLog().droppedCount, 0);
-        QVERIFY2(session.ParseErrorLog().hasSeenFirstBatch, "the next error must not raise the dock again");
-    }
-
-    static void TestResetStreamingProgressCoalescesSignalOnRealChange()
-    {
-        // `ResetStreamingProgress()` is called at the start of every
-        // stream. Its signal contract is:
-        //   * At least one of `mStreamingLineCount`,
-        //     `mStreamingErrorCount`, `mFirstStreamingBatchSeen`
-        //     transitions -> single coalesced emit.
-        //   * All three already-zero'd -> no emit (rapid
-        //     open/close/open must not fan spurious signals).
-        LogSession session(Services().Session());
-        QSignalSpy spy(&session, &LogSession::presentationChanged);
-        QVERIFY(spy.isValid());
-
-        // Fresh session: all three fields at default. Reset is a
-        // no-op with no fan.
-        session.ResetStreamingProgress();
-        QCOMPARE(spy.count(), 0);
-
-        // Arm the "first batch seen" latch (mirrors the state at
-        // the tail of a completed stream) then reset: single fan.
-        session.SetFirstStreamingBatchSeen(true);
-        QCOMPARE(spy.count(), 1);
-        session.ResetStreamingProgress();
-        QCOMPARE(spy.count(), 2);
-        QVERIFY(!session.FirstStreamingBatchSeen());
-        QCOMPARE(session.StreamingLineCount(), qsizetype{0});
-
-        // Also verify with error count: transition emits once
-        // (coalesced with the batch-seen flip in the same call).
-        session.SetFirstStreamingBatchSeen(true);
-        session.SetStreamingErrorCount(qsizetype{4});
-        const int before = spy.count();
-        session.ResetStreamingProgress();
-        QCOMPARE(spy.count(), before + 1);
-        QCOMPARE(session.StreamingErrorCount(), qsizetype{0});
-
-        // Line count-only transition also fans (setter for line
-        // count itself is signal-free by design; the reset must
-        // still see the non-zero value and emit).
-        session.SetStreamingLineCount(qsizetype{500});
-        const int beforeLine = spy.count();
-        session.ResetStreamingProgress();
-        QCOMPARE(spy.count(), beforeLine + 1);
-        QCOMPARE(session.StreamingLineCount(), qsizetype{0});
-
-        // Double-reset on an already-cleared session: silent.
-        const int beforeDouble = spy.count();
-        session.ResetStreamingProgress();
-        QCOMPARE(spy.count(), beforeDouble);
     }
 
     static void TestFiltersDirtyChangedAndPresentationChangedFanTogether()
@@ -1596,11 +1014,11 @@ private slots:
         QVERIFY(dirtySpy.isValid());
         QVERIFY(presentationSpy.isValid());
 
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(dirtySpy.count(), 1);
         QCOMPARE(presentationSpy.count(), 1);
         // Idempotent second call: both silent.
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         QCOMPARE(dirtySpy.count(), 1);
         QCOMPARE(presentationSpy.count(), 1);
         session.ClearFiltersDirty();
@@ -1616,19 +1034,18 @@ private slots:
         LogSession session(Services().Session());
         loglib::SourceDescriptor emptyFile;
         emptyFile.kind = loglib::SourceDescriptor::Kind::File;
-        session.SetCurrentSource(emptyFile);
-        session.SetMode(LogSession::Mode::Static);
+        FakeSource(session).Describe(emptyFile);
 
-        QVERIFY(!session.CanBeSaved());
+        QVERIFY(!session.Source().CanReopen());
     }
 
-    static void TestPresentationSnapshotCountsTheRowsOfTheModel()
+    static void TestTheRowsOfTheModelAreCounted()
     {
         LogSession session(Services().Session());
-        QCOMPARE(session.PresentationSnapshot().rowCount, qsizetype{0});
+        QCOMPARE(session.Model()->rowCount(), qsizetype{0});
         RowFeed feed(session);
         feed.Append({{"a", "x"}});
-        QCOMPARE(session.PresentationSnapshot().rowCount, qsizetype{1});
+        QCOMPARE(session.Model()->rowCount(), qsizetype{1});
     }
 
     static void TestTheTitleOfAFollowedFileIsItsOwnName()
@@ -1636,13 +1053,13 @@ private slots:
         LogSession session(Services().Session());
         loglib::SourceDescriptor source = FileSource();
         source.locators.insert(source.locators.begin(), {.path = "C:/logs/app.log.1", .key = "C:/logs/app.log.1"});
-        session.SetCurrentSource(source);
-        QCOMPARE(session.PresentationSnapshot().shortLabel, QStringLiteral("app.log.1 + 1 more"));
+        FakeSource(session).Describe(source);
+        QCOMPARE(LabelsOf(session).shortLabel, QStringLiteral("app.log.1 + 1 more"));
 
         source.follow = true;
-        session.SetCurrentSource(source);
-        QCOMPARE(session.PresentationSnapshot().shortLabel, QStringLiteral("app.log"));
-        QCOMPARE(session.PresentationSnapshot().tooltip, QStringLiteral("C:/logs/app.log"));
+        FakeSource(session).Describe(source);
+        QCOMPARE(LabelsOf(session).shortLabel, QStringLiteral("app.log"));
+        QCOMPARE(LabelsOf(session).tooltip, QStringLiteral("C:/logs/app.log"));
     }
 
 private:

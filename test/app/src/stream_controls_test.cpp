@@ -76,7 +76,7 @@ private slots:
         QVERIFY(mActions.stop->isEnabled());
 
         mActions.stop->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(!mFirst->session.IsSessionActive(), TestTab::TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!mFirst->session.Source().IsActive(), TestTab::TIMEOUT_MS);
         QVERIFY(mControls->Toolbar()->isHidden());
         QVERIFY(!mActions.stop->isEnabled());
     }
@@ -88,7 +88,7 @@ private slots:
         mActions.pause->setChecked(true);
         mActions.follow->setChecked(false);
         QVERIFY(mFirst->Model()->Sink()->IsPaused());
-        QVERIFY(!mFirst->session.FollowsNewest());
+        QVERIFY(!mFirst->view.FollowsNewest());
 
         mControls->Bind(&mSecond->session, &mSecond->view);
         QVERIFY(!mActions.pause->isChecked());

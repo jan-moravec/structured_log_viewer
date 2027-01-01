@@ -279,7 +279,7 @@ private slots:
         endProducer();
         // No row is lost, none is there twice, and the order is right.
         QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), written.load(), TestTab::TIMEOUT_MS);
-        const int column = mTab->session.FindColumnIndexByKeys({"n"});
+        const int column = FindColumnByKeys(*mTab->session.Model(), {"n"});
         for (int row = 0; row < model->rowCount(); ++row)
         {
             QCOMPARE(model->index(row, column).data().toString().toInt(), row);

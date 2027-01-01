@@ -164,12 +164,12 @@ void HistogramModel::CancelPendingEmit() noexcept
 void HistogramModel::SetBucketSize(loglib::HistogramBucketSize size)
 {
     mBucketSizePinned = true;
-    if (mIndex.BucketSize() == size)
+    if (mIndex.BucketSize() != size)
     {
-        return;
+        mIndex.SetBucketSize(size); // Also resets internal buckets.
+        Rebuild();
     }
-    mIndex.SetBucketSize(size); // Also resets internal buckets.
-    Rebuild();
+    emit bucketSizeChosen();
 }
 
 void HistogramModel::ApplyAutoBucketSize()
@@ -197,6 +197,7 @@ void HistogramModel::ResetBucketSizeToAuto()
     // Drop the pin so the auto-pick below isn't vetoed.
     mBucketSizePinned = false;
     ApplyAutoBucketSize();
+    emit bucketSizeChosen();
 }
 
 std::span<const loglib::LevelBucket> HistogramModel::Bars() const

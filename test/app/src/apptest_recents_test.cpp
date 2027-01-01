@@ -12,6 +12,7 @@
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "fake_source.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
@@ -21,6 +22,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/input_files.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "settings/app_settings.hpp"
@@ -382,7 +384,7 @@ private slots:
         );
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 1);
-        QCOMPARE(wired->activeSession()->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(wired->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
 
         // Pin a deterministic sort so the indicator preservation is
         // also observable.
@@ -410,7 +412,7 @@ private slots:
         );
 
         // Filters and sort survive the failed probe.
-        QCOMPARE(wired->activeSession()->Filters().size(), static_cast<size_t>(1));
+        QCOMPARE(wired->activeSession()->Filters().ById().size(), static_cast<size_t>(1));
         QCOMPARE(filterModel->rowCount(), 1);
         QCOMPARE(filterModel->SortColumn(), msgCol);
         QCOMPARE(filterModel->SortOrder(), Qt::DescendingOrder);
@@ -426,14 +428,15 @@ private slots:
         SessionStore manager(TestSettings(), sessionsDir.filePath(QStringLiteral("sessions-v1.sqlite")));
         auto wired = std::make_unique<TestWindow>(mTheme, &manager);
 
-        wired->activeSession()->SetCurrentSource(
-            loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::File,
-                .locators = {{.path = "/tmp/livetail-finished.log", .key = "/tmp/livetail-finished.log"}},
-                .follow = true,
-            }
-        );
-        wired->activeSession()->SetMode(LogSession::Mode::LiveTail);
+        FakeSource(*wired->activeSession())
+            .Describe(
+                loglib::SourceDescriptor{
+                    .kind = loglib::SourceDescriptor::Kind::File,
+                    .locators = {{.path = "/tmp/livetail-finished.log", .key = "/tmp/livetail-finished.log"}},
+                    .follow = true,
+                }
+            );
+        FakeSource(*wired->activeSession()).StartStream({});
 
         // Drive a real `streamingFinished`.
         auto *model = wired->activeSession()->Model();

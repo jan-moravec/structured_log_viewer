@@ -47,7 +47,7 @@ public:
             return false;
         }
         session.Loader()->OpenFiles({mDir.filePath(name)});
-        return QTest::qWaitFor([this] { return Model()->rowCount() > 0 && !session.IsSessionActive(); }, TIMEOUT_MS);
+        return QTest::qWaitFor([this] { return Model()->rowCount() > 0 && !session.Source().IsActive(); }, TIMEOUT_MS);
     }
 
     /** @brief Writes lines of JSON to a file, follows it and waits for the rows. Returns whether that worked. */

@@ -1,138 +1,39 @@
+/**
+ * @brief The panel that lists the parse and open errors of the selected tab.
+ *
+ * The errors belong to the ParseErrorModel of the session. The dock only shows that model, so it keeps nothing of its
+ * own for a tab. WindowDocks creates the dock and binds it to the selected tab.
+ */
 #pragma once
 
-#include "session/log_session_presentation.hpp"
-
-#include <loglib/core/row_batch.hpp>
+#include "support/scoped_connections.hpp"
 
 #include <QDockWidget>
 #include <QPointer>
 #include <QString>
 
-#include <string>
-#include <vector>
-
+class ParseErrorModel;
 class QCloseEvent;
-class QListWidget;
-class QListWidgetItem;
+class QLabel;
+class QListView;
+class QModelIndex;
 class QPoint;
 class QPushButton;
-class QLabel;
 class LogSession;
 struct SessionBindContext;
 
-/**
- * @brief Dockable, session-scoped list of parse and open errors.
- *
- * The visible list is capped at `MAX_DISPLAYED_ERRORS`; older
- * entries are evicted and summarized by a dropped-count footer.
- * Dock placement participates in `QMainWindow` state persistence.
- */
 class ParseErrorsDock : public QDockWidget
 {
     Q_OBJECT
 
 public:
-    /** @brief Maximum number of errors retained in the visible list. */
-    static constexpr int MAX_DISPLAYED_ERRORS = SessionParseErrorLog::MAX_ERRORS;
-
     explicit ParseErrorsDock(QWidget *parent = nullptr);
 
-    /**
-     * @brief Appends an error batch to the currently bound session.
-     * @param title Batch heading.
-     * @param errors Error messages; an empty batch is ignored.
-     *
-     * The first non-empty batch after a session reset emits
-     * `firstBatchArrived()`.
-     */
-    void AppendErrors(const QString &title, const std::vector<std::string> &errors);
-
-    /** @brief Like AppendErrors, for errors that carry the lines they refer to. */
-    void AppendParseErrors(const QString &title, const std::vector<loglib::ParseError> &errors);
-
-    /**
-     * @brief Appends an error batch to its originating session.
-     * @param originating Origin session, or `nullptr` for the bound session.
-     * @param title Batch heading.
-     * @param errors Error messages; an empty batch is ignored.
-     *
-     * A batch for the bound session updates the visible list, shadow,
-     * counters, and first-batch latch. A batch for another session
-     * updates only that session's capped error log.
-     */
-    void AppendErrorsForSession(LogSession *originating, const QString &title, const std::vector<std::string> &errors);
-
-    /**
-     * @brief Like AppendErrorsForSession, for errors that carry the lines they refer to.
-     *
-     * Pass the path of the source the lines belong to as source, so activating an error finds its row in that source
-     * and not a row with the same line in another file of the session.
-     */
-    void AppendParseErrorsForSession(
-        LogSession *originating,
-        const QString &title,
-        const std::vector<loglib::ParseError> &errors,
-        const QString &source = QString()
-    );
-
-    /** @brief Clears displayed errors without rearming first-batch notification. */
-    void ClearErrors();
-
-    /**
-     * @brief Clears all error state and rearms first-batch notification.
-     *
-     * The bound session's stored error log is reset as well.
-     */
-    void ResetSessionState();
-
-    /**
-     * @brief Switches the visible error log to a session.
-     * @param context Context containing the incoming session.
-     *
-     * A changed binding saves the outgoing visible state, clears the
-     * dock, and replays the incoming session's stored batches, counts,
-     * and first-batch latch. An identical non-null binding is a no-op.
-     * An unbound context saves and then clears the dock. No ownership
-     * is transferred.
-     */
+    /** @brief Shows the errors of a session. An unbound context empties the dock. */
     void Bind(const SessionBindContext &context);
 
-    /** @brief Saves current error state, releases the session alias, and clears the dock. */
-    void Unbind();
-
-    /**
-     * @brief Returns the currently bound session.
-     * @return The borrowed session, or `nullptr` when unbound.
-     */
-    [[nodiscard]] LogSession *BoundSession() const noexcept;
-
-    /**
-     * @brief Returns the number of displayed error rows.
-     * @return Displayed error count, excluding evicted entries.
-     */
-    [[nodiscard]] int Count() const noexcept
-    {
-        return mErrorCount;
-    }
-
-    /**
-     * @brief Returns the cumulative number of evicted errors.
-     * @return Dropped count since the last clear or reset.
-     */
-    [[nodiscard]] int DroppedCount() const noexcept
-    {
-        return mLog.droppedCount;
-    }
-
 signals:
-    /**
-     * @brief Emitted whenever displayed or dropped counts change.
-     * @param count Displayed error count.
-     * @param droppedCount Cumulative evicted error count.
-     */
-    void countChanged(int count, int droppedCount);
-
-    /** @brief Emitted for the first batch after construction or reset. */
+    /** @brief Emitted when the session that is shown gets its first errors. */
     void firstBatchArrived();
 
     /**
@@ -147,43 +48,28 @@ signals:
     void closed();
 
 protected:
-    /**
-     * @brief Emits `closed()` after an accepted close.
-     * @param event Close event.
-     */
     void closeEvent(QCloseEvent *event) override;
 
 private:
     void ShowMenu(const QPoint &position);
 
     /** @brief Asks to show the line that an error is about. Does nothing if it is about no line. */
-    void GoToLineOf(const QListWidgetItem *item);
+    void GoToLineOf(const QModelIndex &error);
 
-    /** @brief Refreshes the summary and emits current counts. */
+    /** @brief Shows the numbers of errors in the summary and in the title. */
     void RefreshSummary();
 
-    /** @brief Copies selected errors with group context to the clipboard. */
+    /** @brief Copies the selected errors with their headings to the clipboard. */
     void CopySelection() const;
 
-    /** @brief Evicts oldest visible errors until the display cap is met. */
-    void TrimToCap();
-
-    /** @brief Appends the dropped-count footer when needed. */
-    void RebuildOverflowFooter();
-
-    /** @brief Fills the empty list with the errors a session kept while another one was shown. */
-    void ReplayLogIntoVisibleList(const SessionParseErrorLog &log);
-
-    QListWidget *mList = nullptr;
+    QListView *mList = nullptr;
     QLabel *mSummary = nullptr;
     QPushButton *mClearButton = nullptr;
 
-    // Running tally of error rows in `mList` so `Count()` stays O(1).
-    int mErrorCount = 0;
-    // Currently bound session, or null while unbound.
-    QPointer<LogSession> mBoundSession;
+    QPointer<LogSession> mSession;
+    QPointer<ParseErrorModel> mModel;
+    ScopedConnections mConnections;
 
-    // What the list shows, in the form a session keeps it. Binding moves it to the session and back, so the rendered
-    // list never has to be read.
-    SessionParseErrorLog mLog;
+    /** @brief Whether the list goes to its end after the errors that are being added. */
+    bool mFollowsAppend = false;
 };

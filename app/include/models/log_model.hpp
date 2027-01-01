@@ -285,7 +285,7 @@ public:
     /**
      * @brief Whether the batches so far arrived in the order of their timestamps.
      *
-     * LogSession::FindFirstRowAtOrAfterTimestamp can then search by halves instead of looking at every row. It turns
+     * FindRowAtOrAfter can then search by halves instead of looking at every row. It turns
      * false at the first step back in time, for example when a second file starts earlier, and stays false until the
      * next session. Rows without a timestamp are ignored.
      */
@@ -515,6 +515,9 @@ private:
     /** @brief Announces the given roles for all cells. */
     void AnnounceAllRows(const QList<int> &roles);
 };
+
+/** @brief The column with exactly these keys, or -1. */
+[[nodiscard]] int FindColumnByKeys(const LogModel &model, const std::vector<std::string> &keys);
 
 Q_DECLARE_METATYPE(StreamingResult)
 Q_DECLARE_METATYPE(EnumColumnsChangeReason)

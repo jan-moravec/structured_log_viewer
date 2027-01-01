@@ -94,7 +94,7 @@ template <class Action>
 void ColumnMenus::OnTriggered(QAction *entry, const loglib::Column &column, const Action &action)
 {
     connect(entry, &QAction::triggered, mView.data(), [session = mSession, keys = column.keys, action] {
-        if (const int index = session->FindColumnIndexByKeys(keys); index >= 0)
+        if (const int index = FindColumnByKeys(*session->Model(), keys); index >= 0)
         {
             action(index);
         }
@@ -258,10 +258,10 @@ void ColumnMenus::ShowDiagnostics()
 
 QString ColumnMenus::ReasonNotToEdit() const
 {
-    if (mSession->IsSessionActive())
+    if (mSession->Source().IsActive())
     {
-        return mSession->IsLiveTailSession() ? tr("Stop the stream to change a column.")
-                                             : tr("Wait until the log has been read.");
+        return mSession->Source().IsLive() ? tr("Stop the stream to change a column.")
+                                           : tr("Wait until the log has been read.");
     }
     return mSession->Exporter()->IsRunning() ? tr("Wait until the export has finished.") : QString();
 }

@@ -7,6 +7,7 @@
 #include "support/keyboard_menu.hpp"
 #include "theme/anchor_colors.hpp"
 #include "theme/theme_control.hpp"
+#include "views/log_session_view.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -41,6 +42,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -133,7 +135,7 @@ constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
     {
         return QString::fromStdString(locator);
     }
-    const auto &configurationSource = session->CurrentSource();
+    const auto &configurationSource = session->Source().Descriptor();
     if (!configurationSource.has_value())
     {
         return QString::fromStdString(locator);
@@ -323,6 +325,7 @@ AnchorsDock::AnchorsDock(const ThemeControl &theme, QWidget *parent)
     connect(mTree, &QTreeWidget::itemDoubleClicked, this, &AnchorsDock::OnItemActivated);
     connect(mTree, &QTreeWidget::itemActivated, this, &AnchorsDock::OnItemActivated);
     connect(mTree, &QTreeWidget::itemChanged, this, &AnchorsDock::OnItemChanged);
+    connect(mTree, &QTreeWidget::currentItemChanged, this, &AnchorsDock::RememberCurrent);
     connect(mTree, &QWidget::customContextMenuRequested, this, &AnchorsDock::OnContextMenuRequested);
     logapp::OpenMenuWithKeys(mTree);
     connect(mClearAllButton, &QPushButton::clicked, this, &AnchorsDock::OnClearAllClicked);
@@ -394,24 +397,11 @@ void AnchorsDock::CloseInPlaceEditors()
 void AnchorsDock::Bind(const SessionBindContext &context)
 {
     // Skip only when every live alias already matches the context.
-    LogSession *outgoing = mBoundSession.data();
     LogSession *incoming = context.session.data();
-    if (outgoing == incoming && outgoing != nullptr && mAnchors == context.anchors.data() &&
+    if (mBoundSession.data() == incoming && incoming != nullptr && mAnchors == context.anchors.data() &&
         mModel == context.model.data())
     {
         return;
-    }
-
-    // Save the outgoing current anchor by stable key for later restore.
-    if (outgoing != nullptr && mTree != nullptr)
-    {
-        SessionAnchorsSelection selection;
-        if (const QTreeWidgetItem *current = mTree->currentItem(); current != nullptr)
-        {
-            selection.keyLocator = current->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString();
-            selection.keyLineId = current->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong();
-        }
-        outgoing->SetAnchorsSelection(std::move(selection));
     }
 
     // Disconnect before swapping aliases.
@@ -434,37 +424,22 @@ void AnchorsDock::Bind(const SessionBindContext &context)
     mModel = context.model.data();
 
     mBoundSession = incoming;
+    mView = context.view.data();
 
     InstallSessionSubscriptions();
 
     // Hidden docks defer population until they become visible.
     Refresh();
+}
 
-    // Restore by stable key after the tree is populated.
-    if (incoming != nullptr && mTree != nullptr && mTree->topLevelItemCount() > 0)
+void AnchorsDock::RememberCurrent(const QTreeWidgetItem *current)
+{
+    // The program also changes the current item while it fills the list. Only a choice of the user is kept.
+    if (mSuppressItemChanged > 0 || mView.isNull())
     {
-        const SessionAnchorsSelection &selection = incoming->AnchorsSelection();
-        if (!selection.keyLocator.empty() || selection.keyLineId != 0)
-        {
-            const QString wantLocator = QString::fromStdString(selection.keyLocator);
-            const auto wantLineId = static_cast<qulonglong>(selection.keyLineId);
-            for (int i = 0; i < mTree->topLevelItemCount(); ++i)
-            {
-                QTreeWidgetItem *candidate = mTree->topLevelItem(i);
-                if (candidate == nullptr)
-                {
-                    continue;
-                }
-                const QString itemLocator = candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString();
-                const auto itemLineId = candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong();
-                if (itemLocator == wantLocator && itemLineId == wantLineId)
-                {
-                    mTree->setCurrentItem(candidate);
-                    break;
-                }
-            }
-        }
+        return;
     }
+    mView->UiState().anchor = current != nullptr ? std::optional(KeyOf(current)) : std::nullopt;
 }
 
 void AnchorsDock::Unbind()
@@ -481,6 +456,7 @@ void AnchorsDock::Unbind()
     mModel = nullptr;
     // The window-scoped theme survives session unbinds.
     mBoundSession = nullptr;
+    mView = nullptr;
 }
 
 LogSession *AnchorsDock::BoundSession() const noexcept
@@ -536,6 +512,14 @@ void AnchorsDock::RefreshAlways()
         );
     }
 
+    // A list that was empty, after a tab switch or while hidden, gets the anchor that the view remembers.
+    std::optional<AnchorKeyCarrier> remembered;
+    const std::optional<AnchorManager::Key> anchor = mView.isNull() ? std::nullopt : mView->UiState().anchor;
+    if (!hadFocus && anchor.has_value())
+    {
+        remembered = AnchorKeyCarrier{.locator = QString::fromStdString(anchor->locator), .lineId = anchor->lineId};
+    }
+
     // Suppress the `itemChanged` cascade that `clear()` + `setText`
     // would otherwise fire back into `SetAnchorNote`. Scope guard
     // keeps the counter balanced across an allocator throw.
@@ -567,7 +551,7 @@ void AnchorsDock::RefreshAlways()
 
     // Restore selection + focus under a signal blocker so observers
     // see a single selectionChanged. Vanished items are dropped.
-    if (hadFocus || !selectedKeys.empty())
+    if (hadFocus || !selectedKeys.empty() || remembered.has_value())
     {
         const QSignalBlocker selectionBlocker(mTree);
         for (int row = 0; row < mTree->topLevelItemCount(); ++row)
@@ -588,6 +572,10 @@ void AnchorsDock::RefreshAlways()
             if (hadFocus && itemKey == focusedKey)
             {
                 mTree->setCurrentItem(item, focusedColumn, QItemSelectionModel::NoUpdate);
+            }
+            if (remembered == itemKey)
+            {
+                mTree->setCurrentItem(item);
             }
         }
     }

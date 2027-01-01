@@ -1,226 +1,167 @@
+/**
+ * @brief The window in which the user edits the highlight rules.
+ *
+ * It shows the list of rules and a form for the selected one, and reports every change at once. It holds no changes of
+ * its own: whoever owns it stores the rules. HighlightRulesDialog connects it to the selected tab.
+ */
 #pragma once
-
-#include "session/log_session_presentation.hpp"
 
 #include <loglib/config/highlight_rule.hpp>
 #include <loglib/config/log_configuration.hpp>
 
 #include <QIcon>
+#include <QString>
 #include <QWidget>
 
-#include <utility>
+#include <cstdint>
+#include <functional>
 #include <vector>
 
-class HighlightRuleSet;
 class QCheckBox;
-class QComboBox;
 class QCloseEvent;
-class UserPrompts;
+class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
-class QListWidgetItem;
 class QPushButton;
 class QStackedWidget;
-class QTimer;
 class QToolButton;
 class ThemeControl;
 
-/// Modeless editor for `LogConfiguration::highlightRules`.
-///
-/// Layout mirrors `RegexTemplatesEditor`: rule list on the left,
-/// inline form on the right, list buttons on top (New / Duplicate
-/// / Delete / Move up / Move down), form buttons on the bottom
-/// (Save / Revert / Close).
-///
-/// Owned lazily by `MainWindow`. Edits happen on a local copy;
-/// Save emits `rulesSaved(...)` and `MainWindow` mirrors the
-/// vector into both the runtime `HighlightRuleSet` and
-/// the session view. Delete-on-close is off. Tab switches
-/// capture the buffer into the originating session's
-/// `HighlightRulesEditorDraft` and restore it on rebind without
-/// committing. Closing the editor window still prompts when dirty.
-///
-/// v1 scope: the form edits String / Number / Boolean match specs.
-/// Time and Enumeration rules parse and render at runtime but are
-/// read-only here -- edit the config file directly for those two.
+/**
+ * @brief Modeless editor for highlight rules.
+ *
+ * An edit changes only the part of the rule that the edited field shows. The form cannot show everything that a rule
+ * can have, such as a column that the log does not have, and the rest has to stay as it is.
+ *
+ * Time and enumeration conditions have no fields here. They are edited in the configuration file.
+ */
 class HighlightRulesEditor : public QWidget
 {
     Q_OBJECT
 
 public:
-    /// @p rules seeds the local buffer (copied). @p columns feeds
-    /// the column picker + type gating. @p theme supplies swatch
-    /// icons. `MainWindow` owns the shared state that outlives the
-    /// editor.
-    HighlightRulesEditor(
-        std::vector<loglib::HighlightRule> rules,
-        std::vector<loglib::Column> columns,
-        UserPrompts &prompts,
-        const ThemeControl &theme,
-        QWidget *parent = nullptr
-    );
+    HighlightRulesEditor(std::vector<loglib::Column> columns, const ThemeControl &theme, QWidget *parent = nullptr);
 
-    /// Refresh the column picker after `LogConfiguration::columns`
-    /// changes (`AppendKeys`, type pinning). Preserves the current
-    /// rule selection.
+    /** @brief Offers other columns. The rules stay as they are. */
     void SetColumns(std::vector<loglib::Column> columns);
 
     /**
-     * @brief Replaces the rule buffer after an external mutation (e.g.
-     * config load). Preserves the current selection when possible.
+     * @brief Shows other rules, such as those of another tab. Reports nothing.
      *
-     * A dirty local buffer is discarded. Tab-switch restore uses
-     * `RestoreDraft()` so uncommitted edits are not treated as a
-     * configuration load.
-     *
-     * @param rules Committed rules that become both the local buffer and the baseline.
+     * @param rules The rules to edit.
+     * @param rulesBeforeEditing What Undo Changes goes back to.
+     * @param selectedRow The rule to select. It is clamped to the list.
      */
-    void SetRules(std::vector<loglib::HighlightRule> rules);
+    void ShowRules(
+        std::vector<loglib::HighlightRule> rules, std::vector<loglib::HighlightRule> rulesBeforeEditing, int selectedRow
+    );
 
-    /**
-     * @brief Captures the in-progress buffer, including unsaved form fields.
-     *
-     * Gathers the current form into the selected rule before copying.
-     *
-     * @return Local rules, baseline, and selected row.
-     */
-    [[nodiscard]] HighlightRulesEditorDraft CaptureDraft();
-
-    /**
-     * @brief Restores a previously captured draft without committing rules.
-     *
-     * Does not emit `rulesSaved`. The baseline stays the draft baseline,
-     * so a dirty draft remains dirty.
-     *
-     * @param draft Editor state to restore.
-     */
-    void RestoreDraft(const HighlightRulesEditorDraft &draft);
-
-    /**
-     * @brief Tests whether the local buffer differs from the baseline.
-     *
-     * @return `true` when `mLocalRules != mBaseline`.
-     */
-    [[nodiscard]] bool IsDirty() const;
+    /** @brief The rules as the editor shows them. */
+    [[nodiscard]] const std::vector<loglib::HighlightRule> &Rules() const noexcept
+    {
+        return mRules;
+    }
 
 signals:
-    /// Fired on Save. Vector order matters (last-match-wins).
-    /// `MainWindow` mirrors the result into both the runtime
-    /// `HighlightRuleSet` and the persistent config.
-    void rulesSaved(std::vector<loglib::HighlightRule> rules);
+    /** @brief The user changed the rules. Their order matters, because the last match wins. */
+    void rulesEdited(const std::vector<loglib::HighlightRule> &rules);
 
-    /**
-     * @brief Emitted when the user discards unsaved edits by closing the editor.
-     *
-     * The local buffer has already been reverted to the baseline.
-     */
-    void editsDiscarded();
+    /** @brief The user selected another rule. */
+    void ruleSelected(int row);
+
+    /** @brief The user closed the editor. */
+    void closed();
 
 protected:
-    /// Prompt before discarding unsaved edits on Esc / X / Alt+F4.
     void closeEvent(QCloseEvent *event) override;
 
-private slots:
+private:
+    /** @brief A button with a menu of the colors of the theme. The first entry inherits the color. */
+    [[nodiscard]] QToolButton *BuildSwatchButton(bool isForeground);
+
+    /** @brief Fills the menu of such a button again, so that it follows the theme. */
+    void RebuildSwatchMenu(QToolButton *button, bool isForeground);
+
+    /** @brief The name of a rule in the list, with a note if it is turned off or has no effect. */
+    [[nodiscard]] QString FormatListLabel(const loglib::HighlightRule &rule) const;
+
+    /** @brief The colors of a rule as a small picture. */
+    [[nodiscard]] QIcon FormatListIcon(const loglib::HighlightRule &rule) const;
+
+    /** @brief The picture of one color of the theme. Slot 0 stands for an inherited color. */
+    [[nodiscard]] QIcon SwatchIcon(std::uint8_t slot) const;
+
+    /** @brief Fills the list again and shows the given row in the form. */
+    void RebuildList(int selectRow);
+
+    /** @brief Updates the label and picture of one row. The form is left alone, so the cursor stays. */
+    void RefreshListItem(int row);
+
+    /** @brief Fills the form from a rule. With a negative row, empties it. */
+    void LoadIntoForm(int row);
+
+    /** @brief Fills the fields of one rule's condition, and empties those of the other kinds. */
+    void LoadCondition(const loglib::FilterCondition &condition);
+
+    /** @brief Selects the column of a rule. A column that the log does not have gets an entry of its own. */
+    void SelectColumn(const std::vector<std::string> &keys);
+
+    /** @brief Whether a rule of the list is selected. */
+    [[nodiscard]] bool HasSelection() const noexcept;
+
+    /**
+     * @brief Applies a change that the user made in the form to the selected rule.
+     *
+     * A name that was made from what the rule looks for follows the change. Does nothing while the form is filled.
+     */
+    void EditRule(const std::function<void(loglib::HighlightRule &)> &change);
+
+    /** @brief Shows the list after the user added, removed or moved a rule, and reports the rules. */
+    void RulesRearranged(int selectRow);
+
+    /** @brief Updates the buttons and the reason, and reports the rules. */
+    void Publish();
+
+    void UpdateFormEnabled();
+    void UpdateButtons();
+
+    /** @brief Says below the form why the selected rule highlights nothing, if it does not. */
+    void UpdateReason();
+
     void OnSelectionChanged();
-    void OnFieldEdited();
-    void OnColumnChanged();
     void OnTypeChanged();
     void OnNewClicked();
     void OnDuplicateClicked();
     void OnDeleteClicked();
     void OnMoveUpClicked();
     void OnMoveDownClicked();
-    void OnSaveClicked();
-    void OnRevertClicked();
+    void OnUndoClicked();
 
-private:
-    /// Build a swatch-menu tool button. First menu entry is
-    /// `Inherit` (index 0); slots 1..`HIGHLIGHT_PALETTE_SIZE` pull
-    /// their icons from `ThemeControl::HighlightBrushFor`.
-    [[nodiscard]] QToolButton *BuildSwatchButton(bool isForeground);
-
-    /// Rebuild the popup menu on an existing swatch button (used
-    /// on `themeChanged` so the palette icons refresh without
-    /// reparenting the button).
-    void RebuildSwatchMenu(QToolButton *button, bool isForeground);
-
-    /// List label: rule name + optional `[disabled]` / `[inactive]`
-    /// badges. Icon is a paired fg/bg swatch.
-    [[nodiscard]] QString FormatListLabel(const loglib::HighlightRule &rule) const;
-    [[nodiscard]] QIcon FormatListIcon(const loglib::HighlightRule &rule, int sizePx) const;
-
-    /// Rebuild the list from `mLocalRules` and reload the form.
-    /// Use `RefreshListItem` for per-keystroke updates so the
-    /// form's cursor position isn't clobbered.
-    void RebuildList(int selectRow = -1);
-
-    /// Update only the label + icon at @p row. Leaves the form
-    /// alone so `QLineEdit` cursors and selections survive.
-    void RefreshListItem(int row);
-
-    /// Populate the form from `mLocalRules[row]`. `row < 0` clears
-    /// the form (empty list).
-    void LoadIntoForm(int row);
-
-    /// Read the form back into `mLocalRules[mCurrentRow]`. No-op
-    /// with no selection.
-    void GatherForm();
-    /** @brief Takes the form like GatherForm, and lets an automatic name follow what the rule looks for. */
-    void GatherFormAndName();
-
-    void UpdateFormEnabled();
-    void UpdateListButtons();
-
-    void MarkDirty();
-
-    /// Prompt on unsaved edits; returns true to proceed. Returns
-    /// true immediately when clean.
-    [[nodiscard]] bool ConfirmDiscardEdits();
-
-    /// Transient status message with auto-clear timer.
-    void ShowStatus(const QString &message, bool isError = false);
-
-    /** @brief Sets the text and color of the status line. It stays until the next message. */
-    void SetStatusText(const QString &message, bool isError);
-
-    /// Swatch pixel size (`PM_SmallIconSize` with a fallback).
+    /** @brief The size of the color pictures. */
     [[nodiscard]] int SwatchIconSizePx() const;
 
-    /// Column index for @p rule's keys, or -1 (drives the
-    /// `[inactive]` badge).
+    /** @brief The column that has all keys of a rule, or -1. */
     [[nodiscard]] int ResolveColumnIndex(const loglib::HighlightRule &rule) const;
 
-    /// Populate the column combo from `mColumns`.
+    /** @brief Fills the column list from the columns. */
     void RepopulateColumnCombo();
 
-    /// Diagnose why @p rule can't be saved. Empty string = valid.
-    /// Guards: missing column, empty String needle, unbounded
-    /// Number rule, Boolean rule with neither true nor false.
-    /// Save is disabled while any rule fails.
-    [[nodiscard]] QString ValidateRule(const loglib::HighlightRule &rule) const;
-
-    /// First invalid rule as `(index, message)`, or `(-1, "")`.
-    [[nodiscard]] std::pair<int, QString> FirstInvalidRule() const;
+    /** @brief Why a rule highlights nothing, whether it is turned on or not. Empty if it can highlight rows. */
+    [[nodiscard]] QString InactiveReason(const loglib::HighlightRule &rule) const;
 
     std::vector<loglib::Column> mColumns;
-    UserPrompts &mPrompts;
     const ThemeControl *mTheme;
 
-    /// Local edit buffer; a copy of what `MainWindow` passed in.
-    std::vector<loglib::HighlightRule> mLocalRules;
+    std::vector<loglib::HighlightRule> mRules;
+    std::vector<loglib::HighlightRule> mRulesBeforeEditing;
 
-    /// Baseline for `IsDirty` / Revert. Updated on construction,
-    /// `SetRules`, and Save.
-    std::vector<loglib::HighlightRule> mBaseline;
-
-    /// Selected row, or -1 (empty list / no selection).
+    /** @brief The selected row, or -1. */
     int mCurrentRow = -1;
 
-    /// Re-entrancy guard: `LoadIntoForm` writes to fields; the
-    /// field change signals must not misread that as a user edit.
-    bool mSuppressDirtySignals = false;
+    /** @brief Set while the form is filled, because the fields report that as changes too. */
+    bool mLoading = false;
 
     QListWidget *mListWidget = nullptr;
 
@@ -229,22 +170,20 @@ private:
     QComboBox *mColumnCombo = nullptr;
     QComboBox *mTypeCombo = nullptr;
 
-    /// Kind-specific match panes. Index matches the match type combo:
-    /// 0=Text, 1=Time (read-only), 2=Enumeration (read-only),
-    /// 3=Number, 4=Boolean.
+    /** @brief The fields of each kind of condition, in the order of the entries of mTypeCombo. */
     QStackedWidget *mMatchStack = nullptr;
 
-    // String pane
+    // Text.
     QComboBox *mStringMatchCombo = nullptr;
     QLineEdit *mStringNeedleEdit = nullptr;
 
-    // Number pane
+    // Number.
     QCheckBox *mNumberMinEnabled = nullptr;
     QDoubleSpinBox *mNumberMinValue = nullptr;
     QCheckBox *mNumberMaxEnabled = nullptr;
     QDoubleSpinBox *mNumberMaxValue = nullptr;
 
-    // Boolean pane
+    // Boolean.
     QCheckBox *mBoolIncludeTrue = nullptr;
     QCheckBox *mBoolIncludeFalse = nullptr;
 
@@ -253,22 +192,13 @@ private:
     QCheckBox *mBoldCheck = nullptr;
     QCheckBox *mItalicCheck = nullptr;
 
-    /// Current swatch selection; 0 = inherit. Synced into
-    /// `mLocalRules` by `GatherForm`.
-    std::uint8_t mSelectedForegroundIndex = 0;
-    std::uint8_t mSelectedBackgroundIndex = 0;
-
     QPushButton *mNewButton = nullptr;
     QPushButton *mDuplicateButton = nullptr;
     QPushButton *mDeleteButton = nullptr;
     QPushButton *mMoveUpButton = nullptr;
     QPushButton *mMoveDownButton = nullptr;
-    QPushButton *mSaveButton = nullptr;
-    QPushButton *mRevertButton = nullptr;
+    QPushButton *mUndoButton = nullptr;
     QPushButton *mCloseButton = nullptr;
 
     QLabel *mStatusLabel = nullptr;
-    /** @brief True while the status line shows an error, which goes away as soon as every rule is valid. */
-    bool mStatusIsError = false;
-    QTimer *mStatusClearTimer = nullptr;
 };

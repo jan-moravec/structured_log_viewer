@@ -10,6 +10,7 @@
 #pragma once
 
 #include "models/find_query.hpp"
+#include "session/find_matches.hpp"
 #include "session/log_session.hpp"
 #include "support/scoped_connections.hpp"
 
@@ -96,13 +97,13 @@ private:
     void ShowMatchCount(const FindQuery &query);
 
     /** @brief Returns the matches that the session keeps, or null if a search is needed. */
-    [[nodiscard]] const LogSession::FindMatchCache *Matches() const;
+    [[nodiscard]] const FindMatches::Result *Matches() const;
 
     /** @brief Goes through the shown rows, keeps the matches in the session and returns them. */
-    const LogSession::FindMatchCache &CountMatches(const FindQuery &query);
+    const FindMatches::Result &CountMatches(const FindQuery &query);
 
     /** @brief Returns the position of the current row among the matches, starting with 1, or 0 if it is none. */
-    [[nodiscard]] int PositionOfCurrentRow(const LogSession::FindMatchCache &matches) const;
+    [[nodiscard]] int PositionOfCurrentRow(const FindMatches::Result &matches) const;
 
     /** @brief Marks the known matches on the overview rail while the find bar is shown. */
     void MarkMatches();

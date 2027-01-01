@@ -1,5 +1,7 @@
 #pragma once
 
+#include "views/tab_ui_state.hpp"
+
 #include <QPointer>
 #include <QString>
 #include <QWidget>
@@ -57,6 +59,28 @@ public:
      * @return The borrowed session, or `nullptr` after it is destroyed.
      */
     [[nodiscard]] LogSession *Session() const noexcept;
+
+    /**
+     * @brief Whether the table of a live stream scrolls to new rows.
+     *
+     * Each tab has its own value, so scrolling back in one does not stop another from following. A new stream turns it
+     * on.
+     */
+    [[nodiscard]] bool FollowsNewest() const noexcept
+    {
+        return mFollowsNewest;
+    }
+
+    void SetFollowsNewest(bool follows) noexcept
+    {
+        mFollowsNewest = follows;
+    }
+
+    /** @brief What the panels of the window remember for this tab. */
+    [[nodiscard]] TabUiState &UiState() noexcept
+    {
+        return mUiState;
+    }
 
     /**
      * @brief Returns the owned log table view.
@@ -376,6 +400,8 @@ private:
     void ResetHeaderOrder();
 
     QPointer<LogSession> mSession;
+    TabUiState mUiState;
+    bool mFollowsNewest = true;
     LogTableView *mTableView = nullptr;
     OverviewRailModel *mOverviewRailModel = nullptr;
     OverviewRailWidget *mOverviewRailWidget = nullptr;

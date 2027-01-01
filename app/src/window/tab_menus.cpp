@@ -33,7 +33,7 @@ namespace
 /** The files that a session shows, as the system writes paths. */
 QStringList FilesOf(const LogSession &session)
 {
-    const std::optional<loglib::SourceDescriptor> &source = session.CurrentSource();
+    const std::optional<loglib::SourceDescriptor> &source = session.Source().Descriptor();
     QStringList files;
     if (source.has_value() && source->kind == loglib::SourceDescriptor::Kind::File)
     {

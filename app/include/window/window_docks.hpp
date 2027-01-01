@@ -3,20 +3,16 @@
  *
  * WindowDocks creates the parse errors, the record details, the anchors and the histogram, and connects them to the
  * table of the selected tab. All tabs share the docks. A dock stores what belongs to a tab in the session of that tab
- * when another one is selected.
+ * when another one is selected, except for the parse errors, which the session keeps at all times.
  *
  * A panel that the user opens gets the focus, and a panel that is closed gives it back to the table.
  */
 #pragma once
 
-#include <loglib/core/row_batch.hpp>
-
 #include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QString>
-
-#include <vector>
 
 class AnchorsDock;
 class AppSettings;
@@ -69,14 +65,6 @@ public:
 
     /** @brief Adds the actions that show and hide the docks and the overview rail. */
     void AppendToggles(QMenu *menu) const;
-
-    /** @brief Adds errors to the list of a session. If its tab is not selected, they are shown when it is. */
-    void ShowParseErrors(
-        LogSession *session, const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source
-    );
-
-    /** @brief Clears the errors of a session, because it gets a new source. */
-    void ForgetParseErrors(const LogSession *session);
 
     /** @brief Shows the fields of a row in the Record Details panel. The row is a position in the table. */
     void ShowRecordDetails(const QModelIndex &row);

@@ -5,6 +5,7 @@
 #include "models/log_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
@@ -99,7 +100,7 @@ private slots:
         const auto notice = [&tab] { return tab.view.findChild<QWidget *>(QStringLiteral("noRowsNotice")); };
         QVERIFY(notice() == nullptr);
         const auto hideEveryRow = [&tab] {
-            tab.session.SetFilter(
+            tab.session.Filters().Set(
                 "a", {.condition = {.columnKeys = {"msg"}, .test = loglib::TextCondition{.pattern = "three"}}}
             );
         };
@@ -118,11 +119,11 @@ private slots:
         QCOMPARE(clear.count(), 1);
         QCOMPARE(advanced.count(), 1);
 
-        tab.session.ClearFilters();
+        tab.session.Filters().Clear();
         QVERIFY(notice()->isHidden());
         hideEveryRow();
         QVERIFY(!notice()->isHidden());
-        tab.session.RemoveFilter("a");
+        tab.session.Filters().Remove("a");
         QVERIFY(notice()->isHidden());
     }
 
@@ -403,7 +404,7 @@ private slots:
     {
         TestTab tab;
         QVERIFY(tab.Open("{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n{\"n\":4}\n{\"n\":5}\n"));
-        tab.Table()->sortByColumn(tab.session.FindColumnIndexByKeys({"n"}), Qt::DescendingOrder);
+        tab.Table()->sortByColumn(FindColumnByKeys(*tab.session.Model(), {"n"}), Qt::DescendingOrder);
         QCOMPARE(tab.view.SourceRows(true), std::vector<std::size_t>{});
         QCOMPARE(tab.view.SourceRows(false), (std::vector<std::size_t>{4, 3, 2, 1, 0}));
 
@@ -462,7 +463,7 @@ private slots:
         QVERIFY(tab.Append(QStringLiteral("b.jsonl"), LongLines()));
         tab.session.Loader()->OpenFiles({tab.PathOf(QStringLiteral("b.jsonl"))});
         QTRY_COMPARE_WITH_TIMEOUT(tab.Model()->rowCount(), 2, TestTab::TIMEOUT_MS);
-        QTRY_VERIFY(!tab.session.IsSessionActive());
+        QTRY_VERIFY(!tab.session.Source().IsActive());
         QCOMPARE(header->sectionSize(0), full);
     }
 
@@ -520,13 +521,13 @@ private slots:
         QVERIFY(tab.Append(QStringLiteral("more.jsonl"), "{\"a\":1,\"b\":\"a much longer text\",\"c\":3}\n"));
         tab.session.Loader()->OpenFiles({tab.PathOf(QStringLiteral("more.jsonl"))});
         QTRY_COMPARE_WITH_TIMEOUT(tab.Model()->rowCount(), 3, TestTab::TIMEOUT_MS);
-        QTRY_VERIFY(!tab.session.IsSessionActive());
+        QTRY_VERIFY(!tab.session.Source().IsActive());
         QCOMPARE(header->sectionSize(0), chosen);
         QVERIFY(header->sectionSize(1) > fitted);
 
         // Reading the files again brings the columns anew.
         tab.session.Loader()->UndoRotatedFiles();
-        QTRY_VERIFY_WITH_TIMEOUT(!tab.session.IsSessionActive() && tab.Model()->rowCount() > 0, TestTab::TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!tab.session.Source().IsActive() && tab.Model()->rowCount() > 0, TestTab::TIMEOUT_MS);
         QCOMPARE(header->sectionSize(0), chosen);
 
         TestSettings().SetTableZoom(150);

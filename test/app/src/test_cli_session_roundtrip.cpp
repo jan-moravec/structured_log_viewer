@@ -2,6 +2,8 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
+#include "session_edits.hpp"
 #include "support/time_zones.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
@@ -207,9 +209,10 @@ private slots:
         QCoreApplication::processEvents();
 
         QVERIFY(TestPrompts().Messages().isEmpty());
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<std::size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<std::size_t>(1));
         QCOMPARE(
-            mWindow->activeSession()->Filters().begin()->second.condition.columnKeys, (std::vector<std::string>{"msg"})
+            mWindow->activeSession()->Filters().ById().begin()->second.condition.columnKeys,
+            (std::vector<std::string>{"msg"})
         );
 
         auto *model = mWindow->activeSession()->Model();
@@ -254,7 +257,7 @@ private slots:
         mWindow->UseConfiguration(columns);
         QCoreApplication::processEvents();
 
-        const loglib::LogConfiguration loaded = mWindow->activeSession()->BuildConfiguration();
+        const loglib::LogConfiguration loaded = SavedConfigurationOf(*mWindow->activeSession());
         QCOMPARE(loaded.columns.size(), seed.columns.size());
         QCOMPARE(loaded.columns[0].header, std::string("msg"));
         QCOMPARE(loaded.columns[1].header, std::string("level"));
@@ -263,7 +266,7 @@ private slots:
         QVERIFY(!loaded.columns.back().visible);
         QVERIFY(loaded.view.highlightRules.empty());
 
-        QVERIFY(mWindow->activeSession()->Filters().empty());
+        QVERIFY(mWindow->activeSession()->Filters().ById().empty());
         QVERIFY(loaded.view.sort.columnKeys.empty());
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);
@@ -359,7 +362,7 @@ private slots:
         // Non-destructive: the filtered-out row is still loaded.
         QCOMPARE(model->rowCount(), 4);
 
-        const loglib::LogConfiguration loaded = mWindow->activeSession()->BuildConfiguration();
+        const loglib::LogConfiguration loaded = SavedConfigurationOf(*mWindow->activeSession());
         QCOMPARE(loaded.columns[0].header, std::string("msg"));
         QCOMPARE(loaded.columns[1].header, std::string("level"));
         QVERIFY(loaded.columns[0].visible);
@@ -369,9 +372,10 @@ private slots:
         QCOMPARE(loaded.view.highlightRules.size(), static_cast<std::size_t>(1));
         QCOMPARE(loaded.view.highlightRules[0].name, std::string("errors"));
 
-        QCOMPARE(mWindow->activeSession()->Filters().size(), static_cast<std::size_t>(1));
+        QCOMPARE(mWindow->activeSession()->Filters().ById().size(), static_cast<std::size_t>(1));
         QCOMPARE(
-            mWindow->activeSession()->Filters().begin()->second.condition.columnKeys, (std::vector<std::string>{"msg"})
+            mWindow->activeSession()->Filters().ById().begin()->second.condition.columnKeys,
+            (std::vector<std::string>{"msg"})
         );
 
         auto *tableView = mWindow->findChild<LogTableView *>();

@@ -19,6 +19,7 @@
 #include <QPersistentModelIndex>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <unordered_map>
@@ -262,3 +263,17 @@ private:
     void OnSourceColumnsMoved(const QModelIndex &parent, int from, int toLast, const QModelIndex &dest, int destColumn);
     void OnSourceHeaderDataChanged(Qt::Orientation orientation, int first, int last);
 };
+
+/**
+ * @brief Finds the row to jump to for a time.
+ *
+ * With rows in the order of their arrival, that is the earliest shown row at or after the time. With rows sorted by the
+ * user, it is the first such row on the screen. The proxy must be set up as in a session, on top of a proxy of a
+ * LogModel.
+ *
+ * @param proxy The shown rows.
+ * @param column The column with the times of the rows.
+ * @param time Microseconds since the epoch.
+ * @return The row in the LogModel, or -1 if no shown row is that late.
+ */
+[[nodiscard]] int FindRowAtOrAfter(const LogFilterModel &proxy, int column, std::int64_t time);

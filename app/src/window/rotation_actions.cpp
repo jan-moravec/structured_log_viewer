@@ -33,7 +33,7 @@ void RotationActions::Bind(LogSession *session)
 
 void RotationActions::Refresh()
 {
-    mAddHistory->setChecked(mSession->EffectiveAutoDetectRotationHistory());
+    mAddHistory->setChecked(mSession->Loader()->FollowsRotatedFiles());
     logapp::SetDisabledReason(
         mUndo,
         mSession->Loader()->FilesBeforeRotation().isEmpty() ? tr("No rotated files were added to this tab.") : QString()
@@ -43,8 +43,8 @@ void RotationActions::Refresh()
 void RotationActions::SetAddHistory(bool add)
 {
     mSettings->SetAutoDetectRotatedHistory(add);
-    // The sessions follow the preference. This one can also have been started with another choice, which ends now.
-    mSession->ApplyRotationHistoryPreference(add);
+    // The sessions follow the preference. This source can also have another choice, which ends now.
+    mSession->Loader()->ApplyRotationHistoryPreference(add);
 }
 
 void RotationActions::Undo()

@@ -182,7 +182,7 @@ private slots:
     {
         mFirst->session.Loader()->OpenFiles({mLog});
         QTRY_VERIFY_WITH_TIMEOUT(!mFirst->session.Loader()->IsOpeningFile(), TIMEOUT_MS);
-        QTRY_VERIFY_WITH_TIMEOUT(!mFirst->session.IsSessionActive(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!mFirst->session.Source().IsActive(), TIMEOUT_MS);
 
         const PausedWorkers paused;
         loglib::ExportRequest request;

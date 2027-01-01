@@ -1,14 +1,18 @@
 #pragma once
 
+#include "models/anchor_manager.hpp"
 #include "support/scoped_connections.hpp"
 
 #include <QDockWidget>
 #include <QPersistentModelIndex>
+
 #include <QPointer>
+#include <optional>
 
 class AnchorManager;
 class LogModel;
 class LogSession;
+class LogSessionView;
 class RecordDetailWidget;
 class RememberedState;
 class QCloseEvent;
@@ -58,15 +62,15 @@ public:
      * @brief Binds the detail dock to a session context.
      * @param context Incoming session, model, and anchor sources.
      *
-     * A changed binding saves the outgoing pin, invalidates the
-     * persistent index before replacing its model, reconnects source
-     * subscriptions, and restores the incoming pin. An identical
+     * A changed binding invalidates the persistent index before
+     * replacing its model, reconnects source subscriptions, and shows
+     * the record that the view of the tab remembers. An identical
      * non-null binding is a no-op. An unbound context detaches sources
      * and shows the default placeholder. No ownership is transferred.
      */
     void Bind(const SessionBindContext &context);
 
-    /** @brief Saves current pin state and releases borrowed session sources. */
+    /** @brief Releases borrowed session sources. */
     void Unbind();
 
     /**
@@ -108,14 +112,11 @@ private:
     /** @brief Installs subscriptions for the current source aliases. */
     void InstallSourceSubscriptions();
 
-    /** @brief Saves the live pin and stable row identity into the bound session. */
-    void SaveStateIntoBoundSession();
+    /** @brief Shows the record that a view remembers. Without a view, or without a record, shows the placeholder. */
+    void ShowRecordOf(LogSessionView *view);
 
-    /**
-     * @brief Restores a session's saved pin or placeholder state.
-     * @param session Session whose state should be restored, or `nullptr`.
-     */
-    void RestoreStateFromSession(LogSession *session);
+    /** @brief Writes which record the user chose into the view of the tab. */
+    void Remember(std::optional<AnchorManager::Key> record);
 
     QPointer<LogModel> mModel;
     QPointer<AnchorManager> mAnchors;
@@ -130,6 +131,9 @@ private:
     // Subscriptions owned by the current source binding.
     ScopedConnections mSourceConnections;
 
-    // Session whose record-detail state is currently mirrored.
+    // The session that the sources belong to.
     QPointer<LogSession> mBoundSession;
+
+    // The view that keeps the choices of the user for that session.
+    QPointer<LogSessionView> mView;
 };

@@ -4,6 +4,7 @@
 #include "models/log_filter_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/find_matches.hpp"
 #include "session/log_session.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
@@ -102,7 +103,7 @@ void FindController::Bind(LogSession *session, LogSessionView *view)
         }
     });
     mConnections += connect(table, &QAbstractItemView::pressed, this, &FindController::StartSearchAt);
-    mConnections += connect(session, &LogSession::findMatchesOutdated, this, [this] {
+    mConnections += connect(&session->Find(), &FindMatches::outdated, this, [this] {
         ClearMatches();
         if (mBar->isVisible())
         {
@@ -111,7 +112,7 @@ void FindController::Bind(LogSession *session, LogSessionView *view)
     });
     const OverviewRailModel *const rail = view->OverviewRailModelPtr();
     mConnections += connect(rail, &OverviewRailModel::bucketsChanged, this, [this, rail] {
-        const auto &matches = mSession->FindMatchCacheState();
+        const auto &matches = mSession->Find().Kept();
         const bool isMarked =
             matches.has_value() && matches->bucketCounts.size() == rail->BucketCount() && rail->HasMatchTicks();
         if (!isMarked)
@@ -205,7 +206,7 @@ void FindController::JumpWhileTyping(const FindQuery &query)
         return;
     }
     // The next rows would scroll back to the newest one at once.
-    if (mSession->IsLiveTailSession() && mSession->FollowsNewest())
+    if (mSession->Source().IsLive() && mView->FollowsNewest())
     {
         return;
     }
@@ -227,7 +228,7 @@ void FindController::JumpWhileTyping(const FindQuery &query)
         return;
     }
     // The matches are counted already, so a search that finds nothing does not read all rows again.
-    if (const LogSession::FindMatchCache *const counted = Matches(); counted == nullptr || counted->totalMatches == 0)
+    if (const FindMatches::Result *const counted = Matches(); counted == nullptr || counted->totalMatches == 0)
     {
         return;
     }
@@ -323,7 +324,7 @@ void FindController::ShowMatchCount(const FindQuery &query)
         bar->SetMatchInfo(0, 0);
         return;
     }
-    const LogSession::FindMatchCache *matches = Matches();
+    const FindMatches::Result *matches = Matches();
     if (matches == nullptr || matches->query != query)
     {
         matches = &CountMatches(query);
@@ -332,20 +333,20 @@ void FindController::ShowMatchCount(const FindQuery &query)
     bar->SetMatchInfo(PositionOfCurrentRow(*matches), static_cast<int>(matches->totalMatches), matches->overflowed);
 }
 
-const LogSession::FindMatchCache *FindController::Matches() const
+const FindMatches::Result *FindController::Matches() const
 {
-    const auto &matches = mSession->FindMatchCacheState();
+    const auto &matches = mSession->Find().Kept();
     return matches.has_value() ? &*matches : nullptr;
 }
 
-const LogSession::FindMatchCache &FindController::CountMatches(const FindQuery &query)
+const FindMatches::Result &FindController::CountMatches(const FindQuery &query)
 {
     const LogFilterModel *const rows = mSession->FilterProxy();
     const auto rowCount = static_cast<std::size_t>(rows->rowCount());
     const std::size_t bucketCount = mView->OverviewRailModelPtr()->BucketCount();
-    constexpr std::size_t MAX_ROWS = LogSession::MAX_FIND_MATCH_COUNT;
+    constexpr std::size_t MAX_ROWS = FindMatches::MAX_KEPT_ROWS;
 
-    LogSession::FindMatchCache matches{.query = query};
+    FindMatches::Result matches{.query = query};
     matches.sortedRows.reserve(std::min(rowCount, MAX_ROWS));
     matches.bucketCounts.resize(bucketCount);
     std::size_t markedBuckets = 0;
@@ -376,10 +377,10 @@ const LogSession::FindMatchCache &FindController::CountMatches(const FindQuery &
     );
     // PositionOfCurrentRow searches the rows.
     Q_ASSERT(std::ranges::is_sorted(matches.sortedRows));
-    return mSession->SetFindMatchCache(std::move(matches));
+    return mSession->Find().Keep(std::move(matches));
 }
 
-int FindController::PositionOfCurrentRow(const LogSession::FindMatchCache &matches) const
+int FindController::PositionOfCurrentRow(const FindMatches::Result &matches) const
 {
     const QModelIndex current = mView->TableView()->currentIndex();
     const std::vector<int> &rows = matches.sortedRows;
@@ -395,7 +396,7 @@ void FindController::MarkMatches()
         return;
     }
     OverviewRailModel *const rail = mView->OverviewRailModelPtr();
-    const LogSession::FindMatchCache *matches = Matches();
+    const FindMatches::Result *matches = Matches();
     if (matches == nullptr)
     {
         return;
@@ -421,7 +422,7 @@ void FindController::ClearMatches()
 {
     if (!mSession.isNull())
     {
-        mSession->ResetFindMatchCache();
+        mSession->Find().Forget();
     }
     ClearRailMarks();
 }

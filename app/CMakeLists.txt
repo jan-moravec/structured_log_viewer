@@ -68,6 +68,8 @@ set(PROJECT_SOURCES
     include/window/session_opener.hpp
     src/window/session_tabs.cpp
     include/window/session_tabs.hpp
+    src/window/tab_notices.cpp
+    include/window/tab_notices.hpp
     src/window/status_panel.cpp
     include/window/status_panel.hpp
     src/window/disabled_reason.cpp
@@ -161,6 +163,7 @@ set(PROJECT_SOURCES
     include/views/record_detail_widget.hpp
     src/views/start_page.cpp
     include/views/start_page.hpp
+    include/views/tab_ui_state.hpp
     src/session/filter_title.cpp
     include/session/filter_title.hpp
     src/session/cell_filter.cpp
@@ -183,12 +186,21 @@ set(PROJECT_SOURCES
     include/session/stream_pause_scope.hpp
     src/session/log_session.cpp
     include/session/log_session.hpp
-    src/session/log_session_presentation.cpp
     src/session/open_failure.cpp
     include/session/log_session_presentation.hpp
     include/session/open_failure.hpp
     src/session/session_exporter.cpp
     include/session/session_exporter.hpp
+    src/session/session_description.cpp
+    include/session/session_description.hpp
+    src/session/session_filters.cpp
+    include/session/session_filters.hpp
+    src/session/find_matches.cpp
+    include/session/find_matches.hpp
+    src/session/highlight_delay.cpp
+    include/session/highlight_delay.hpp
+    src/session/session_source.cpp
+    include/session/session_source.hpp
     include/session/saved_window.hpp
     src/session/session_database.cpp
     include/session/session_database.hpp
@@ -216,6 +228,8 @@ set(PROJECT_SOURCES
     include/models/log_filter_model.hpp
     src/models/log_model.cpp
     include/models/log_model.hpp
+    src/models/parse_error_model.cpp
+    include/models/parse_error_model.hpp
     src/models/overview_rail_model.cpp
     include/models/overview_rail_model.hpp
     src/models/qt_streaming_log_sink.cpp

@@ -199,7 +199,7 @@ void OpenSmallLog(LogSession *session)
     QVERIFY(file.open(QIODevice::WriteOnly) && file.write("{\"n\":1}\n{\"n\":2}\n") > 0);
     file.close();
     session->Loader()->OpenFiles({path});
-    QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive() && session->Model()->rowCount() == 2, 60000);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->Source().IsActive() && session->Model()->rowCount() == 2, 60000);
 }
 
 } // namespace

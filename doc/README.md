@@ -153,7 +153,7 @@ Static Mode merges the resulting files in that order. Stream Mode first loads th
 **Opting out.**
 
 - **Settings → Auto-Detect Rotated Log History** is on by default and sets the application-wide preference. Saved full sessions also remember their choice; a restored opt-out remains off even when the application default is on. Toggling the menu updates both the default and the current session.
-- `StructuredLogViewer --no-rotation-history app.log` disables expansion for that launched window. The flag is preserved when a running primary instance opens a peer window, and remains active until the menu setting is changed. Combine it with `--new-instance` (or `LOGAPP_NEW_INSTANCE=1`) to bypass the single-instance guard.
+- `StructuredLogViewer --no-rotation-history app.log` disables expansion for the files of that command, also when a running primary instance opens them in a peer window. Files that you add to the tab later follow the menu setting, and so does a tab after you change the setting. Combine it with `--new-instance` (or `LOGAPP_NEW_INSTANCE=1`) to bypass the single-instance guard.
 - When an open expands or derotates a family, **File → Undo Rotated History** reopens the logs of the tab without the auto-added companions. Other logs in the tab stay open, and a Stream Mode undo remains a live tail unless you added other files to it.
 
 Full static-session saves record the expanded paths in load order and reopen that exact list without rescanning the directory. Older sessions that do not contain the opt-out field default to auto-loading history.
@@ -591,13 +591,15 @@ Highlight rules let you paint whole rows in a custom foreground / background col
 
 ### Opening the editor
 
-**Filters → Highlight Rules…** opens a modeless editor: the rule list on the left, an inline form for the selected rule on the right, and top-bar controls for **New**, **Duplicate**, **Delete**, and **Move ↑ / ↓**. A new rule starts with the first color that no other rule uses. It is named after the text it looks for, for example `Contains "timeout"`, until you give it a name of your own. The window survives close/reopen so a half-typed rule is not lost when you flip back to the table. Only one editor exists per window; a second **Highlight Rules…** invocation raises the same instance.
+**Filters → Highlight Rules…** opens a modeless editor: the rule list on the left, an inline form for the selected rule on the right, and top-bar controls for **New**, **Duplicate**, **Delete**, and **Move ↑ / ↓**. A new rule starts with the first color that no other rule uses. It is named after the text it looks for, for example `Contains "timeout"`, until you give it a name of your own. Only one editor exists per window; a second **Highlight Rules…** invocation raises the same instance.
+
+Changes apply while you type, and there is nothing to save in the editor. The rows are matched again a moment after your last change. A rule that is not finished matches nothing, and the editor says what is missing. **Undo Changes** goes back to the rules that the tab had before you edited them in this editor.
 
 ### What a rule matches
 
 Each rule targets exactly one column, identified by its stable *key* (not by its current visual position, so [reordering columns](#column-management) never disturbs a rule). The v1 editor exposes three shapes:
 
-- **Text (string)** — Exactly, Contains, Regular expression (PCRE2), or Wildcard against the column's compact single-line rendering. Embedded line breaks are normalized to spaces before matching. Wildcard `*` and `?` match `/` and `\`, and the pattern must match the whole value.
+- **Text (string)** — Exactly, Contains, Regular expression (PCRE2), or Wildcard against the column's compact single-line rendering. **Exactly** with no text highlights empty cells. Embedded line breaks are normalized to spaces before matching. Wildcard `*` and `?` match `/` and `\`, and the pattern must match the whole value.
 - **Number** — an optional minimum and maximum. Rows whose column value falls inside the interval match; leaving a bound empty makes it unbounded on that side.
 - **Boolean** — pick whether **true** and / or **false** should highlight.
 
@@ -893,13 +895,13 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 - `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle forward / backward through tabs. `Ctrl+PgDown` / `Ctrl+PgUp` mirror the same actions on keyboards where the Ctrl+Tab combo is easier to reach.
 - Every source type is available in every tab: static files, multi-file merges, compressed archives, session bundles, live-tail files, standard input, and TCP / UDP network streams can all run concurrently. Live-tail and network tabs keep ingesting in the background; you can leave a tail streaming while you triage a static file next to it.
 - The window title, status bar, docks, and menus follow the selected tab. Unselected tabs keep their own progress and cancellation controls.
-- Unsaved Highlight Rules edits stay with their tab as a draft. Switching tabs does not prompt and does not apply the draft. Columns Manager and Diagnostics close on a tab switch instead of following the new tab. An open filter editor stays, and its filter goes to the tab it was opened from, which its title names. It closes when that tab closes or gets new content.
+- The Highlight Rules editor stays open and shows the rules of the tab you switch to. Columns Manager and Diagnostics close on a tab switch instead of following the new tab. An open filter editor stays, and its filter goes to the tab it was opened from, which its title names. It closes when that tab closes or gets new content.
 
 ### Tab labels and indicators
 
 - While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. A restored tab of standard input keeps the name it had. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles are saved with the window. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
-- Each tab includes a localized operation word so status is not colour-only: Idle, Live, Decompressing, Exporting, Parsing, Waiting, Paused, Listening, Disconnected, or Failed. A glyph may prefix the label (`▶`, `↻`, `⇧`, `…`, `⧖`, `⏸`, `○`, `∅`, `⚠`) but is never the only representation.
-- The label ends with `●` for unsaved session changes, including an unsaved Highlight Rules draft. A tab with parse errors has a warning icon.
+- Each tab includes a localized operation word so status is not colour-only: Idle, Live, Decompressing, Exporting, Parsing, Waiting, Paused, Listening, Disconnected, or Failed. A glyph may prefix the label (`▶`, `↻`, `⇧`, `…`, `⧖`, `⏸`, `○`, `∅`, `⚠`) but is never the only representation. A saved or restored tab says Failed if its log could not be opened. Close the message above the table to clear it.
+- The label ends with `●` for unsaved session changes. A tab with parse errors has a warning icon.
 
 ### Closing tabs safely
 
@@ -907,7 +909,7 @@ Close Tab, Close Window, quit, **Clear Tab**, and a destructive file replace sha
 
 - A clean tab closes or resets silently.
 - A dirty tab whose source can be opened again — files, a followed file, or a network stream — autosaves silently. The saved session is used for Recent Sessions and the next launch. If saving fails, the program asks whether to close the tab anyway.
-- Any other dirty tab — untitled, stdin, a tab with an unsaved Highlight Rules draft, or any tab while sessions cannot be saved — asks **Save** / **Discard** / **Cancel**. The prompt names the tab. **Save** writes a session JSON (columns, filters, highlights, and the source). It does not include the lines of a stream. For a stdin tab, **Save** writes the columns only. Session Bundle export stays on **File → Export Session Bundle…**; it is not a close-prompt option.
+- Any other dirty tab — untitled, stdin, or any tab while sessions cannot be saved — asks **Save** / **Discard** / **Cancel**. The prompt names the tab. **Save** writes a session JSON (columns, filters, highlights, and the source). It does not include the lines of a stream. For a stdin tab, **Save** writes the columns only. Session Bundle export stays on **File → Export Session Bundle…**; it is not a close-prompt option.
 - **Cancel** leaves workers running. On Close Window or quit, **Cancel** aborts the whole operation, including later tabs that were not prompted yet.
 - After **Save** or **Discard**, that tab's workers are cancelled and drained. Sibling tabs keep their work.
 - A failed **Save** keeps the tab open with an actionable error.

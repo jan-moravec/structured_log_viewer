@@ -132,6 +132,7 @@ private slots:
     void TestHighlightWinsOverLevelAndAnchorWinsOverBoth()
     {
         mTab->session.SetHighlightRules({MessageRule("failed", {.backgroundIndex = 2})});
+        mTab->session.ApplyPendingHighlightRules();
         QCOMPARE(
             Cell(ERROR_ROW, Qt::BackgroundRole).value<QBrush>(),
             mTheme->Style().HighlightBrushFor(2, Qt::BackgroundRole)
@@ -150,6 +151,7 @@ private slots:
     {
         QVERIFY(!Cell(INFO_ROW, Qt::FontRole).isValid());
         mTab->session.SetHighlightRules({MessageRule("start", {.bold = true, .italic = true})});
+        mTab->session.ApplyPendingHighlightRules();
         const auto font = Cell(INFO_ROW, Qt::FontRole).value<QFont>();
         QVERIFY(font.bold());
         QVERIFY(font.italic());

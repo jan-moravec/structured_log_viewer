@@ -9,24 +9,30 @@
 #include "docks/anchors_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
+#include "fake_source.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/histogram_model.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
 #include "session/session_database.hpp"
+#include "session/session_description.hpp"
 #include "session/session_exporter.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
+#include "session_edits.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
 #include "settings/shortcut_catalog.hpp"
 #include "support/qstring_path.hpp"
+#include "support/uuid_utils.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
@@ -320,21 +326,13 @@ void AddContainsFilter(MainWindow &window, const QString &token)
     loglib::FilterCondition rule;
     rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = token.toStdString()};
     rule.columnKeys = {"n"};
-    window.activeSession()->SetFilter(QUuid::createUuid().toString().toStdString(), {.condition = rule});
-}
-
-/** Leaves a change in the editor of the highlight rules. It is not saved without a question. */
-void AddHighlightDraft(LogSession &session)
-{
-    HighlightRulesEditorDraft draft;
-    draft.localRules.push_back({.name = "draft"});
-    session.SetHighlightEditorDraft(draft);
+    window.activeSession()->Filters().Set(QUuid::createUuid().toString().toStdString(), {.condition = rule});
 }
 
 [[nodiscard]] QStringList FilterStrings(const LogSession &session)
 {
     QStringList values;
-    for (const auto &entry : session.Filters())
+    for (const auto &entry : session.Filters().ById())
     {
         if (const auto *text = std::get_if<loglib::TextCondition>(&entry.second.condition.test))
         {
@@ -384,23 +382,13 @@ void AddHighlightDraft(LogSession &session)
     return visit(expression, visit);
 }
 
-[[nodiscard]] loglib::HighlightRule MakeDraftHighlightRule()
+[[nodiscard]] loglib::HighlightRule MakeHighlightRule()
 {
     loglib::HighlightRule rule;
-    rule.name = "draft-rule";
+    rule.name = "needle-rule";
     rule.condition.columnKeys = {"n"};
-    rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "draft-needle"};
+    rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "needle"};
     return rule;
-}
-
-[[nodiscard]] HighlightRulesEditorDraft MakeDirtyHighlightDraft(const std::vector<loglib::HighlightRule> &committed)
-{
-    HighlightRulesEditorDraft draft;
-    draft.baseline = committed;
-    draft.localRules = committed;
-    draft.localRules.push_back(MakeDraftHighlightRule());
-    draft.currentRow = static_cast<int>(draft.localRules.size()) - 1;
-    return draft;
 }
 
 [[nodiscard]] std::vector<bool> ColumnVisibility(const LogSession &session)
@@ -457,16 +445,6 @@ private slots:
         TestPrompts().Clear();
     }
 
-    static void TestSessionOperationStateFlagsPack()
-    {
-        // Compact indicators combine independent operation-state bits.
-        const std::uint32_t combined = static_cast<std::uint32_t>(SessionOperationState::Ingesting) |
-                                       static_cast<std::uint32_t>(SessionOperationState::Paused);
-        QVERIFY((combined & static_cast<std::uint32_t>(SessionOperationState::Ingesting)) != 0U);
-        QVERIFY((combined & static_cast<std::uint32_t>(SessionOperationState::Paused)) != 0U);
-        QVERIFY((combined & static_cast<std::uint32_t>(SessionOperationState::Exporting)) == 0U);
-    }
-
     // Active-session accessors return the constructed pair.
 
     static void TestActiveSessionAccessorReturnsConstructedSession()
@@ -496,7 +474,7 @@ private slots:
 
     // Modified-window aggregation folds every hosted
     // session's dirty marker. Single-session windows resolve to the
-    // active session's `IsFiltersDirty()`.
+    // active session's `HasUnsavedChanges()`.
 
     static void TestAggregateWindowModifiedFollowsActiveSessionDirty()
     {
@@ -513,26 +491,12 @@ private slots:
         // Mark dirty on the active session; the ctor-installed
         // `filtersDirtyChanged` connection fans through
         // `AggregateWindowModified` -> `setWindowModified(true)`.
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         QVERIFY(window.isWindowModified());
 
         // Clear it and reverse-verify.
         window.activeSession()->ClearFiltersDirty();
         QVERIFY(!window.isWindowModified());
-    }
-
-    static void TestRotationHistoryPreferenceClearsCliOverride()
-    {
-        TestWindow window;
-        LogSession *session = window.activeSession();
-        QVERIFY(session != nullptr);
-
-        // Simulate a per-window CLI `--no-rotation-history` launch.
-        session->SetDisableRotationHistoryOverride(true);
-        QVERIFY(session->DisableRotationHistoryOverride());
-
-        TestSettings().SetAutoDetectRotatedHistory(false);
-        QVERIFY(!session->DisableRotationHistoryOverride());
     }
 
     /** A file that is dropped on the tab later has to follow the new preference. */
@@ -546,11 +510,11 @@ private slots:
         source.kind = loglib::SourceDescriptor::Kind::File;
         source.locators = {{.path = "/tmp/example.log", .key = "/tmp/example.log"}};
         source.followRotationSiblings = true;
-        session->SetCurrentSource(source);
+        FakeSource(*session).Describe(source);
 
         TestSettings().SetAutoDetectRotatedHistory(false);
 
-        const auto &effective = session->CurrentSource();
+        const auto &effective = session->Source().Descriptor();
         QVERIFY(effective.has_value());
         QVERIFY(!effective->followRotationSiblings);
     }
@@ -588,8 +552,8 @@ private slots:
         // `ClearFiltersDirty` restores the modified marker so the
         // pin does not leak dirt into subsequent tests within the
         // same process.
-        session->SetStreamingFileName(QStringLiteral("dummy.log"));
-        session->MarkFiltersDirty();
+        FakeSource(*session).StartStream(QStringLiteral("dummy.log"));
+        MakeUnsavedChange(*session);
         QVERIFY(window.windowTitle().contains(QStringLiteral("dummy.log")));
         session->ClearFiltersDirty();
     }
@@ -624,7 +588,7 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 1);
         QVERIFY(!bar->isVisible());
 
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         QVERIFY(bar->isVisible());
         window.activeSession()->ClearFiltersDirty();
         QVERIFY(!bar->isVisible());
@@ -670,7 +634,7 @@ private slots:
 
         auto expression = loglib::ParseQuery("n in [100..200]", loglib::TimeZoneContext{});
         QVERIFY(expression.has_value());
-        window.activeSession()->SetFilterExpression(std::move(*expression));
+        window.activeSession()->Filters().SetExpression(std::move(*expression));
         QTRY_COMPARE(table->model()->rowCount(), 0);
         QCOMPARE(window.activeSession()->Model()->rowCount(), 3);
         QVERIFY(!table->ShowsStartPage());
@@ -844,7 +808,7 @@ private slots:
         QVERIFY(window.isVisible());
         QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession()->Model()->rowCount(), 0);
-        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QVERIFY(!window.activeSession()->Source().Descriptor().has_value());
         QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage());
         QVERIFY(!window.Tabs()->tabBar()->isVisible());
 
@@ -853,11 +817,11 @@ private slots:
         QVERIFY(window.isVisible());
         QCOMPARE(window.Tabs()->count(), 1);
 
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
         window.CloseTab(0);
         QVERIFY(window.isVisible());
-        QVERIFY(!window.activeSession()->IsFiltersDirty());
+        QVERIFY(!window.activeSession()->HasUnsavedChanges());
         QVERIFY(!window.Tabs()->tabBar()->isVisible());
     }
 
@@ -905,14 +869,14 @@ private slots:
         window.activeSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path
         );
-        QVERIFY(window.activeSession()->CurrentSource().has_value());
+        QVERIFY(window.activeSession()->Source().Descriptor().has_value());
         QVERIFY(window.Tabs()->tabBar()->isVisible());
         QVERIFY2(
             !window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage(), "the tab offers to listen instead of to open logs"
         );
 
         window.CloseTab(0);
-        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QVERIFY(!window.activeSession()->Source().Descriptor().has_value());
         QCOMPARE(window.Tabs()->tabText(0), QStringLiteral("Untitled"));
         QVERIFY(!window.Tabs()->tabBar()->isVisible());
         QVERIFY(window.Tabs()->ViewAt(0)->TableView()->ShowsStartPage());
@@ -968,7 +932,7 @@ private slots:
     static void TestClosePromptDoesNotMentionSessionBundleExport()
     {
         LogSession session(Services().Session());
-        session.MarkFiltersDirty();
+        MakeUnsavedChange(session);
         const QString text = SessionArchive::CloseExplanation(session);
         QVERIFY(!text.isEmpty());
         QVERIFY2(
@@ -981,7 +945,7 @@ private slots:
     static void TestClosePromptSaysWhatSaveKeeps()
     {
         LogSession network(Services().Session());
-        network.SetCurrentSource(
+        FakeSource(network).Describe(
             loglib::SourceDescriptor{
                 .kind = loglib::SourceDescriptor::Kind::NetworkStream,
                 .format = loglib::FormatSpec(),
@@ -995,13 +959,14 @@ private slots:
 
         // Saving a stdin session writes the columns and nothing else.
         LogSession standardInput(Services().Session());
-        standardInput.SetCurrentSource(
-            loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::Stdin,
-                .format = loglib::FormatSpec(),
-                .locators = {{.path = "<stdin>", .key = "<stdin>"}},
-            }
-        );
+        FakeSource(standardInput)
+            .Describe(
+                loglib::SourceDescriptor{
+                    .kind = loglib::SourceDescriptor::Kind::Stdin,
+                    .format = loglib::FormatSpec(),
+                    .locators = {{.path = "<stdin>", .key = "<stdin>"}},
+                }
+            );
         const QString stdinText = SessionArchive::CloseExplanation(standardInput);
         QVERIFY2(stdinText.contains(QStringLiteral("the columns only")), qPrintable(stdinText));
         QVERIFY2(!stdinText.contains(QStringLiteral("session settings")), qPrintable(stdinText));
@@ -1026,7 +991,7 @@ private slots:
         {
             return;
         }
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
 
         window.Tabs()->AddTab(/*select=*/false);
@@ -1057,7 +1022,7 @@ private slots:
         }
         const QString id = session->SessionId();
         QVERIFY(!id.isEmpty());
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
 
         window.Tabs()->AddTab(/*select=*/false);
@@ -1066,7 +1031,7 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0), session);
         QCOMPARE(session->SessionId(), id);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
     }
 
     static void TestFailedAutoSaveVetoesNewSession()
@@ -1088,11 +1053,11 @@ private slots:
         {
             return;
         }
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         const SaveBlocker blocker(manager.DatabasePath());
         window.Trigger("actionNewSession");
         QCOMPARE(window.activeSession(), session);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
         QCOMPARE(window.Tabs()->count(), 1);
     }
 
@@ -1119,7 +1084,7 @@ private slots:
         }
         const QString id = session->SessionId();
         QVERIFY(!id.isEmpty());
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         const SaveBlocker blocker(manager.DatabasePath());
         window.CloseTab(0);
         QVERIFY(window.isVisible());
@@ -1138,7 +1103,7 @@ private slots:
             return;
         }
         const SessionInstanceId id = first->InstanceId();
-        first->MarkFiltersDirty();
+        MakeUnsavedChange(*first);
         QCOMPARE(first->CloseDecision(), SessionCloseDecision::Prompt);
 
         window.Tabs()->AddTab(/*select=*/false);
@@ -1147,7 +1112,7 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0), first);
         QCOMPARE(first->InstanceId(), id);
-        QVERIFY(first->IsFiltersDirty());
+        QVERIFY(first->HasUnsavedChanges());
     }
 
     static void TestCancelNewSessionLeavesCurrentSessionSelected()
@@ -1159,11 +1124,11 @@ private slots:
         {
             return;
         }
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         window.Trigger("actionNewSession");
         QCOMPARE(window.activeSession(), session);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
         QCOMPARE(window.Tabs()->count(), 1);
     }
 
@@ -1178,13 +1143,13 @@ private slots:
         {
             return;
         }
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         window.CloseTab(0);
         QVERIFY(window.isVisible());
         QCOMPARE(window.Tabs()->count(), 1);
         QCOMPARE(window.activeSession(), session);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
     }
 
     static void TestCancelSecondPromptAbortsWholeQuit()
@@ -1198,7 +1163,7 @@ private slots:
         {
             return;
         }
-        first->MarkFiltersDirty();
+        MakeUnsavedChange(*first);
         window.Tabs()->AddTab();
         LogSession *second = window.activeSession();
         QVERIFY(second != nullptr && second != first);
@@ -1206,7 +1171,7 @@ private slots:
         {
             return;
         }
-        second->MarkFiltersDirty();
+        MakeUnsavedChange(*second);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
@@ -1215,8 +1180,8 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0), first);
         QCOMPARE(window.Tabs()->SessionAt(1), second);
-        QVERIFY(first->IsFiltersDirty());
-        QVERIFY(second->IsFiltersDirty());
+        QVERIFY(first->HasUnsavedChanges());
+        QVERIFY(second->HasUnsavedChanges());
     }
 
     static void TestDirtyBusyTabCancelLeavesWorkersRunning()
@@ -1236,14 +1201,14 @@ private slots:
             return;
         }
         QVERIFY(sessionA->Loader()->IsOpeningFile());
-        sessionA->MarkFiltersDirty();
+        MakeUnsavedChange(*sessionA);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         window.CloseTab(0);
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0), sessionA);
         QVERIFY(sessionA->Loader()->IsOpeningFile());
-        QVERIFY(sessionA->IsFiltersDirty());
+        QVERIFY(sessionA->HasUnsavedChanges());
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
     }
@@ -1265,7 +1230,7 @@ private slots:
             return;
         }
         QVERIFY(sessionA->Loader()->IsOpeningFile());
-        sessionA->MarkFiltersDirty();
+        MakeUnsavedChange(*sessionA);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
         QVERIFY(window.Archive()->PrepareClose(sessionA));
@@ -1339,7 +1304,7 @@ private slots:
         QVERIFY(!cleanLabel.contains(QStringLiteral("\u25CF"))); // bullet marker
         // Dirty the session; presentationChanged fans through the
         // ctor-installed subscription which calls RefreshTabChrome.
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(0).contains(QStringLiteral("\u25CF")), 60000);
         window.activeSession()->ClearFiltersDirty();
     }
@@ -1415,7 +1380,7 @@ private slots:
         // Dirty the BACKGROUND session; the persistent per-tab
         // `filtersDirtyChanged` connect installed in `AddNewTab`
         // must fan through `UpdateWindowTitle`.
-        background->MarkFiltersDirty();
+        MakeUnsavedChange(*background);
         QVERIFY(window.isWindowModified());
 
         background->ClearFiltersDirty();
@@ -1441,7 +1406,7 @@ private slots:
         // Dirty the background session; its own persistent
         // `presentationChanged` connect must fire `RefreshTabChrome`
         // for tab index 1 (not the currently-active tab 0).
-        background->MarkFiltersDirty();
+        MakeUnsavedChange(*background);
         QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(1).contains(QStringLiteral("\u25CF")), 60000);
         // The active tab (0) is NOT dirtied and must not gain the marker.
         QVERIFY(!window.Tabs()->tabText(0).contains(QStringLiteral("\u25CF")));
@@ -1519,7 +1484,7 @@ private slots:
         {
             return;
         }
-        tail->MarkFiltersDirty();
+        MakeUnsavedChange(*tail);
         // Give the presentationChanged fanout a chance to land.
         QTRY_VERIFY_WITH_TIMEOUT(window.Tabs()->tabText(2).contains(QStringLiteral("\u25CF")), 60000);
         const QString tailLabelBefore = window.Tabs()->tabText(2);
@@ -1607,12 +1572,12 @@ private slots:
         QVERIFY(originalSession != nullptr);
 
         // Simulate a bound source on the active tab (no rows, but
-        // `CurrentSource().has_value()` is the gate that switches
+        // `Source().Descriptor().has_value()` is the gate that switches
         // `EnsureFreshActiveTab` from reuse to add).
         loglib::SourceDescriptor src;
         src.kind = loglib::SourceDescriptor::Kind::File;
         src.locators = {{.path = std::string{"/tmp/pretend.log"}, .key = std::string{"/tmp/pretend.log"}}};
-        originalSession->SetCurrentSource(src);
+        FakeSource(*originalSession).Describe(src);
 
         window.Opener()->SelectEmptyTab();
 
@@ -1621,7 +1586,7 @@ private slots:
         QVERIFY(window.activeSession() != originalSession);
         // Original tab (index 0) is preserved with its bound source.
         QCOMPARE(window.Tabs()->SessionAt(0), originalSession);
-        QVERIFY(window.Tabs()->SessionAt(0)->CurrentSource().has_value());
+        QVERIFY(window.Tabs()->SessionAt(0)->Source().Descriptor().has_value());
     }
 
     // Two independent static sessions share no mutable state:
@@ -1652,19 +1617,19 @@ private slots:
             {.path = std::string{"/tmp/a.log"}, .key = std::string{"/tmp/a.log"}},
             {.path = std::string{"/tmp/a.log.1"}, .key = std::string{"/tmp/a.log.1"}},
         };
-        sessionA->SetCurrentSource(srcA);
+        FakeSource(*sessionA).Describe(srcA);
 
         loglib::SourceDescriptor srcB;
         srcB.kind = loglib::SourceDescriptor::Kind::File;
         srcB.locators = {{.path = std::string{"/tmp/b.log"}, .key = std::string{"/tmp/b.log"}}};
-        sessionB->SetCurrentSource(srcB);
+        FakeSource(*sessionB).Describe(srcB);
 
-        QVERIFY(sessionA->CurrentSource().has_value());
-        QVERIFY(sessionB->CurrentSource().has_value());
-        QCOMPARE(sessionA->CurrentSource()->locators.size(), std::size_t{2});
-        QCOMPARE(sessionB->CurrentSource()->locators.size(), std::size_t{1});
-        QCOMPARE(sessionA->CurrentSource()->locators.front().path, std::string{"/tmp/a.log"});
-        QCOMPARE(sessionB->CurrentSource()->locators.front().path, std::string{"/tmp/b.log"});
+        QVERIFY(sessionA->Source().Descriptor().has_value());
+        QVERIFY(sessionB->Source().Descriptor().has_value());
+        QCOMPARE(sessionA->Source().Descriptor()->locators.size(), std::size_t{2});
+        QCOMPARE(sessionB->Source().Descriptor()->locators.size(), std::size_t{1});
+        QCOMPARE(sessionA->Source().Descriptor()->locators.front().path, std::string{"/tmp/a.log"});
+        QCOMPARE(sessionB->Source().Descriptor()->locators.front().path, std::string{"/tmp/b.log"});
     }
 
     static void TestTwoStaticTabsHaveIndependentDirtyState()
@@ -1680,17 +1645,19 @@ private slots:
             return;
         }
 
-        QVERIFY(!sessionA->IsFiltersDirty());
-        QVERIFY(!sessionB->IsFiltersDirty());
+        QVERIFY(!sessionA->HasUnsavedChanges());
+        QVERIFY(!sessionB->HasUnsavedChanges());
 
-        sessionA->MarkFiltersDirty();
-        QVERIFY(sessionA->IsFiltersDirty());
-        QVERIFY2(!sessionB->IsFiltersDirty(), "MarkFiltersDirty on session A must not flip session B's dirty flag.");
+        MakeUnsavedChange(*sessionA);
+        QVERIFY(sessionA->HasUnsavedChanges());
+        QVERIFY2(!sessionB->HasUnsavedChanges(), "MarkFiltersDirty on session A must not flip session B's dirty flag.");
 
-        sessionB->MarkFiltersDirty();
+        MakeUnsavedChange(*sessionB);
         sessionA->ClearFiltersDirty();
-        QVERIFY(!sessionA->IsFiltersDirty());
-        QVERIFY2(sessionB->IsFiltersDirty(), "ClearFiltersDirty on session A must not clear session B's dirty flag.");
+        QVERIFY(!sessionA->HasUnsavedChanges());
+        QVERIFY2(
+            sessionB->HasUnsavedChanges(), "ClearFiltersDirty on session A must not clear session B's dirty flag."
+        );
     }
 
     static void TestTwoStaticTabsHaveIndependentFilters()
@@ -1706,17 +1673,17 @@ private slots:
             return;
         }
 
-        sessionA->SetFilter("leaf-A", {});
-        sessionB->SetFilter("leaf-B", {});
+        sessionA->Filters().Set("leaf-A", {});
+        sessionB->Filters().Set("leaf-B", {});
 
-        QCOMPARE(sessionA->FilterOrder().size(), std::size_t{1});
-        QCOMPARE(sessionB->FilterOrder().size(), std::size_t{1});
-        QCOMPARE(sessionA->FilterOrder().front(), std::string{"leaf-A"});
-        QCOMPARE(sessionB->FilterOrder().front(), std::string{"leaf-B"});
-        QVERIFY(sessionA->Filters().contains(std::string{"leaf-A"}));
-        QVERIFY(!sessionA->Filters().contains(std::string{"leaf-B"}));
-        QVERIFY(sessionB->Filters().contains(std::string{"leaf-B"}));
-        QVERIFY(!sessionB->Filters().contains(std::string{"leaf-A"}));
+        QCOMPARE(sessionA->Filters().Order().size(), std::size_t{1});
+        QCOMPARE(sessionB->Filters().Order().size(), std::size_t{1});
+        QCOMPARE(sessionA->Filters().Order().front(), std::string{"leaf-A"});
+        QCOMPARE(sessionB->Filters().Order().front(), std::string{"leaf-B"});
+        QVERIFY(sessionA->Filters().ById().contains(std::string{"leaf-A"}));
+        QVERIFY(!sessionA->Filters().ById().contains(std::string{"leaf-B"}));
+        QVERIFY(sessionB->Filters().ById().contains(std::string{"leaf-B"}));
+        QVERIFY(!sessionB->Filters().ById().contains(std::string{"leaf-A"}));
     }
 
     static void TestTwoStaticTabsHaveIndependentModels()
@@ -1765,13 +1732,12 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
         QTRY_COMPARE_WITH_TIMEOUT(sessionB->Model()->rowCount(), 2000, 60000);
         QCOMPARE(sessionA->Model()->rowCount(), 0);
-        QVERIFY(!sessionA->IsSessionActive());
+        QVERIFY(!sessionA->Source().IsActive());
     }
 
     // A static tab beside a live-tail tab has independent mode,
     // source-waiting latch, streaming display
-    // label, and rotation-follow preference. `SetMode` /
-    // `SetSourceWaiting` on one tab must not project into the
+    // label, and rotation-follow preference. A change on one tab must not project into the
     // sibling.
 
     static void TestPausingALiveTailUpdatesTheTabLabel()
@@ -1835,23 +1801,20 @@ private slots:
         }
 
         // Both sessions start Idle with an empty streaming label.
-        QCOMPARE(staticSession->SessionMode(), LogSession::Mode::Idle);
-        QCOMPARE(liveSession->SessionMode(), LogSession::Mode::Idle);
-        QVERIFY(staticSession->StreamingFileName().isEmpty());
-        QVERIFY(liveSession->StreamingFileName().isEmpty());
+        QVERIFY(!staticSession->Source().IsActive());
+        QVERIFY(!liveSession->Source().IsActive());
+        QVERIFY(staticSession->Source().Name().isEmpty());
+        QVERIFY(liveSession->Source().Name().isEmpty());
 
-        staticSession->SetMode(LogSession::Mode::Static);
-        staticSession->SetStreamingFileName(QStringLiteral("static.log"));
+        FakeSource(*staticSession).StartFile(loglib::SourceDescriptor(), QStringLiteral("static.log"));
+        FakeSource(*liveSession).StartStream(QStringLiteral("live.log"));
 
-        liveSession->SetMode(LogSession::Mode::LiveTail);
-        liveSession->SetStreamingFileName(QStringLiteral("live.log"));
-
-        QCOMPARE(staticSession->SessionMode(), LogSession::Mode::Static);
-        QCOMPARE(liveSession->SessionMode(), LogSession::Mode::LiveTail);
-        QCOMPARE(staticSession->StreamingFileName(), QStringLiteral("static.log"));
-        QCOMPARE(liveSession->StreamingFileName(), QStringLiteral("live.log"));
-        QVERIFY(!staticSession->IsLiveTailSession());
-        QVERIFY(liveSession->IsLiveTailSession());
+        QCOMPARE(staticSession->Source().State(), SourceState::Loading);
+        QCOMPARE(liveSession->Source().State(), SourceState::Live);
+        QCOMPARE(staticSession->Source().Name(), QStringLiteral("static.log"));
+        QCOMPARE(liveSession->Source().Name(), QStringLiteral("live.log"));
+        QVERIFY(!staticSession->Source().IsLive());
+        QVERIFY(liveSession->Source().IsLive());
     }
 
     static void TestSourceWaitingLatchIsPerTab()
@@ -1867,17 +1830,17 @@ private slots:
             return;
         }
 
-        QVERIFY(!sessionA->IsSourceWaiting());
-        QVERIFY(!sessionB->IsSourceWaiting());
+        QVERIFY(!sessionA->Source().IsWaiting());
+        QVERIFY(!sessionB->Source().IsWaiting());
 
-        sessionA->SetSourceWaiting(true);
-        QVERIFY(sessionA->IsSourceWaiting());
-        QVERIFY2(!sessionB->IsSourceWaiting(), "SetSourceWaiting on tab A must not project onto tab B.");
+        FakeSource(*sessionA).SetWaiting(true);
+        QVERIFY(sessionA->Source().IsWaiting());
+        QVERIFY2(!sessionB->Source().IsWaiting(), "Waiting on tab A must not project onto tab B.");
 
-        sessionA->SetSourceWaiting(false);
-        sessionB->SetSourceWaiting(true);
-        QVERIFY(!sessionA->IsSourceWaiting());
-        QVERIFY(sessionB->IsSourceWaiting());
+        FakeSource(*sessionA).SetWaiting(false);
+        FakeSource(*sessionB).SetWaiting(true);
+        QVERIFY(!sessionA->Source().IsWaiting());
+        QVERIFY(sessionB->Source().IsWaiting());
     }
 
     static void TestTwoLiveTailTabsHaveIndependentIngestState()
@@ -1893,28 +1856,26 @@ private slots:
             return;
         }
 
-        tailA->SetMode(LogSession::Mode::LiveTail);
-        tailB->SetMode(LogSession::Mode::LiveTail);
-        tailA->SetStreamingFileName(QStringLiteral("/var/log/a.log"));
-        tailB->SetStreamingFileName(QStringLiteral("/var/log/b.log"));
+        FakeSource(*tailA).StartStream(QStringLiteral("/var/log/a.log"));
+        FakeSource(*tailB).StartStream(QStringLiteral("/var/log/b.log"));
 
         // Distinct rotation-history preferences per session.
         loglib::SourceDescriptor srcA;
         srcA.kind = loglib::SourceDescriptor::Kind::File;
         srcA.locators = {{.path = std::string{"/var/log/a.log"}, .key = std::string{"/var/log/a.log"}}};
         srcA.followRotationSiblings = true;
-        tailA->SetCurrentSource(srcA);
+        FakeSource(*tailA).Describe(srcA);
 
         loglib::SourceDescriptor srcB;
         srcB.kind = loglib::SourceDescriptor::Kind::File;
         srcB.locators = {{.path = std::string{"/var/log/b.log"}, .key = std::string{"/var/log/b.log"}}};
         srcB.followRotationSiblings = false;
-        tailB->SetCurrentSource(srcB);
+        FakeSource(*tailB).Describe(srcB);
 
-        QVERIFY(tailA->CurrentSource().has_value());
-        QVERIFY(tailB->CurrentSource().has_value());
-        QVERIFY(tailA->CurrentSource()->followRotationSiblings);
-        QVERIFY(!tailB->CurrentSource()->followRotationSiblings);
+        QVERIFY(tailA->Source().Descriptor().has_value());
+        QVERIFY(tailB->Source().Descriptor().has_value());
+        QVERIFY(tailA->Source().Descriptor()->followRotationSiblings);
+        QVERIFY(!tailB->Source().Descriptor()->followRotationSiblings);
     }
 
     // Background streaming completion settles the
@@ -1940,10 +1901,10 @@ private slots:
         QCOMPARE(window.activeSession(), sessionB);
 
         // Simulate Session A having an in-flight parse.
-        sessionA->SetMode(LogSession::Mode::Static);
-        sessionA->SetSourceWaiting(true);
-        QCOMPARE(sessionA->SessionMode(), LogSession::Mode::Static);
-        QVERIFY(sessionA->IsSourceWaiting());
+        FakeSource(*sessionA).StartOpening();
+        FakeSource(*sessionA).SetWaiting(true);
+        QCOMPARE(sessionA->Source().State(), SourceState::Loading);
+        QVERIFY(sessionA->Source().IsWaiting());
 
         // Emit the model's streaming-finished signal for the
         // BACKGROUND session. The persistent per-tab connection
@@ -1955,11 +1916,11 @@ private slots:
         emit modelA->streamingFinished(StreamingResult::Success);
 
         // Origin settled.
-        QCOMPARE(sessionA->SessionMode(), LogSession::Mode::Idle);
-        QVERIFY(!sessionA->IsSourceWaiting());
+        QVERIFY(!sessionA->Source().IsActive());
+        QVERIFY(!sessionA->Source().IsWaiting());
         // Sibling was not disturbed.
-        QCOMPARE(sessionB->SessionMode(), LogSession::Mode::Idle);
-        QVERIFY(!sessionB->IsSourceWaiting());
+        QVERIFY(!sessionB->Source().IsActive());
+        QVERIFY(!sessionB->Source().IsWaiting());
     }
 
     static void TestBackgroundTabLoadsAllItsFiles()
@@ -1977,10 +1938,10 @@ private slots:
         QCOMPARE(window.activeSession(), sessionB);
 
         QTRY_COMPARE_WITH_TIMEOUT(sessionA->Model()->rowCount(), 12, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Source().IsActive(), 60000);
         QCOMPARE(window.activeSession(), sessionB);
         QCOMPARE(sessionB->Model()->rowCount(), 0);
-        QVERIFY(!sessionB->IsSessionActive());
+        QVERIFY(!sessionB->Source().IsActive());
     }
 
     // Closing a tab with a queued follow-up file must not start that file
@@ -2012,7 +1973,7 @@ private slots:
 
         QCoreApplication::processEvents();
         QCOMPARE(started.count(), 0);
-        QCOMPARE(sessionB->SessionMode(), LogSession::Mode::Idle);
+        QVERIFY(!sessionB->Source().IsActive());
         QCOMPARE(sessionB->Model()->rowCount(), 0);
         QCOMPARE(viewB->IsContentEnabled(), viewBEnabled);
     }
@@ -2036,7 +1997,7 @@ private slots:
             {.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}},
             {.path = std::string{"C:/logs/app.log.1"}, .key = std::string{"C:/logs/app.log.1"}},
         };
-        session->SetCurrentSource(fileSource);
+        FakeSource(*session).Describe(fileSource);
         const SavedWindow captured = window.CaptureWindow();
         QVERIFY(!captured.tabs.empty());
         QCOMPARE(captured.tabs.front().title, QStringLiteral("app.log + 1 more"));
@@ -2056,7 +2017,7 @@ private slots:
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session->SetCurrentSource(fileSource);
+        FakeSource(*session).Describe(fileSource);
         window.Tabs()->SessionAt(0)->SetCustomTabLabel(QStringLiteral("Incident 42"));
         QCOMPARE(window.Tabs()->tabText(0), QStringLiteral("Incident 42"));
         QCOMPARE(session->CustomTabLabel(), QStringLiteral("Incident 42"));
@@ -2233,9 +2194,9 @@ private slots:
         QVERIFY(sessionA != nullptr && sessionA->Model() != nullptr && sessionA->FilterProxy() != nullptr);
         const int rowsA = sessionA->Model()->rowCount();
         const int filteredA = sessionA->FilterProxy()->rowCount();
-        QVERIFY(sessionA->CurrentSource().has_value());
-        const auto locatorsA = sessionA->CurrentSource()->locators;
-        QVERIFY(!sessionA->Filters().empty());
+        QVERIFY(sessionA->Source().Descriptor().has_value());
+        const auto locatorsA = sessionA->Source().Descriptor()->locators;
+        QVERIFY(!sessionA->Filters().ById().empty());
         QVERIFY(filteredA < rowsA);
 
         window.Tabs()->AddTab();
@@ -2246,9 +2207,9 @@ private slots:
         QVERIFY(sessionB != nullptr && sessionB->Model() != nullptr && sessionB->FilterProxy() != nullptr);
         const int rowsB = sessionB->Model()->rowCount();
         const int filteredB = sessionB->FilterProxy()->rowCount();
-        QVERIFY(sessionB->CurrentSource().has_value());
-        const auto locatorsB = sessionB->CurrentSource()->locators;
-        QVERIFY(!sessionB->Filters().empty());
+        QVERIFY(sessionB->Source().Descriptor().has_value());
+        const auto locatorsB = sessionB->Source().Descriptor()->locators;
+        QVERIFY(!sessionB->Filters().ById().empty());
         QVERIFY(filteredB < rowsB);
 
         QSignalSpy resetA(sessionA->Model(), &QAbstractItemModel::modelReset);
@@ -2272,8 +2233,8 @@ private slots:
         QCOMPARE(sessionB->Model()->rowCount(), rowsB);
         QCOMPARE(sessionA->FilterProxy()->rowCount(), filteredA);
         QCOMPARE(sessionB->FilterProxy()->rowCount(), filteredB);
-        QCOMPARE(sessionA->CurrentSource()->locators, locatorsA);
-        QCOMPARE(sessionB->CurrentSource()->locators, locatorsB);
+        QCOMPARE(sessionA->Source().Descriptor()->locators, locatorsA);
+        QCOMPARE(sessionB->Source().Descriptor()->locators, locatorsB);
     }
 
     static void TestTabSwitchDefersHiddenHistogramRebuild()
@@ -2710,12 +2671,12 @@ private slots:
         QCOMPARE(window.activeSession(), sessionB);
         QCOMPARE(FilterMenuTitles(window), activeFilterTitles);
         QCOMPARE(window.statusBar()->currentMessage(), statusText);
+        TabNotices &notices = window.Tabs()->Notices();
         QVERIFY2(
-            !sessionA->PendingPresentation().isEmpty(),
-            "A background export completion must queue presentation work on the originating session."
+            !notices.Of(sessionA->InstanceId()).statusMessage.isEmpty(),
+            "A background export completion must wait for the tab that it belongs to."
         );
-        QVERIFY(!sessionA->PendingPresentation().statusMessage.isEmpty());
-        QVERIFY(sessionB->PendingPresentation().isEmpty());
+        QVERIFY(notices.Of(sessionB->InstanceId()).IsEmpty());
     }
 
     static void TestBackgroundFailureIsRecordedOnOriginatingTab()
@@ -2744,15 +2705,64 @@ private slots:
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
         QVERIFY2(
-            !sessionA->OpenFailures().empty(),
+            !sessionA->Loader()->OpenFailures().empty(),
             "A background decompression failure must be recorded on the originating session."
         );
-        QVERIFY(sessionB->OpenFailures().empty());
-        QVERIFY(sessionB->ParseErrorLog().batches.empty());
-        QVERIFY(sessionB->PendingPresentation().isEmpty());
+        QVERIFY(sessionB->Loader()->OpenFailures().empty());
+        QCOMPARE(sessionB->ParseErrors()->rowCount(), 0);
+        QVERIFY(window.Tabs()->Notices().Of(sessionB->InstanceId()).IsEmpty());
     }
 
-    static void TestHighlightEditorDraftSurvivesTabSwitchWithoutCommitting()
+    /** The message above the table is not visible in a tab that is not selected, so the tab itself has to say it. */
+    static void TestARestoredTabSaysThatItsLogCannotBeOpened()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("missing.jsonl"));
+        loglib::LogConfiguration saved;
+        saved.source = loglib::SourceDescriptor{
+            .kind = loglib::SourceDescriptor::Kind::File,
+            .locators = {{.path = path.toStdString(), .key = logapp::PathKeyOf(path)}},
+        };
+
+        TestWindow window;
+        SessionTabs *const tabs = window.Tabs();
+        tabs->AddTab();
+        LogSession *const session = tabs->SessionAt(0);
+        session->Loader()->OpenSession(saved, {});
+        QTRY_VERIFY2_WITH_TIMEOUT(
+            tabs->tabText(0).contains(QStringLiteral("Failed")), qPrintable(tabs->tabText(0)), 60000
+        );
+        session->Loader()->ClearOpenFailures();
+        QCOMPARE(tabs->tabText(0), QStringLiteral("missing.jsonl"));
+    }
+
+    static void TestAFailureWaitsForItsTabAndMarksIt()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        TestWindow window;
+        SessionTabs *const tabs = window.Tabs();
+        LogSession *const first = tabs->SessionAt(0);
+        tabs->AddTab();
+
+        emit first->failed(QStringLiteral("Export Failed"), QStringLiteral("disk full"));
+
+        QVERIFY(TestPrompts().Messages().isEmpty());
+        QVERIFY2(tabs->tabText(0).contains(QStringLiteral("Failed")), qPrintable(tabs->tabText(0)));
+        // The only tab with a failure that nobody has seen does not look empty either.
+        tabs->RemoveTab(1);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QCOMPARE(TestPrompts().Messages().first().title, QStringLiteral("Export Failed"));
+        QVERIFY2(!tabs->tabText(0).contains(QStringLiteral("Failed")), qPrintable(tabs->tabText(0)));
+
+        tabs->AddTab();
+        tabs->setCurrentIndex(0);
+        tabs->setCurrentIndex(1);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+    }
+
+    static void TestHighlightEditorShowsAndChangesTheSelectedTab()
     {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
@@ -2770,75 +2780,30 @@ private slots:
         LogSession *sessionB = window.Tabs()->SessionAt(1);
         QVERIFY(sessionB != nullptr);
         window.Tabs()->setCurrentIndex(0);
-        QCOMPARE(window.activeSession(), sessionA);
         sessionA->ClearFiltersDirty();
         sessionB->ClearFiltersDirty();
 
         window.findChild<HighlightRulesDialog *>()->Open();
         HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
         QVERIFY(editor != nullptr);
-
-        const auto committedA = sessionA->Highlights()->Rules();
-        const auto committedB = sessionB->Highlights()->Rules();
-        const HighlightRulesEditorDraft dirty = MakeDirtyHighlightDraft(committedA);
-        editor->RestoreDraft(dirty);
-        QVERIFY(editor->IsDirty());
-        QVERIFY(!sessionA->IsFiltersDirty());
-        QVERIFY(!sessionA->HasDirtyHighlightEditorDraft());
+        auto *const add = editor->findChild<QPushButton *>(QStringLiteral("highlightRuleNew"));
+        add->click();
+        add->click();
+        QVERIFY(sessionA->HasUnsavedChanges());
+        const auto rulesA = sessionA->View().highlightRules;
+        QCOMPARE(rulesA.size(), std::size_t{2});
 
         window.Tabs()->setCurrentIndex(1);
-        QCOMPARE(window.activeSession(), sessionB);
-        QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.findChild<HighlightRulesEditor *>(), editor);
-        QVERIFY(sessionA->HasDirtyHighlightEditorDraft());
-        QVERIFY(!sessionA->IsFiltersDirty());
-        QCOMPARE(sessionA->CloseDecision(), SessionCloseDecision::Prompt);
-        QCOMPARE(sessionA->Highlights()->Rules(), committedA);
-        QCOMPARE(sessionA->View().highlightRules, committedA);
-        QCOMPARE(sessionB->Highlights()->Rules(), committedB);
-        QCOMPARE(sessionB->View().highlightRules, committedB);
-        QVERIFY(!editor->IsDirty());
-        QCOMPARE(editor->CaptureDraft().localRules, committedB);
+        QVERIFY(editor->Rules().empty());
+        QVERIFY(!sessionB->HasUnsavedChanges());
+        add->click();
+        QCOMPARE(sessionB->View().highlightRules.size(), std::size_t{1});
+        QCOMPARE(sessionA->View().highlightRules, rulesA);
 
         window.Tabs()->setCurrentIndex(0);
-        QCOMPARE(window.activeSession(), sessionA);
-        QCOMPARE(window.findChild<HighlightRulesEditor *>(), editor);
-        QVERIFY(editor->IsDirty());
-        const HighlightRulesEditorDraft restored = editor->CaptureDraft();
-        QCOMPARE(restored.localRules, dirty.localRules);
-        QCOMPARE(restored.baseline, dirty.baseline);
-        QCOMPARE(sessionA->Highlights()->Rules(), committedA);
-        QCOMPARE(sessionB->Highlights()->Rules(), committedB);
-    }
-
-    static void TestDirtyHighlightEditorPromptsOnCloseWithoutTabSwitch()
-    {
-        QTemporaryDir temp;
-        QVERIFY(temp.isValid());
-        const QString pathA = WriteJsonlFixture(temp.filePath(QStringLiteral("a.jsonl")), 8);
-        QVERIFY(!pathA.isEmpty());
-
-        TestWindow window;
-        LoadFileIntoActiveTab(window, pathA);
-        window.Tabs()->AddTab(/*select=*/false);
-        LogSession *sessionA = window.Tabs()->SessionAt(0);
-        QVERIFY(sessionA != nullptr);
-        window.Tabs()->setCurrentIndex(0);
-        sessionA->ClearFiltersDirty();
-
-        window.findChild<HighlightRulesDialog *>()->Open();
-        HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
-        QVERIFY(editor != nullptr);
-        editor->RestoreDraft(MakeDirtyHighlightDraft(sessionA->Highlights()->Rules()));
-        QVERIFY(editor->IsDirty());
-        QVERIFY(!sessionA->HasDirtyHighlightEditorDraft());
-
-        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
-        window.CloseTab(0);
-        QCOMPARE(window.Tabs()->count(), 2);
-        QCOMPARE(window.Tabs()->SessionAt(0), sessionA);
-        QVERIFY(sessionA->HasDirtyHighlightEditorDraft());
-        QCOMPARE(sessionA->CloseDecision(), SessionCloseDecision::Prompt);
+        QCOMPARE(editor->Rules(), rulesA);
+        QVERIFY(editor->findChild<QPushButton *>(QStringLiteral("highlightRulesUndo"))->isEnabled());
     }
 
     static void TestColumnsManagerAndDiagnosticsCloseOnTabSwitch()
@@ -2976,11 +2941,9 @@ private slots:
         TestWindow window;
         LogSession *session = window.activeSession();
         QVERIFY(session != nullptr);
-        session->SetStreamingFileName(QStringLiteral("C:/very/long/path/to/application.log"));
-        session->SetMode(LogSession::Mode::LiveTail);
-        session->SetSourceWaiting(false);
-        session->MarkFiltersDirty();
-        session->SetStreamingErrorCount(3);
+        FakeSource(*session).StartStream(QStringLiteral("C:/very/long/path/to/application.log"));
+        MakeUnsavedChange(*session);
+        emit session->Model()->errorCountChanged(3);
 
         const QString tabText = window.Tabs()->tabText(0);
         QVERIFY(tabText.contains(QStringLiteral("application.log")));
@@ -3022,12 +2985,12 @@ private slots:
         const LogSession *const first = window.activeSession();
         window.Drop({pathA});
         QTRY_COMPARE_WITH_TIMEOUT(first->Model()->rowCount(), 4, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(!first->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!first->Source().IsActive(), 60000);
         QCOMPARE(window.Tabs()->count(), 1);
 
         window.Drop({pathB}, SessionOpener::Mode::AddToTab);
         QTRY_COMPARE_WITH_TIMEOUT(first->Model()->rowCount(), 10, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(!first->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!first->Source().IsActive(), 60000);
         QCOMPARE(window.Tabs()->count(), 1);
 
         window.Drop({pathB});
@@ -3121,13 +3084,13 @@ private slots:
             loglib::SourceDescriptor network;
             network.kind = loglib::SourceDescriptor::Kind::NetworkStream;
             network.locators = {{.path = std::string{"tcp://127.0.0.1:0"}, .key = std::string{"tcp://127.0.0.1:0"}}};
-            source.activeSession()->SetCurrentSource(network);
+            FakeSource(*source.activeSession()).Describe(network);
 
             source.Tabs()->AddTab();
             loglib::SourceDescriptor stdinSource;
             stdinSource.kind = loglib::SourceDescriptor::Kind::Stdin;
             stdinSource.locators = {{.path = std::string{"<stdin>"}, .key = std::string{"<stdin>"}}};
-            source.activeSession()->SetCurrentSource(stdinSource);
+            FakeSource(*source.activeSession()).Describe(stdinSource);
 
             source.Tabs()->setCurrentIndex(0);
             SaveTabs(source);
@@ -3153,25 +3116,25 @@ private slots:
         LogSession *restoredFile = restored.Tabs()->SessionAt(0);
         QVERIFY(restoredFile != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(restoredFile->Model() != nullptr && restoredFile->Model()->rowCount() > 0, 60000);
-        QVERIFY(!restoredFile->IsLiveTailSession());
+        QVERIFY(!restoredFile->Source().IsLive());
 
-        QVERIFY(!restored.Tabs()->SessionAt(1)->CurrentSource().has_value());
+        QVERIFY(!restored.Tabs()->SessionAt(1)->Source().Descriptor().has_value());
 
         LogSession *restoredTail = restored.Tabs()->SessionAt(2);
         QVERIFY(restoredTail != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(restoredTail->Model() != nullptr && restoredTail->Model()->rowCount() > 0, 60000);
-        QVERIFY(restoredTail->IsLiveTailSession());
-        QVERIFY(restoredTail->CurrentSource().has_value());
-        QCOMPARE(restoredTail->CurrentSource()->kind, loglib::SourceDescriptor::Kind::File);
+        QVERIFY(restoredTail->Source().IsLive());
+        QVERIFY(restoredTail->Source().Descriptor().has_value());
+        QCOMPARE(restoredTail->Source().Descriptor()->kind, loglib::SourceDescriptor::Kind::File);
 
         LogSession *restoredNetwork = restored.Tabs()->SessionAt(3);
         QVERIFY(restoredNetwork != nullptr);
-        QVERIFY(restoredNetwork->IsNetworkStream());
+        QVERIFY(restoredNetwork->Source().IsNetworkStream());
         QVERIFY(restoredNetwork->Model()->IsStreamingActive());
         QCOMPARE(restoredNetwork->Model()->rowCount(), 0);
 
-        QVERIFY(!restored.Tabs()->SessionAt(4)->CurrentSource().has_value());
-        QVERIFY(!restored.Tabs()->SessionAt(5)->CurrentSource().has_value());
+        QVERIFY(!restored.Tabs()->SessionAt(4)->Source().Descriptor().has_value());
+        QVERIFY(!restored.Tabs()->SessionAt(5)->Source().Descriptor().has_value());
     }
 
     static void TestClosedWindowReportsItsTabs()
@@ -3222,7 +3185,7 @@ private slots:
             window.activeSession()->Loader()->OpenLiveTail(path);
             LogSession *session = window.activeSession();
             QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 4, 60000);
-            window.activeSession()->SetFilter(
+            window.activeSession()->Filters().Set(
                 "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
             );
             view = session->View();
@@ -3238,7 +3201,7 @@ private slots:
         TestWindow restored(nullptr, &state.sessions);
         QVERIFY(restored.RestoreWindow(closed).isEmpty());
         const LogSession *session = restored.activeSession();
-        QVERIFY(session->IsLiveTailSession());
+        QVERIFY(session->Source().IsLive());
         QCOMPARE(session->View().expression, view.expression);
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 4, 60000);
 
@@ -3269,9 +3232,9 @@ private slots:
             LogSession *rotated = source.activeSession();
             QVERIFY(rotated != nullptr);
             QTRY_VERIFY_WITH_TIMEOUT(
-                rotated->CurrentSource().has_value() && rotated->CurrentSource()->locators.size() >= 2, 8000
+                rotated->Source().Descriptor().has_value() && rotated->Source().Descriptor()->locators.size() >= 2, 8000
             );
-            QCOMPARE(rotated->CurrentSource()->kind, loglib::SourceDescriptor::Kind::File);
+            QCOMPARE(rotated->Source().Descriptor()->kind, loglib::SourceDescriptor::Kind::File);
 
             source.Tabs()->AddTab();
             LoadFileIntoActiveTab(source, sibling);
@@ -3291,9 +3254,9 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             restoredRotated->Model() != nullptr && restoredRotated->Model()->rowCount() >= 5, 8000
         );
-        QVERIFY(restoredRotated->CurrentSource().has_value());
+        QVERIFY(restoredRotated->Source().Descriptor().has_value());
         QVERIFY2(
-            restoredRotated->CurrentSource()->locators.size() >= 2,
+            restoredRotated->Source().Descriptor()->locators.size() >= 2,
             "restored rotation tab must reopen every companion locator"
         );
 
@@ -3375,7 +3338,7 @@ private slots:
         // A tail that ends in the background unlocks its own header, and its tab once it is shown.
         window.Tabs()->setCurrentIndex(1);
         window.Tabs()->SessionAt(0)->Model()->StopAndKeepRows();
-        QTRY_VERIFY_WITH_TIMEOUT(!window.Tabs()->SessionAt(0)->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!window.Tabs()->SessionAt(0)->Source().IsActive(), 60000);
         QVERIFY(header->sectionsMovable());
         window.Tabs()->setCurrentIndex(0);
         QVERIFY(save->isEnabled());
@@ -3467,7 +3430,7 @@ private slots:
         window.activeSession()->Loader()->OpenLiveTail(path);
         LogSession *session = window.activeSession();
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 10000);
-        QVERIFY(session->IsLiveTailSession());
+        QVERIFY(session->Source().IsLive());
     }
 
     /** A failed switch from the rotated files to the live file leaves a finished session, not one that seems busy. */
@@ -3484,10 +3447,10 @@ private slots:
         QCOMPARE(session->Loader()->WaitingFiles().size(), 2);
         // The rotated file is opened first, so the tail finds its file gone.
         QVERIFY(QFile::remove(path));
-        QTRY_VERIFY_WITH_TIMEOUT(session->Loader()->WaitingFiles().isEmpty() && !session->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(session->Loader()->WaitingFiles().isEmpty() && !session->Source().IsActive(), 60000);
 
         QCOMPARE(session->Model()->rowCount(), 5);
-        QVERIFY(!session->IsSessionActive());
+        QVERIFY(!session->Source().IsActive());
         QVERIFY(window.findChild<QAction *>(QStringLiteral("actionSaveConfiguration"))->isEnabled());
     }
 
@@ -3505,8 +3468,8 @@ private slots:
 
         window.activeSession()->Loader()->OpenLiveTail(dir.filePath(QStringLiteral("missing.jsonl")));
         QVERIFY(!session->Model()->IsStreamingActive());
-        QVERIFY(!session->IsSessionActive());
-        QVERIFY(!session->CurrentSource().has_value());
+        QVERIFY(!session->Source().IsActive());
+        QVERIFY(!session->Source().Descriptor().has_value());
         QVERIFY(window.findChild<QAction *>(QStringLiteral("actionSaveConfiguration"))->isEnabled());
     }
 
@@ -3533,10 +3496,10 @@ private slots:
         );
         editor->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
 
-        QCOMPARE(window.Tabs()->SessionAt(0)->Filters().size(), std::size_t{1});
+        QCOMPARE(window.Tabs()->SessionAt(0)->Filters().ById().size(), std::size_t{1});
         QCOMPARE(window.Tabs()->SessionAt(0)->FilterProxy()->rowCount(), 5);
-        QVERIFY(window.Tabs()->SessionAt(0)->IsFiltersDirty());
-        QVERIFY(window.Tabs()->SessionAt(1)->Filters().empty());
+        QVERIFY(window.Tabs()->SessionAt(0)->HasUnsavedChanges());
+        QVERIFY(window.Tabs()->SessionAt(1)->Filters().ById().empty());
         QCOMPARE(window.Tabs()->SessionAt(1)->FilterProxy()->rowCount(), 20);
         QVERIFY2(FilterMenuTitles(window).isEmpty(), "the menu lists the filters of the tab that is shown");
 
@@ -3579,7 +3542,7 @@ private slots:
             )
         );
         QCOMPARE(session->FilterProxy()->rowCount(), 3);
-        QVERIFY(window.activeSession()->Filters().empty());
+        QVERIFY(window.activeSession()->Filters().ById().empty());
     }
 
     static void TestFilterEditorClosesWithItsTab()
@@ -3629,8 +3592,8 @@ private slots:
         session->Model()->MoveColumn(0, 1);
         editor->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
 
-        QCOMPARE(session->Filters().size(), std::size_t{1});
-        QCOMPARE(session->Filters().begin()->second.condition.columnKeys, std::vector<std::string>{"first"});
+        QCOMPARE(session->Filters().ById().size(), std::size_t{1});
+        QCOMPARE(session->Filters().ById().begin()->second.condition.columnKeys, std::vector<std::string>{"first"});
         QCOMPARE(session->FilterProxy()->rowCount(), 1);
     }
 
@@ -3655,7 +3618,7 @@ private slots:
         loglib::FilterCondition rule;
         rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "yes"};
         rule.columnKeys = {"late"};
-        window.activeSession()->SetFilter("late", {.condition = rule});
+        window.activeSession()->Filters().Set("late", {.condition = rule});
         if (background)
         {
             window.Tabs()->AddTab();
@@ -3690,9 +3653,9 @@ private slots:
         loglib::FilterCondition rule;
         rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "apple"};
         rule.columnKeys = {"first"};
-        window.activeSession()->SetFilter("id", {.condition = rule});
+        window.activeSession()->Filters().Set("id", {.condition = rule});
         QCOMPARE(session->FilterProxy()->rowCount(), 2);
-        loglib::HighlightRule highlight = MakeDraftHighlightRule();
+        loglib::HighlightRule highlight = MakeHighlightRule();
         highlight.condition = rule;
         session->Highlights()->SetRules({highlight}, session->Model()->Layout().Columns(), &session->Model()->Table());
 
@@ -3724,13 +3687,10 @@ private slots:
         QCOMPARE(session->StreamingErrorCount(), qsizetype{1});
 
         emit session->Model()->sourceStatusChanged(loglib::SourceStatus::Waiting);
-        QVERIFY(session->IsSourceWaiting());
-        QVERIFY(!window.activeSession()->IsSourceWaiting());
+        QVERIFY(session->Source().IsWaiting());
+        QVERIFY(!window.activeSession()->Source().IsWaiting());
         emit session->Model()->sourceStatusChanged(loglib::SourceStatus::Running);
-        QVERIFY(!session->IsSourceWaiting());
-        emit session->Model()->rotationDetected();
-        QVERIFY(session->IsRotationFlashActive());
-        QVERIFY(!window.activeSession()->IsRotationFlashActive());
+        QVERIFY(!session->Source().IsWaiting());
     }
 
     static void TestPauseAndFollowBelongToATab()
@@ -3840,7 +3800,7 @@ private slots:
         // The model is reset right before the rows of the file arrive.
         bool changedWhileLoading = false;
         const QMetaObject::Connection onReset = connect(model, &LogModel::modelReset, &window, [&] {
-            changedWhileLoading = session->SessionMode() == LogSession::Mode::Static;
+            changedWhileLoading = session->Source().State() == SourceState::Loading;
             TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES);
         });
         LoadFileIntoActiveTab(window, first);
@@ -3851,7 +3811,7 @@ private slots:
         // The change also reaches the finished tab, and a file added to it later must stay complete.
         TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES + 1);
         window.Opener()->Open({second}, SessionOpener::Mode::AddToTab);
-        QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive() && model->rowCount() != ROWS, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->Source().IsActive() && model->rowCount() != ROWS, 60000);
         QCOMPARE(model->rowCount(), 2 * ROWS);
     }
 
@@ -3868,7 +3828,7 @@ private slots:
         QCOMPARE(session->Loader()->WaitingFiles().size(), 2);
 
         TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES);
-        QTRY_VERIFY_WITH_TIMEOUT(session->IsLiveTailSession(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(session->Source().IsLive(), 60000);
         QCOMPARE(session->Model()->RetentionCap(), loglib::MIN_RETENTION_LINES);
     }
 
@@ -3886,7 +3846,7 @@ private slots:
         const LogSession *const session = window.activeSession();
         window.Opener()->Open({log});
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 60000);
-        QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->Source().IsActive(), 60000);
         AddContainsFilter(window, QStringLiteral("1"));
         QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
 
@@ -3912,17 +3872,15 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
         window.activeSession()->SaveToFile(configuration, loglib::SaveScope::Full);
         AddContainsFilter(window, QStringLiteral("1"));
-        AddHighlightDraft(*session);
-        QCOMPARE(session->CloseDecision(), SessionCloseDecision::Prompt);
 
         // The log goes into a tab of its own, so there is nothing to ask and the tail goes on.
         QCOMPARE(window.Opener()->Open({configuration, log}), SessionOpener::Outcome::AppliedConfigurationToLogs);
         QVERIFY(TestPrompts().Questions().isEmpty());
         QCOMPARE(window.Tabs()->count(), 2);
         QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 7, 60000);
-        QVERIFY(session->IsLiveTailSession());
+        QVERIFY(session->Source().IsLive());
         QCOMPARE(session->Model()->rowCount(), 5);
-        QCOMPARE(session->Filters().size(), std::size_t{1});
+        QCOMPARE(session->Filters().ById().size(), std::size_t{1});
     }
 
     static void TestDroppedConfigurationAppliesItsHighlights()
@@ -3935,18 +3893,20 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         LogSession *session = window.activeSession();
-        loglib::HighlightRule rule = MakeDraftHighlightRule();
+        loglib::HighlightRule rule = MakeHighlightRule();
         rule.condition.test = loglib::NumberCondition{.min = 3.0, .max = 3.0};
         loglib::HighlightRule inactive = rule;
         inactive.condition.columnKeys = {"missing"};
         session->SetHighlightRules({rule, inactive});
+        session->ApplyPendingHighlightRules();
         window.activeSession()->SaveToFile(configuration, loglib::SaveScope::Full);
         session->SetHighlightRules({});
+        session->ApplyPendingHighlightRules();
         QVERIFY(session->Highlights()->Rules().empty());
         window.findChild<HighlightRulesDialog *>()->Open();
         HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
         QVERIFY(editor != nullptr);
-        QVERIFY(editor->CaptureDraft().localRules.empty());
+        QVERIFY(editor->Rules().empty());
 
         QCOMPARE(
             window.Opener()->Open({configuration}, SessionOpener::Mode::AddToTab),
@@ -3956,9 +3916,7 @@ private slots:
         QCOMPARE(session->Highlights()->InactiveCount(), std::size_t{1});
         QVERIFY(session->Highlights()->LastMatchFor(3).has_value());
         QVERIFY(!session->Highlights()->LastMatchFor(4).has_value());
-        QVERIFY2(
-            editor->CaptureDraft().localRules.size() == 2, "saving the open editor must not remove the loaded rules"
-        );
+        QVERIFY2(editor->Rules().size() == 2, "the open editor must show the loaded rules");
     }
 
     /** The parser of a running stream was set up for the current columns, so they cannot be replaced under it. */
@@ -3983,8 +3941,8 @@ private slots:
             SessionOpener::Outcome::RejectedWhileReading
         );
         QCOMPARE(resets.count(), 0);
-        QVERIFY(session->CurrentSource().has_value());
-        QVERIFY(session->IsSessionActive());
+        QVERIFY(session->Source().Descriptor().has_value());
+        QVERIFY(session->Source().IsActive());
     }
 
     /** The choice to leave rotated files out belongs to the tab that opens the file, not to the tab that is shown. */
@@ -3997,13 +3955,12 @@ private slots:
         TestWindow window;
         window.Tabs()->AddTab(/*select=*/false);
         LogSession *session = window.activeSession();
-        window.activeSession()->SetDisableRotationHistoryOverride(true);
         const QSignalSpy finished(session->Model(), &LogModel::streamingFinished);
-        window.Opener()->Open({path});
+        window.Opener()->Open({path}, SessionOpener::Mode::NewTab, SessionLoader::RotatedHistory::Off);
         window.Tabs()->setCurrentIndex(1);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
-        QVERIFY(session->CurrentSource().has_value());
-        QVERIFY(!session->CurrentSource()->followRotationSiblings);
+        QVERIFY(session->Source().Descriptor().has_value());
+        QVERIFY(!session->Source().Descriptor()->followRotationSiblings);
     }
 
     static void TestColumnsFitTheContentOfABackgroundTab()
@@ -4039,7 +3996,7 @@ private slots:
 
         TestWindow source;
         LoadFileIntoActiveTab(source, log);
-        source.activeSession()->SetFilter(
+        source.activeSession()->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 3.0, .max = 6.0}}}
         );
         source.Tabs()->ViewAt(0)->TableView()->sortByColumn(0, Qt::DescendingOrder);
@@ -4076,7 +4033,7 @@ private slots:
         QCOMPARE(window.Tabs()->count(), 2);
         QCOMPARE(window.Tabs()->SessionAt(0)->Model()->rowCount(), 3);
         QTRY_COMPARE_WITH_TIMEOUT(window.Tabs()->SessionAt(1)->Model()->rowCount(), 5, 60000);
-        QCOMPARE(QFileInfo(window.Tabs()->SessionAt(1)->PresentationSnapshot().sourceLabel).fileName(), "second.jsonl");
+        QCOMPARE(QFileInfo(LabelsOf(*window.Tabs()->SessionAt(1)).sourceLabel).fileName(), "second.jsonl");
     }
 
     static void TestLoadingASessionAsksAboutUnsavedChanges()
@@ -4092,18 +4049,18 @@ private slots:
         window.Trigger("actionNewSession");
         LogSession *session = window.activeSession();
         QCOMPARE(session->Model()->columnCount(), 0);
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         window.Opener()->LoadConfiguration(path);
         QCOMPARE(session->Model()->columnCount(), 0);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
         window.Opener()->LoadConfiguration(path);
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
         QCOMPARE(window.Tabs()->count(), 1);
-        QVERIFY(!session->IsFiltersDirty());
+        QVERIFY(!session->HasUnsavedChanges());
     }
 
     /** Opening a file on another computer signs in to it, so a session file must not do that without asking. */
@@ -4125,7 +4082,7 @@ private slots:
         QCOMPARE(window.Opener()->Open({path}, SessionOpener::Mode::AddToTab), SessionOpener::Outcome::Cancelled);
         window.Opener()->LoadConfiguration(path);
         QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
-        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QVERIFY(!window.activeSession()->Source().Descriptor().has_value());
     }
 
     /** The path only looks like one on another computer, so the test needs no network. */
@@ -4178,7 +4135,7 @@ private slots:
         TestWindow window;
         Trigger(window, "actionOpen");
         QCOMPARE(TestPrompts().FileChoices().size(), 1);
-        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QVERIFY(!window.activeSession()->Source().Descriptor().has_value());
 
         TestPrompts().ChooseNext({log});
         Trigger(window, "actionOpen");
@@ -4202,7 +4159,7 @@ private slots:
         TestPrompts().ChooseNext({followed});
         Trigger(window, "actionOpenLogStream");
         QCOMPARE(window.Tabs()->count(), 2);
-        QVERIFY(window.activeSession()->IsLiveTailSession());
+        QVERIFY(window.activeSession()->Source().IsLive());
         QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 3, 60000);
         QCOMPARE(window.Tabs()->SessionAt(0)->Model()->rowCount(), 5);
     }
@@ -4217,13 +4174,13 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         Trigger(window, "actionSaveSession");
-        QVERIFY2(window.activeSession()->IsFiltersDirty(), "nothing was saved, because no file was chosen");
+        QVERIFY2(window.activeSession()->HasUnsavedChanges(), "nothing was saved, because no file was chosen");
 
         TestPrompts().ChooseNext({session});
         Trigger(window, "actionSaveSession");
-        QVERIFY(!window.activeSession()->IsFiltersDirty());
+        QVERIFY(!window.activeSession()->HasUnsavedChanges());
         TestPrompts().ChooseNext({columns});
         Trigger(window, "actionSaveConfiguration");
         QVERIFY(loglib::LoadConfiguration(logapp::QStringToFsPath(session)).source.has_value());
@@ -4245,7 +4202,7 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
-        window.activeSession()->MarkFiltersDirty();
+        MakeUnsavedChange(*window.activeSession());
         for (const char *action : {"actionSaveSession", "actionSaveConfiguration"})
         {
             TestPrompts().Clear();
@@ -4254,7 +4211,7 @@ private slots:
             QCOMPARE(TestPrompts().Messages().size(), 1);
             QCOMPARE(TestPrompts().Messages().constFirst().severity, UserPrompts::Severity::Warning);
         }
-        QVERIFY(window.activeSession()->IsFiltersDirty());
+        QVERIFY(window.activeSession()->HasUnsavedChanges());
     }
 
     /** Standard input cannot be read again, so a file that names it would be useless. */
@@ -4266,13 +4223,14 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
-        window.activeSession()->SetCurrentSource(
-            loglib::SourceDescriptor{
-                .kind = loglib::SourceDescriptor::Kind::Stdin,
-                .format = loglib::FormatSpec(),
-                .locators = {{.path = "<stdin>", .key = "<stdin>"}},
-            }
-        );
+        FakeSource(*window.activeSession())
+            .Describe(
+                loglib::SourceDescriptor{
+                    .kind = loglib::SourceDescriptor::Kind::Stdin,
+                    .format = loglib::FormatSpec(),
+                    .locators = {{.path = "<stdin>", .key = "<stdin>"}},
+                }
+            );
         TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
         Trigger(window, "actionSaveSession");
         QCOMPARE(TestPrompts().Questions().size(), 1);
@@ -4345,7 +4303,7 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         const LogSession *const session = window.activeSession();
-        window.activeSessionView()->SetColumnVisible(session->FindColumnIndexByKeys({"msg"}), false);
+        window.activeSessionView()->SetColumnVisible(FindColumnByKeys(*session->Model(), {"msg"}), false);
 
         for (const bool includeHidden : {false, true})
         {
@@ -4387,7 +4345,7 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         LogSession *session = window.activeSession();
-        session->MarkFiltersDirty();
+        MakeUnsavedChange(*session);
 
         window.Opener()->LoadConfiguration(path);
         QCOMPARE(TestPrompts().Messages().size(), 1);
@@ -4395,7 +4353,7 @@ private slots:
         QVERIFY(TestPrompts().Messages().constFirst().text.contains(QStringLiteral("session.json")));
         QCOMPARE(window.activeSession(), session);
         QCOMPARE(session->Model()->rowCount(), 5);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
     }
 
     static void TestColumnsAppliedToAnOpenLogKeepItsSource()
@@ -4413,7 +4371,7 @@ private slots:
             SessionOpener::Outcome::AppliedConfiguration
         );
         QCOMPARE(window.activeSession()->Model()->rowCount(), 5);
-        QVERIFY(loglib::HasLocators(window.activeSession()->CurrentSource()));
+        QVERIFY(loglib::HasLocators(window.activeSession()->Source().Descriptor()));
         QVERIFY(window.windowTitle().contains(QStringLiteral("log.jsonl")));
     }
 
@@ -4425,22 +4383,22 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
         LogSession *session = window.activeSession();
-        window.activeSession()->SetFilter(
+        window.activeSession()->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0, .max = 2.0}}}
         );
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
 
         window.activeSession()->SaveToFile(dir.filePath(QStringLiteral("columns.json")), loglib::SaveScope::Columns);
-        QVERIFY(session->IsFiltersDirty());
+        QVERIFY(session->HasUnsavedChanges());
         window.activeSession()->SaveToFile(dir.filePath(QStringLiteral("session.json")), loglib::SaveScope::Full);
-        QVERIFY(!session->IsFiltersDirty());
+        QVERIFY(!session->HasUnsavedChanges());
     }
 
     static void TestClosingTheChangedTabClearsTheWindowMark()
     {
         TestWindow window;
         window.Tabs()->AddTab(/*select=*/false);
-        window.Tabs()->SessionAt(1)->MarkFiltersDirty();
+        MakeUnsavedChange(*window.Tabs()->SessionAt(1));
         QVERIFY(window.isWindowModified());
 
         TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
@@ -4458,7 +4416,7 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
-        window.activeSession()->SetFilter(
+        window.activeSession()->Filters().Set(
             "text",
             {
                 .condition = {
@@ -4583,8 +4541,8 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         const LogModel &model = *window.activeSession()->Model();
-        const int textColumn = window.activeSession()->FindColumnIndexByKeys({"text"});
-        const int numberColumn = window.activeSession()->FindColumnIndexByKeys({"n"});
+        const int textColumn = FindColumnByKeys(*window.activeSession()->Model(), {"text"});
+        const int numberColumn = FindColumnByKeys(*window.activeSession()->Model(), {"n"});
 
         FilterEditor editor(model, QStringLiteral("filter"), Services().theme);
         const QSignalSpy submitted(&editor, &FilterEditor::submitted);
@@ -4629,10 +4587,10 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         const LogSession *session = window.activeSession();
-        const int time = session->FindColumnIndexByKeys({"timestamp"});
-        const int level = session->FindColumnIndexByKeys({"level"});
-        const int flag = session->FindColumnIndexByKeys({"flag"});
-        const int number = session->FindColumnIndexByKeys({"n"});
+        const int time = FindColumnByKeys(*session->Model(), {"timestamp"});
+        const int level = FindColumnByKeys(*session->Model(), {"level"});
+        const int flag = FindColumnByKeys(*session->Model(), {"flag"});
+        const int number = FindColumnByKeys(*session->Model(), {"n"});
         QCOMPARE(session->Model()->Layout().Columns()[static_cast<std::size_t>(level)].type, loglib::ColumnType::Level);
 
         FilterEditor editor(*session->Model(), QStringLiteral("filter"), Services().theme);
@@ -4685,23 +4643,16 @@ private slots:
         HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
         QVERIFY(editor != nullptr);
 
-        HighlightRulesEditorDraft draft = MakeDirtyHighlightDraft({});
-        const loglib::HighlightRule valid = draft.localRules.front();
-        draft.localRules.front().condition.test =
-            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = ""};
-        editor->RestoreDraft(draft);
-        const QList<QLabel *> labels = editor->findChildren<QLabel *>();
-        const auto status = std::ranges::find_if(labels, [](const QLabel *label) {
-            return label->text().startsWith(QStringLiteral("Rule 1:"));
-        });
-        QVERIFY(status != labels.end());
+        // A window without a log has no columns, so the new rule says what it lacks.
+        editor->findChild<QPushButton *>(QStringLiteral("highlightRuleNew"))->click();
+        const auto *status = editor->findChild<QLabel *>(QStringLiteral("highlightRuleStatus"));
+        QVERIFY(!status->text().isEmpty());
         const QString color = logapp::ErrorTextColorHex(editor->palette().color(QPalette::Window));
-        QVERIFY2((*status)->styleSheet().contains(color), qPrintable((*status)->styleSheet()));
+        QVERIFY2(status->styleSheet().contains(color), qPrintable(status->styleSheet()));
 
-        draft.localRules.front() = valid;
-        editor->RestoreDraft(draft);
-        QCOMPARE((*status)->text(), QString());
-        QCOMPARE((*status)->styleSheet(), QString());
+        editor->findChild<QPushButton *>(QStringLiteral("highlightRuleDelete"))->click();
+        QCOMPARE(status->text(), QString());
+        QCOMPARE(status->styleSheet(), QString());
     }
 
     static void TestFilterEditorLinesUpTheTimeFields()
@@ -4772,7 +4723,7 @@ private slots:
             QVERIFY(parsed.has_value());
             const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&parsed->node);
             QVERIFY(leaf != nullptr);
-            window.activeSession()->SetFilter(
+            window.activeSession()->Filters().Set(
                 QUuid::createUuid().toString().toStdString(), {.condition = leaf->condition}
             );
         };

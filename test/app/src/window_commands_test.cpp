@@ -12,7 +12,9 @@
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
+#include "session_edits.hpp"
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "test_services.hpp"
@@ -148,7 +150,7 @@ private:
         LogSession *const session = mWindow->activeSession();
         session->Loader()->OpenFiles({file.fileName()});
         return QTest::qWaitFor(
-            [session] { return session->Model()->rowCount() > 0 && !session->IsSessionActive(); }, TIMEOUT_MS
+            [session] { return session->Model()->rowCount() > 0 && !session->Source().IsActive(); }, TIMEOUT_MS
         );
     }
 
@@ -435,7 +437,7 @@ private slots:
         mWindow->show();
         QVERIFY(QTest::qWaitForWindowActive(&*mWindow));
         const int rows = Table()->model()->rowCount();
-        mWindow->activeSession()->SetFilter(
+        mWindow->activeSession()->Filters().Set(
             "a", {.condition = {.columnKeys = {"msg"}, .test = loglib::TextCondition{.pattern = "no such text"}}}
         );
         QCOMPARE(Table()->model()->rowCount(), 0);
@@ -512,9 +514,9 @@ private slots:
 
         const QString path = mDir->filePath(QStringLiteral("session.json"));
         loglib::SaveConfiguration(
-            mWindow->activeSession()->BuildConfiguration(), logapp::QStringToFsPath(path), loglib::SaveScope::Full
+            SavedConfigurationOf(*mWindow->activeSession()), logapp::QStringToFsPath(path), loglib::SaveScope::Full
         );
-        mWindow->activeSession()->ClearFilters();
+        mWindow->activeSession()->Filters().Clear();
         QCOMPARE(hidden(), 0);
         mWindow->activeSession()->Loader()->ApplyConfiguration(
             loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path
@@ -673,16 +675,17 @@ private slots:
     void TestTheMenuOfParseErrorsCopies()
     {
         auto *const dock = mWindow->findChild<ParseErrorsDock *>();
-        dock->AppendErrors(QStringLiteral("Title"), {std::string("broken")});
-        auto *const list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
-        list->setCurrentRow(1);
-        emit list->customContextMenuRequested(list->visualItemRect(list->item(0)).center());
+        mWindow->activeSession()->ReportErrors(QStringLiteral("Title"), MessagesAsParseErrors({"broken"}));
+        auto *const list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
+        const auto row = [list](int number) { return list->model()->index(number, 0); };
+        list->setCurrentIndex(row(1));
+        emit list->customContextMenuRequested(list->visualRect(row(0)).center());
         QVERIFY(QApplication::activePopupWidget() == nullptr);
-        emit list->customContextMenuRequested(list->visualItemRect(list->item(1)).center());
+        emit list->customContextMenuRequested(list->visualRect(row(1)).center());
         auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         QVERIFY(menu != nullptr);
         menu->actions().at(0)->trigger();
-        QVERIFY(QApplication::clipboard()->text().endsWith(list->item(1)->text()));
+        QVERIFY(QApplication::clipboard()->text().endsWith(row(1).data().toString()));
         // This error is not about a line.
         QVERIFY(!menu->actions().at(1)->isEnabled());
         menu->close();
@@ -691,11 +694,13 @@ private slots:
     void TestTheMenuOfParseErrorsGoesToTheLine()
     {
         auto *const dock = mWindow->findChild<ParseErrorsDock *>();
-        dock->AppendParseErrors(QStringLiteral("Title"), {{.firstLine = 12, .lastLine = 12, .message = "broken"}});
-        auto *const list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
+        mWindow->activeSession()->ReportErrors(
+            QStringLiteral("Title"), {{.firstLine = 12, .lastLine = 12, .message = "broken"}}
+        );
+        auto *const list = dock->findChild<QListView *>(QStringLiteral("parseErrorsList"));
         const QSignalSpy activated(dock, &ParseErrorsDock::errorActivated);
-        list->setCurrentRow(1);
-        emit list->customContextMenuRequested(list->visualItemRect(list->item(1)).center());
+        list->setCurrentIndex(list->model()->index(1, 0));
+        emit list->customContextMenuRequested(list->visualRect(list->model()->index(1, 0)).center());
         auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         QVERIFY(menu != nullptr);
         QVERIFY(menu->actions().at(1)->isEnabled());
@@ -748,7 +753,7 @@ private slots:
         mWindow->Trigger("actionPauseStream");
         mWindow->Trigger("actionNewTab");
         mWindow->Trigger("actionPreviousTab");
-        QVERIFY(mWindow->activeSession()->IsLiveTailSession());
+        QVERIFY(mWindow->activeSession()->Source().IsLive());
         QVERIFY(toolbar->isHidden());
         QVERIFY(!TestSettings().ShowStreamToolbar());
 
@@ -756,7 +761,7 @@ private slots:
         QVERIFY(!toolbar->isHidden());
         // The program hides the toolbar here, which must not count as a choice.
         mWindow->Trigger("actionStopStream");
-        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->IsSessionActive(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Source().IsActive(), TIMEOUT_MS);
         QVERIFY(toolbar->isHidden());
         QVERIFY(TestSettings().ShowStreamToolbar());
     }
@@ -863,7 +868,7 @@ private slots:
         LogSession *const notAsked = tabs->SessionAt(3);
         for (int i = 0; i < 4; ++i)
         {
-            tabs->SessionAt(i)->MarkFiltersDirty();
+            MakeUnsavedChange(*tabs->SessionAt(i));
         }
         const std::unique_ptr<QMenu> menu(mWindow->findChild<TabMenus *>()->CreateTabMenu(0));
         TestPrompts().Clear();
@@ -1098,7 +1103,7 @@ private slots:
         menu->close();
 
         mWindow->Trigger("actionStopStream");
-        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->IsSessionActive(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Source().IsActive(), TIMEOUT_MS);
         QVERIFY(save->isEnabled());
         // The reason is gone from the tool tip as well.
         QVERIFY(!save->toolTip().contains(QStringLiteral("Stop the stream first.")));
@@ -1131,14 +1136,14 @@ private slots:
         }
         mWindow->Drop(logs);
         auto *const tabs = mWindow->findChild<SessionTabs *>();
-        QTRY_VERIFY(!tabs->ActiveSession()->IsSessionActive());
+        QTRY_VERIFY(!tabs->ActiveSession()->Source().IsActive());
         auto *const split = tabs->ActiveView()->findChild<QPushButton *>(QStringLiteral("mergedLogsSplitButton"));
         QVERIFY(split != nullptr);
         split->click();
         QCOMPARE(tabs->count(), 2);
         for (int i = 0; i < 2; ++i)
         {
-            QTRY_VERIFY(!tabs->SessionAt(i)->IsSessionActive());
+            QTRY_VERIFY(!tabs->SessionAt(i)->Source().IsActive());
         }
     }
 
@@ -1221,7 +1226,7 @@ private slots:
         QVERIFY(file.open(QIODevice::Append));
         file.write("{\"level\":\"info\",\"n\":1500}\n");
         file.close();
-        const int column = mWindow->activeSession()->FindColumnIndexByKeys({"n"});
+        const int column = FindColumnByKeys(*mWindow->activeSession()->Model(), {"n"});
         QTRY_COMPARE_WITH_TIMEOUT(
             Table()->model()->index(0, column).data().toString(), QStringLiteral("1500"), TIMEOUT_MS
         );
@@ -1233,7 +1238,7 @@ private slots:
         QVERIFY(Open(LINES));
         LogModel *const model = mWindow->activeSession()->Model();
         const auto mismatch = [&](const char *column) {
-            const int index = mWindow->activeSession()->FindColumnIndexByKeys({column});
+            const int index = FindColumnByKeys(*mWindow->activeSession()->Model(), {column});
             model->Table().SetColumnType(static_cast<std::size_t>(index), loglib::ColumnType::Boolean, false);
             model->RefreshColumnHealth();
             QCoreApplication::processEvents();
@@ -1242,10 +1247,9 @@ private slots:
         QCOMPARE(mismatch("msg"), QStringLiteral("1 column mismatch"));
         QCOMPARE(mismatch("n"), QStringLiteral("2 column mismatches"));
 
-        auto *const errors = mWindow->findChild<ParseErrorsDock *>();
         const auto report = [&] {
-            errors->AppendParseErrorsForSession(
-                mWindow->activeSession(), QStringLiteral("Error"), {loglib::ParseError{.message = "bad line"}}, {}
+            mWindow->activeSession()->ReportErrors(
+                QStringLiteral("Error"), {loglib::ParseError{.message = "bad line"}}
             );
             return Button("parseErrorsStatusButton")->text();
         };

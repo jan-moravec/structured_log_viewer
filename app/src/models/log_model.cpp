@@ -1336,3 +1336,20 @@ bool LogModel::MoveColumn(int srcIndex, int destIndex)
     endMoveColumns();
     return true;
 }
+
+int FindColumnByKeys(const LogModel &model, const std::vector<std::string> &keys)
+{
+    if (keys.empty())
+    {
+        return -1;
+    }
+    const auto &columns = model.Layout().Columns();
+    for (std::size_t i = 0; i < columns.size(); ++i)
+    {
+        if (columns[i].keys == keys)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}

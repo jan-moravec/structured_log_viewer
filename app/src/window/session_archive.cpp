@@ -3,12 +3,13 @@
 #include "models/anchor_manager.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
+#include "session/session_description.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
-#include "window/highlight_rules_dialog.hpp"
 #include "window/session_tabs.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -40,16 +41,13 @@ void RestoreNames(LogSession &session, const SavedTab &tab)
 
 } // namespace
 
-SessionArchive::SessionArchive(
-    SessionTabs *tabs, const HighlightRulesDialog *highlightRules, WindowServices services, QWidget *window
-)
-    : QObject(window), mTabs(tabs), mHighlightRules(highlightRules), mServices(std::move(services)), mWindow(window)
+SessionArchive::SessionArchive(SessionTabs *tabs, WindowServices services, QWidget *window)
+    : QObject(window), mTabs(tabs), mServices(std::move(services)), mWindow(window)
 {
 }
 
 bool SessionArchive::PrepareClose(LogSession *session)
 {
-    mHighlightRules->StoreEdits(session);
     const SessionCloseDecision decision = session->CloseDecision();
     if (decision == SessionCloseDecision::Prompt && !AskBeforeClose(session))
     {
@@ -62,8 +60,6 @@ bool SessionArchive::PrepareClose(LogSession *session)
     {
         return false;
     }
-    // The session object may be used again for another log.
-    session->ClearHighlightEditorDraft();
     return true;
 }
 
@@ -75,8 +71,7 @@ bool SessionArchive::AskToCloseUnsaved(const LogSession &session) const
         {
             .severity = UserPrompts::Severity::Warning,
             .title = tr("Could Not Save Session"),
-            .text = tr("The session \"%1\" could not be saved. Close it anyway?")
-                        .arg(session.PresentationSnapshot().shortLabel),
+            .text = tr("The session \"%1\" could not be saved. Close it anyway?").arg(LabelsOf(session).shortLabel),
             .explanation =
                 tr("Its last changes will be lost. To keep them, cancel, check that the folder of the "
                    "program's data is writable and that the disk is not full, and try again."),
@@ -88,14 +83,9 @@ bool SessionArchive::AskToCloseUnsaved(const LogSession &session) const
 
 bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fileName)
 {
-    mHighlightRules->StoreEdits(session);
-
-    const auto filters = static_cast<int>(session->Filters().size()) + (session->HasAdvancedConditions() ? 1 : 0);
-    auto rules = static_cast<int>(session->View().highlightRules.size());
-    if (const auto &draft = session->HighlightEditorDraft(); draft.has_value() && draft->isDirty())
-    {
-        rules = std::max(rules, static_cast<int>(draft->localRules.size()));
-    }
+    const auto filters =
+        static_cast<int>(session->Filters().ById().size()) + (session->Filters().HasAdvancedConditions() ? 1 : 0);
+    const auto rules = static_cast<int>(session->View().highlightRules.size());
     const auto anchors = static_cast<int>(session->Anchors()->Entries().size());
 
     QStringList replaced;
@@ -123,7 +113,7 @@ bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fi
             .title = tr("Load Configuration"),
             .text = tr("Load \"%1\"? It replaces %2 of this tab. The rows stay.")
                         .arg(fileName, QLocale().createSeparatedList(replaced)),
-            .explanation = session->CanBeSaved() && mServices.session.store.IsAvailable()
+            .explanation = session->Source().CanReopen() && mServices.session.store.IsAvailable()
                                ? QString()
                                : tr("They cannot be brought back. To keep them, cancel and save the session first."),
             .accept = tr("Load"),
@@ -144,7 +134,6 @@ bool SessionArchive::PrepareConfiguration(LogSession *session, const QString &fi
         );
         return false;
     }
-    session->ClearHighlightEditorDraft();
     return true;
 }
 
@@ -155,25 +144,25 @@ bool SessionArchive::PrepareCloseAll()
 
 QString SessionArchive::CloseExplanation(const LogSession &session)
 {
-    if (session.IsFileTail())
+    if (session.Source().IsFileTail())
     {
         return tr(
             "Save writes the columns, the filters and the highlights, and which file to follow. The lines are read "
             "from the file again when the session is opened."
         );
     }
-    if (session.IsNetworkStream())
+    if (session.Source().IsNetworkStream())
     {
         return tr(
             "Save writes the columns, the filters and the highlights, and where to listen. The lines are not "
             "saved. To keep them, export the session as a bundle."
         );
     }
-    if (loglib::CanReopen(session.CurrentSource()))
+    if (loglib::CanReopen(session.Source().Descriptor()))
     {
         return {};
     }
-    if (session.SavesColumnsOnly())
+    if (session.Source().IsStandardInput())
     {
         return tr(
             "Save writes the columns only. The filters, highlights and rows are lost, because standard input "
@@ -185,8 +174,8 @@ QString SessionArchive::CloseExplanation(const LogSession &session)
 
 bool SessionArchive::AskBeforeClose(LogSession *session)
 {
-    const SessionPresentationSnapshot snapshot = session->PresentationSnapshot();
-    QString name = snapshot.sourceLabel.isEmpty() ? snapshot.shortLabel : snapshot.sourceLabel;
+    const SessionLabels labels = LabelsOf(*session);
+    QString name = labels.sourceLabel.isEmpty() ? labels.shortLabel : labels.sourceLabel;
     if (name.isEmpty())
     {
         name = tr("this session");
@@ -211,7 +200,7 @@ bool SessionArchive::AskBeforeClose(LogSession *session)
 
 bool SessionArchive::SaveSession(LogSession *session)
 {
-    const bool columnsOnly = session->SavesColumnsOnly();
+    const bool columnsOnly = session->Source().IsStandardInput();
     if (columnsOnly)
     {
         const UserPrompts::Answer answer = mServices.prompts.Ask(
@@ -298,7 +287,7 @@ std::vector<SavedTab> SessionArchive::CaptureTabs() const
     {
         tabs.push_back({
             .session = session->SessionId(),
-            .title = session->PresentationSnapshot().shortLabel,
+            .title = LabelsOf(*session).shortLabel,
             .customTitle = session->CustomTabLabel(),
         });
     }

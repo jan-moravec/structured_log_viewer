@@ -6,8 +6,8 @@
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
-#include "session/log_session_presentation.hpp"
 #include "views/histogram_widget.hpp"
+#include "views/log_session_view.hpp"
 
 #include <loglib/query/time_histogram.hpp>
 
@@ -17,7 +17,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
-#include <cstdint>
+#include <optional>
 
 HistogramDock::HistogramDock(const ThemeControl &theme, QWidget *parent)
     : QDockWidget(tr("Histogram"), parent)
@@ -29,6 +29,7 @@ HistogramDock::HistogramDock(const ThemeControl &theme, QWidget *parent)
     mWidget = new HistogramWidget(mModel, theme, this);
     setWidget(mWidget);
 
+    connect(mModel, &HistogramModel::bucketSizeChosen, this, &HistogramDock::RememberBucketSize);
     connect(mWidget, &HistogramWidget::bucketClicked, this, &HistogramDock::bucketClicked);
     connect(mWidget, &HistogramWidget::anchorClicked, this, &HistogramDock::anchorClicked);
     connect(mWidget, &HistogramWidget::timeRangeSelected, this, &HistogramDock::timeRangeSelected);
@@ -36,31 +37,30 @@ HistogramDock::HistogramDock(const ThemeControl &theme, QWidget *parent)
 
 void HistogramDock::Bind(const SessionBindContext &context)
 {
-    // Save before swapping sources, then restore the incoming pin
-    // after automatic sizing so the explicit pin wins. Keep the
-    // outgoing session alias until the swap is complete.
-
-    // Session source objects are stable for a session's lifetime,
-    // so a live same-session bind can safely skip the reset and rebuild.
+    // The sources of a session stay the same objects, so a second bind to it has nothing to rebuild.
     LogSession *incoming = context.session.data();
     if (!mBoundSession.isNull() && mBoundSession.data() == incoming)
     {
         return;
     }
 
-    SaveStateIntoBoundSession();
+    // Until the new view is set, a change of the size is not a choice of the user.
+    mView = nullptr;
+    mModel->CancelPendingEmit();
+    // Hidden binds subscribe immediately but defer the full walk.
+    const bool deferRebuild = !isVisible();
+    mModel->BindSources(context.model, context.filterProxy, context.anchors, deferRebuild);
+    mDeferredRebuildOnShow = deferRebuild;
 
-    if (mModel != nullptr)
+    // After the sources, which choose the size on their own, so that the size of the user wins.
+    if (LogSessionView *const view = context.view.data(); view != nullptr)
     {
-        mModel->CancelPendingEmit();
-        // Hidden binds subscribe immediately but defer the full walk.
-        const bool deferRebuild = !isVisible();
-        mModel->BindSources(context.model, context.filterProxy, context.anchors, deferRebuild);
-        mDeferredRebuildOnShow = deferRebuild;
+        if (const auto size = view->UiState().bucketSize; size.has_value())
+        {
+            mModel->SetBucketSize(*size);
+        }
+        mView = view;
     }
-
-    RestoreStateFromSession(incoming);
-
     mBoundSession = incoming;
 }
 
@@ -74,47 +74,14 @@ LogSession *HistogramDock::BoundSession() const noexcept
     return mBoundSession.data();
 }
 
-void HistogramDock::SaveStateIntoBoundSession()
+void HistogramDock::RememberBucketSize()
 {
-    if (mBoundSession.isNull() || mModel == nullptr)
+    if (mView.isNull())
     {
         return;
     }
-    // Store only a size the user chose. An automatic one is computed again from the range of the session.
-    SessionHistogramState state;
-    if (mModel->IsBucketSizePinned())
-    {
-        state.bucketSizePinned = true;
-        state.bucketSize = static_cast<std::uint8_t>(mModel->Index().BucketSize());
-    }
-    mBoundSession->SetHistogramState(state);
-}
-
-void HistogramDock::RestoreStateFromSession(LogSession *session)
-{
-    if (session == nullptr || mModel == nullptr)
-    {
-        return;
-    }
-    const auto &state = session->HistogramState();
-    if (!state.bucketSizePinned || !state.bucketSize.has_value())
-    {
-        return;
-    }
-    // Cast back to the loglib enum. Guard against a hypothetical
-    // out-of-range value from a corrupted state store.
-    const auto raw = state.bucketSize.value();
-    switch (static_cast<loglib::HistogramBucketSize>(raw))
-    {
-    case loglib::HistogramBucketSize::OneSecond:
-    case loglib::HistogramBucketSize::TenSeconds:
-    case loglib::HistogramBucketSize::OneMinute:
-    case loglib::HistogramBucketSize::TenMinutes:
-    case loglib::HistogramBucketSize::OneHour:
-    case loglib::HistogramBucketSize::OneDay:
-        mModel->SetBucketSize(static_cast<loglib::HistogramBucketSize>(raw));
-        break;
-    }
+    mView->UiState().bucketSize =
+        mModel->IsBucketSizePinned() ? std::optional(mModel->Index().BucketSize()) : std::nullopt;
 }
 
 void HistogramDock::closeEvent(QCloseEvent *event)
@@ -133,7 +100,7 @@ void HistogramDock::closeEvent(QCloseEvent *event)
 void HistogramDock::showEvent(QShowEvent *event)
 {
     QDockWidget::showEvent(event);
-    if (mDeferredRebuildOnShow && mModel != nullptr)
+    if (mDeferredRebuildOnShow)
     {
         mDeferredRebuildOnShow = false;
         // Include auto-sizing against rows accumulated while hidden.

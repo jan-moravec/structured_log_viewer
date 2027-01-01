@@ -1,9 +1,9 @@
 #include "window/highlight_rules_dialog.hpp"
 
 #include "dialogs/highlight_rules_editor.hpp"
-#include "models/highlight_rule_set.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "views/log_session_view.hpp"
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -14,55 +14,44 @@
 #include <utility>
 #include <vector>
 
-HighlightRulesDialog::HighlightRulesDialog(UserPrompts &prompts, const ThemeControl &theme, QWidget *window)
-    : QObject(window), mPrompts(prompts), mTheme(&theme), mWindow(window)
+HighlightRulesDialog::HighlightRulesDialog(const ThemeControl &theme, QWidget *window)
+    : QObject(window), mTheme(&theme), mWindow(window)
 {
 }
 
-void HighlightRulesDialog::Bind(LogSession *session)
+void HighlightRulesDialog::Bind(LogSession *session, LogSessionView *view)
 {
-    if (session != mSession)
-    {
-        StoreEdits(mSession);
-    }
     mConnections.Clear();
     mSession = session;
+    mView = view;
     if (session == nullptr)
     {
         return;
     }
-    mConnections += connect(session->Model(), &QAbstractItemModel::columnsInserted, this, [this] {
+    const auto offerColumns = [this] {
         if (!mEditor.isNull())
         {
             mEditor->SetColumns(mSession->Model()->Layout().Columns());
         }
-    });
-    mConnections += connect(session, &LogSession::configurationApplied, this, [this] {
-        if (!mEditor.isNull())
+    };
+    mConnections += connect(session->Model(), &QAbstractItemModel::columnsInserted, this, offerColumns);
+    mConnections += connect(session->Model(), &QAbstractItemModel::columnsMoved, this, offerColumns);
+    mConnections += connect(session->Model(), &LogModel::columnEdited, this, offerColumns);
+    // Both replace the rules, so the editor must not keep the old ones.
+    const auto showAgain = [this] {
+        if (!mEditor.isNull() && mEditor->isVisible())
         {
-            mEditor->SetColumns(mSession->Model()->Layout().Columns());
-            mEditor->SetRules(mSession->View().highlightRules);
-            // The editor stored its old rules as changes when it got the new ones.
-            mSession->ClearHighlightEditorDraft();
+            ShowRules();
         }
-    });
-    if (!mEditor.isNull())
-    {
-        ShowRules();
-    }
-}
-
-void HighlightRulesDialog::StoreEdits(LogSession *session) const
-{
-    if (!mEditor.isNull() && session != nullptr && session == mSession)
-    {
-        session->SetHighlightEditorDraft(mEditor->CaptureDraft());
-    }
+    };
+    mConnections += connect(session, &LogSession::configurationApplied, this, showAgain);
+    mConnections += connect(session, &LogSession::cleared, this, showAgain);
+    showAgain();
 }
 
 void HighlightRulesDialog::Open()
 {
-    if (mSession.isNull())
+    if (mSession.isNull() || mView.isNull())
     {
         return;
     }
@@ -70,52 +59,65 @@ void HighlightRulesDialog::Open()
     {
         CreateEditor();
     }
-    ShowRules();
     mEditor->show();
+    ShowRules();
     mEditor->raise();
     mEditor->activateWindow();
 }
 
 void HighlightRulesDialog::CreateEditor()
 {
-    mEditor = new HighlightRulesEditor(
-        mSession->View().highlightRules, mSession->Model()->Layout().Columns(), mPrompts, *mTheme, mWindow
+    mEditor = new HighlightRulesEditor(mSession->Model()->Layout().Columns(), *mTheme, mWindow);
+    connect(
+        mEditor.data(),
+        &HighlightRulesEditor::rulesEdited,
+        this,
+        [this](const std::vector<loglib::HighlightRule> &rules) {
+            if (!mSession.isNull())
+            {
+                mSession->SetHighlightRules(rules);
+            }
+        }
     );
-    mEditor->setWindowFlag(Qt::Window, true);
-    connect(mEditor.data(), &HighlightRulesEditor::rulesSaved, this, [this](std::vector<loglib::HighlightRule> rules) {
-        if (mSession.isNull())
+    connect(mEditor.data(), &HighlightRulesEditor::ruleSelected, this, [this](int row) {
+        if (!mView.isNull())
         {
-            return;
+            mView->UiState().highlightRule = row;
         }
-        mSession->SetHighlightRules(std::move(rules));
-        if (const std::size_t inactive = mSession->Highlights()->InactiveCount(); inactive > 0)
-        {
-            mSession->ShowStatus(
-                tr("%n highlight rules inactive against current columns.", nullptr, static_cast<int>(inactive))
-            );
-        }
-        mSession->SetHighlightEditorDraft(mEditor->CaptureDraft());
     });
-    connect(mEditor.data(), &HighlightRulesEditor::editsDiscarded, this, [this] {
+    connect(mEditor.data(), &HighlightRulesEditor::closed, this, [this] {
+        ForgetRulesBeforeEditing();
+        // The user looks at the table again now.
         if (!mSession.isNull())
         {
-            mSession->ClearHighlightEditorDraft();
+            mSession->ApplyPendingHighlightRules();
         }
     });
 }
 
 void HighlightRulesDialog::ShowRules()
 {
-    mEditor->SetColumns(mSession->Model()->Layout().Columns());
-    if (const std::optional<HighlightRulesEditorDraft> &draft = mSession->HighlightEditorDraft(); draft.has_value())
-    {
-        mEditor->RestoreDraft(*draft);
-        return;
-    }
     const std::vector<loglib::HighlightRule> &rules = mSession->View().highlightRules;
-    HighlightRulesEditorDraft saved;
-    saved.localRules = rules;
-    saved.baseline = rules;
-    saved.currentRow = rules.empty() ? -1 : 0;
-    mEditor->RestoreDraft(saved);
+    TabUiState &state = mView->UiState();
+    if (!state.rulesBeforeEditing.has_value())
+    {
+        state.rulesBeforeEditing = rules;
+        mViewsWithRules.append(mView);
+    }
+    // Changing the columns shows the rules of the previous tab once more, so read the selected row first.
+    const int selected = state.highlightRule;
+    mEditor->SetColumns(mSession->Model()->Layout().Columns());
+    mEditor->ShowRules(rules, *state.rulesBeforeEditing, selected);
+}
+
+void HighlightRulesDialog::ForgetRulesBeforeEditing()
+{
+    for (const QPointer<LogSessionView> &view : std::as_const(mViewsWithRules))
+    {
+        if (!view.isNull())
+        {
+            view->UiState().rulesBeforeEditing.reset();
+        }
+    }
+    mViewsWithRules.clear();
 }

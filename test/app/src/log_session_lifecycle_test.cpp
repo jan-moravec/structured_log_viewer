@@ -2,6 +2,7 @@
 
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
+#include "session/session_description.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 
@@ -26,16 +27,14 @@ private slots:
         ResetServices();
     }
 
-    static void TestDefaultPresentationSnapshotIsIdle()
+    static void TestANewSessionIsDescribedAsIdle()
     {
         const LogSession session(Services().Session());
-        const SessionPresentationSnapshot snapshot = session.PresentationSnapshot();
-        QCOMPARE(snapshot.operations, 0U);
-        QCOMPARE(snapshot.rowCount, static_cast<qsizetype>(0));
-        QCOMPARE(snapshot.errorCount, static_cast<qsizetype>(0));
-        QVERIFY(snapshot.shortLabel.isEmpty());
-        QVERIFY(snapshot.tooltip.isEmpty());
-        QCOMPARE(snapshot.statusSummary, QStringLiteral("Idle"));
+        const SessionDescription description = DescribeSession(session);
+        QCOMPARE(description.state, QStringLiteral("Idle"));
+        QVERIFY(LabelsOf(session).tooltip.isEmpty());
+        QVERIFY(!description.hasParseErrors);
+        QVERIFY(LabelsOf(session).shortLabel.isEmpty());
     }
 
     static void TestFreshSessionClosesSilently()

@@ -10,16 +10,18 @@
 #include "dialogs/record_detail_window.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "docks/anchors_dock.hpp"
-#include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "fake_source.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/parse_error_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "support/qstring_path.hpp"
@@ -91,8 +93,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
-#include <QListWidget>
-#include <QListWidgetItem>
 #include <QLocalSocket>
 #include <QLockFile>
 #include <QMenu>
@@ -601,10 +601,7 @@ private slots:
         const QString known = dir.filePath(QStringLiteral("known.jsonl"));
         WriteBinaryForTest(known, QByteArrayLiteral("{\"n\":1}\n{\"n\":2}\n"));
 
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY(dock != nullptr);
-        auto *list = dock->findChild<QListWidget *>();
-        QVERIFY(list != nullptr);
+        const ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
 
         // The rest of the drop still loads.
         mWindow->Drop({unknown, known});
@@ -612,9 +609,9 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!FailureText().isEmpty(), 10000);
 
         QCOMPARE(FailureText().count(QStringLiteral("was not recognized")), 1);
-        QCOMPARE(list->count(), 0);
+        QCOMPARE(errors->rowCount(), 0);
         QVERIFY(mWindow->activeSession()->Model()->StreamingErrors().empty());
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         QCOMPARE(source->locators.size(), static_cast<std::size_t>(1));
     }
@@ -645,10 +642,7 @@ private slots:
     {
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY(dock != nullptr);
-        auto *list = dock->findChild<QListWidget *>();
-        QVERIFY(list != nullptr);
+        const ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
 
         const QList<QByteArray> contents{
             QByteArray(),
@@ -665,9 +659,9 @@ private slots:
             QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 10000);
             QCOMPARE(mWindow->activeSession()->Model()->rowCount(), 0);
             // The JSON parser may still report a line that holds only spaces or the byte order mark.
-            for (int row = 0; row < list->count(); ++row)
+            for (int row = 0; row < errors->rowCount(); ++row)
             {
-                const QString text = list->item(row)->text();
+                const QString text = errors->index(row).data().toString();
                 QVERIFY2(!text.contains(QStringLiteral("was not recognized")), qPrintable(text));
             }
         }
@@ -803,21 +797,18 @@ private slots:
             "\n"
         );
 
-        mWindow->activeSession()->SetDisableRotationHistoryOverride(true);
-
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        (void)mWindow->Opener()->Open({primaryPath});
+        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::NewTab, SessionLoader::RotatedHistory::Off);
         QVERIFY2(finishedSpy.wait(60000), "single-file open must finish");
         QCoreApplication::processEvents();
 
         QCOMPARE(model->rowCount(), 1);
-        mWindow->activeSession()->SetDisableRotationHistoryOverride(false);
     }
 
-    // Re-enabling rotation history clears the launch override.
-    void TestRotationHistoryMenuToggleClearsCliOverride()
+    // The option of one launch does not stay with the tab.
+    void TestTheRotationOptionEndsWithItsFiles()
     {
         auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
@@ -842,14 +833,11 @@ private slots:
             "\n"
         );
 
-        mWindow->activeSession()->SetDisableRotationHistoryOverride(true);
-        QVERIFY(mWindow->activeSession()->DisableRotationHistoryOverride());
-
-        mWindow->Trigger("actionAutoDetectRotationHistory");
-        QVERIFY2(
-            !mWindow->activeSession()->DisableRotationHistoryOverride(),
-            "menu toggle must clear the launch-time CLI override"
-        );
+        // The option ends with the files that it was given for.
+        (void)mWindow->Opener()->Open({primaryPath}, SessionOpener::Mode::NewTab, SessionLoader::RotatedHistory::Off);
+        QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Source().IsActive(), 60000);
+        mWindow->activeSession()->Clear();
 
         QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
@@ -890,21 +878,21 @@ private slots:
         QCoreApplication::processEvents();
 
         {
-            const auto &source = mWindow->activeSession()->CurrentSource();
+            const auto &source = mWindow->activeSession()->Source().Descriptor();
             QVERIFY(source.has_value());
             QVERIFY(source->followRotationSiblings);
         }
 
         mWindow->Trigger("actionAutoDetectRotationHistory");
         {
-            const auto &source = mWindow->activeSession()->CurrentSource();
+            const auto &source = mWindow->activeSession()->Source().Descriptor();
             QVERIFY(source.has_value());
             QVERIFY2(!source->followRotationSiblings, "menu toggle OFF must mirror onto the session source");
         }
 
         mWindow->Trigger("actionAutoDetectRotationHistory");
         {
-            const auto &source = mWindow->activeSession()->CurrentSource();
+            const auto &source = mWindow->activeSession()->Source().Descriptor();
             QVERIFY(source.has_value());
             QVERIFY2(source->followRotationSiblings, "menu toggle ON must re-enable the session-scope flag");
         }
@@ -989,7 +977,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 2);
         {
-            const auto &source = mWindow->activeSession()->CurrentSource();
+            const auto &source = mWindow->activeSession()->Source().Descriptor();
             QVERIFY(source.has_value());
             QCOMPARE(source->locators.size(), static_cast<std::size_t>(2));
         }
@@ -1044,18 +1032,18 @@ private slots:
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
 
         QVERIFY(PumpUntilStreamingActive(model));
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::Static);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Loading);
         QVERIFY(!mWindow->activeSession()->Loader()->WaitingFiles().isEmpty());
 
         model->StopAndKeepRows();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
         QVERIFY2(
             mWindow->activeSession()->Loader()->WaitingFiles().isEmpty(),
             "pending live-tail slots must be consumed by the promotion"
         );
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         const std::string primaryKey = logapp::PathKeyOf(primaryPath);
         const bool sawPrimary = loglib::ContainsPathKey(*source, primaryKey);
@@ -1103,7 +1091,7 @@ private slots:
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
 
         QVERIFY(PumpUntilStreamingActive(model));
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::Static);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Loading);
         QVERIFY(!mWindow->activeSession()->Loader()->WaitingFiles().isEmpty());
 
         // Do not pump GUI events; worker completion must remain queued for Stop. The worker's completion is
@@ -1114,7 +1102,7 @@ private slots:
         model->StopAndKeepRows();
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
         QVERIFY2(
             mWindow->activeSession()->Loader()->WaitingFiles().isEmpty(),
             "pending live-tail slots must be consumed by the deferred promotion"
@@ -1125,7 +1113,7 @@ private slots:
             "would have clobbered mStreamingActive via a spurious streamingFinished(Cancelled)"
         );
 
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         const std::string primaryKey = logapp::PathKeyOf(primaryPath);
         const bool sawPrimary = loglib::ContainsPathKey(*source, primaryKey);
@@ -1193,7 +1181,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 2);
 
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         const std::string primaryKey = logapp::PathKeyOf(primaryPath);
         const std::string otherKey = logapp::PathKeyOf(otherPath);
@@ -1224,7 +1212,7 @@ private slots:
         QVERIFY2(header->sectionsMovable(), "precondition: header drag must be armed before the tail");
 
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
-        QTRY_COMPARE_WITH_TIMEOUT(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail, 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(mWindow->activeSession()->Source().State(), SourceState::Live, 60000);
         QCoreApplication::processEvents();
 
         QVERIFY2(!header->sectionsMovable(), "a live tail must disable header drag");
@@ -1434,7 +1422,7 @@ private slots:
         mWindow->Trigger("actionNewSession");
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 0);
-        QVERIFY(!mWindow->activeSession()->CurrentSource().has_value());
+        QVERIFY(!mWindow->activeSession()->Source().Descriptor().has_value());
 
         finishedSpy.clear();
         const SessionOpener::Outcome outcome = mWindow->Opener()->Open({sessionPath, primaryPath});
@@ -1516,7 +1504,7 @@ private slots:
         pipe.Write(bytes.toStdString());
         QVERIFY(WaitForLineCount(*model, 2, DEFAULT_EVENT_WAIT_DEADLINE));
         QVERIFY(model->StreamingErrors().empty());
-        const auto &source = mWindow->Tabs()->SessionAt(0)->CurrentSource();
+        const auto &source = mWindow->Tabs()->SessionAt(0)->Source().Descriptor();
         QVERIFY(source.has_value());
         QCOMPARE(source->kind, loglib::SourceDescriptor::Kind::Stdin);
         QCOMPARE(source->format.format, format);
@@ -1633,14 +1621,14 @@ private slots:
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
         QVERIFY2(finishedSpy.wait(60000), "sibling drain must finish before the tail attaches");
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
         QVERIFY(mWindow->Action("actionUndoRotationExpansion")->isEnabled());
 
         finishedSpy.clear();
         mWindow->Trigger("actionUndoRotationExpansion");
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
         QVERIFY(!mWindow->Action("actionUndoRotationExpansion")->isEnabled());
         QVERIFY(mWindow->activeSession()->Loader()->WaitingFiles().isEmpty());
 
@@ -1691,10 +1679,10 @@ private slots:
         }
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
-        QCOMPARE(mWindow->activeSession()->StreamingFileName(), QStringLiteral("app.log"));
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
+        QCOMPARE(mWindow->activeSession()->Source().Name(), QStringLiteral("app.log"));
 
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         const std::string primaryKey = logapp::PathKeyOf(primaryPath);
         const std::string olderKey = logapp::PathKeyOf(olderPath);
@@ -1751,17 +1739,17 @@ private slots:
                 {{.path = logapp::CanonicalDisplayPath(otherPath).toStdString(), .key = logapp::PathKeyOf(otherPath)}},
             .followRotationSiblings = false,
         };
-        mWindow->activeSession()->SetCurrentSource(optedOut);
+        FakeSource(*mWindow->activeSession()).Describe(optedOut);
 
         mWindow->activeSession()->Loader()->OpenLiveTail(primaryPath);
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSession()->SessionMode(), LogSession::Mode::LiveTail);
+        QCOMPARE(mWindow->activeSession()->Source().State(), SourceState::Live);
         QVERIFY2(
             !mWindow->Action("actionUndoRotationExpansion")->isEnabled(),
             "session opt-out must suppress Stream Mode sibling expansion"
         );
 
-        const auto &source = mWindow->activeSession()->CurrentSource();
+        const auto &source = mWindow->activeSession()->Source().Descriptor();
         QVERIFY(source.has_value());
         QCOMPARE(source->locators.size(), static_cast<std::size_t>(1));
         QCOMPARE(source->locators.front().key, logapp::PathKeyOf(primaryPath));
@@ -2109,12 +2097,8 @@ private slots:
     // `OnStreamingFinished(Success)` chained to
     // `StreamNextPendingFile`, which dispatched decompression and
     // returned; the "streaming active?" guard was then false (only
-    // a decompression worker was running), so teardown ran and
-    // `mSessionMode` went Idle. On finish,
-    // `ContinueOpenAfterPrepared` saw `!IsSessionActive()` and took
-    // `BeginStreaming` instead of `AppendStreaming`, wiping the
-    // uncompressed file's rows. The fix adds
-    // `|| mDecompressionInFlight` to the guard.
+    // a decompression worker was running), so the session counted as
+    // finished and the next file replaced the rows of the first one.
     void TestQueuedCompressedFollowUpKeepsPriorRows()
     {
         auto *model = mWindow->activeSession()->Model();
@@ -2248,8 +2232,8 @@ private slots:
 
         // Pipeline must remain usable. Follow-up on a different
         // file exercises the full open path from a clean slate, so
-        // residual state (dangling watcher, stale mCurrentSource,
-        // wrong mSessionMode) surfaces as either no finish event
+        // residual state (dangling watcher, a source in the wrong
+        // state) surfaces as either no finish event
         // or rows leaking into the cancelled session.
         const QStringList followUpLines{
             QStringLiteral(R"({"idx": 0, "msg": "after-cancel-0"})"),
@@ -2366,9 +2350,8 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY(dock != nullptr);
-        dock->ResetSessionState();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
 
         const QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
@@ -2377,14 +2360,14 @@ private slots:
 
         const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
         mWindow->Opener()->Open({bundlePath});
-        QVERIFY(test_common::WaitUntil([this, dock] {
+        QVERIFY(test_common::WaitUntil([this] {
             QCoreApplication::processEvents();
             return !mWindow->activeSession()->Loader()->IsOpeningFile() && !FailureText().isEmpty();
         }));
 
         QCOMPARE(model->rowCount(), 0);
         QCOMPARE(finishedSpy.count(), 0);
-        QCOMPARE(dock->Count(), 0);
+        QCOMPARE(errors->ErrorCount(), 0);
         const QString text = FailureText();
         QVERIFY2(text.startsWith(QStringLiteral("Could not open \"plain.slvbundle\": ")), qPrintable(text));
         QVERIFY2(text.contains(QStringLiteral("is not a valid session bundle")), qPrintable(text));
@@ -2392,23 +2375,17 @@ private slots:
 
     // Regression: a decompression failure at the end of a multi-file
     // queue used to be silently lost. Pre-fix, opening `[good.log,
-    // corrupt.gz]` in Append ended with the error entry stuck in
-    // `mPendingDecompressionErrors`, `mSessionMode` still `Static`,
-    // and no live worker to drain it -- user sees a wedged
-    // "Parsing corrupt.gz" state.
-    //
-    // Fix: `FinalizeAfterDecompressionIfChainTerminal` drains both
-    // error buckets under their own titles when no successor worker
-    // was armed, and settles the UI back to Idle. Prior rows survive.
+    // corrupt.gz]` in Append ended with the error never shown and
+    // the tab stuck at "Parsing corrupt.gz". The error must be
+    // reported, the source must be finished, and the rows stay.
     void TestChainTerminalDecompressionFailureSurfacesError()
     {
         auto *model = mWindow->activeSession()->Model();
         QVERIFY(model != nullptr);
 
-        auto *dock = mWindow->findChild<ParseErrorsDock *>();
-        QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");
-        dock->ResetSessionState();
-        const int startingErrorCount = dock->Count();
+        ParseErrorModel *const errors = mWindow->activeSession()->ParseErrors();
+        errors->Reset();
+        const int startingErrorCount = errors->ErrorCount();
 
         // 500-line uncompressed fixture so its parse is still
         // running when the corrupt .gz Append lands (short fixtures
@@ -2463,13 +2440,13 @@ private slots:
         QCOMPARE(model->rowCount(), uncompressedLines.size());
 
         // The failure names the file, and is not a parse error.
-        QCOMPARE(dock->Count(), startingErrorCount);
+        QCOMPARE(errors->ErrorCount(), startingErrorCount);
         const QString text = FailureText();
         QVERIFY2(text.contains(QStringLiteral("chain_terminal_corrupt.jsonl.gz")), qPrintable(text));
 
         // Regression assertion #3: the pipeline must be usable
         // again after the chain-terminal failure. Pre-fix,
-        // `mSessionMode` was stuck at `Static` with no live worker
+        // the source still counted as loading with no live worker
         // and the configuration UI stayed disabled. Re-arming a
         // fresh session via Append (which follows the "no active
         // session" branch in `StartStreamingOpenQueue`) would
@@ -2528,7 +2505,7 @@ private slots:
         QCOMPARE(model->rowCount(), 0);
         QCOMPARE(model->columnCount(), 0);
         QVERIFY2(model->Layout().Columns().empty(), "New Session must clear the persisted column configuration");
-        QVERIFY2(mWindow->activeSession()->Filters().empty(), "New Session must clear the runtime filter map");
+        QVERIFY2(mWindow->activeSession()->Filters().ById().empty(), "New Session must clear the runtime filter map");
         QCOMPARE(mWindow->activeSession()->FilterProxy()->SortColumn(), -1);
 
         // SaveSession on the cleared state writes no source, empty

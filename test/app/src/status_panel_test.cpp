@@ -1,6 +1,8 @@
 /** Tests for what the status bar of a window says about the selected tab. */
 
 #include "models/log_filter_model.hpp"
+#include "models/parse_error_model.hpp"
+#include "session/session_filters.hpp"
 #include "session/stream_pause_scope.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
@@ -9,6 +11,7 @@
 #include <loglib/config/filter_expression.hpp>
 
 #include <QLabel>
+#include <QLocale>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QStatusBar>
@@ -96,14 +99,14 @@ private slots:
         QCOMPARE(LabelText("rowsShownLabel"), QStringLiteral("2 lines"));
         QVERIFY(Button("clearFiltersStatusButton")->isHidden());
 
-        mFirst->session.SetFilter("f", {.condition = LevelIs("warn")});
+        mFirst->session.Filters().Set("f", {.condition = LevelIs("warn")});
         QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("1 of 2 shown"), TestTab::TIMEOUT_MS);
         QVERIFY(!Button("clearFiltersStatusButton")->isHidden());
 
         const QSignalSpy clicked(mPanel, &StatusPanel::clearFiltersClicked);
         Button("clearFiltersStatusButton")->click();
         QCOMPARE(clicked.count(), 1);
-        mFirst->session.ClearFilters();
+        mFirst->session.Filters().Clear();
         QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("2 lines"), TestTab::TIMEOUT_MS);
         QVERIFY(Button("clearFiltersStatusButton")->isHidden());
     }
@@ -122,10 +125,10 @@ private slots:
         QVERIFY(LabelText("rowsShownLabel").isEmpty());
 
         // Only the other label knows about a filter.
-        mFirst->session.SetFilter("f", {.condition = LevelIs("warn")});
+        mFirst->session.Filters().Set("f", {.condition = LevelIs("warn")});
         QTRY_COMPARE_WITH_TIMEOUT(LabelText("rowsShownLabel"), QStringLiteral("1 of 2 shown"), TestTab::TIMEOUT_MS);
         QVERIFY(!Button("clearFiltersStatusButton")->isHidden());
-        mFirst->session.ClearFilters();
+        mFirst->session.Filters().Clear();
         QTRY_VERIFY_WITH_TIMEOUT(LabelText("rowsShownLabel").isEmpty(), TestTab::TIMEOUT_MS);
 
         // The count of the stream goes away with the stream.
@@ -166,11 +169,34 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             LabelText("streamingStatusLabel").startsWith(QStringLiteral("Paused")), TestTab::TIMEOUT_MS
         );
-        mFirst->session.TriggerRotationFlash();
+        emit mFirst->Model()->rotationDetected();
         QVERIFY(LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")));
 
         mFirst->session.StopStreaming();
         QTRY_VERIFY_WITH_TIMEOUT(LabelText("streamingStatusLabel").isEmpty(), TestTab::TIMEOUT_MS);
+    }
+
+    void TestTheNoticeAboutARotationGoesAfterAWhile()
+    {
+        QVERIFY(mFirst->Follow("{\"n\":0}\n"));
+        QTRY_VERIFY_WITH_TIMEOUT(!LabelText("streamingStatusLabel").isEmpty(), TestTab::TIMEOUT_MS);
+
+        emit mFirst->Model()->rotationDetected();
+        QVERIFY(LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")), TestTab::TIMEOUT_MS
+        );
+    }
+
+    void TestTheNoticeAboutARotationStaysWithItsTab()
+    {
+        QVERIFY(mFirst->Follow("{\"n\":0}\n"));
+        QVERIFY(mSecond->Follow("{\"n\":0}\n"));
+        emit mFirst->Model()->rotationDetected();
+        QVERIFY(LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")));
+
+        mPanel->Bind(&mSecond->session);
+        QVERIFY(!LabelText("streamingStatusLabel").endsWith(QStringLiteral("rotated")));
     }
 
     void TestThePauseOfAnExportIsNamed()
@@ -201,7 +227,7 @@ private slots:
         mPanel->Bind(&mSecond->session);
         QCOMPARE(LabelText("rowsShownLabel"), QString());
 
-        mFirst->session.SetFilter("f", {.condition = LevelIs("warn")});
+        mFirst->session.Filters().Set("f", {.condition = LevelIs("warn")});
         QCOMPARE(mFirst->session.FilterProxy()->rowCount(), 0);
         QCOMPARE(LabelText("rowsShownLabel"), QString());
         QVERIFY(Button("clearFiltersStatusButton")->isHidden());
@@ -212,12 +238,23 @@ private slots:
 
     void TestDroppedParseErrorsAreCountedSeparately()
     {
-        mPanel->ShowParseErrorCount(3, 0);
+        ParseErrorModel *const errors = mFirst->session.ParseErrors();
+        const std::vector<loglib::ParseError> three{{.message = "a"}, {.message = "b"}, {.message = "c"}};
+        mPanel->Bind(&mFirst->session);
+        QVERIFY(Button("parseErrorsStatusButton")->isHidden());
+        errors->Append(QStringLiteral("Errors"), three);
         QVERIFY(!Button("parseErrorsStatusButton")->isHidden());
-        QVERIFY(Button("parseErrorsStatusButton")->text().startsWith(QStringLiteral("3 parse error")));
-        mPanel->ShowParseErrorCount(3, 2);
-        QCOMPARE(Button("parseErrorsStatusButton")->text(), QStringLiteral("3 parse errors (+2 dropped)"));
-        mPanel->ShowParseErrorCount(0, 0);
+        QCOMPARE(Button("parseErrorsStatusButton")->text(), QStringLiteral("3 parse errors"));
+        errors->Append(
+            QStringLiteral("More"),
+            std::vector<loglib::ParseError>(static_cast<std::size_t>(ParseErrorModel::MAX_ERRORS) - 1, {.message = "d"})
+        );
+        QCOMPARE(
+            Button("parseErrorsStatusButton")->text(),
+            QStringLiteral("%1 parse errors (+2 dropped)").arg(QLocale().toString(ParseErrorModel::MAX_ERRORS))
+        );
+        // Another tab has errors of its own.
+        mPanel->Bind(&mSecond->session);
         QVERIFY(Button("parseErrorsStatusButton")->isHidden());
     }
 };
