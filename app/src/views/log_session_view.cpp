@@ -114,6 +114,11 @@ LogSessionView::LogSessionView(LogSession *session, QWidget *parent)
     connect(mSession, &LogSession::configurationApplied, this, takeRules);
     connect(mSession, &LogSession::cleared, this, takeRules);
     connect(mSession, &LogSession::streamingProgressReset, this, [this] { mFollowsNewest = true; });
+    // What the user chose for the old rows does not fit the new ones.
+    connect(mSession->Model(), &QAbstractItemModel::modelReset, this, [this] {
+        mUiState.bucketSize.reset();
+        mUiState.record.reset();
+    });
 }
 
 LogSessionView::~LogSessionView() = default;

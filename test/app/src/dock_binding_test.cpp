@@ -610,6 +610,24 @@ private slots:
         QVERIFY(!viewA->UiState().bucketSize.has_value());
     }
 
+    /** The size was chosen for the time range of the old log, so it must not come back with the tab. */
+    static void TestAnotherLogForgetsTheChosenBucketSize()
+    {
+        const auto session = std::make_unique<LogSession>(Services().Session());
+        const auto view = std::make_unique<LogSessionView>(session.get());
+        HistogramDock dock(Services().theme);
+        dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
+        dock.Model()->SetBucketSize(loglib::HistogramBucketSize::TenMinutes);
+
+        session->Model()->Reset();
+        QVERIFY(!dock.Model()->IsBucketSizePinned());
+        QVERIFY(!view->UiState().bucketSize.has_value());
+
+        dock.Unbind();
+        dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
+        QVERIFY(!dock.Model()->IsBucketSizePinned());
+    }
+
     static void TestHistogramDockUnbindDetachesFromEverySource()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
