@@ -42,6 +42,9 @@ signals:
     void editColumnRequested(int columnIndex);
 
 private:
+    /** @brief Fills the row of a column, and says whether its values do not match the chosen type. */
+    bool FillRow(int column);
+
     QPointer<LogModel> mModel;
     QLabel *mSummaryLabel = nullptr;
     QTableWidget *mTable = nullptr;

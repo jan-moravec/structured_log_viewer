@@ -45,6 +45,12 @@ RecordDetailDock::RecordDetailDock(RememberedState &remembered, QWidget *parent)
 
 void RecordDetailDock::InstallSourceSubscriptions()
 {
+    SubscribeToModel();
+    SubscribeToAnchors();
+}
+
+void RecordDetailDock::SubscribeToModel()
+{
     if (mModel != nullptr)
     {
         // `modelReset` (file open, `LogModel::Reset`) drops every row
@@ -117,7 +123,10 @@ void RecordDetailDock::InstallSourceSubscriptions()
         mSourceConnections += connect(mModel, &QAbstractItemModel::columnsMoved, this, columnsLayoutChanged);
         mSourceConnections += connect(mModel, &QAbstractItemModel::columnsInserted, this, columnsLayoutChanged);
     }
+}
 
+void RecordDetailDock::SubscribeToAnchors()
+{
     // Subscribe directly to anchor signals so the pinned row's note
     // subline tracks edits from the Anchors dock / F4 shortcut. The
     // model's `dataChanged` emits pass `IsStyleOnlyRoleChange`, so

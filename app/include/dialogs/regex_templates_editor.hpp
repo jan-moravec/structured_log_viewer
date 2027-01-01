@@ -112,6 +112,12 @@ private:
     /// user entries and new drafts.
     void LoadIntoForm(const QString &name);
 
+    /** @brief Puts all of a template but its name into the fields. */
+    void FillFields(const loglib::RegexTemplate &shown);
+
+    /** @brief Lets the user change the fields, or only read them. */
+    void SetFieldsEditable(bool editable);
+
     /// Read the form's current state as a `RegexTemplate`. Throws
     /// on malformed input (empty name, etc.) so callers can surface
     /// a status message instead of writing garbage.

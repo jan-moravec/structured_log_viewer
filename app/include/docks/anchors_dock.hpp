@@ -97,6 +97,12 @@ private:
     /** @brief Rebuilds the tree without applying the visibility gate. */
     void RefreshAlways();
 
+    /** @brief The row of an anchor, or null. */
+    [[nodiscard]] QTreeWidgetItem *ItemFor(const AnchorManager::Key &key) const;
+
+    /** @brief Enables Clear All while there are anchors, shown in the list or not. */
+    void UpdateClearAllButton();
+
     void OnItemActivated(QTreeWidgetItem *item, int column);
     void OnItemChanged(QTreeWidgetItem *item, int column);
     void OnContextMenuRequested(const QPoint &pos);

@@ -112,6 +112,12 @@ private:
     /** @brief Installs subscriptions for the current source aliases. */
     void InstallSourceSubscriptions();
 
+    /** @brief Follows what changes the rows and columns of the shown record. */
+    void SubscribeToModel();
+
+    /** @brief Follows the anchor of the shown record and its note. */
+    void SubscribeToAnchors();
+
     /** @brief Shows the record that a view remembers. Without a view, or without a record, shows the placeholder. */
     void ShowRecordOf(LogSessionView *view);
 

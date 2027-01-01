@@ -284,6 +284,19 @@ RecordDetailWidget::RecordDetailWidget(RememberedState &remembered, QWidget *par
     layout->setContentsMargins(OUTER_MARGIN, OUTER_MARGIN, OUTER_MARGIN, OUTER_MARGIN);
     layout->setSpacing(SECTION_SPACING);
 
+    // The parts are created in the order that the Tab key follows.
+    CreateLabels(layout);
+    CreateFieldsTable(remembered);
+    layout->addWidget(mFieldsTable, 1);
+    CreateRawText(layout);
+    CreateButtons(layout);
+    CreateReflowTimer();
+
+    PopulateUi();
+}
+
+void RecordDetailWidget::CreateLabels(QVBoxLayout *layout)
+{
     mSummaryLabel = new QLabel(this);
     mSummaryLabel->setObjectName(QStringLiteral("summaryLabel"));
     mSummaryLabel->setWordWrap(true);
@@ -322,7 +335,10 @@ RecordDetailWidget::RecordDetailWidget(RememberedState &remembered, QWidget *par
         mPlaceholderLabel->setPalette(palette);
     }
     layout->addWidget(mPlaceholderLabel);
+}
 
+void RecordDetailWidget::CreateFieldsTable(RememberedState &remembered)
+{
     mFieldsTable = new QTableWidget(this);
     mFieldsTable->setObjectName(QStringLiteral("fieldsTable"));
     mFieldsTable->setColumnCount(2);
@@ -353,8 +369,20 @@ RecordDetailWidget::RecordDetailWidget(RememberedState &remembered, QWidget *par
     }
     mFieldsTable->setAccessibleName(tr("Fields of the record"));
     mNameColumn = new FieldNameColumn(remembered, mFieldsTable);
-    layout->addWidget(mFieldsTable, 1);
 
+    // Ctrl+C inside the fields table copies as TSV. Scope to the
+    // table so it doesn't shadow the host window's Ctrl+C.
+    auto *copyShortcut = new QShortcut(QKeySequence::Copy, mFieldsTable);
+    copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(copyShortcut, &QShortcut::activated, this, &RecordDetailWidget::CopyFieldsSelectionToClipboard);
+
+    mFieldsTable->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mFieldsTable, &QWidget::customContextMenuRequested, this, &RecordDetailWidget::ShowFieldMenu);
+    logapp::OpenMenuWithKeys(mFieldsTable);
+}
+
+void RecordDetailWidget::CreateRawText(QVBoxLayout *layout)
+{
     mRawCheckBox = new QCheckBox(this);
     mRawCheckBox->setObjectName(QStringLiteral("showRawJsonCheckBox"));
     layout->addWidget(mRawCheckBox);
@@ -379,7 +407,10 @@ RecordDetailWidget::RecordDetailWidget(RememberedState &remembered, QWidget *par
         }
     });
     mRawEdit->setVisible(false);
+}
 
+void RecordDetailWidget::CreateButtons(QVBoxLayout *layout)
+{
     // The buttons wrap, so that the panel can be narrow.
     auto *buttonRow = new logapp::WrappingLayout();
     buttonRow->setSpacing(SECTION_SPACING);
@@ -397,17 +428,10 @@ RecordDetailWidget::RecordDetailWidget(RememberedState &remembered, QWidget *par
     connect(mCopyJsonButton, &QPushButton::clicked, this, &RecordDetailWidget::CopyAsJsonClicked);
     connect(mCopyKvButton, &QPushButton::clicked, this, &RecordDetailWidget::CopyAsKeyValueClicked);
     connect(mOpenInNewWindowButton, &QPushButton::clicked, this, &RecordDetailWidget::openInNewWindowRequested);
+}
 
-    // Ctrl+C inside the fields table copies as TSV. Scope to the
-    // table so it doesn't shadow the host window's Ctrl+C.
-    auto *copyShortcut = new QShortcut(QKeySequence::Copy, mFieldsTable);
-    copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(copyShortcut, &QShortcut::activated, this, &RecordDetailWidget::CopyFieldsSelectionToClipboard);
-
-    mFieldsTable->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(mFieldsTable, &QWidget::customContextMenuRequested, this, &RecordDetailWidget::ShowFieldMenu);
-    logapp::OpenMenuWithKeys(mFieldsTable);
-
+void RecordDetailWidget::CreateReflowTimer()
+{
     // Debounced row-height reflow on width changes (see member docstring).
     mResizeReflowTimer = new QTimer(this);
     mResizeReflowTimer->setSingleShot(true);
@@ -421,8 +445,6 @@ RecordDetailWidget::RecordDetailWidget(RememberedState &remembered, QWidget *par
 
     // A dragged border changes how the values wrap.
     connect(mNameColumn, &FieldNameColumn::widthChanged, mResizeReflowTimer, qOverload<>(&QTimer::start));
-
-    PopulateUi();
 }
 
 void RecordDetailWidget::UseAccessKeys()
@@ -495,10 +517,32 @@ void RecordDetailWidget::PopulateUi()
     mOpenInNewWindowButton->setEnabled(hasContent);
     mPlaceholderLabel->setVisible(!hasContent);
 
+    ShowAnchorLine();
+
+    if (!hasContent)
+    {
+        mPlaceholderLabel->setText(
+            mContent.placeholderText.isEmpty() ? DefaultRecordDetailPlaceholder() : mContent.placeholderText
+        );
+        mFieldsTable->setRowCount(0);
+        mRawEdit->clear();
+        mRawEdit->hide();
+        mSummaryLabel->clear();
+        return;
+    }
+
+    mSummaryLabel->setText(mContent.summary);
+
+    FillFieldsTable();
+    ShowRawText();
+}
+
+void RecordDetailWidget::ShowAnchorLine()
+{
     // Anchor subline visible only when content-valid AND anchored.
     // Empty-note anchored rows show a low-key "Anchored" so the
     // record's status stays legible.
-    const bool showAnchorLine = hasContent && mContent.anchorColorIndex.has_value();
+    const bool showAnchorLine = mContent.valid && mContent.anchorColorIndex.has_value();
     mAnchorNoteLabel->setVisible(showAnchorLine);
     if (showAnchorLine)
     {
@@ -516,21 +560,10 @@ void RecordDetailWidget::PopulateUi()
     {
         mAnchorNoteLabel->clear();
     }
+}
 
-    if (!hasContent)
-    {
-        mPlaceholderLabel->setText(
-            mContent.placeholderText.isEmpty() ? DefaultRecordDetailPlaceholder() : mContent.placeholderText
-        );
-        mFieldsTable->setRowCount(0);
-        mRawEdit->clear();
-        mRawEdit->hide();
-        mSummaryLabel->clear();
-        return;
-    }
-
-    mSummaryLabel->setText(mContent.summary);
-
+void RecordDetailWidget::FillFieldsTable()
+{
     // Recycle items in place when the row count is unchanged.
     // Arrow-key navigation across rows of the same shape would
     // otherwise allocate 2N items per step, visibly stuttering on
@@ -567,7 +600,10 @@ void RecordDetailWidget::PopulateUi()
     // Wraps + explicit newlines drive row height; rerun on resize so
     // a column-width change reflows.
     mFieldsTable->resizeRowsToContents();
+}
 
+void RecordDetailWidget::ShowRawText()
+{
     mRawEdit->setPlainText(mContent.formattedJson);
     // No raw bytes (eviction, line source threw, truncated file, ...)
     // -> disable and retitle the check box so the empty state is visible.

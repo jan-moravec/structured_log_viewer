@@ -34,6 +34,8 @@
 #include <exception>
 #include <utility>
 
+#include <optional>
+
 namespace
 {
 /** Wide enough for the list and a pattern of ordinary length. */
@@ -677,38 +679,11 @@ void RegexTemplatesEditor::OnDuplicateClicked()
 
     mSuppressDirtySignals = true;
     mNameEdit->setText(candidate);
-    mPatternEdit->setPlainText(QString::fromStdString(base.regex.pattern));
-    {
-        QString samples;
-        for (const std::string &line : base.sampleLines)
-        {
-            if (!samples.isEmpty())
-            {
-                samples += QLatin1Char('\n');
-            }
-            samples += QString::fromStdString(line);
-        }
-        mSampleLinesEdit->setPlainText(samples);
-    }
-    mAutoDetectCheck->setChecked(base.autoDetect);
-    mPrioritySpin->setValue(base.priority);
-    {
-        const int modeIdx = mContinuationModeCombo->findData(static_cast<int>(base.continuation));
-        mContinuationModeCombo->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
-    }
-    mHeaderAnchorEdit->setText(QString::fromStdString(base.regex.headerAnchor));
-    mDescriptionEdit->setPlainText(QString::fromStdString(base.description));
+    FillFields(base);
     mSourceLabel->setText(tr("Duplicating \"%1\" -- pick a name and Save").arg(sourceName));
     mSuppressDirtySignals = false;
 
-    mNameEdit->setReadOnly(false);
-    mPatternEdit->setReadOnly(false);
-    mSampleLinesEdit->setReadOnly(false);
-    mAutoDetectCheck->setEnabled(true);
-    mPrioritySpin->setEnabled(true);
-    mContinuationModeCombo->setEnabled(true);
-    mHeaderAnchorEdit->setReadOnly(false);
-    mDescriptionEdit->setReadOnly(false);
+    SetFieldsEditable(true);
     mDeleteButton->setEnabled(false);
     mDuplicateButton->setEnabled(false);
     SyncHeaderAnchorEnabled();
@@ -986,93 +961,75 @@ void RegexTemplatesEditor::LoadIntoForm(const QString &name)
     mCurrentName = name;
     mSuppressDirtySignals = true;
 
-    if (name.isEmpty())
+    std::optional<loglib::RegexTemplate> loaded;
+    if (!name.isEmpty())
     {
-        mNameEdit->clear();
-        mPatternEdit->clear();
-        mSampleLinesEdit->clear();
-        mAutoDetectCheck->setChecked(true);
-        mPrioritySpin->setValue(loglib::USER_TEMPLATE_DEFAULT_PRIORITY);
-        mContinuationModeCombo->setCurrentIndex(0);
-        mHeaderAnchorEdit->clear();
-        mDescriptionEdit->clear();
-        mSourceLabel->clear();
-
-        mNameEdit->setReadOnly(true);
-        mPatternEdit->setReadOnly(true);
-        mSampleLinesEdit->setReadOnly(true);
-        mAutoDetectCheck->setEnabled(false);
-        mPrioritySpin->setEnabled(false);
-        mContinuationModeCombo->setEnabled(false);
-        mHeaderAnchorEdit->setReadOnly(true);
-        mDescriptionEdit->setReadOnly(true);
-        mDeleteButton->setEnabled(false);
-        mDuplicateButton->setEnabled(false);
-        SyncHeaderAnchorEnabled();
-        MarkClean();
-        mSuppressDirtySignals = false;
-        return;
+        loaded = mRegistry->Load(name);
     }
-
-    const auto loaded = mRegistry->Load(name);
-    const bool isUser = mRegistry->IsUserTemplate(name);
 
     if (!loaded.has_value())
     {
-        // The list claimed this template exists but the load
-        // failed (file gone between scans, malformed JSON, ...).
-        // Clear the form and let the status line report it.
         mNameEdit->clear();
         mPatternEdit->clear();
         mSampleLinesEdit->clear();
         mHeaderAnchorEdit->clear();
         mDescriptionEdit->clear();
-        mSourceLabel->setText(tr("Could not load \"%1\" (try Reload from Disk)").arg(name));
-        mNameEdit->setReadOnly(true);
-        mPatternEdit->setReadOnly(true);
-        mSampleLinesEdit->setReadOnly(true);
-        mAutoDetectCheck->setEnabled(false);
-        mPrioritySpin->setEnabled(false);
-        mContinuationModeCombo->setEnabled(false);
-        mHeaderAnchorEdit->setReadOnly(true);
-        mDescriptionEdit->setReadOnly(true);
+        if (name.isEmpty())
+        {
+            mAutoDetectCheck->setChecked(true);
+            mPrioritySpin->setValue(loglib::USER_TEMPLATE_DEFAULT_PRIORITY);
+            mContinuationModeCombo->setCurrentIndex(0);
+            mSourceLabel->clear();
+        }
+        else
+        {
+            // The list has it, but the file is gone or cannot be read.
+            mSourceLabel->setText(tr("Could not load \"%1\" (try Reload from Disk)").arg(name));
+        }
+        SetFieldsEditable(false);
         mDeleteButton->setEnabled(false);
         mDuplicateButton->setEnabled(false);
-        SyncHeaderAnchorEnabled();
-        MarkClean();
-        mSuppressDirtySignals = false;
-        return;
     }
-
-    const loglib::RegexTemplate &t = *loaded;
-    mNameEdit->setText(QString::fromStdString(t.name));
-    mPatternEdit->setPlainText(QString::fromStdString(t.regex.pattern));
+    else
     {
-        QString samples;
-        for (const std::string &line : t.sampleLines)
+        const bool isUser = mRegistry->IsUserTemplate(name);
+        mNameEdit->setText(QString::fromStdString(loaded->name));
+        FillFields(*loaded);
+        mSourceLabel->setText(isUser ? tr("User template (editable in place)") : tr("Built-in template (read-only)"));
+        // Built-in templates are part of the program. Duplicate is the way to change one.
+        SetFieldsEditable(isUser);
+        mDeleteButton->setEnabled(isUser);
+        mDuplicateButton->setEnabled(true);
+    }
+    SyncHeaderAnchorEnabled();
+
+    MarkClean();
+    mSuppressDirtySignals = false;
+}
+
+void RegexTemplatesEditor::FillFields(const loglib::RegexTemplate &shown)
+{
+    mPatternEdit->setPlainText(QString::fromStdString(shown.regex.pattern));
+    QString samples;
+    for (const std::string &line : shown.sampleLines)
+    {
+        if (!samples.isEmpty())
         {
-            if (!samples.isEmpty())
-            {
-                samples += QLatin1Char('\n');
-            }
-            samples += QString::fromStdString(line);
+            samples += QLatin1Char('\n');
         }
-        mSampleLinesEdit->setPlainText(samples);
+        samples += QString::fromStdString(line);
     }
-    mAutoDetectCheck->setChecked(t.autoDetect);
-    mPrioritySpin->setValue(t.priority);
-    {
-        const int modeIdx = mContinuationModeCombo->findData(static_cast<int>(t.continuation));
-        mContinuationModeCombo->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
-    }
-    mHeaderAnchorEdit->setText(QString::fromStdString(t.regex.headerAnchor));
-    mDescriptionEdit->setPlainText(QString::fromStdString(t.description));
-    mSourceLabel->setText(isUser ? tr("User template (editable in place)") : tr("Built-in template (read-only)"));
+    mSampleLinesEdit->setPlainText(samples);
+    mAutoDetectCheck->setChecked(shown.autoDetect);
+    mPrioritySpin->setValue(shown.priority);
+    const int mode = mContinuationModeCombo->findData(static_cast<int>(shown.continuation));
+    mContinuationModeCombo->setCurrentIndex(mode >= 0 ? mode : 0);
+    mHeaderAnchorEdit->setText(QString::fromStdString(shown.regex.headerAnchor));
+    mDescriptionEdit->setPlainText(QString::fromStdString(shown.description));
+}
 
-    // Built-ins are read-only — the bytes live in the binary, so
-    // editing here would be misleading. Duplicate is the path to
-    // customise.
-    const bool editable = isUser;
+void RegexTemplatesEditor::SetFieldsEditable(bool editable)
+{
     mNameEdit->setReadOnly(!editable);
     mPatternEdit->setReadOnly(!editable);
     mSampleLinesEdit->setReadOnly(!editable);
@@ -1081,12 +1038,6 @@ void RegexTemplatesEditor::LoadIntoForm(const QString &name)
     mContinuationModeCombo->setEnabled(editable);
     mHeaderAnchorEdit->setReadOnly(!editable);
     mDescriptionEdit->setReadOnly(!editable);
-    mDeleteButton->setEnabled(editable);
-    mDuplicateButton->setEnabled(true);
-    SyncHeaderAnchorEnabled();
-
-    MarkClean();
-    mSuppressDirtySignals = false;
 }
 
 loglib::RegexTemplate RegexTemplatesEditor::GatherForm() const

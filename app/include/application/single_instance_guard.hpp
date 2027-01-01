@@ -82,6 +82,9 @@ private:
 
     void HandleNewConnection();
 
+    /** @brief Reads what a launch sent so far, and asks for a window once the message is complete. */
+    void ReadMessage(QLocalSocket *socket);
+
     /** @brief What is known about a launch that is sending its files. */
     struct ConnState
     {

@@ -242,6 +242,96 @@ void PopulateAnchorCellForEntry(
     item->setToolTip(COLUMN_NOTE, tooltipHtml);
 }
 
+/** The place of a new anchor in a list that is sorted like AnchorManager::Entries. */
+int SortedPosition(const QTreeWidget &tree, const AnchorManager::Key &key)
+{
+    // The locators are compared as UTF-8, because UTF-16 orders characters outside the basic plane differently.
+    for (int row = 0; row < tree.topLevelItemCount(); ++row)
+    {
+        const QTreeWidgetItem *candidate = tree.topLevelItem(row);
+        if (candidate == nullptr)
+        {
+            continue;
+        }
+        const std::string locator = candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString();
+        const auto lineId = candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong();
+        if (locator > key.locator || (locator == key.locator && lineId > static_cast<qulonglong>(key.lineId)))
+        {
+            return row;
+        }
+    }
+    return tree.topLevelItemCount();
+}
+
+[[nodiscard]] AnchorKeyCarrier KeyOfItem(const QTreeWidgetItem &item)
+{
+    return AnchorKeyCarrier{
+        .locator = item.data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString(),
+        .lineId = item.data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
+    };
+}
+
+/** What is current and selected in the list, by key, so that it survives filling the list again. */
+struct TreeSelection
+{
+    std::optional<AnchorKeyCarrier> focused;
+    /** The column too, so that a refresh does not move an edit of a note to the anchor. */
+    int focusedColumn = COLUMN_ANCHOR;
+    std::unordered_set<AnchorKeyCarrier, AnchorKeyCarrierHash> selected;
+};
+
+TreeSelection SelectionOf(const QTreeWidget &tree)
+{
+    TreeSelection selection;
+    if (const QTreeWidgetItem *focused = tree.currentItem(); focused != nullptr)
+    {
+        selection.focused = KeyOfItem(*focused);
+        if (tree.currentColumn() == COLUMN_NOTE)
+        {
+            selection.focusedColumn = COLUMN_NOTE;
+        }
+    }
+    const auto items = tree.selectedItems();
+    selection.selected.reserve(static_cast<std::size_t>(items.size()));
+    for (const QTreeWidgetItem *item : items)
+    {
+        selection.selected.insert(KeyOfItem(*item));
+    }
+    return selection;
+}
+
+/** Selects in a filled list what was selected before. Anchors that are gone are left out. */
+void Select(QTreeWidget &tree, const TreeSelection &selection, const std::optional<AnchorKeyCarrier> &remembered)
+{
+    if (!selection.focused.has_value() && selection.selected.empty() && !remembered.has_value())
+    {
+        return;
+    }
+    // One selectionChanged for all of it would be enough, and observers ask the list anyway.
+    const QSignalBlocker blocker(&tree);
+    for (int row = 0; row < tree.topLevelItemCount(); ++row)
+    {
+        QTreeWidgetItem *item = tree.topLevelItem(row);
+        if (item == nullptr)
+        {
+            continue;
+        }
+        const AnchorKeyCarrier key = KeyOfItem(*item);
+        if (selection.selected.contains(key))
+        {
+            item->setSelected(true);
+        }
+        if (selection.focused == key)
+        {
+            tree.setCurrentItem(item, selection.focusedColumn, QItemSelectionModel::NoUpdate);
+        }
+        if (remembered == key)
+        {
+            tree.setCurrentItem(item);
+        }
+    }
+}
+
 } // namespace
 
 AnchorsDock::AnchorsDock(const ThemeControl &theme, QWidget *parent)
@@ -481,41 +571,12 @@ void AnchorsDock::RefreshAlways()
     {
         return;
     }
-    // Snapshot focus + selection by key so the user's highlight
-    // survives the `clear()` + repopulate below. Selection lives in
-    // an `unordered_set` so restore stays O(N) even at hundreds of
-    // selected anchors. Focus column is captured too so a mid-edit
-    // refresh doesn't teleport back to `COLUMN_ANCHOR`.
-    AnchorKeyCarrier focusedKey;
-    bool hadFocus = false;
-    int focusedColumn = COLUMN_ANCHOR;
-    if (const QTreeWidgetItem *focused = mTree->currentItem(); focused != nullptr)
-    {
-        focusedKey.locator = focused->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString();
-        focusedKey.lineId = focused->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong();
-        hadFocus = true;
-        if (const int currentColumn = mTree->currentColumn(); currentColumn == COLUMN_NOTE)
-        {
-            focusedColumn = COLUMN_NOTE;
-        }
-    }
-    std::unordered_set<AnchorKeyCarrier, AnchorKeyCarrierHash> selectedKeys;
-    const auto selectedItems = mTree->selectedItems();
-    selectedKeys.reserve(static_cast<std::size_t>(selectedItems.size()));
-    for (const QTreeWidgetItem *selected : selectedItems)
-    {
-        selectedKeys.insert(
-            AnchorKeyCarrier{
-                .locator = selected->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString(),
-                .lineId = selected->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
-            }
-        );
-    }
+    const TreeSelection selection = SelectionOf(*mTree);
 
     // A list that was empty, after a tab switch or while hidden, gets the anchor that the view remembers.
     std::optional<AnchorKeyCarrier> remembered;
     const std::optional<AnchorManager::Key> anchor = mView.isNull() ? std::nullopt : mView->UiState().anchor;
-    if (!hadFocus && anchor.has_value())
+    if (!selection.focused.has_value() && anchor.has_value())
     {
         remembered = AnchorKeyCarrier{.locator = QString::fromStdString(anchor->locator), .lineId = anchor->lineId};
     }
@@ -543,42 +604,8 @@ void AnchorsDock::RefreshAlways()
         // exist here since we just cleared the tree.
         item->setText(COLUMN_NOTE, QString::fromStdString(entry.note));
     }
-
-    if (mClearAllButton != nullptr)
-    {
-        mClearAllButton->setEnabled(!mAnchors->Empty());
-    }
-
-    // Restore selection + focus under a signal blocker so observers
-    // see a single selectionChanged. Vanished items are dropped.
-    if (hadFocus || !selectedKeys.empty() || remembered.has_value())
-    {
-        const QSignalBlocker selectionBlocker(mTree);
-        for (int row = 0; row < mTree->topLevelItemCount(); ++row)
-        {
-            QTreeWidgetItem *item = mTree->topLevelItem(row);
-            if (item == nullptr)
-            {
-                continue;
-            }
-            const AnchorKeyCarrier itemKey{
-                .locator = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString(),
-                .lineId = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
-            };
-            if (selectedKeys.contains(itemKey))
-            {
-                item->setSelected(true);
-            }
-            if (hadFocus && itemKey == focusedKey)
-            {
-                mTree->setCurrentItem(item, focusedColumn, QItemSelectionModel::NoUpdate);
-            }
-            if (remembered == itemKey)
-            {
-                mTree->setCurrentItem(item);
-            }
-        }
-    }
+    UpdateClearAllButton();
+    Select(*mTree, selection, remembered);
 }
 
 bool AnchorsDock::IsVisibleForRefresh() const noexcept
@@ -798,27 +825,7 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
         return;
     }
 
-    // Linear scan for the item -- the tree is at most a few hundred
-    // rows, and a parallel lookup table would have to survive theme
-    // flips / reorders.
-    QTreeWidgetItem *existing = nullptr;
-    const QString keyLocator = QString::fromStdString(key.locator);
-    const auto keyLineId = static_cast<qulonglong>(key.lineId);
-    for (int row = 0; row < mTree->topLevelItemCount(); ++row)
-    {
-        QTreeWidgetItem *candidate = mTree->topLevelItem(row);
-        if (candidate == nullptr)
-        {
-            continue;
-        }
-        if (candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString() == keyLocator &&
-            candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong() == keyLineId)
-        {
-            existing = candidate;
-            break;
-        }
-    }
-
+    QTreeWidgetItem *const existing = ItemFor(key);
     const auto colourOpt = mAnchors->ColorFor(key);
 
     // Removal branch: delete the item (if present) and leave every
@@ -836,10 +843,7 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
                 delete mTree->takeTopLevelItem(idx);
             }
         }
-        if (mClearAllButton != nullptr)
-        {
-            mClearAllButton->setEnabled(!mAnchors->Empty());
-        }
+        UpdateClearAllButton();
         return;
     }
 
@@ -849,10 +853,7 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
     // anchors, and the button drives `ClearAll` (which wipes them).
     if (key.locator.empty())
     {
-        if (mClearAllButton != nullptr)
-        {
-            mClearAllButton->setEnabled(!mAnchors->Empty());
-        }
+        UpdateClearAllButton();
         return;
     }
 
@@ -877,44 +878,38 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
     if (existing != nullptr)
     {
         PopulateAnchorCellForEntry(existing, entry, mModel.data(), mBoundSession.data(), *mTheme, swatchPx);
-        if (mClearAllButton != nullptr)
-        {
-            mClearAllButton->setEnabled(!mAnchors->Empty());
-        }
+        UpdateClearAllButton();
         return;
     }
 
-    // Insert at the sorted position (`(locator, lineId)` ascending)
-    // that `Entries()` would use so a later full rebuild produces
-    // the same order. Comparison uses the canonical `std::string`
-    // locator (matches `BuildSortedEntries`); UTF-16 code-unit and
-    // UTF-8 byte orderings diverge on non-BMP characters.
-    int insertPos = mTree->topLevelItemCount();
-    for (int row = 0; row < mTree->topLevelItemCount(); ++row)
-    {
-        const QTreeWidgetItem *candidate = mTree->topLevelItem(row);
-        if (candidate == nullptr)
-        {
-            continue;
-        }
-        const std::string candLocator =
-            candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString();
-        const auto candLineId = candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong();
-        const bool candGreater = (candLocator > key.locator) ||
-                                 (candLocator == key.locator && candLineId > static_cast<qulonglong>(key.lineId));
-        if (candGreater)
-        {
-            insertPos = row;
-            break;
-        }
-    }
     auto *newItem = new QTreeWidgetItem();
     PopulateAnchorCellForEntry(newItem, entry, mModel.data(), mBoundSession.data(), *mTheme, swatchPx);
     // Insert path owns the note cell too: no editor can exist on
     // an item that doesn't yet exist.
     newItem->setText(COLUMN_NOTE, QString::fromStdString(entry.note));
-    mTree->insertTopLevelItem(insertPos, newItem);
+    mTree->insertTopLevelItem(SortedPosition(*mTree, key), newItem);
+    UpdateClearAllButton();
+}
 
+QTreeWidgetItem *AnchorsDock::ItemFor(const AnchorManager::Key &key) const
+{
+    // A linear search: the list has a few hundred rows at most, and a table beside it would have to stay in step.
+    const QString locator = QString::fromStdString(key.locator);
+    const auto lineId = static_cast<qulonglong>(key.lineId);
+    for (int row = 0; row < mTree->topLevelItemCount(); ++row)
+    {
+        QTreeWidgetItem *candidate = mTree->topLevelItem(row);
+        if (candidate != nullptr && candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString() == locator &&
+            candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong() == lineId)
+        {
+            return candidate;
+        }
+    }
+    return nullptr;
+}
+
+void AnchorsDock::UpdateClearAllButton()
+{
     if (mClearAllButton != nullptr)
     {
         mClearAllButton->setEnabled(!mAnchors->Empty());

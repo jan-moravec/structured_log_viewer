@@ -21,6 +21,7 @@ class QPushButton;
 class QResizeEvent;
 class QTableWidget;
 class QTimer;
+class QVBoxLayout;
 class RememberedState;
 
 /// Item-data role flagging the muted em-dash "empty value"
@@ -141,7 +142,29 @@ private slots:
     void CopyFieldsSelectionToClipboard() const;
 
 private:
+    /** @brief Creates the lines above the fields: the summary, the anchor and what to do when there is no record. */
+    void CreateLabels(QVBoxLayout *layout);
+
+    /** @brief Creates the table of the fields, with its copy shortcut and its menu. */
+    void CreateFieldsTable(RememberedState &remembered);
+
+    /** @brief Creates the check box for the original line, and the line itself. */
+    void CreateRawText(QVBoxLayout *layout);
+
+    void CreateButtons(QVBoxLayout *layout);
+
+    /** @brief Creates the timer that fits the rows to their text again after the width changed. */
+    void CreateReflowTimer();
+
     void PopulateUi();
+
+    /** @brief Says whether the record has an anchor, and shows its note. */
+    void ShowAnchorLine();
+
+    void FillFieldsTable();
+
+    /** @brief Shows the original line, if the record still has it and the user wants to see it. */
+    void ShowRawText();
 
     /** @brief Writes the texts of the check box and the buttons, with their access keys if they have some. */
     void UpdateTexts();
