@@ -28,12 +28,15 @@ void HighlightRulesDialog::Bind(LogSession *session, LogSessionView *view)
     {
         return;
     }
-    mConnections += connect(session->Model(), &QAbstractItemModel::columnsInserted, this, [this] {
+    const auto offerColumns = [this] {
         if (!mEditor.isNull())
         {
             mEditor->SetColumns(mSession->Model()->Layout().Columns());
         }
-    });
+    };
+    mConnections += connect(session->Model(), &QAbstractItemModel::columnsInserted, this, offerColumns);
+    mConnections += connect(session->Model(), &QAbstractItemModel::columnsMoved, this, offerColumns);
+    mConnections += connect(session->Model(), &LogModel::columnEdited, this, offerColumns);
     // Both replace the rules, so the editor must not keep the old ones.
     const auto showAgain = [this] {
         if (!mEditor.isNull() && mEditor->isVisible())

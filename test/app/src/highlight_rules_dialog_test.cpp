@@ -4,6 +4,7 @@
 #include "dialogs/highlight_rules_editor.hpp"
 #include "filter_conditions.hpp"
 #include "models/highlight_rule_set.hpp"
+#include "models/log_model.hpp"
 #include "session_edits.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
@@ -236,6 +237,26 @@ private slots:
         mDialog->Open();
         QVERIFY(Field<QComboBox>("highlightRuleColumn")->currentText().startsWith(QStringLiteral("nowhere")));
         QVERIFY(Field<QLabel>("highlightRuleStatus")->text().contains(QStringLiteral("nowhere")));
+    }
+
+    void TestTheColumnListFollowsTheTable()
+    {
+        mDialog->Open();
+        Click("highlightRuleNew");
+        LogModel *const model = mTab->session.Model();
+        const auto *const columns = Field<QComboBox>("highlightRuleColumn");
+        const QString first = columns->itemText(1);
+        const QString second = columns->itemText(2);
+
+        QVERIFY(model->MoveColumn(1, 0));
+        QCOMPARE(columns->itemText(1), second);
+        QCOMPARE(columns->itemText(2), first);
+        // The rule still looks in the same column.
+        QCOMPARE(columns->currentText(), first);
+
+        model->Table().SetColumnHeader(0, "renamed");
+        model->NotifyColumnEdited(0);
+        QCOMPARE(columns->itemText(1), QStringLiteral("renamed"));
     }
 
     void TestAnUnfinishedRuleMatchesNoRow()
