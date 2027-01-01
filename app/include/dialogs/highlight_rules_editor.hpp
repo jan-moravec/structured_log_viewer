@@ -1,13 +1,15 @@
 /**
  * @brief The window in which the user edits the highlight rules.
  *
- * It shows the list of rules and a form for the selected one, and reports every change at once. It holds no changes of
- * its own: whoever owns it stores the rules. HighlightRulesDialog connects it to the selected tab.
+ * It shows the list of rules and the selected one, and reports every change at once. ConditionForm has the fields of
+ * what the rule looks for, and the editor adds the name and the looks. It holds no changes of its own: whoever owns it
+ * stores the rules. HighlightRulesDialog connects it to the selected tab.
  */
 #pragma once
 
+#include "support/scoped_connections.hpp"
+
 #include <loglib/config/highlight_rule.hpp>
-#include <loglib/config/log_configuration.hpp>
 
 #include <QIcon>
 #include <QString>
@@ -17,35 +19,38 @@
 #include <functional>
 #include <vector>
 
+class ConditionForm;
+class LogModel;
 class QCheckBox;
 class QCloseEvent;
-class QComboBox;
-class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
-class QStackedWidget;
 class QToolButton;
+class QVBoxLayout;
 class ThemeControl;
 
 /**
  * @brief Modeless editor for highlight rules.
  *
- * An edit changes only the part of the rule that the edited field shows. The form cannot show everything that a rule
- * can have, such as a column that the log does not have, and the rest has to stay as it is.
- *
- * Time and enumeration conditions have no fields here. They are edited in the configuration file.
+ * An edit changes only the part of the rule that the edited field shows, so that what the log at hand cannot show,
+ * such as a column that it does not have, stays as it is.
  */
 class HighlightRulesEditor : public QWidget
 {
     Q_OBJECT
 
 public:
-    HighlightRulesEditor(std::vector<loglib::Column> columns, const ThemeControl &theme, QWidget *parent = nullptr);
+    /** @brief Creates an editor without a log. The theme is not owned. */
+    explicit HighlightRulesEditor(const ThemeControl &theme, QWidget *parent = nullptr);
 
-    /** @brief Offers other columns. The rules stay as they are. */
-    void SetColumns(std::vector<loglib::Column> columns);
+    /**
+     * @brief Offers the columns of another log, with new fields for what a rule looks for. The rules stay as they are.
+     *
+     * @param model The log, which must stay until the next call or its destruction. Null if there is none.
+     */
+    void SetModel(const LogModel *model);
 
     /**
      * @brief Shows other rules, such as those of another tab. Reports nothing.
@@ -102,11 +107,8 @@ private:
     /** @brief Fills the form from a rule. With a negative row, empties it. */
     void LoadIntoForm(int row);
 
-    /** @brief Fills the fields of one rule's condition, and empties those of the other kinds. */
-    void LoadCondition(const loglib::FilterCondition &condition);
-
-    /** @brief Selects the column of a rule. A column that the log does not have gets an entry of its own. */
-    void SelectColumn(const std::vector<std::string> &keys);
+    /** @brief Puts the colors of the selected rule on their buttons. */
+    void ShowStyle();
 
     /** @brief Whether a rule of the list is selected. */
     [[nodiscard]] bool HasSelection() const noexcept;
@@ -130,8 +132,13 @@ private:
     /** @brief Says below the form why the selected rule highlights nothing, if it does not. */
     void UpdateReason();
 
+    /** @brief Says again which rules can be used, after the columns of the log changed. */
+    void RefreshProblems();
+
+    /** @brief Takes what the user changed in the fields of the condition. */
+    void OnConditionChanged();
+
     void OnSelectionChanged();
-    void OnTypeChanged();
     void OnNewClicked();
     void OnDuplicateClicked();
     void OnDeleteClicked();
@@ -142,16 +149,9 @@ private:
     /** @brief The size of the color pictures. */
     [[nodiscard]] int SwatchIconSizePx() const;
 
-    /** @brief The column that has all keys of a rule, or -1. */
-    [[nodiscard]] int ResolveColumnIndex(const loglib::HighlightRule &rule) const;
-
-    /** @brief Fills the column list from the columns. */
-    void RepopulateColumnCombo();
-
     /** @brief Why a rule highlights nothing, whether it is turned on or not. Empty if it can highlight rows. */
     [[nodiscard]] QString InactiveReason(const loglib::HighlightRule &rule) const;
 
-    std::vector<loglib::Column> mColumns;
     const ThemeControl *mTheme;
 
     std::vector<loglib::HighlightRule> mRules;
@@ -167,25 +167,13 @@ private:
 
     QLineEdit *mNameEdit = nullptr;
     QCheckBox *mEnabledCheck = nullptr;
-    QComboBox *mColumnCombo = nullptr;
-    QComboBox *mTypeCombo = nullptr;
 
-    /** @brief The fields of each kind of condition, in the order of the entries of mTypeCombo. */
-    QStackedWidget *mMatchStack = nullptr;
+    /** @brief The fields of what a rule looks for, and the layout that holds them. Null without a log. */
+    ConditionForm *mForm = nullptr;
+    QVBoxLayout *mFormSlot = nullptr;
 
-    // Text.
-    QComboBox *mStringMatchCombo = nullptr;
-    QLineEdit *mStringNeedleEdit = nullptr;
-
-    // Number.
-    QCheckBox *mNumberMinEnabled = nullptr;
-    QDoubleSpinBox *mNumberMinValue = nullptr;
-    QCheckBox *mNumberMaxEnabled = nullptr;
-    QDoubleSpinBox *mNumberMaxValue = nullptr;
-
-    // Boolean.
-    QCheckBox *mBoolIncludeTrue = nullptr;
-    QCheckBox *mBoolIncludeFalse = nullptr;
+    const LogModel *mModel = nullptr;
+    ScopedConnections mModelConnections;
 
     QToolButton *mForegroundButton = nullptr;
     QToolButton *mBackgroundButton = nullptr;

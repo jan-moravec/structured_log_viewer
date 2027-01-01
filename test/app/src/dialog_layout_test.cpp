@@ -78,6 +78,14 @@ constexpr auto LINES =
 
 using Create = std::function<std::unique_ptr<QWidget>()>;
 
+loglib::HighlightRule RuleOn(const char *key, decltype(loglib::FilterCondition::test) test)
+{
+    loglib::HighlightRule rule;
+    rule.name = "rule";
+    rule.condition = {.columnKeys = {key}, .test = std::move(test)};
+    return rule;
+}
+
 /** Says whether a widget is a control of its own, and not a part of another one. */
 bool IsControl(const QWidget *widget)
 {
@@ -301,7 +309,11 @@ private:
             },
             {
                 "highlight rules",
-                [this, model] { return std::make_unique<HighlightRulesEditor>(model->Layout().Columns(), *mTheme); },
+                [this, model] {
+                    auto dialog = std::make_unique<HighlightRulesEditor>(*mTheme);
+                    dialog->SetModel(model);
+                    return dialog;
+                },
             },
             {"go to line", [] { return goto_dialogs::ForLine(100, QString()); }},
             {"go to timestamp", [] { return goto_dialogs::ForTimestamp(QString()); }},
@@ -368,6 +380,24 @@ private:
                     std::make_unique<PreferencesEditor>(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
                 dialog->UpdateFields();
                 dialog->findChild<QListWidget *>(QStringLiteral("preferencesPages"))->setCurrentRow(page);
+                return dialog;
+            });
+        }
+        // The fields of the editor of rules depend on what the selected rule looks for.
+        const std::pair<const char *, loglib::HighlightRule> rules[] = {
+            {"text", RuleOn("n", loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = ""})},
+            {"time", RuleOn("time", loglib::TimeCondition{})},
+            {"number", RuleOn("n", loglib::NumberCondition{.min = 1.0, .max = 0.0})},
+            {"values", RuleOn("level", loglib::EnumerationCondition{.values = {"Info", "Fatal"}})},
+            {"true or false", RuleOn("flag", loglib::BooleanCondition{})},
+            {"missing column", RuleOn("nowhere", loglib::NumberCondition{})},
+        };
+        for (const auto &[kind, rule] : rules)
+        {
+            dialogs.emplace_back(QByteArray("highlight rule for ") + kind, [this, model, rule] {
+                auto dialog = std::make_unique<HighlightRulesEditor>(*mTheme);
+                dialog->SetModel(model);
+                dialog->ShowRules({rule}, {}, 0);
                 return dialog;
             });
         }

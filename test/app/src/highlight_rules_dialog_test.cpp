@@ -4,7 +4,10 @@
 #include "dialogs/highlight_rules_editor.hpp"
 #include "filter_conditions.hpp"
 #include "models/highlight_rule_set.hpp"
+#include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
+#include "models/row_order_proxy_model.hpp"
+#include "session/session_filters.hpp"
 #include "session_edits.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
@@ -15,13 +18,14 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QListWidget>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTest>
+#include <QTimeEdit>
 #include <QWidget>
 
 #include <chrono>
@@ -81,7 +85,7 @@ private:
 
     void Type(const QString &text) const
     {
-        QTest::keyClicks(Field<QLineEdit>("highlightRuleText"), text);
+        QTest::keyClicks(Field<QLineEdit>("filterText"), text);
     }
 
     [[nodiscard]] static const std::vector<loglib::HighlightRule> &RulesOf(const TestTab &tab)
@@ -129,7 +133,7 @@ private slots:
         Click("highlightRuleNew");
         QCOMPARE(RulesOf(*mTab).size(), std::size_t{1});
         QVERIFY(mTab->session.HasUnsavedChanges());
-        Field<QComboBox>("highlightRuleColumn")->setCurrentIndex(2);
+        Field<QComboBox>("conditionColumn")->setCurrentIndex(2);
         Type(QStringLiteral("late"));
         QCOMPARE(std::get<loglib::TextCondition>(RulesOf(*mTab)[0].condition.test).pattern, std::string{"late"});
         QCOMPARE(SavedConfigurationOf(mTab->session).view.highlightRules, RulesOf(*mTab));
@@ -199,17 +203,16 @@ private slots:
 
     void TestAnEditOfABoundLeavesTheOtherBound()
     {
-        // The form shows fewer decimals than the lower bound has, so writing it back from the form would round it.
+        // An edit of one bound must not write the other one back from its field.
         loglib::HighlightRule rule = RuleOn("n", "kept", loglib::NumberCondition{.min = 1.23456789});
         mTab->session.SetHighlightRules({rule});
         mDialog->Open();
 
-        Field<QCheckBox>("highlightRuleMaxSet")->click();
-        Field<QDoubleSpinBox>("highlightRuleMax")->setValue(5);
+        Field<QLineEdit>("numberMax")->setText(QStringLiteral("5"));
         rule.condition.test = loglib::NumberCondition{.min = 1.23456789, .max = 5};
         QCOMPARE(RulesOf(*mTab), std::vector{rule});
 
-        Field<QCheckBox>("highlightRuleMinSet")->click();
+        Field<QLineEdit>("numberMin")->clear();
         rule.condition.test = loglib::NumberCondition{.max = 5};
         QCOMPARE(RulesOf(*mTab), std::vector{rule});
     }
@@ -221,11 +224,11 @@ private slots:
         mTab->session.SetHighlightRules({rule});
         mDialog->Open();
 
-        Field<QCheckBox>("highlightRuleTrue")->click();
+        Field<QCheckBox>("includeTrueCheckBox")->click();
         rule.condition.test = loglib::BooleanCondition{.includeTrue = false, .includeFalse = true};
         QCOMPARE(RulesOf(*mTab), std::vector{rule});
 
-        Field<QCheckBox>("highlightRuleFalse")->click();
+        Field<QCheckBox>("includeFalseCheckBox")->click();
         rule.condition.test = loglib::BooleanCondition{.includeTrue = false, .includeFalse = false};
         QCOMPARE(RulesOf(*mTab), std::vector{rule});
         QVERIFY(!Field<QLabel>("highlightRuleStatus")->text().isEmpty());
@@ -235,7 +238,7 @@ private slots:
     {
         mTab->session.SetHighlightRules({RuleOn("nowhere", "kept", loglib::NumberCondition{.min = 1})});
         mDialog->Open();
-        QVERIFY(Field<QComboBox>("highlightRuleColumn")->currentText().startsWith(QStringLiteral("nowhere")));
+        QVERIFY(Field<QComboBox>("conditionColumn")->currentText().startsWith(QStringLiteral("nowhere")));
         QVERIFY(Field<QLabel>("highlightRuleStatus")->text().contains(QStringLiteral("nowhere")));
     }
 
@@ -244,19 +247,19 @@ private slots:
         mDialog->Open();
         Click("highlightRuleNew");
         LogModel *const model = mTab->session.Model();
-        const auto *const columns = Field<QComboBox>("highlightRuleColumn");
-        const QString first = columns->itemText(1);
-        const QString second = columns->itemText(2);
+        const auto *const columns = Field<QComboBox>("conditionColumn");
+        const QString first = columns->itemText(0);
+        const QString second = columns->itemText(1);
 
         QVERIFY(model->MoveColumn(1, 0));
-        QCOMPARE(columns->itemText(1), second);
-        QCOMPARE(columns->itemText(2), first);
+        QCOMPARE(columns->itemText(0), second);
+        QCOMPARE(columns->itemText(1), first);
         // The rule still looks in the same column.
         QCOMPARE(columns->currentText(), first);
 
         model->Table().SetColumnHeader(0, "renamed");
         model->NotifyColumnEdited(0);
-        QCOMPARE(columns->itemText(1), QStringLiteral("renamed"));
+        QCOMPARE(columns->itemText(0), QStringLiteral("renamed"));
     }
 
     void TestAnUnfinishedRuleMatchesNoRow()
@@ -298,9 +301,11 @@ private slots:
     {
         mDialog->Open();
         Click("highlightRuleNew");
-        Field<QComboBox>("highlightRuleColumn")->setCurrentIndex(2);
-        Field<QComboBox>("highlightRuleMatch")->setCurrentIndex(static_cast<int>(loglib::TextMatch::Exactly));
-        QCOMPARE(Field<QLabel>("highlightRuleStatus")->text(), QStringLiteral("Highlights empty cells."));
+        Field<QComboBox>("conditionColumn")->setCurrentIndex(1);
+        auto *const match = Field<QComboBox>("textMatch");
+        match->setCurrentIndex(match->findData(static_cast<int>(loglib::TextMatch::Exactly)));
+        QCOMPARE(Field<QLabel>("conditionNote")->text(), QStringLiteral("Matches empty cells."));
+        QCOMPARE(Field<QLabel>("highlightRuleStatus")->text(), QString());
 
         QTRY_COMPARE(mTab->session.Highlights()->LastMatchFor(1), std::optional<std::size_t>{0});
         QCOMPARE(mTab->session.Highlights()->LastMatchFor(0), std::nullopt);
@@ -400,7 +405,7 @@ private slots:
     {
         mDialog->Open();
         auto *const name = Field<QLineEdit>("highlightRuleName");
-        auto *const text = Field<QLineEdit>("highlightRuleText");
+        auto *const text = Field<QLineEdit>("filterText");
         QVERIFY(name != nullptr && text != nullptr);
 
         Click("highlightRuleNew");
@@ -427,6 +432,67 @@ private slots:
         QTest::keyClicks(text, QStringLiteral("s"));
         QCOMPARE(name->text(), QStringLiteral("Slow"));
         QCOMPARE(RulesOf(*mTab)[1].name, std::string{"Slow"});
+    }
+
+    void TestARuleColorsTheRowsThatAFilterWithItsConditionShows_data()
+    {
+        QTest::addColumn<QString>("column");
+        QTest::newRow("a time range") << QStringLiteral("time");
+        QTest::newRow("a list of values") << QStringLiteral("kind");
+    }
+
+    void TestARuleColorsTheRowsThatAFilterWithItsConditionShows()
+    {
+        QFETCH(const QString, column);
+        QByteArray lines;
+        for (int row = 0; row < 40; ++row)
+        {
+            lines += "{\"time\":\"2026-03-01T10:00:" + QByteArray::number(row).rightJustified(2, '0') +
+                     "Z\",\"kind\":\"" + (row % 3 != 0 ? "get" : "put") + "\"}\n";
+        }
+        TestTab tab;
+        QVERIFY(tab.Open(lines));
+        Bind(tab);
+        mDialog->Open();
+
+        Click("highlightRuleNew");
+        auto *const columns = Field<QComboBox>("conditionColumn");
+        columns->setCurrentIndex(FindColumnByKeys(*tab.Model(), {column.toStdString()}));
+        if (column == QStringLiteral("kind"))
+        {
+            QAbstractItemModel *const values = Field<QListView>("enumValues")->model();
+            values->setData(values->index(1, 0), Qt::Checked, Qt::CheckStateRole);
+        }
+        else
+        {
+            // A new rule tests the text of the first column, which this is.
+            auto *const kinds = Field<QComboBox>("conditionKind");
+            kinds->setCurrentIndex(kinds->findText(QStringLiteral("Time")));
+            // A new rule has no limits. This starts the range after the first row.
+            Field<QCheckBox>("beginUnboundedCheckBox")->setChecked(false);
+            auto *const time = Field<QTimeEdit>("beginTimeEdit");
+            time->setTime(time->time().addSecs(15));
+        }
+
+        const loglib::FilterCondition condition = RulesOf(tab).front().condition;
+        tab.session.Filters().Set("same", {.condition = condition});
+        tab.session.ApplyPendingHighlightRules();
+        const int shown = tab.session.FilterProxy()->rowCount();
+        QVERIFY(shown > 0 && shown < 40);
+        int colored = 0;
+        for (int row = 0; row < 40; ++row)
+        {
+            colored += tab.session.Highlights()->LastMatchFor(static_cast<std::size_t>(row)).has_value() ? 1 : 0;
+        }
+        QCOMPARE(colored, shown);
+        for (int row = 0; row < shown; ++row)
+        {
+            const LogFilterModel *const filtered = tab.session.FilterProxy();
+            const QModelIndex source =
+                tab.session.RowOrderProxy()->mapToSource(filtered->mapToSource(filtered->index(row, 0)));
+            QVERIFY(tab.session.Highlights()->LastMatchFor(static_cast<std::size_t>(source.row())).has_value());
+        }
+        mDialog->Bind(&mTab->session, &mTab->view);
     }
 
     void TestAWindowWithoutATabHasNoRules()

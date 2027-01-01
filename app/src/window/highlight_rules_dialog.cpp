@@ -5,7 +5,6 @@
 #include "session/log_session.hpp"
 #include "views/log_session_view.hpp"
 
-#include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
 
 #include <QWidget>
@@ -24,19 +23,15 @@ void HighlightRulesDialog::Bind(LogSession *session, LogSessionView *view)
     mConnections.Clear();
     mSession = session;
     mView = view;
+    // The editor must let go of the log of the previous tab, which may be closing.
+    if (!mEditor.isNull())
+    {
+        mEditor->SetModel(session != nullptr ? session->Model() : nullptr);
+    }
     if (session == nullptr)
     {
         return;
     }
-    const auto offerColumns = [this] {
-        if (!mEditor.isNull())
-        {
-            mEditor->SetColumns(mSession->Model()->Layout().Columns());
-        }
-    };
-    mConnections += connect(session->Model(), &QAbstractItemModel::columnsInserted, this, offerColumns);
-    mConnections += connect(session->Model(), &QAbstractItemModel::columnsMoved, this, offerColumns);
-    mConnections += connect(session->Model(), &LogModel::columnEdited, this, offerColumns);
     // Both replace the rules, so the editor must not keep the old ones.
     const auto showAgain = [this] {
         if (!mEditor.isNull() && mEditor->isVisible())
@@ -67,7 +62,8 @@ void HighlightRulesDialog::Open()
 
 void HighlightRulesDialog::CreateEditor()
 {
-    mEditor = new HighlightRulesEditor(mSession->Model()->Layout().Columns(), *mTheme, mWindow);
+    mEditor = new HighlightRulesEditor(*mTheme, mWindow);
+    mEditor->SetModel(mSession->Model());
     connect(
         mEditor.data(),
         &HighlightRulesEditor::rulesEdited,
@@ -104,10 +100,7 @@ void HighlightRulesDialog::ShowRules()
         state.rulesBeforeEditing = rules;
         mViewsWithRules.append(mView);
     }
-    // Changing the columns shows the rules of the previous tab once more, so read the selected row first.
-    const int selected = state.highlightRule;
-    mEditor->SetColumns(mSession->Model()->Layout().Columns());
-    mEditor->ShowRules(rules, *state.rulesBeforeEditing, selected);
+    mEditor->ShowRules(rules, *state.rulesBeforeEditing, state.highlightRule);
 }
 
 void HighlightRulesDialog::ForgetRulesBeforeEditing()

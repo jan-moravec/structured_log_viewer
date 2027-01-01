@@ -1,6 +1,7 @@
 #include "application/cli_parser.hpp"
 #include "application/single_instance_guard.hpp"
 #include "apptest_support.hpp"
+#include "condition_fields.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/column_editor.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
@@ -88,6 +89,7 @@
 #include <QColor>
 #include <QComboBox>
 #include <QDataStream>
+#include <QDateEdit>
 #include <QDialogButtonBox>
 #include <QDockWidget>
 #include <QElapsedTimer>
@@ -129,6 +131,7 @@
 #include <QTableView>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTimeEdit>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -3409,7 +3412,7 @@ private slots:
         }
         QVERIFY2(editor != nullptr, "Edit must open a FilterEditor");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
-        QCOMPARE(editor->GetRowToFilter(), levelCol);
+        QCOMPARE(PickedColumn(*editor), levelCol);
         QVERIFY2(
             mWindow->activeSession()->Filters().ById().contains(filterId.toStdString()),
             "Edit must not drop the filter; the lambda re-resolves mFilters[id] live"

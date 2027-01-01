@@ -1,18 +1,17 @@
 #include "dialogs/highlight_rules_editor.hpp"
 
+#include "dialogs/condition_form.hpp"
+#include "models/log_model.hpp"
 #include "support/close_on_escape.hpp"
 #include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/highlight_rule.hpp>
-#include <loglib/query/filter_compile.hpp>
 #include <loglib/support/theme.hpp>
 
 #include <QCheckBox>
 #include <QCloseEvent>
-#include <QComboBox>
-#include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -28,15 +27,14 @@
 #include <QScopeGuard>
 #include <QSpacerItem>
 #include <QSplitter>
-#include <QStackedWidget>
 #include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <limits>
 #include <string>
 #include <utility>
 #include <variant>
@@ -52,24 +50,8 @@ constexpr int SWATCH_CORNER_RADIUS = 3;
 constexpr int DIALOG_INITIAL_WIDTH_PX = 720;
 constexpr int DIALOG_INITIAL_HEIGHT_PX = 480;
 
-/** More digits after the point than anyone types for a duration, a count or a ratio. */
-constexpr int NUMBER_SPIN_DECIMALS = 6;
-
 /** The space between two groups of fields on one line, the same for the bounds of a number and the style. */
 constexpr int FORM_GROUP_SPACING_PX = 12;
-
-/** The kind of a rule's condition, in the order of the combo box and of the pages of the stack. */
-enum class RuleKind
-{
-    Text,
-    Time,
-    Enumeration,
-    Number,
-    Boolean,
-};
-
-/** The names of the kinds, in the order of RuleKind. */
-constexpr std::array<const char *, 5> TYPE_LABELS = {"Text (string)", "Time", "Enumeration", "Number", "Boolean"};
 
 /** The names of the ways to match a text, in the order of TextMatch. */
 constexpr std::array<const char *, 4> STRING_MATCH_LABELS = {"Exactly", "Contains", "Regular expression", "Wildcard"};
@@ -100,27 +82,6 @@ constexpr std::array<const char *, 4> STRING_MATCH_LABELS = {"Exactly", "Contain
         }
     }
     return 1;
-}
-
-[[nodiscard]] RuleKind KindOf(const loglib::FilterCondition &condition)
-{
-    if (std::holds_alternative<loglib::TimeCondition>(condition.test))
-    {
-        return RuleKind::Time;
-    }
-    if (std::holds_alternative<loglib::EnumerationCondition>(condition.test))
-    {
-        return RuleKind::Enumeration;
-    }
-    if (std::holds_alternative<loglib::NumberCondition>(condition.test))
-    {
-        return RuleKind::Number;
-    }
-    if (std::holds_alternative<loglib::BooleanCondition>(condition.test))
-    {
-        return RuleKind::Boolean;
-    }
-    return RuleKind::Text;
 }
 
 [[nodiscard]] QIcon RenderSwatchIcon(const QBrush &background, const QBrush &foreground, int sizePx, bool paintBorder)
@@ -157,10 +118,8 @@ constexpr std::array<const char *, 4> STRING_MATCH_LABELS = {"Exactly", "Contain
 
 } // namespace
 
-HighlightRulesEditor::HighlightRulesEditor(
-    std::vector<loglib::Column> columns, const ThemeControl &theme, QWidget *parent
-)
-    : QWidget(parent, Qt::Window), mColumns(std::move(columns)), mTheme(&theme)
+HighlightRulesEditor::HighlightRulesEditor(const ThemeControl &theme, QWidget *parent)
+    : QWidget(parent, Qt::Window), mTheme(&theme)
 {
     setWindowTitle(tr("Highlight Rules"));
     setAttribute(Qt::WA_DeleteOnClose, false);
@@ -206,201 +165,13 @@ HighlightRulesEditor::HighlightRulesEditor(
     mNameEdit->setObjectName(QStringLiteral("highlightRuleName"));
     mEnabledCheck = new QCheckBox(tr("&Enabled"), this);
     mEnabledCheck->setChecked(true);
-    mColumnCombo = new QComboBox(this);
-    mColumnCombo->setObjectName(QStringLiteral("highlightRuleColumn"));
-    mTypeCombo = new QComboBox(this);
-    mTypeCombo->setObjectName(QStringLiteral("highlightRuleType"));
-    for (const char *label : TYPE_LABELS)
-    {
-        mTypeCombo->addItem(QString::fromLatin1(label));
-    }
     connect(mNameEdit, &QLineEdit::textEdited, this, [this](const QString &text) {
         EditRule([&text](loglib::HighlightRule &rule) { rule.name = text.toStdString(); });
     });
     connect(mEnabledCheck, &QCheckBox::toggled, this, [this](bool on) {
         EditRule([on](loglib::HighlightRule &rule) { rule.enabled = on; });
     });
-    connect(mColumnCombo, &QComboBox::currentIndexChanged, this, [this] {
-        const QStringList keys = mColumnCombo->currentData().toStringList();
-        EditRule([&keys](loglib::HighlightRule &rule) {
-            rule.condition.columnKeys.clear();
-            for (const QString &key : keys)
-            {
-                rule.condition.columnKeys.push_back(key.toStdString());
-            }
-        });
-    });
-    connect(mTypeCombo, &QComboBox::currentIndexChanged, this, &HighlightRulesEditor::OnTypeChanged);
-
-    // String pane
-    mStringMatchCombo = new QComboBox(this);
-    mStringMatchCombo->setObjectName(QStringLiteral("highlightRuleMatch"));
-    for (const char *label : STRING_MATCH_LABELS)
-    {
-        mStringMatchCombo->addItem(QString::fromLatin1(label));
-    }
-    mStringNeedleEdit = new QLineEdit(this);
-    mStringNeedleEdit->setObjectName(QStringLiteral("highlightRuleText"));
-    mStringNeedleEdit->setAccessibleName(tr("Text to match"));
-    mStringNeedleEdit->setPlaceholderText(tr("Text to find"));
-    connect(mStringMatchCombo, &QComboBox::currentIndexChanged, this, [this](int match) {
-        EditRule([match](loglib::HighlightRule &rule) {
-            if (auto *const text = std::get_if<loglib::TextCondition>(&rule.condition.test))
-            {
-                text->match = static_cast<loglib::TextMatch>(match);
-            }
-        });
-    });
-    connect(mStringNeedleEdit, &QLineEdit::textEdited, this, [this](const QString &pattern) {
-        EditRule([&pattern](loglib::HighlightRule &rule) {
-            if (auto *const text = std::get_if<loglib::TextCondition>(&rule.condition.test))
-            {
-                text->pattern = pattern.toStdString();
-            }
-        });
-    });
-
-    auto *stringPane = new QWidget(this);
-    {
-        auto *layout = new QHBoxLayout(stringPane);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->addWidget(mStringMatchCombo);
-        layout->addWidget(mStringNeedleEdit, 1);
-    }
-
-    // Number pane
-    mNumberMinEnabled = new QCheckBox(tr("&Min"), this);
-    mNumberMinEnabled->setObjectName(QStringLiteral("highlightRuleMinSet"));
-    mNumberMinValue = new QDoubleSpinBox(this);
-    mNumberMinValue->setObjectName(QStringLiteral("highlightRuleMin"));
-    mNumberMinValue->setAccessibleName(tr("Minimum value"));
-    mNumberMinValue->setRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max());
-    mNumberMinValue->setDecimals(NUMBER_SPIN_DECIMALS);
-    // Scale the arrow-key step by the value's magnitude; the
-    // default step of 1.0 is unusable across the full double range.
-    mNumberMinValue->setStepType(QDoubleSpinBox::AdaptiveDecimalStepType);
-    mNumberMaxEnabled = new QCheckBox(tr("Ma&x"), this);
-    mNumberMaxEnabled->setObjectName(QStringLiteral("highlightRuleMaxSet"));
-    mNumberMaxValue = new QDoubleSpinBox(this);
-    mNumberMaxValue->setObjectName(QStringLiteral("highlightRuleMax"));
-    mNumberMaxValue->setAccessibleName(tr("Maximum value"));
-    mNumberMaxValue->setRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max());
-    mNumberMaxValue->setDecimals(NUMBER_SPIN_DECIMALS);
-    mNumberMaxValue->setStepType(QDoubleSpinBox::AdaptiveDecimalStepType);
-    // Writes one bound of a number condition and leaves the other one as it is.
-    const auto editBound =
-        [this](
-            std::optional<double> loglib::NumberCondition::*bound, const QCheckBox *enabled, const QDoubleSpinBox *value
-        ) {
-            EditRule([bound, enabled, value](loglib::HighlightRule &rule) {
-                if (auto *const number = std::get_if<loglib::NumberCondition>(&rule.condition.test))
-                {
-                    number->*bound = enabled->isChecked() ? std::optional(value->value()) : std::nullopt;
-                }
-            });
-        };
-    connect(mNumberMinEnabled, &QCheckBox::toggled, this, [this, editBound](bool on) {
-        mNumberMinValue->setEnabled(on);
-        editBound(&loglib::NumberCondition::min, mNumberMinEnabled, mNumberMinValue);
-    });
-    connect(mNumberMinValue, &QDoubleSpinBox::valueChanged, this, [this, editBound] {
-        editBound(&loglib::NumberCondition::min, mNumberMinEnabled, mNumberMinValue);
-    });
-    connect(mNumberMaxEnabled, &QCheckBox::toggled, this, [this, editBound](bool on) {
-        mNumberMaxValue->setEnabled(on);
-        editBound(&loglib::NumberCondition::max, mNumberMaxEnabled, mNumberMaxValue);
-    });
-    connect(mNumberMaxValue, &QDoubleSpinBox::valueChanged, this, [this, editBound] {
-        editBound(&loglib::NumberCondition::max, mNumberMaxEnabled, mNumberMaxValue);
-    });
-
-    auto *numberPane = new QWidget(this);
-    {
-        auto *layout = new QHBoxLayout(numberPane);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->addWidget(mNumberMinEnabled);
-        layout->addWidget(mNumberMinValue, 1);
-        layout->addSpacing(FORM_GROUP_SPACING_PX);
-        layout->addWidget(mNumberMaxEnabled);
-        layout->addWidget(mNumberMaxValue, 1);
-    }
-
-    // Boolean pane
-    mBoolIncludeTrue = new QCheckBox(tr("t&rue"), this);
-    mBoolIncludeTrue->setObjectName(QStringLiteral("highlightRuleTrue"));
-    mBoolIncludeFalse = new QCheckBox(tr("&false"), this);
-    mBoolIncludeFalse->setObjectName(QStringLiteral("highlightRuleFalse"));
-    const auto editBoolean = [this](bool loglib::BooleanCondition::*value, bool on) {
-        EditRule([value, on](loglib::HighlightRule &rule) {
-            if (auto *const boolean = std::get_if<loglib::BooleanCondition>(&rule.condition.test))
-            {
-                boolean->*value = on;
-            }
-        });
-    };
-    connect(mBoolIncludeTrue, &QCheckBox::toggled, this, [editBoolean](bool on) {
-        editBoolean(&loglib::BooleanCondition::includeTrue, on);
-    });
-    connect(mBoolIncludeFalse, &QCheckBox::toggled, this, [editBoolean](bool on) {
-        editBoolean(&loglib::BooleanCondition::includeFalse, on);
-    });
-
-    auto *boolPane = new QWidget(this);
-    {
-        auto *layout = new QHBoxLayout(boolPane);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->addWidget(mBoolIncludeTrue);
-        layout->addWidget(mBoolIncludeFalse);
-        layout->addStretch();
-    }
-
-    // Times and lists of values have the same text, but each needs its own page. A stack holds a widget only once, and
-    // the pages after it would move.
-    auto buildReadOnlyPane = [this]() -> QWidget * {
-        auto *pane = new QWidget(this);
-        auto *layout = new QVBoxLayout(pane);
-        layout->setContentsMargins(0, 0, 0, 0);
-        auto *label = new QLabel(
-            tr("This rule type isn't editable from the GUI in this version.\n"
-               "Time and Enumeration rules still match at runtime; edit their\n"
-               "match parameters by hand in the configuration file."),
-            pane
-        );
-        label->setWordWrap(true);
-        layout->addWidget(label);
-        return pane;
-    };
-    auto *timeReadOnlyPane = buildReadOnlyPane();
-    auto *enumReadOnlyPane = buildReadOnlyPane();
-
-    mMatchStack = new QStackedWidget(this);
-    // In the order of RuleKind: text, time, enumeration, number, Boolean.
-    mMatchStack->insertWidget(0, stringPane);
-    mMatchStack->insertWidget(1, timeReadOnlyPane);
-    mMatchStack->insertWidget(2, enumReadOnlyPane);
-    mMatchStack->insertWidget(3, numberPane);
-    mMatchStack->insertWidget(4, boolPane);
-    auto *const matchLabel = new QLabel(tr("Matc&h:"), this); // codespell:ignore
-    // The stack is as high as its highest page, unless the pages that do not show say that they need nothing.
-    const auto fitToPage = [this, matchLabel](int shown) {
-        for (int index = 0; index < mMatchStack->count(); ++index)
-        {
-            const QSizePolicy::Policy policy = index == shown ? QSizePolicy::Preferred : QSizePolicy::Ignored;
-            mMatchStack->widget(index)->setSizePolicy(policy, policy);
-        }
-        mMatchStack->updateGeometry();
-        // The access key of the label leads to the first field of the page. A page without fields has none.
-        const std::array<QWidget *, TYPE_LABELS.size()> firstFields = {
-            mStringMatchCombo,
-            nullptr,
-            nullptr,
-            mNumberMinEnabled,
-            mBoolIncludeTrue,
-        };
-        matchLabel->setBuddy(shown >= 0 ? firstFields.at(static_cast<std::size_t>(shown)) : nullptr);
-    };
-    connect(mMatchStack, &QStackedWidget::currentChanged, this, fitToPage);
-    fitToPage(mMatchStack->currentIndex());
+    mFormSlot = new QVBoxLayout();
 
     // Style pickers
     mForegroundButton = BuildSwatchButton(/*isForeground=*/true);
@@ -438,22 +209,16 @@ HighlightRulesEditor::HighlightRulesEditor(
     }
 
     // Form layout
-    auto *formGrid = new QGridLayout();
-    int row = 0;
-    formGrid->addWidget(labelFor(mNameEdit, tr("N&ame:")), row, 0);
-    formGrid->addWidget(mNameEdit, row++, 1);
-    formGrid->addWidget(mEnabledCheck, row++, 1);
-    formGrid->addWidget(labelFor(mColumnCombo, tr("Co&lumn:")), row, 0);
-    formGrid->addWidget(mColumnCombo, row++, 1);
-    formGrid->addWidget(labelFor(mTypeCombo, tr("Match &type:")), row, 0);
-    formGrid->addWidget(mTypeCombo, row++, 1);
-    formGrid->addWidget(matchLabel, row, 0);
-    formGrid->addWidget(mMatchStack, row++, 1);
-    formGrid->addWidget(stylePane, row++, 0, 1, 2);
-    formGrid->setColumnStretch(1, 1);
+    auto *nameLayout = new QGridLayout();
+    nameLayout->addWidget(labelFor(mNameEdit, tr("N&ame:")), 0, 0);
+    nameLayout->addWidget(mNameEdit, 0, 1);
+    nameLayout->addWidget(mEnabledCheck, 1, 1);
+    nameLayout->setColumnStretch(1, 1);
 
     auto *rightLayout = new QVBoxLayout();
-    rightLayout->addLayout(formGrid);
+    rightLayout->addLayout(nameLayout);
+    rightLayout->addLayout(mFormSlot);
+    rightLayout->addWidget(stylePane);
     rightLayout->addStretch();
     auto *rightPane = new QWidget(this);
     rightPane->setLayout(rightLayout);
@@ -467,6 +232,7 @@ HighlightRulesEditor::HighlightRulesEditor(
     // -- Bottom bar --------------------------------------------------------
     mStatusLabel = new QLabel(this);
     mStatusLabel->setObjectName(QStringLiteral("highlightRuleStatus"));
+    mStatusLabel->setTextFormat(Qt::PlainText);
     mStatusLabel->setWordWrap(true);
 
     mUndoButton = new QPushButton(tr("Undo Change&s"), this);
@@ -485,19 +251,57 @@ HighlightRulesEditor::HighlightRulesEditor(
     mainLayout->addWidget(splitter, 1);
     mainLayout->addLayout(bottomBar);
 
-    // The colors of the menus, the form and the list come from the theme.
+    // The colors of the menus, the buttons, the list and the reason come from the theme.
     connect(mTheme, &ThemeControl::themeChanged, this, [this] {
         RebuildSwatchMenu(mForegroundButton, /*isForeground=*/true);
         RebuildSwatchMenu(mBackgroundButton, /*isForeground=*/false);
-        LoadIntoForm(mCurrentRow);
-        for (std::size_t i = 0; i < mRules.size(); ++i)
-        {
-            RefreshListItem(static_cast<int>(i));
-        }
+        ShowStyle();
+        RefreshProblems();
     });
 
-    RepopulateColumnCombo();
     RebuildList(-1);
+}
+
+void HighlightRulesEditor::SetModel(const LogModel *model)
+{
+    if (model == mModel)
+    {
+        return;
+    }
+    mModelConnections.Clear();
+    delete mForm;
+    mForm = nullptr;
+    mModel = model;
+    if (mModel == nullptr)
+    {
+        return;
+    }
+
+    mForm = new ConditionForm(*mModel, ConditionForm::Use::HighlightRule, this);
+    mFormSlot->addWidget(mForm);
+    mForm->show();
+    // The form is new, so it is last in the order of the Tab key. Move it after the box for Enabled.
+    const std::array<QWidget *, 7> after = {
+        mForm->LastField(), mBackgroundButton, mForegroundButton, mBoldCheck, mItalicCheck, mUndoButton, mCloseButton
+    };
+    for (std::size_t i = 1; i < after.size(); ++i)
+    {
+        setTabOrder(after[i - 1], after[i]);
+    }
+    connect(mForm, &ConditionForm::changed, this, &HighlightRulesEditor::OnConditionChanged);
+
+    // A column can appear, go away or get another type, which decides whether a rule can be used.
+    mModelConnections += connect(mModel, &LogModel::columnsInserted, this, &HighlightRulesEditor::RefreshProblems);
+    mModelConnections += connect(mModel, &LogModel::columnsMoved, this, &HighlightRulesEditor::RefreshProblems);
+    mModelConnections += connect(mModel, &LogModel::columnsRemoved, this, &HighlightRulesEditor::RefreshProblems);
+    mModelConnections += connect(mModel, &LogModel::columnEdited, this, &HighlightRulesEditor::RefreshProblems);
+    mModelConnections += connect(mModel, &LogModel::headerDataChanged, this, &HighlightRulesEditor::RefreshProblems);
+    mModelConnections += connect(mModel, &LogModel::enumColumnsChanged, this, &HighlightRulesEditor::RefreshProblems);
+    mModelConnections += connect(mModel, &LogModel::modelReset, this, &HighlightRulesEditor::RefreshProblems);
+    mModelConnections += connect(mModel, &QObject::destroyed, this, [this] { SetModel(nullptr); });
+
+    LoadIntoForm(mCurrentRow);
+    RefreshProblems();
 }
 
 QToolButton *HighlightRulesEditor::BuildSwatchButton(bool isForeground)
@@ -590,58 +394,6 @@ QIcon HighlightRulesEditor::FormatListIcon(const loglib::HighlightRule &rule) co
     return RenderSwatchIcon(bg, fg, SwatchIconSizePx(), true);
 }
 
-int HighlightRulesEditor::ResolveColumnIndex(const loglib::HighlightRule &rule) const
-{
-    if (rule.condition.columnKeys.empty())
-    {
-        return -1;
-    }
-    for (std::size_t i = 0; i < mColumns.size(); ++i)
-    {
-        const auto &keys = mColumns[i].keys;
-        const bool allPresent = std::ranges::all_of(rule.condition.columnKeys, [&keys](const std::string &k) {
-            return std::ranges::find(keys, k) != keys.end();
-        });
-        if (allPresent)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
-}
-
-void HighlightRulesEditor::RepopulateColumnCombo()
-{
-    if (mColumnCombo == nullptr)
-    {
-        return;
-    }
-    const QSignalBlocker block(mColumnCombo);
-    mColumnCombo->clear();
-    mColumnCombo->addItem(tr("(none)"), QVariant::fromValue(QStringList{}));
-    mColumnCombo->setItemData(
-        0, tr("Rules without a column can't match anything. Pick a column to activate this rule."), Qt::ToolTipRole
-    );
-    for (const auto &col : mColumns)
-    {
-        // The first key is enough to find the column, and then the rule also fits logs in which the column has other
-        // keys besides it.
-        QStringList keys;
-        if (!col.keys.empty())
-        {
-            keys.push_back(QString::fromStdString(col.keys.front()));
-        }
-        mColumnCombo->addItem(QString::fromStdString(col.header), QVariant::fromValue(keys));
-    }
-}
-
-void HighlightRulesEditor::SetColumns(std::vector<loglib::Column> columns)
-{
-    mColumns = std::move(columns);
-    RepopulateColumnCombo();
-    RebuildList(mCurrentRow);
-}
-
 void HighlightRulesEditor::ShowRules(
     std::vector<loglib::HighlightRule> rules, std::vector<loglib::HighlightRule> rulesBeforeEditing, int selectedRow
 )
@@ -681,59 +433,6 @@ void HighlightRulesEditor::OnSelectionChanged()
     emit ruleSelected(mCurrentRow);
 }
 
-void HighlightRulesEditor::SelectColumn(const std::vector<std::string> &keys)
-{
-    // Entry 0 means no column, and one entry follows for each column. Anything after them is left from another rule.
-    const int known = static_cast<int>(mColumns.size()) + 1;
-    while (mColumnCombo->count() > known)
-    {
-        mColumnCombo->removeItem(mColumnCombo->count() - 1);
-    }
-    loglib::HighlightRule rule;
-    rule.condition.columnKeys = keys;
-    const int column = ResolveColumnIndex(rule);
-    if (column >= 0 || keys.empty())
-    {
-        mColumnCombo->setCurrentIndex(column + 1);
-        return;
-    }
-    QStringList stored;
-    for (const std::string &key : keys)
-    {
-        stored.push_back(QString::fromStdString(key));
-    }
-    mColumnCombo->addItem(tr("%1 (not in this log)").arg(stored.join(QStringLiteral(", "))), stored);
-    mColumnCombo->setCurrentIndex(known);
-}
-
-void HighlightRulesEditor::LoadCondition(const loglib::FilterCondition &condition)
-{
-    // The fields of the other kinds are emptied, so that a change of the kind does not take values of another rule.
-    const auto *const text = std::get_if<loglib::TextCondition>(&condition.test);
-    const auto *const number = std::get_if<loglib::NumberCondition>(&condition.test);
-    const auto *const boolean = std::get_if<loglib::BooleanCondition>(&condition.test);
-
-    mStringMatchCombo->setCurrentIndex(static_cast<int>(text != nullptr ? text->match : loglib::TextMatch::Contains));
-    const QString needle = text != nullptr ? QString::fromStdString(text->pattern) : QString();
-    // Setting a text moves the cursor to its end, so leave a text that is already right.
-    if (mStringNeedleEdit->text() != needle)
-    {
-        mStringNeedleEdit->setText(needle);
-    }
-
-    const bool hasMin = number != nullptr && number->min.has_value();
-    const bool hasMax = number != nullptr && number->max.has_value();
-    mNumberMinEnabled->setChecked(hasMin);
-    mNumberMinValue->setEnabled(hasMin);
-    mNumberMinValue->setValue(hasMin ? *number->min : 0.0);
-    mNumberMaxEnabled->setChecked(hasMax);
-    mNumberMaxValue->setEnabled(hasMax);
-    mNumberMaxValue->setValue(hasMax ? *number->max : 0.0);
-
-    mBoolIncludeTrue->setChecked(boolean != nullptr && boolean->includeTrue);
-    mBoolIncludeFalse->setChecked(boolean != nullptr && boolean->includeFalse);
-}
-
 void HighlightRulesEditor::LoadIntoForm(int row)
 {
     mLoading = true;
@@ -749,19 +448,23 @@ void HighlightRulesEditor::LoadIntoForm(int row)
         mNameEdit->setText(name);
     }
     mEnabledCheck->setChecked(!hasRule || rule.enabled);
-    SelectColumn(rule.condition.columnKeys);
-
-    const int kind = static_cast<int>(KindOf(rule.condition));
-    mTypeCombo->setCurrentIndex(kind);
-    mMatchStack->setCurrentIndex(kind);
-    LoadCondition(rule.condition);
-
-    mForegroundButton->setIcon(SwatchIcon(rule.style.foregroundIndex));
-    mBackgroundButton->setIcon(SwatchIcon(rule.style.backgroundIndex));
+    if (mForm != nullptr)
+    {
+        mForm->SetCondition(rule.condition);
+    }
+    ShowStyle();
     mBoldCheck->setChecked(rule.style.bold);
     mItalicCheck->setChecked(rule.style.italic);
 
     UpdateFormEnabled();
+}
+
+void HighlightRulesEditor::ShowStyle()
+{
+    const loglib::HighlightStyle style =
+        HasSelection() ? mRules[static_cast<std::size_t>(mCurrentRow)].style : loglib::HighlightStyle{};
+    mForegroundButton->setIcon(SwatchIcon(style.foregroundIndex));
+    mBackgroundButton->setIcon(SwatchIcon(style.backgroundIndex));
 }
 
 void HighlightRulesEditor::UpdateFormEnabled()
@@ -770,21 +473,16 @@ void HighlightRulesEditor::UpdateFormEnabled()
     for (QWidget *w :
          {static_cast<QWidget *>(mNameEdit),
           static_cast<QWidget *>(mEnabledCheck),
-          static_cast<QWidget *>(mColumnCombo),
-          static_cast<QWidget *>(mTypeCombo),
+          static_cast<QWidget *>(mForm),
           static_cast<QWidget *>(mForegroundButton),
           static_cast<QWidget *>(mBackgroundButton),
           static_cast<QWidget *>(mBoldCheck),
-          static_cast<QWidget *>(mItalicCheck),
-          static_cast<QWidget *>(mMatchStack)})
+          static_cast<QWidget *>(mItalicCheck)})
     {
-        w->setEnabled(haveSelection);
-    }
-    // The pages for times and lists of values only say where to edit them.
-    const auto kind = static_cast<RuleKind>(mMatchStack->currentIndex());
-    if (kind == RuleKind::Time || kind == RuleKind::Enumeration)
-    {
-        mMatchStack->setEnabled(false);
+        if (w != nullptr)
+        {
+            w->setEnabled(haveSelection);
+        }
     }
 }
 
@@ -800,79 +498,47 @@ void HighlightRulesEditor::UpdateButtons()
 
 QString HighlightRulesEditor::InactiveReason(const loglib::HighlightRule &rule) const
 {
-    if (rule.condition.columnKeys.empty())
-    {
-        return tr("Pick a column to match against.");
-    }
-    if (ResolveColumnIndex(rule) < 0)
-    {
-        return tr("The column \"%1\" is not in this log.")
-            .arg(QString::fromStdString(rule.condition.columnKeys.front()));
-    }
-    if (const auto *text = std::get_if<loglib::TextCondition>(&rule.condition.test))
-    {
-        // An exact match with no text finds the empty cells.
-        if (text->pattern.empty() && text->match != loglib::TextMatch::Exactly)
-        {
-            return tr("Enter the text to find.");
-        }
-        const std::vector<std::string> problems = loglib::FindFilterPatternProblems(loglib::MakeLeaf(rule.condition));
-        if (!problems.empty())
-        {
-            return QString::fromStdString(problems.front());
-        }
-    }
-    else if (const auto *number = std::get_if<loglib::NumberCondition>(&rule.condition.test))
-    {
-        if (!number->min.has_value() && !number->max.has_value())
-        {
-            return tr("Set a minimum or maximum value.");
-        }
-    }
-    else if (const auto *boolean = std::get_if<loglib::BooleanCondition>(&rule.condition.test))
-    {
-        if (!boolean->includeTrue && !boolean->includeFalse)
-        {
-            return tr("Tick at least one of true / false.");
-        }
-    }
-    else if (const auto *time = std::get_if<loglib::TimeCondition>(&rule.condition.test))
-    {
-        if (!time->begin.has_value() && !time->end.has_value())
-        {
-            return tr("Time rules need a begin or end bound, which you can set in the configuration file.");
-        }
-    }
-    else if (
-        const auto *selection = std::get_if<loglib::EnumerationCondition>(&rule.condition.test);
-        selection != nullptr && selection->values.empty()
-    )
-    {
-        return tr("Enumeration rules need at least one value, which you can set in the configuration file.");
-    }
-    return {};
+    // Without a log there is nothing to check the rule against.
+    return mModel == nullptr
+               ? QString()
+               : ConditionForm::ProblemOf(rule.condition, mModel->Table(), ConditionForm::Use::HighlightRule);
 }
 
 void HighlightRulesEditor::UpdateReason()
 {
-    QString message;
-    bool isProblem = false;
-    if (HasSelection())
-    {
-        const loglib::HighlightRule &rule = mRules[static_cast<std::size_t>(mCurrentRow)];
-        message = InactiveReason(rule);
-        isProblem = !message.isEmpty();
-        const auto *const text = std::get_if<loglib::TextCondition>(&rule.condition.test);
-        if (!isProblem && text != nullptr && text->pattern.empty())
-        {
-            message = tr("Highlights empty cells.");
-        }
-    }
-    mStatusLabel->setText(message);
+    // The form also knows what is typed but is no number, which the rule does not hold.
+    const QString problem = HasSelection() && mForm != nullptr ? mForm->Problem() : QString();
+    mStatusLabel->setText(problem);
     mStatusLabel->setStyleSheet(
-        isProblem ? QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
-                  : QString{}
+        problem.isEmpty()
+            ? QString{}
+            : QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
     );
+}
+
+void HighlightRulesEditor::RefreshProblems()
+{
+    for (int row = 0; std::cmp_less(row, mRules.size()); ++row)
+    {
+        RefreshListItem(row);
+    }
+    UpdateReason();
+}
+
+void HighlightRulesEditor::OnConditionChanged()
+{
+    EditRule([this](loglib::HighlightRule &rule) {
+        const std::vector<std::string> keys = rule.condition.columnKeys;
+        rule.condition = mForm->Condition();
+        // For a column that the user picked, the first key is enough to find it, and then the rule also fits logs in
+        // which the column has other keys besides it.
+        if (rule.condition.columnKeys != keys && rule.condition.columnKeys.size() > 1)
+        {
+            rule.condition.columnKeys.resize(1);
+        }
+    });
+    // A field can hold something wrong that leaves the rule as it was.
+    UpdateReason();
 }
 
 void HighlightRulesEditor::EditRule(const std::function<void(loglib::HighlightRule &)> &change)
@@ -907,49 +573,6 @@ void HighlightRulesEditor::Publish()
     emit rulesEdited(mRules);
 }
 
-void HighlightRulesEditor::OnTypeChanged()
-{
-    const int index = mTypeCombo->currentIndex();
-    if (mLoading)
-    {
-        return;
-    }
-    mMatchStack->setCurrentIndex(index);
-    UpdateFormEnabled();
-    EditRule([this, index](loglib::HighlightRule &rule) {
-        const auto bound = [](const QCheckBox *enabled, const QDoubleSpinBox *value) {
-            return enabled->isChecked() ? std::optional(value->value()) : std::nullopt;
-        };
-        switch (static_cast<RuleKind>(index))
-        {
-        case RuleKind::Text:
-            rule.condition.test = loglib::TextCondition{
-                .match = static_cast<loglib::TextMatch>(mStringMatchCombo->currentIndex()),
-                .pattern = mStringNeedleEdit->text().toStdString(),
-            };
-            break;
-        case RuleKind::Number:
-            rule.condition.test = loglib::NumberCondition{
-                .min = bound(mNumberMinEnabled, mNumberMinValue),
-                .max = bound(mNumberMaxEnabled, mNumberMaxValue),
-            };
-            break;
-        case RuleKind::Boolean:
-            rule.condition.test = loglib::BooleanCondition{
-                .includeTrue = mBoolIncludeTrue->isChecked(),
-                .includeFalse = mBoolIncludeFalse->isChecked(),
-            };
-            break;
-        case RuleKind::Time:
-            rule.condition.test = loglib::TimeCondition{};
-            break;
-        case RuleKind::Enumeration:
-            rule.condition.test = loglib::EnumerationCondition{};
-            break;
-        }
-    });
-}
-
 void HighlightRulesEditor::RefreshListItem(int row)
 {
     QListWidgetItem *const item = mListWidget->item(row);
@@ -982,10 +605,14 @@ void HighlightRulesEditor::OnNewClicked()
     // Contains with no text highlights nothing until the user types.
     rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains};
     rule.name = AutomaticName(rule);
-    if (!mColumns.empty() && !mColumns[0].keys.empty())
+    if (mModel != nullptr)
     {
-        // One key, as in RepopulateColumnCombo.
-        rule.condition.columnKeys = {mColumns[0].keys.front()};
+        const std::vector<loglib::Column> &columns = mModel->Layout().Columns();
+        // One key, as in OnConditionChanged.
+        if (!columns.empty() && !columns.front().keys.empty())
+        {
+            rule.condition.columnKeys = {columns.front().keys.front()};
+        }
     }
     mRules.push_back(std::move(rule));
     RulesRearranged(static_cast<int>(mRules.size()) - 1);

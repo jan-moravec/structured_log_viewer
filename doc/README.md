@@ -597,13 +597,13 @@ Changes apply while you type, and there is nothing to save in the editor. The ro
 
 ### What a rule matches
 
-Each rule targets exactly one column, identified by its stable *key* (not by its current visual position, so [reordering columns](#column-management) never disturbs a rule). The v1 editor exposes three shapes:
+Each rule targets exactly one column, identified by its stable *key* (not by its current visual position, so [reordering columns](#column-management) never disturbs a rule). The fields are the same as those of the [Filter Editor](#adding-a-filter) and follow the type of the column you pick. A new rule looks for a text in the first column.
 
-- **Text (string)** — Exactly, Contains, Regular expression (PCRE2), or Wildcard against the column's compact single-line rendering. **Exactly** with no text highlights empty cells. Embedded line breaks are normalized to spaces before matching. Wildcard `*` and `?` match `/` and `\`, and the pattern must match the whole value.
-- **Number** — an optional minimum and maximum. Rows whose column value falls inside the interval match; leaving a bound empty makes it unbounded on that side.
-- **Boolean** — pick whether **true** and / or **false** should highlight.
+- **Match as** is there for a column that is not plain text. It chooses between the kind of the column, such as a number or a list of values, and **Text**, which compares the text of the cell.
+- **Text** is matched against the compact single-line rendering of the column. Embedded line breaks are normalized to spaces before matching. Wildcard `*` and `?` match `/` and `\`, and the pattern must match the whole value. **Exactly** with no text highlights empty cells.
+- A new **time** rule has no limits. Untick **No start limit** or **No end limit** to set one.
 
-Time and Enumeration columns can also carry rules (the parse and render path handles them), but the v1 editor renders them as read-only — hand-edit the JSON if you need them right now; a follow-up will lift them into the form.
+A rule keeps what the log at hand does not have. Its column stays selected and marked *(not in this log)*, and so does a ticked value. Below the fields the editor says what is missing or wrong.
 
 ### Colours and text style
 
@@ -722,12 +722,12 @@ Structured Log Viewer supports two ways to filter rows: a **simple mode** (any n
 1. Pick the column in the **Column** list. If you opened the dialog from a column, that column is selected.
 1. Under **Rows that match**, keep **Show Only**, or choose **Hide** to hide these rows and show the others.
 1. Depending on the column type:
-   - **Text columns** — pick how to match and enter the text. The choices are *Contains*, which is the default, *Exactly*, *Wildcards* and *Regular Expression*. The dialog shows what is wrong with an invalid regular expression, and **OK** stays disabled until it is fixed.
+   - **Text columns** — pick how to match and enter the text. The choices are *Contains*, which is the default, *Exactly*, *Wildcards* and *Regular Expression*. **Exactly** with no text shows the rows where the cell is empty.
    - **Timestamp columns** — pick a date and time for **From** and **To**. They start with the first and the last time in the table, and **From** cannot be later than **To**. Tick **No start limit** or **No end limit** to leave one side open.
    - **Number columns** — enter **At least**, **At most** or both. An empty field is no limit.
    - **Yes/no columns** — tick **true**, **false** or both.
    - **Enumeration columns** — see [Filtering an enumeration column](#filtering-an-enumeration-column).
-1. Click **OK**. The active filter is added as an entry in the **Filters** menu, titled with its value (or range, or comma-separated list of enum values). In a number range, a round bracket marks a bound that does not match itself: `latency > 100` is titled `(100, +inf]`, and `latency >= 100` is titled `[100, +inf]`.
+1. Click **OK**. While something is missing or wrong, such as a range without limits or an invalid regular expression, the dialog says so and **OK** stays disabled. The active filter is added as an entry in the **Filters** menu, titled with its value (or range, or comma-separated list of enum values). In a number range, a round bracket marks a bound that does not match itself: `latency > 100` is titled `(100, +inf]`, and `latency >= 100` is titled `[100, +inf]`.
 
 Multiple simple-mode filters combine with **AND** — a row shows only if every filter lets it through. To combine conditions with **OR**, or to negate a group of them, switch to the [advanced filter query](#advanced-filter-query-syntax).
 
@@ -784,12 +784,13 @@ Both paths run in parallel across rows via TBB. On a 1 M-row fixture, a four-lea
 
 ### Filtering an enumeration column
 
-When the **Column** list points at an [enumeration column](#automatic-column-detection), the dialog shows a **Values to include** list instead of a text field:
+When the **Column** list points at an [enumeration column](#automatic-column-detection), the dialog shows a **Values to match** list instead of a text field:
 
 - The list shows every distinct value seen so far, sorted alphabetically.
 - Tick the values to keep — rows whose value is ticked pass the filter.
 - A count such as `2 of 5 selected` plus **Select All** / **Clear All** buttons make bulk selection easy.
 - **OK** stays disabled until at least one value is ticked.
+- A filter that you edit keeps a ticked value that this log does not have. It is listed as *(not in this log)*.
 
 If a column is demoted back to text mid-session, saved enum filters fall back to comparing the row's text value against the saved selection. A saved text filter on a column that later auto-promotes to enum continues to match by text; re-edit it to switch to the value picker.
 

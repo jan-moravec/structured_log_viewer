@@ -310,6 +310,15 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_tab_notice_area>
 )
 
+qt_add_executable(apptest_condition_form src/condition_form_test.cpp)
+target_link_libraries(apptest_condition_form PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_condition_form PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_condition_form
+    COMMAND apptest_condition_form
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_condition_form>
+)
+
 qt_add_executable(apptest_app_settings src/app_settings_test.cpp)
 target_link_libraries(apptest_app_settings PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_app_settings PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)

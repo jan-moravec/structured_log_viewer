@@ -1,6 +1,7 @@
 #include "application/cli_parser.hpp"
 #include "application/single_instance_guard.hpp"
 #include "apptest_support.hpp"
+#include "condition_fields.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/column_editor.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
@@ -87,6 +88,7 @@
 #include <QColor>
 #include <QComboBox>
 #include <QDataStream>
+#include <QDateEdit>
 #include <QDialogButtonBox>
 #include <QDockWidget>
 #include <QElapsedTimer>
@@ -127,6 +129,7 @@
 #include <QTableView>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTimeEdit>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -1947,7 +1950,7 @@ private slots:
         }
         QVERIFY2(editor != nullptr, "Edit must open a FilterEditor");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
-        QCOMPARE(editor->GetRowToFilter(), timeCol);
+        QCOMPARE(PickedColumn(*editor), timeCol);
 
         // Step 3: click OK without touching anything. The editor must
         // read the open-bound state and emit `nullopt` back.
@@ -4430,11 +4433,11 @@ private slots:
         ));
 
         QVERIFY2(
-            !editor.GetNumericRangeMin().has_value(),
+            FieldText(editor, "numberMin").isEmpty(),
             "+inf min must coerce to unbounded so the dialog opens submittable"
         );
         QVERIFY2(
-            !editor.GetNumericRangeMax().has_value(),
+            FieldText(editor, "numberMax").isEmpty(),
             "-inf max must coerce to unbounded so the dialog opens submittable"
         );
 
@@ -4444,8 +4447,8 @@ private slots:
             valueCol,
             loglib::NumberCondition{.min = std::nan(""), .max = std::nan("")}
         ));
-        QVERIFY2(!editor.GetNumericRangeMin().has_value(), "NaN min must coerce to unbounded");
-        QVERIFY2(!editor.GetNumericRangeMax().has_value(), "NaN max must coerce to unbounded");
+        QVERIFY2(FieldText(editor, "numberMin").isEmpty(), "NaN min must coerce to unbounded");
+        QVERIFY2(FieldText(editor, "numberMax").isEmpty(), "NaN max must coerce to unbounded");
 
         model->EndStreaming(false);
     }

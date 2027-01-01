@@ -99,6 +99,12 @@ set(PROJECT_SOURCES
     include/dialogs/configuration_diagnostics_dialog.hpp
     src/dialogs/export_dialog.cpp
     include/dialogs/export_dialog.hpp
+    src/dialogs/condition_form.cpp
+    include/dialogs/condition_form.hpp
+    src/dialogs/time_range_fields.cpp
+    include/dialogs/time_range_fields.hpp
+    src/dialogs/value_list_fields.cpp
+    include/dialogs/value_list_fields.hpp
     src/dialogs/filter_editor.cpp
     include/dialogs/filter_editor.hpp
     src/dialogs/highlight_rules_editor.cpp

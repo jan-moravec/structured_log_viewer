@@ -1,6 +1,7 @@
 #include "application/cli_parser.hpp"
 #include "application/single_instance_guard.hpp"
 #include "apptest_support.hpp"
+#include "condition_fields.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/column_editor.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
@@ -170,56 +171,6 @@ using namespace apptest_support;
 
 namespace
 {
-
-/// Feeds rows with a `msg` and a `level` value to a model, one batch per
-/// call, as a live stream does.
-class LevelStream
-{
-public:
-    explicit LevelStream(LogModel &model)
-        : mModel(model), mSource(BeginSyntheticStreamSession(model))
-    {
-    }
-
-    void Append(const std::vector<std::string> &levels)
-    {
-        loglib::KeyIndex &keys = mModel.Table().Keys();
-        loglib::RowBatch batch;
-        batch.firstLineNumber = mNextLine;
-        if (mNextLine == 1)
-        {
-            batch.newKeys = {"msg", "level"};
-        }
-        for (const std::string &level : levels)
-        {
-            const size_t lineId = mSource.AppendLine(level, std::string{});
-            std::vector<std::pair<loglib::KeyId, loglib::LogValue>> values;
-            values.emplace_back(keys.GetOrInsert("msg"), loglib::LogValue("text " + std::to_string(lineId)));
-            values.emplace_back(keys.GetOrInsert("level"), loglib::LogValue(level));
-            batch.lines.emplace_back(std::move(values), mSource, lineId);
-            ++mNextLine;
-        }
-        mModel.AppendBatch(std::move(batch));
-        QCoreApplication::processEvents();
-    }
-
-    [[nodiscard]] int Column() const
-    {
-        return ColumnByHeader(mModel, QStringLiteral("level"));
-    }
-
-    [[nodiscard]] loglib::ColumnType Type() const
-    {
-        return mModel.Layout().Columns()[static_cast<size_t>(Column())].type;
-    }
-
-private:
-    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
-    LogModel &mModel;
-    loglib::StreamLineSource &mSource;
-    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
-    size_t mNextLine = 1;
-};
 
 /// The `level` texts of the rows that @p rows lets through, in view order.
 QStringList ShownLevels(const LogFilterModel &rows, int column)
@@ -1662,7 +1613,7 @@ private slots:
         editor.Load(
             {.columnKeys = model->Layout().Columns()[static_cast<std::size_t>(stream.Column())].keys, .test = saved}
         );
-        QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("info")});
+        QCOMPARE(TickedValues(editor), QStringList{QStringLiteral("info")});
         model->EndStreaming(false);
     }
 
@@ -1786,17 +1737,17 @@ private slots:
         stream.Append({"info", "INFO", "warn"});
         FilterEditor editor(*model, QStringLiteral("open-editor"), Services().theme);
         editor.Load(FilterOn(*model, stream.Column(), Values({QStringLiteral("Info")})));
-        QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("Info")});
+        QCOMPARE(TickedValues(editor), QStringList{QStringLiteral("Info")});
 
         stream.Append({"access", "audit"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
-        QStringList selected = editor.GetSelectedEnumValues();
+        QStringList selected = TickedValues(editor);
         selected.sort();
         QCOMPARE(selected, (QStringList{QStringLiteral("INFO"), QStringLiteral("info")}));
 
         stream.Append(std::vector<std::string>(300, "info"));
         QCOMPARE(stream.Type(), loglib::ColumnType::Level);
-        QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("Info")});
+        QCOMPARE(TickedValues(editor), QStringList{QStringLiteral("Info")});
         model->EndStreaming(false);
     }
 
@@ -2216,7 +2167,7 @@ private slots:
         }
         QVERIFY2(editor != nullptr, "Add filter must spawn a FilterEditor");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
-        QCOMPARE(editor->GetRowToFilter(), levelCol);
+        QCOMPARE(PickedColumn(*editor), levelCol);
 
         editor->close();
         editor->deleteLater();
@@ -2338,7 +2289,7 @@ private slots:
         // proving the lambda re-resolved by keys rather than
         // freezing on the build-time index.
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
-        QCOMPARE(editor->GetRowToFilter(), dest);
+        QCOMPARE(PickedColumn(*editor), dest);
 
         editor->close();
         editor->deleteLater();
@@ -2835,7 +2786,7 @@ private slots:
             }
         }
         QVERIFY2(editor != nullptr, "Edit must open a FilterEditor");
-        QCOMPARE(editor->GetRowToFilter(), dest);
+        QCOMPARE(PickedColumn(*editor), dest);
 
         editor->close();
         editor->deleteLater();
@@ -4813,7 +4764,7 @@ private slots:
             }
         }
         QVERIFY2(editor != nullptr, "triggering a dropdown entry must spawn a FilterEditor");
-        QCOMPARE(editor->GetRowToFilter(), levelCol);
+        QCOMPARE(PickedColumn(*editor), levelCol);
         editor->close();
         editor->deleteLater();
         QCoreApplication::processEvents();

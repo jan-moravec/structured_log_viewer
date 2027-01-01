@@ -67,7 +67,9 @@
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QCheckBox>
 #include <QColor>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -4553,14 +4555,16 @@ private slots:
         );
         editor.show();
 
-        // Nothing to look for yet: the dialog stays and points at the field to fill in.
+        // Nothing to look for yet: Enter does nothing, and the dialog says why.
         auto *okButton = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
         QVERIFY(okButton != nullptr);
-        okButton->setFocus();
-        QTest::keyClick(&editor, Qt::Key_Return);
-        QVERIFY(editor.isVisible());
-        auto *textEdit = qobject_cast<QLineEdit *>(editor.focusWidget());
+        QVERIFY(!okButton->isEnabled());
+        QVERIFY(editor.findChild<QLabel *>(QStringLiteral("filterProblem"))->isVisible());
+        auto *textEdit = editor.findChild<QLineEdit *>(QStringLiteral("filterText"));
         QVERIFY(textEdit != nullptr);
+        textEdit->setFocus();
+        QTest::keyClick(textEdit, Qt::Key_Return);
+        QVERIFY(editor.isVisible());
 
         textEdit->setText(QStringLiteral("a"));
         QTest::keyClick(textEdit, Qt::Key_Return);
@@ -4572,11 +4576,10 @@ private slots:
         numbers.show();
         QTest::keyClick(&numbers, Qt::Key_Return);
         QVERIFY(numbers.isVisible());
-        QVERIFY(qobject_cast<QLineEdit *>(numbers.focusWidget()) != nullptr);
     }
 
-    /** Ok marks what is wrong and puts the focus there, so that the user can correct it right away. */
-    static void TestFilterEditorPointsAtTheInvalidField()
+    /** The dialog says what is wrong while the user edits, and OK waits until it is put right. */
+    static void TestFilterEditorSaysWhatIsWrong()
     {
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -4596,46 +4599,76 @@ private slots:
         QCOMPARE(session->Model()->Layout().Columns()[static_cast<std::size_t>(level)].type, loglib::ColumnType::Level);
 
         FilterEditor editor(*session->Model(), QStringLiteral("filter"), Services().theme);
+        editor.show();
         auto *okButton = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
-        QVERIFY(okButton != nullptr);
-        const auto markedFieldAfterOk = [&editor, okButton] -> QWidget * {
-            editor.show();
-            okButton->setFocus();
-            okButton->click();
-            QWidget *focused = editor.focusWidget();
-            const bool isMarked = focused != nullptr && focused != okButton && !focused->styleSheet().isEmpty();
-            return editor.isVisible() && isMarked ? focused : nullptr;
-        };
+        const auto *problem = editor.findChild<QLabel *>(QStringLiteral("filterProblem"));
+        QVERIFY(okButton != nullptr && problem != nullptr);
+        const auto isRefused = [okButton, problem] { return !okButton->isEnabled() && !problem->text().isEmpty(); };
 
         editor.Load(
             FilterOn(*session->Model(), time, loglib::TimeCondition{.begin = std::nullopt, .end = std::nullopt})
         );
-        QWidget *field = markedFieldAfterOk();
-        QVERIFY(field != nullptr);
-        QCOMPARE(field->objectName(), QStringLiteral("beginUnboundedCheckBox"));
+        QVERIFY(isRefused());
+        editor.findChild<QCheckBox *>(QStringLiteral("beginUnboundedCheckBox"))->setChecked(false);
+        QVERIFY(okButton->isEnabled());
+        QVERIFY(!problem->isVisible());
 
         editor.Load(FilterOn(*session->Model(), level, Values({})));
-        QVERIFY2(!okButton->isEnabled(), "a list without a ticked value cannot be submitted at all");
+        QVERIFY2(isRefused(), "a list without a ticked value cannot be submitted");
 
         editor.Load(
             FilterOn(*session->Model(), flag, loglib::BooleanCondition{.includeTrue = false, .includeFalse = false})
         );
-        QVERIFY(qobject_cast<QAbstractButton *>(markedFieldAfterOk()) != nullptr);
+        QVERIFY(isRefused());
 
         // The minimum is above the maximum.
         editor.Load(FilterOn(*session->Model(), number, loglib::NumberCondition{.min = 5.0, .max = 1.0}));
-        auto *minimum = qobject_cast<QLineEdit *>(markedFieldAfterOk());
-        QVERIFY(minimum != nullptr);
-        QCOMPARE(minimum->text(), QStringLiteral("5"));
+        QVERIFY(isRefused());
 
-        const QList<QLineEdit *> bounds = minimum->parentWidget()->findChildren<QLineEdit *>();
-        QCOMPARE(bounds.size(), 2);
-        for (QLineEdit *bound : bounds)
+        for (const char *name : {"numberMin", "numberMax"})
         {
             editor.Load(FilterOn(*session->Model(), number, loglib::NumberCondition{.min = 1.0, .max = 5.0}));
-            bound->setText(QStringLiteral("nan"));
-            QCOMPARE(markedFieldAfterOk(), bound);
+            QVERIFY(okButton->isEnabled());
+            editor.findChild<QLineEdit *>(QString::fromLatin1(name))->setText(QStringLiteral("nan"));
+            QVERIFY2(isRefused(), name);
         }
+    }
+
+    /** The editor has fields for the log of one tab, which must go before the tab does. */
+    static void TestHighlightRulesEditorOutlivesClosedTabsAndReplacedLogs()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString numbers = WriteJsonlFixture(dir.filePath(QStringLiteral("numbers.jsonl")), 5);
+        const QString words = dir.filePath(QStringLiteral("words.jsonl"));
+        QVERIFY(AppendText(words, "{\"word\":\"one\",\"other\":\"two\"}\n"));
+
+        TestWindow window;
+        LoadFileIntoActiveTab(window, numbers);
+        window.Tabs()->AddTab();
+        LoadFileIntoActiveTab(window, words);
+        window.findChild<HighlightRulesDialog *>()->Open();
+        auto *const editor = window.findChild<HighlightRulesEditor *>();
+        QVERIFY(editor != nullptr);
+        editor->findChild<QPushButton *>(QStringLiteral("highlightRuleNew"))->click();
+        const auto offered = [editor, &window] {
+            const auto *const columns = editor->findChild<QComboBox *>(QStringLiteral("conditionColumn"));
+            return columns != nullptr && columns->count() == window.activeSession()->Model()->columnCount();
+        };
+        QVERIFY(offered());
+
+        window.CloseTab(1);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents();
+        QVERIFY(editor->Rules().empty());
+        editor->findChild<QPushButton *>(QStringLiteral("highlightRuleNew"))->click();
+        QVERIFY(offered());
+
+        window.Trigger("actionNewSession");
+        QCoreApplication::processEvents();
+        LoadFileIntoActiveTab(window, words);
+        editor->findChild<QPushButton *>(QStringLiteral("highlightRuleNew"))->click();
+        QVERIFY(offered());
     }
 
     static void TestHighlightRuleErrorGoesAwayWithTheFix()

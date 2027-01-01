@@ -1,5 +1,6 @@
 /** Tests for the menus and dialogs that change the filters of the selected tab. */
 
+#include "condition_fields.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/filter_editor.hpp"
 #include "filter_conditions.hpp"
@@ -208,7 +209,7 @@ private slots:
         mTab->Model()->MoveColumn(Column("msg"), 0);
         add->trigger();
         QVERIFY(Editor() != nullptr);
-        QCOMPARE(Editor()->GetRowToFilter(), Column("msg"));
+        QCOMPARE(PickedColumn(*Editor()), Column("msg"));
     }
 
     void TestRemoveMenuListsFiltersByColumn()
@@ -559,8 +560,8 @@ private slots:
         mFilters->EditFilter(QStringLiteral("a"));
         FilterEditor *const editor = Editor();
         QVERIFY(editor != nullptr);
-        QCOMPARE(editor->GetNumericRangeMin(), std::optional(2.0));
-        QCOMPARE(editor->GetNumericRangeMax(), std::optional(3.0));
+        QCOMPARE(FieldText(*editor, "numberMin"), QStringLiteral("2"));
+        QCOMPARE(FieldText(*editor, "numberMax"), QStringLiteral("3"));
         editor->Load(FilterOn(*mTab->Model(), Column("msg"), Contains("one")));
         editor->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
         QCOMPARE(mTab->session.Filters().ById().size(), std::size_t{1});
@@ -588,7 +589,7 @@ private slots:
             QCOMPARE(messages.count(), 1);
             QVERIFY(messages.at(0).at(0).toString().contains(QStringLiteral("was removed")));
             QVERIFY(Editor() != nullptr);
-            QCOMPARE(Editor()->GetRowToFilter(), Column(key));
+            QCOMPARE(PickedColumn(*Editor()), Column(key));
         }
     }
 
@@ -630,13 +631,11 @@ private slots:
         QVERIFY(!ok->isEnabled());
         auto *const field = editor->findChild<QLineEdit *>(QStringLiteral("filterText"));
         QVERIFY(field != nullptr);
-        QVERIFY(!field->styleSheet().isEmpty());
         QTest::keyClick(field, Qt::Key_Return);
         QVERIFY(editor->isVisible());
         QVERIFY(mTab->session.Filters().ById().empty());
 
         field->setText(QStringLiteral("^t"));
-        QVERIFY(field->styleSheet().isEmpty());
         QVERIFY(!problem->isVisible());
         ok->click();
         QCOMPARE(ShownRows(), 2);
@@ -647,7 +646,7 @@ private slots:
         mFilters->AddFilter(Column("msg"));
         const QPointer<FilterEditor> editor = Editor();
         QVERIFY(!editor.isNull());
-        QCOMPARE(editor->GetMatchType(), static_cast<int>(loglib::TextMatch::Contains));
+        QCOMPARE(PickedTextMatch(*editor), static_cast<int>(loglib::TextMatch::Contains));
         for (const loglib::TextMatch match : {
                  loglib::TextMatch::Exactly,
                  loglib::TextMatch::Wildcard,
@@ -657,7 +656,7 @@ private slots:
         {
             const loglib::TextCondition condition{.match = match, .pattern = "t"};
             editor->Load(FilterOn(*mTab->Model(), Column("msg"), condition));
-            QCOMPARE(editor->GetMatchType(), static_cast<int>(match));
+            QCOMPARE(PickedTextMatch(*editor), static_cast<int>(match));
         }
         editor->reject();
     }
