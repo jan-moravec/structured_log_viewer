@@ -1,12 +1,14 @@
 #pragma once
 
+#include "dialogs/input_problem.hpp"
 #include "session/live_stream.hpp"
 #include "settings/remembered_state.hpp"
 
 #include <QDialog>
 #include <QString>
 
-class QCheckBox;
+class NetworkRegexFields;
+class NetworkTlsFields;
 class QComboBox;
 class QFormLayout;
 class QLabel;
@@ -17,10 +19,6 @@ class QSpinBox;
 class QGroupBox;
 class RegexTemplateRegistry;
 class UserPrompts;
-namespace loglib
-{
-struct RegexTemplate;
-}
 
 /// Modal dialog for `MainWindow::OpenNetworkStream`. Lets the user
 /// pick a protocol (TCP or UDP), a bind address + port, and (TCP-only,
@@ -61,23 +59,24 @@ public:
 
 private slots:
     void OnProtocolChanged();
-    void OnTlsToggled();
     void OnFormatChanged();
-    void OnRegexTemplateChanged();
-    void BrowseCertChain();
-    void BrowsePrivateKey();
-    void BrowseCaBundle();
     void Accepted();
 
 private:
+    /** @brief Creates the choice between TCP and UDP. */
+    [[nodiscard]] QWidget *CreateProtocolBox();
+
+    /** @brief Creates the list of the formats. */
+    [[nodiscard]] QWidget *CreateFormatBox();
+
+    /** @brief Creates the fields for the address, the port and the number of clients. */
+    void CreateAddressForm(QGroupBox *box);
+
     void ShowLastInputs();
     void ShowInputs(const RememberedState::NetworkInputs &inputs);
 
     /** @brief Enables and shows the inputs that the current choices need. */
     void UpdateInputs();
-
-    /** @brief The name of the template that parses the same way as the given choice. Empty if there is none. */
-    [[nodiscard]] QString TemplateNameOf(const RegexChoice &regex) const;
 
     void RememberInputs() const;
 
@@ -91,33 +90,16 @@ private:
     void CheckAddress();
 
     /** @brief Tells what is wrong with an input and puts the cursor there. */
-    void Refuse(QWidget *input, const QString &reason);
-
-    /** @brief Lets the user choose a file for one of the TLS inputs. */
-    void ChooseFile(QLineEdit *input, const QString &title, const QString &filter);
-
-    /// Shows a template's pattern, continuation mode and header anchor.
-    void ShowTemplate(const loglib::RegexTemplate &tmpl);
+    void Refuse(const InputProblem &problem);
 
     UserPrompts &mPrompts;
     RememberedState &mRemembered;
     QRadioButton *mTcpRadio = nullptr;
     QRadioButton *mUdpRadio = nullptr;
     QComboBox *mFormat = nullptr;
-    /// Regex template picker; visible only when `Format::Regex` is
-    /// selected. Combobox userData holds the template's display
-    /// `name` (stable across rebuilds); a sentinel "Custom..."
-    /// entry with empty userData enables `mRegexPattern` below.
-    /// Template CRUD lives in `RegexTemplatesEditor`
-    /// (`Settings -> Regex templates...`); this dialog is
-    /// read-only against the catalog.
-    QGroupBox *mRegexGroup = nullptr;
-    QComboBox *mRegexTemplate = nullptr;
-    QLineEdit *mRegexPattern = nullptr;
-    /// Continuation mode and header anchor of the regex. Filled from the
-    /// template and read-only for a template; editable for a custom pattern.
-    QComboBox *mRegexContinuation = nullptr;
-    QLineEdit *mRegexHeaderAnchor = nullptr;
+
+    /** @brief Shown while the format is a regular expression. */
+    NetworkRegexFields *mRegex = nullptr;
 
     /** @brief Who can send data: this computer, everyone who reaches it, or whoever reaches the typed address. */
     QComboBox *mListenOn = nullptr;
@@ -135,20 +117,5 @@ private:
     QSpinBox *mPort = nullptr;
     QSpinBox *mMaxConcurrentClients = nullptr;
 
-    QGroupBox *mTlsGroup = nullptr;
-    QCheckBox *mTlsEnable = nullptr;
-    QLineEdit *mTlsCertPath = nullptr;
-    QLineEdit *mTlsKeyPath = nullptr;
-    QLineEdit *mTlsCaPath = nullptr;
-    QCheckBox *mTlsRequireClientCert = nullptr;
-
-    /// Captured TCP TLS state so we can restore it when the user
-    /// toggles UDP -> TCP after disabling TLS in the UDP step.
-    /// `OnProtocolChanged` writes the prior TCP TLS-enable state here
-    /// before forcing the checkbox off for UDP, then reads it back when
-    /// returning to TCP.
-    bool mTcpTlsEnableRemembered = false;
-
-    /** @brief Not owned, and must outlive the dialog. */
-    const RegexTemplateRegistry *mRegistry;
+    NetworkTlsFields *mTls = nullptr;
 };

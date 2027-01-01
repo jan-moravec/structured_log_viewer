@@ -90,11 +90,55 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     setWindowTitle(tr("Regex Templates"));
     logapp::CloseOnEscape(this);
 
-    // ------------------------------------------------------------
-    // Toolbar (top row): list-side actions on the left, folder /
-    // reload on the right, keeping the CRUD verbs next to the
-    // list they operate on.
-    // ------------------------------------------------------------
+    // The parts are created in the order that the Tab key follows.
+    QHBoxLayout *const topBar = CreateTopBar();
+
+    // A splitter, so that the user can give the patterns more room.
+    auto *splitter = new QSplitter(Qt::Horizontal, this);
+    splitter->setChildrenCollapsible(false);
+    CreateList(splitter);
+    QWidget *const formPane = CreateFormPane(splitter);
+    splitter->addWidget(mListWidget);
+    splitter->addWidget(formPane);
+    splitter->setStretchFactor(0, 0);
+    splitter->setStretchFactor(1, 1);
+
+    QHBoxLayout *const bottomBar = CreateStatusBar();
+
+    auto *layout = new QVBoxLayout(this);
+    layout->addLayout(topBar);
+    auto *divider = new QFrame(this);
+    divider->setFrameShape(QFrame::HLine);
+    divider->setFrameShadow(QFrame::Sunken);
+    layout->addWidget(divider);
+    layout->addWidget(splitter, 1);
+    layout->addLayout(bottomBar);
+
+    ConnectSignals();
+
+    // External registry changes (Reload from disk, a save from
+    // another widget, ...) repopulate the list. Selection is
+    // preserved by name when possible.
+    connect(mRegistry, &RegexTemplateRegistry::templatesChanged, this, &RegexTemplatesEditor::RefreshList);
+
+    RefreshList();
+    // Default to selecting the first entry so the form isn't
+    // blank on open. `RefreshList` already restored a prior
+    // selection if one existed. If the list is empty (very
+    // unusual — would need every built-in stripped) fall back to
+    // "New draft" mode so the form has something to show.
+    if (mListWidget->count() > 0 && mListWidget->currentItem() == nullptr)
+    {
+        mListWidget->setCurrentRow(0);
+    }
+    else if (mListWidget->count() == 0)
+    {
+        OnNewClicked();
+    }
+}
+
+QHBoxLayout *RegexTemplatesEditor::CreateTopBar()
+{
     auto *topBar = new QHBoxLayout();
     mNewButton = new QPushButton(tr("&New\u2026"), this);
     mNewButton->setObjectName(QStringLiteral("regexTemplateNewButton"));
@@ -128,16 +172,12 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     topBar->addStretch(1);
     topBar->addWidget(mOpenFolderButton);
     topBar->addWidget(mReloadButton);
+    return topBar;
+}
 
-    // ------------------------------------------------------------
-    // Main split: list on the left, form on the right. Uses
-    // `QSplitter` so the user can resize per screen / pattern
-    // length.
-    // ------------------------------------------------------------
-    auto *splitter = new QSplitter(Qt::Horizontal, this);
-    splitter->setChildrenCollapsible(false);
-
-    mListWidget = new QListWidget(splitter);
+void RegexTemplatesEditor::CreateList(QWidget *parent)
+{
+    mListWidget = new QListWidget(parent);
     mListWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     mListWidget->setUniformItemSizes(true);
     mListWidget->setAccessibleName(tr("Templates"));
@@ -146,17 +186,54 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
            "from your templates folder). The (user) badge marks files you can edit "
            "in place; built-ins are read-only and must be duplicated to customise.")
     );
+}
 
-    // Right-pane form. `QFormLayout` keeps the label column tight;
-    // multi-line fields use `QPlainTextEdit` so they scroll on
-    // tall patterns. SetLogFont sets the font of regex / samples.
-    auto *formPane = new QWidget(splitter);
+QWidget *RegexTemplatesEditor::CreateFormPane(QWidget *parent)
+{
+    auto *formPane = new QWidget(parent);
     auto *formArea = new logapp::ContentScrollArea(formPane);
     formArea->setObjectName(QStringLiteral("regexTemplateFormArea"));
     formArea->setFrameShape(QFrame::NoFrame);
     auto *formContainer = new QWidget(formArea);
+    // A form layout keeps the column of the labels narrow.
     auto *formLayout = new QFormLayout(formContainer);
+    AddIdentityRows(formLayout);
+    AddPatternRows(formLayout);
+    AddContinuationRows(formLayout);
+    AddDescriptionRow(formLayout);
 
+    auto *formButtonsRow = new QHBoxLayout();
+    mValidateButton = new QPushButton(tr("Va&lidate"), formPane);
+    mValidateButton->setObjectName(QStringLiteral("regexTemplateValidateButton"));
+    mValidateButton->setToolTip(
+        tr("Compile the pattern and check every sample line matches. Reports first failure. "
+           "Does not write to disk.")
+    );
+    mSaveButton = new QPushButton(tr("&Save"), formPane);
+    mSaveButton->setObjectName(QStringLiteral("regexTemplateSaveButton"));
+    mSaveButton->setToolTip(
+        tr("Save the template as a file in your templates folder. Files you open from now on can use it.")
+    );
+    mRevertButton = new QPushButton(tr("Re&vert"), formPane);
+    mRevertButton->setObjectName(QStringLiteral("regexTemplateRevertButton"));
+    mRevertButton->setToolTip(tr("Discard unsaved edits and reload the form from the registry."));
+    formButtonsRow->addStretch(1);
+    formButtonsRow->addWidget(mValidateButton);
+    formButtonsRow->addWidget(mRevertButton);
+    formButtonsRow->addWidget(mSaveButton);
+    formArea->setWidget(formContainer);
+
+    // The buttons stay outside the scroll area, so they are always visible.
+    auto *formPaneLayout = new QVBoxLayout(formPane);
+    formPaneLayout->setContentsMargins(0, 0, 0, 0);
+    formPaneLayout->addWidget(formArea, 1);
+    formPaneLayout->addLayout(formButtonsRow);
+    return formPane;
+}
+
+void RegexTemplatesEditor::AddIdentityRows(QFormLayout *formLayout)
+{
+    QWidget *const formContainer = formLayout->parentWidget();
     mNameEdit = new QLineEdit(formContainer);
     mNameEdit->setPlaceholderText(tr("Template name (filename basename + picker label)"));
     mNameEdit->setToolTip(
@@ -170,7 +247,11 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     mSourceLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     mSourceLabel->setWordWrap(true);
     formLayout->addRow(tr("Source:"), mSourceLabel);
+}
 
+void RegexTemplatesEditor::AddPatternRows(QFormLayout *formLayout)
+{
+    QWidget *const formContainer = formLayout->parentWidget();
     mPatternEdit = new QPlainTextEdit(formContainer);
     mPatternEdit->setObjectName(QStringLiteral("regexTemplatePatternEdit"));
     mPatternEdit->setPlaceholderText(
@@ -218,7 +299,11 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     flagsRow->addWidget(mPrioritySpin);
     flagsRow->addStretch(1);
     formLayout->addRow(QString{}, flagsRow);
+}
 
+void RegexTemplatesEditor::AddContinuationRows(QFormLayout *formLayout)
+{
+    QWidget *const formContainer = formLayout->parentWidget();
     mContinuationModeCombo = new QComboBox(formContainer);
     mContinuationModeCombo->addItem(tr("None (single-line)"), static_cast<int>(loglib::ContinuationMode::None));
     mContinuationModeCombo->addItem(tr("Indented"), static_cast<int>(loglib::ContinuationMode::Indented));
@@ -245,7 +330,11 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
            "the main pattern via PCRE2's ANCHORED | PARTIAL_HARD match.")
     );
     formLayout->addRow(tr("Record starts wit&h:"), mHeaderAnchorEdit); // codespell:ignore
+}
 
+void RegexTemplatesEditor::AddDescriptionRow(QFormLayout *formLayout)
+{
+    QWidget *const formContainer = formLayout->parentWidget();
     mDescriptionEdit = new QPlainTextEdit(formContainer);
     mDescriptionEdit->setPlaceholderText(
         tr("Optional. Describe the format the template parses: what software emits "
@@ -274,46 +363,10 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
         mDescriptionEdit->setMinimumHeight((fm.height() * DESCRIPTION_MIN_ROWS) + frameHeight);
     }
     formLayout->addRow(tr("Descripti&on:"), mDescriptionEdit);
+}
 
-    // ------------------------------------------------------------
-    // Per-form action row (Validate / Save / Revert), right-aligned
-    // so Save+Revert sit next to the fields their state applies to.
-    // ------------------------------------------------------------
-    auto *formButtonsRow = new QHBoxLayout();
-    mValidateButton = new QPushButton(tr("Va&lidate"), formPane);
-    mValidateButton->setObjectName(QStringLiteral("regexTemplateValidateButton"));
-    mValidateButton->setToolTip(
-        tr("Compile the pattern and check every sample line matches. Reports first failure. "
-           "Does not write to disk.")
-    );
-    mSaveButton = new QPushButton(tr("&Save"), formPane);
-    mSaveButton->setObjectName(QStringLiteral("regexTemplateSaveButton"));
-    mSaveButton->setToolTip(
-        tr("Save the template as a file in your templates folder. Files you open from now on can use it.")
-    );
-    mRevertButton = new QPushButton(tr("Re&vert"), formPane);
-    mRevertButton->setObjectName(QStringLiteral("regexTemplateRevertButton"));
-    mRevertButton->setToolTip(tr("Discard unsaved edits and reload the form from the registry."));
-    formButtonsRow->addStretch(1);
-    formButtonsRow->addWidget(mValidateButton);
-    formButtonsRow->addWidget(mRevertButton);
-    formButtonsRow->addWidget(mSaveButton);
-    formArea->setWidget(formContainer);
-
-    // The buttons stay outside the scroll area, so they are always visible.
-    auto *formPaneLayout = new QVBoxLayout(formPane);
-    formPaneLayout->setContentsMargins(0, 0, 0, 0);
-    formPaneLayout->addWidget(formArea, 1);
-    formPaneLayout->addLayout(formButtonsRow);
-
-    splitter->addWidget(mListWidget);
-    splitter->addWidget(formPane);
-    splitter->setStretchFactor(0, 0);
-    splitter->setStretchFactor(1, 1);
-
-    // ------------------------------------------------------------
-    // Status / close row (bottom).
-    // ------------------------------------------------------------
+QHBoxLayout *RegexTemplatesEditor::CreateStatusBar()
+{
     mStatusLabel = new QLabel(this);
     mStatusLabel->setObjectName(QStringLiteral("regexTemplateStatusLabel"));
     mStatusLabel->setWordWrap(true);
@@ -327,19 +380,12 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     auto *closeButton = new QPushButton(tr("Close"), this);
     closeButton->setToolTip(tr("Close the editor. Prompts to confirm if there are unsaved edits."));
     bottomBar->addWidget(closeButton);
+    connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
+    return bottomBar;
+}
 
-    auto *layout = new QVBoxLayout(this);
-    layout->addLayout(topBar);
-    auto *divider = new QFrame(this);
-    divider->setFrameShape(QFrame::HLine);
-    divider->setFrameShadow(QFrame::Sunken);
-    layout->addWidget(divider);
-    layout->addWidget(splitter, 1);
-    layout->addLayout(bottomBar);
-
-    // ------------------------------------------------------------
-    // Signal wiring.
-    // ------------------------------------------------------------
+void RegexTemplatesEditor::ConnectSignals()
+{
     connect(mListWidget, &QListWidget::currentItemChanged, this, &RegexTemplatesEditor::OnSelectionChanged);
     connect(mNewButton, &QPushButton::clicked, this, &RegexTemplatesEditor::OnNewClicked);
     connect(mDuplicateButton, &QPushButton::clicked, this, &RegexTemplatesEditor::OnDuplicateClicked);
@@ -349,7 +395,6 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     connect(mValidateButton, &QPushButton::clicked, this, &RegexTemplatesEditor::OnValidateClicked);
     connect(mOpenFolderButton, &QPushButton::clicked, this, &RegexTemplatesEditor::OnOpenFolderClicked);
     connect(mReloadButton, &QPushButton::clicked, this, &RegexTemplatesEditor::OnReloadClicked);
-    connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
 
     // Field-edit -> dirty bridge. `MarkDirty` is idempotent and
     // cheap; programmatic form fills are gated through
@@ -370,26 +415,6 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     });
     connect(mHeaderAnchorEdit, &QLineEdit::textEdited, this, &RegexTemplatesEditor::OnFieldEdited);
     connect(mDescriptionEdit, &QPlainTextEdit::textChanged, this, &RegexTemplatesEditor::OnFieldEdited);
-
-    // External registry changes (Reload from disk, a save from
-    // another widget, ...) repopulate the list. Selection is
-    // preserved by name when possible.
-    connect(mRegistry, &RegexTemplateRegistry::templatesChanged, this, &RegexTemplatesEditor::RefreshList);
-
-    RefreshList();
-    // Default to selecting the first entry so the form isn't
-    // blank on open. `RefreshList` already restored a prior
-    // selection if one existed. If the list is empty (very
-    // unusual — would need every built-in stripped) fall back to
-    // "New draft" mode so the form has something to show.
-    if (mListWidget->count() > 0 && mListWidget->currentItem() == nullptr)
-    {
-        mListWidget->setCurrentRow(0);
-    }
-    else if (mListWidget->count() == 0)
-    {
-        OnNewClicked();
-    }
 }
 
 void RegexTemplatesEditor::FitListWidth()

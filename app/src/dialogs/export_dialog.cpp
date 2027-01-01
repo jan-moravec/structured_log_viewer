@@ -148,15 +148,35 @@ ExportDialog::ExportDialog(
     setWindowModality(Qt::WindowModal);
 
     auto *layout = new QVBoxLayout(this);
-
-    // Form: destination + format
-    auto *form = new QFormLayout;
-    layout->addLayout(form);
-
-    mFormatCombo = new QComboBox(this);
     const RememberedState::ExportChoices saved = mRemembered.LoadExportChoices(
         {.format = static_cast<int>(ExportFormat::JsonLines), .includeHeader = true, .includeHidden = false}
     );
+
+    auto *form = new QFormLayout;
+    layout->addLayout(form);
+    CreateFormatRow(form, saved.format);
+    CreateDestinationRow(form, std::move(defaultStem));
+    CreateOptions(layout, saved);
+    CreateNotes(layout, isLiveTail);
+
+    // Buttons
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("&Export"));
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, this, &ExportDialog::OnAccept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+
+    connect(mFormatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &ExportDialog::OnFormatChanged);
+    connect(mBrowseButton, &QPushButton::clicked, this, &ExportDialog::OnBrowseClicked);
+    connect(mSelectionOnly, &QCheckBox::toggled, this, &ExportDialog::OnSelectionToggled);
+
+    UpdateOptionVisibility();
+    RefreshPreview();
+}
+
+void ExportDialog::CreateFormatRow(QFormLayout *form, int savedFormat)
+{
+    mFormatCombo = new QComboBox(this);
     int selectedIndex = 0;
     const auto &entries = FormatEntries();
     for (size_t i = 0; i < entries.size(); ++i)
@@ -166,15 +186,17 @@ ExportDialog::ExportDialog(
         // suggested extension before the user opens Browse.
         const QString displayLabel = QStringLiteral("%1 (*.%2)").arg(entry.label, entry.extension);
         mFormatCombo->addItem(displayLabel, static_cast<int>(entry.format));
-        if (static_cast<int>(entry.format) == saved.format)
+        if (static_cast<int>(entry.format) == savedFormat)
         {
             selectedIndex = static_cast<int>(i);
         }
     }
     mFormatCombo->setCurrentIndex(selectedIndex);
     form->addRow(tr("&Format:"), mFormatCombo);
+}
 
-    // Destination path row: line edit + browse button
+void ExportDialog::CreateDestinationRow(QFormLayout *form, QString defaultStem)
+{
     auto *destRow = new QHBoxLayout;
     mDestinationEdit = new QLineEdit(this);
     if (defaultStem.isEmpty())
@@ -203,14 +225,16 @@ ExportDialog::ExportDialog(
     auto *destinationLabel = new QLabel(tr("&Destination:"), this);
     destinationLabel->setBuddy(mDestinationEdit);
     form->addRow(destinationLabel, destRow);
+}
 
-    // Options
+void ExportDialog::CreateOptions(QVBoxLayout *layout, const RememberedState::ExportChoices &saved)
+{
     auto *optionsLayout = new QVBoxLayout;
     layout->addLayout(optionsLayout);
 
     mSelectionOnly = new QCheckBox(tr("Export &selection only"), this);
     mSelectionOnly->setChecked(false);
-    if (rowCountSelected == 0)
+    if (mRowCountSelected == 0)
     {
         mSelectionOnly->setEnabled(false);
         mSelectionOnly->setToolTip(tr("No rows are currently selected."));
@@ -229,7 +253,10 @@ ExportDialog::ExportDialog(
            "and Snapshot always include everything.")
     );
     optionsLayout->addWidget(mIncludeHidden);
+}
 
+void ExportDialog::CreateNotes(QVBoxLayout *layout, bool isLiveTail)
+{
     // Preview label
     mPreviewLabel = new QLabel(this);
     mPreviewLabel->setObjectName(QStringLiteral("exportPreviewLabel"));
@@ -251,20 +278,6 @@ ExportDialog::ExportDialog(
     ShowAsNote(mLiveTailNote);
     mLiveTailNote->setVisible(isLiveTail);
     layout->addWidget(mLiveTailNote);
-
-    // Buttons
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    buttons->button(QDialogButtonBox::Ok)->setText(tr("&Export"));
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, this, &ExportDialog::OnAccept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-
-    connect(mFormatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &ExportDialog::OnFormatChanged);
-    connect(mBrowseButton, &QPushButton::clicked, this, &ExportDialog::OnBrowseClicked);
-    connect(mSelectionOnly, &QCheckBox::toggled, this, &ExportDialog::OnSelectionToggled);
-
-    UpdateOptionVisibility();
-    RefreshPreview();
 }
 
 void ExportDialog::changeEvent(QEvent *event)

@@ -126,7 +126,29 @@ HighlightRulesEditor::HighlightRulesEditor(const ThemeControl &theme, QWidget *p
     resize(DIALOG_INITIAL_WIDTH_PX, DIALOG_INITIAL_HEIGHT_PX);
     logapp::CloseOnEscape(this);
 
-    // -- List side ---------------------------------------------------------
+    auto *splitter = new QSplitter(Qt::Horizontal, this);
+    splitter->addWidget(CreateListPane());
+    splitter->addWidget(CreateRulePane());
+    splitter->setStretchFactor(0, 1);
+    splitter->setStretchFactor(1, 2);
+
+    auto *mainLayout = new QVBoxLayout(this);
+    mainLayout->addWidget(splitter, 1);
+    mainLayout->addLayout(CreateBottomBar());
+
+    // The colors of the menus, the buttons, the list and the reason come from the theme.
+    connect(mTheme, &ThemeControl::themeChanged, this, [this] {
+        RebuildSwatchMenu(mForegroundButton, /*isForeground=*/true);
+        RebuildSwatchMenu(mBackgroundButton, /*isForeground=*/false);
+        ShowStyle();
+        RefreshProblems();
+    });
+
+    RebuildList(-1);
+}
+
+QWidget *HighlightRulesEditor::CreateListPane()
+{
     mListWidget = new QListWidget(this);
     mListWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     mListWidget->setUniformItemSizes(true);
@@ -159,8 +181,11 @@ HighlightRulesEditor::HighlightRulesEditor(const ThemeControl &theme, QWidget *p
     leftLayout->addWidget(mListWidget);
     auto *leftPane = new QWidget(this);
     leftPane->setLayout(leftLayout);
+    return leftPane;
+}
 
-    // -- Form side ---------------------------------------------------------
+QWidget *HighlightRulesEditor::CreateRulePane()
+{
     mNameEdit = new QLineEdit(this);
     mNameEdit->setObjectName(QStringLiteral("highlightRuleName"));
     mEnabledCheck = new QCheckBox(tr("&Enabled"), this);
@@ -173,7 +198,26 @@ HighlightRulesEditor::HighlightRulesEditor(const ThemeControl &theme, QWidget *p
     });
     mFormSlot = new QVBoxLayout();
 
-    // Style pickers
+    auto *nameLayout = new QGridLayout();
+    auto *const nameLabel = new QLabel(tr("N&ame:"), this);
+    nameLabel->setBuddy(mNameEdit);
+    nameLayout->addWidget(nameLabel, 0, 0);
+    nameLayout->addWidget(mNameEdit, 0, 1);
+    nameLayout->addWidget(mEnabledCheck, 1, 1);
+    nameLayout->setColumnStretch(1, 1);
+
+    auto *rightLayout = new QVBoxLayout();
+    rightLayout->addLayout(nameLayout);
+    rightLayout->addLayout(mFormSlot);
+    rightLayout->addWidget(CreateStyleBox());
+    rightLayout->addStretch();
+    auto *rightPane = new QWidget(this);
+    rightPane->setLayout(rightLayout);
+    return rightPane;
+}
+
+QWidget *HighlightRulesEditor::CreateStyleBox()
+{
     mForegroundButton = BuildSwatchButton(/*isForeground=*/true);
     mBackgroundButton = BuildSwatchButton(/*isForeground=*/false);
     mBoldCheck = new QCheckBox(tr("B&old"), this);
@@ -193,43 +237,23 @@ HighlightRulesEditor::HighlightRulesEditor(const ThemeControl &theme, QWidget *p
     };
 
     auto *stylePane = new QGroupBox(tr("Rendering"), this);
-    {
-        auto *layout = new QHBoxLayout(stylePane);
-        layout->addWidget(labelFor(mBackgroundButton, tr("&Background:")));
-        layout->addWidget(mBackgroundButton);
-        mBackgroundButton->setAccessibleName(tr("Background color"));
-        layout->addSpacing(FORM_GROUP_SPACING_PX);
-        layout->addWidget(labelFor(mForegroundButton, tr("Fore&ground:")));
-        layout->addWidget(mForegroundButton);
-        mForegroundButton->setAccessibleName(tr("Foreground color"));
-        layout->addSpacing(FORM_GROUP_SPACING_PX);
-        layout->addWidget(mBoldCheck);
-        layout->addWidget(mItalicCheck);
-        layout->addStretch();
-    }
+    auto *layout = new QHBoxLayout(stylePane);
+    layout->addWidget(labelFor(mBackgroundButton, tr("&Background:")));
+    layout->addWidget(mBackgroundButton);
+    mBackgroundButton->setAccessibleName(tr("Background color"));
+    layout->addSpacing(FORM_GROUP_SPACING_PX);
+    layout->addWidget(labelFor(mForegroundButton, tr("Fore&ground:")));
+    layout->addWidget(mForegroundButton);
+    mForegroundButton->setAccessibleName(tr("Foreground color"));
+    layout->addSpacing(FORM_GROUP_SPACING_PX);
+    layout->addWidget(mBoldCheck);
+    layout->addWidget(mItalicCheck);
+    layout->addStretch();
+    return stylePane;
+}
 
-    // Form layout
-    auto *nameLayout = new QGridLayout();
-    nameLayout->addWidget(labelFor(mNameEdit, tr("N&ame:")), 0, 0);
-    nameLayout->addWidget(mNameEdit, 0, 1);
-    nameLayout->addWidget(mEnabledCheck, 1, 1);
-    nameLayout->setColumnStretch(1, 1);
-
-    auto *rightLayout = new QVBoxLayout();
-    rightLayout->addLayout(nameLayout);
-    rightLayout->addLayout(mFormSlot);
-    rightLayout->addWidget(stylePane);
-    rightLayout->addStretch();
-    auto *rightPane = new QWidget(this);
-    rightPane->setLayout(rightLayout);
-
-    auto *splitter = new QSplitter(Qt::Horizontal, this);
-    splitter->addWidget(leftPane);
-    splitter->addWidget(rightPane);
-    splitter->setStretchFactor(0, 1);
-    splitter->setStretchFactor(1, 2);
-
-    // -- Bottom bar --------------------------------------------------------
+QLayout *HighlightRulesEditor::CreateBottomBar()
+{
     mStatusLabel = new QLabel(this);
     mStatusLabel->setObjectName(QStringLiteral("highlightRuleStatus"));
     mStatusLabel->setTextFormat(Qt::PlainText);
@@ -246,20 +270,7 @@ HighlightRulesEditor::HighlightRulesEditor(const ThemeControl &theme, QWidget *p
     bottomBar->addWidget(mStatusLabel, 1);
     bottomBar->addWidget(mUndoButton);
     bottomBar->addWidget(mCloseButton);
-
-    auto *mainLayout = new QVBoxLayout(this);
-    mainLayout->addWidget(splitter, 1);
-    mainLayout->addLayout(bottomBar);
-
-    // The colors of the menus, the buttons, the list and the reason come from the theme.
-    connect(mTheme, &ThemeControl::themeChanged, this, [this] {
-        RebuildSwatchMenu(mForegroundButton, /*isForeground=*/true);
-        RebuildSwatchMenu(mBackgroundButton, /*isForeground=*/false);
-        ShowStyle();
-        RefreshProblems();
-    });
-
-    RebuildList(-1);
+    return bottomBar;
 }
 
 void HighlightRulesEditor::SetModel(const LogModel *model)

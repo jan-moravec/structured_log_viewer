@@ -11,9 +11,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QLabel>
 #include <QSpinBox>
-#include <QTimer>
 #include <QWidget>
 
 #include <optional>
@@ -25,6 +23,7 @@ class QShowEvent;
 class QStackedWidget;
 class QVBoxLayout;
 class ThemeControl;
+class ThemeFields;
 class RememberedState;
 class UserPrompts;
 
@@ -89,6 +88,13 @@ private:
         OverviewRailWidthMode railWidth = OverviewRailWidthMode::Medium;
     };
 
+    /** @brief Creates the page for the theme, the font and the other things that show while one tries them out. */
+    void CreateAppearancePage(UserPrompts &prompts);
+
+    void CreateStreamingPage();
+    void CreateFilesPage();
+    void CreateSessionsPage();
+
     /** @brief Adds an empty page with an entry in the list, and returns the layout for its settings. */
     [[nodiscard]] QVBoxLayout *AddPage(const QString &name);
 
@@ -104,15 +110,6 @@ private:
     /** @brief Saves the values that are not saved yet, and keeps the look. */
     void Accept();
 
-    /** @brief Fills the list of themes and selects the active one. Auto is the first entry. */
-    void RepopulateThemeCombo();
-
-    /** @brief Describes the active theme below the list. */
-    void RefreshThemePreview();
-
-    /** @brief Shows a message below the theme buttons for a few seconds. An empty message removes the current one. */
-    void ShowThemeStatus(const QString &message);
-
     /** @brief Disables the box for level icons if the active theme has none, and says why in the tooltip. */
     void RefreshLevelIconsCheckboxAvailability();
 
@@ -120,17 +117,13 @@ private:
     void RefreshHighContrastCheckboxAvailability();
 
     AppSettings &mSettings;
-    UserPrompts &mPrompts;
     RememberedState &mRemembered;
 
     /** @brief Not owned. */
     ThemeControl *mTheme;
 
-    QComboBox *mThemeComboBox;
-    QLabel *mThemePreviewLabel;
+    ThemeFields *mThemeFields = nullptr;
     LogFontPicker *mLogFontPicker;
-    QLabel *mThemeStatusLabel;
-    QTimer *mThemeStatusClearTimer;
     QSpinBox *mStreamRetentionSpinBox;
     QCheckBox *mStreamNewestFirstCheckBox;
     QCheckBox *mStaticNewestFirstCheckBox;

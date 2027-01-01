@@ -92,7 +92,17 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     auto *body = new QHBoxLayout();
     body->setSpacing(SECTION_SPACING);
     layout->addLayout(body, 1);
+    CreateTable();
+    body->addWidget(mTable, 1);
+    body->addLayout(CreateSideButtons());
+    CreateFooter(layout);
+    ConnectSignals();
 
+    Refresh();
+}
+
+void ColumnsManagerDialog::CreateTable()
+{
     mTable = new QTableWidget(this);
     mTable->setAccessibleName(tr("Columns"));
     mTable->setObjectName(QStringLiteral("columnsTable"));
@@ -134,9 +144,10 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     // changes scale with it.
     const int derivedRowHeight = mTable->fontMetrics().height() + (ROW_VERTICAL_PADDING * 2);
     mTable->verticalHeader()->setDefaultSectionSize(derivedRowHeight);
+}
 
-    body->addWidget(mTable, 1);
-
+QLayout *ColumnsManagerDialog::CreateSideButtons()
+{
     auto *buttons = new QVBoxLayout();
     buttons->setSpacing(BUTTON_SPACING);
     mMoveUpButton = new QPushButton(tr("Move &Up"), this);
@@ -150,8 +161,11 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     buttons->addWidget(mMoveDownButton);
     buttons->addWidget(mEditButton);
     buttons->addStretch(1);
-    body->addLayout(buttons);
+    return buttons;
+}
 
+void ColumnsManagerDialog::CreateFooter(QVBoxLayout *layout)
+{
     // Separator above the footer so the lone Close button is
     // visually anchored rather than floating.
     auto *separator = new QFrame(this);
@@ -167,7 +181,10 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     mCloseButton->setDefault(true);
     closeRow->addWidget(mCloseButton);
     layout->addLayout(closeRow);
+}
 
+void ColumnsManagerDialog::ConnectSignals()
+{
     connect(mMoveUpButton, &QPushButton::clicked, this, &ColumnsManagerDialog::MoveSelectedUp);
     connect(mMoveDownButton, &QPushButton::clicked, this, &ColumnsManagerDialog::MoveSelectedDown);
     connect(mEditButton, &QPushButton::clicked, this, &ColumnsManagerDialog::EditSelected);
@@ -203,8 +220,6 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
             }
         });
     }
-
-    Refresh();
 }
 
 void ColumnsManagerDialog::Refresh()

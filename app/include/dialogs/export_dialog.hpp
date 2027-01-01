@@ -1,5 +1,6 @@
 #pragma once
 
+#include "settings/remembered_state.hpp"
 #include <loglib/output/exports/row_exporter.hpp>
 
 #include <QDialog>
@@ -11,9 +12,10 @@ class QCheckBox;
 class QComboBox;
 class QEvent;
 class QLabel;
+class QFormLayout;
 class QLineEdit;
+class QVBoxLayout;
 class QPushButton;
-class RememberedState;
 class UserPrompts;
 
 /// Modal-per-window dialog for **File -> Export Filtered Rows...**.
@@ -82,6 +84,18 @@ private slots:
     void OnAccept();
 
 private:
+    /** @brief Adds the list of formats, with the format of the last export selected. */
+    void CreateFormatRow(QFormLayout *form, int savedFormat);
+
+    /** @brief Adds the path to write to, with a button that browses. The stem names the source. */
+    void CreateDestinationRow(QFormLayout *form, QString defaultStem);
+
+    /** @brief Adds the check boxes, as they were left. */
+    void CreateOptions(QVBoxLayout *layout, const RememberedState::ExportChoices &saved);
+
+    /** @brief Adds the count of rows and the notes below it. */
+    void CreateNotes(QVBoxLayout *layout, bool isLiveTail);
+
     /// Rebuild the row-count preview label.
     void RefreshPreview();
 

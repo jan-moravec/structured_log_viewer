@@ -8,6 +8,8 @@
 class QCheckBox;
 class QCloseEvent;
 class QComboBox;
+class QFormLayout;
+class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -59,6 +61,31 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
+    /** @brief Creates the buttons above the list, which act on the list and on the folder of templates. */
+    [[nodiscard]] QHBoxLayout *CreateTopBar();
+
+    void CreateList(QWidget *parent);
+
+    /** @brief Creates the fields of the selected template, with the buttons for them below. */
+    [[nodiscard]] QWidget *CreateFormPane(QWidget *parent);
+
+    /** @brief Adds the rows for the name and the source. */
+    void AddIdentityRows(QFormLayout *formLayout);
+
+    /** @brief Adds the rows for the pattern, the sample lines and the part in auto-detection. */
+    void AddPatternRows(QFormLayout *formLayout);
+
+    /** @brief Adds the rows for records of several lines. */
+    void AddContinuationRows(QFormLayout *formLayout);
+
+    void AddDescriptionRow(QFormLayout *formLayout);
+
+    /** @brief Creates the line below the form, with the messages and the button that closes. */
+    [[nodiscard]] QHBoxLayout *CreateStatusBar();
+
+    /** @brief Connects the buttons and fields, after all of them exist and have their first values. */
+    void ConnectSignals();
+
     /** @brief Makes the list as wide as its longest name, up to a share of the dialog. */
     void FitListWidth();
 

@@ -109,10 +109,17 @@ set(PROJECT_SOURCES
     include/dialogs/filter_editor.hpp
     src/dialogs/highlight_rules_editor.cpp
     include/dialogs/highlight_rules_editor.hpp
+    include/dialogs/input_problem.hpp
+    src/dialogs/network_regex_fields.cpp
+    include/dialogs/network_regex_fields.hpp
+    src/dialogs/network_tls_fields.cpp
+    include/dialogs/network_tls_fields.hpp
     src/dialogs/network_stream_dialog.cpp
     include/dialogs/network_stream_dialog.hpp
     src/dialogs/log_font_picker.cpp
     include/dialogs/log_font_picker.hpp
+    src/dialogs/theme_fields.cpp
+    include/dialogs/theme_fields.hpp
     src/dialogs/preferences_editor.cpp
     include/dialogs/preferences_editor.hpp
     src/dialogs/record_detail_window.cpp

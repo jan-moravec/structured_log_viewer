@@ -12,6 +12,8 @@
 
 class LogModel;
 class QLabel;
+class QLayout;
+class QVBoxLayout;
 class QPushButton;
 class QTableWidget;
 class QTableWidgetItem;
@@ -60,6 +62,18 @@ private slots:
     void OnItemChanged(QTableWidgetItem *item);
 
 private:
+    /** @brief Creates the list of columns, empty. */
+    void CreateTable();
+
+    /** @brief Creates the buttons beside the list, which act on the selected column. */
+    [[nodiscard]] QLayout *CreateSideButtons();
+
+    /** @brief Adds the line and the Close button below everything. */
+    void CreateFooter(QVBoxLayout *layout);
+
+    /** @brief Connects the buttons, the list and the model. */
+    void ConnectSignals();
+
     void RebuildRow(int row);
     [[nodiscard]] int CurrentRow() const;
 

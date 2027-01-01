@@ -27,6 +27,7 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QLayout;
 class QToolButton;
 class QVBoxLayout;
 class ThemeControl;
@@ -83,6 +84,18 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    /** @brief Creates the list of rules with the buttons that add, remove and move them. */
+    [[nodiscard]] QWidget *CreateListPane();
+
+    /** @brief Creates the side of the selected rule: its name, the place for what it looks for and its looks. */
+    [[nodiscard]] QWidget *CreateRulePane();
+
+    /** @brief Creates the fields for the colors and the text style. */
+    [[nodiscard]] QWidget *CreateStyleBox();
+
+    /** @brief Creates the line with the reason and the buttons Undo Changes and Close. */
+    [[nodiscard]] QLayout *CreateBottomBar();
+
     /** @brief A button with a menu of the colors of the theme. The first entry inherits the color. */
     [[nodiscard]] QToolButton *BuildSwatchButton(bool isForeground);
 
