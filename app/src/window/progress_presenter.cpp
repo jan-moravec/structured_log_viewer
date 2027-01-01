@@ -5,6 +5,7 @@
 #include "session/session_loader.hpp"
 #include "support/readable_amount.hpp"
 #include "views/log_session_view.hpp"
+#include "views/progress_strip.hpp"
 
 #include <QFileInfo>
 #include <QLocale>
@@ -45,7 +46,7 @@ void ProgressPresenter::AddSession(LogSession *session, LogSessionView *view)
     entry.connections +=
         connect(session->Exporter(), &SessionExporter::runningChanged, this, &ProgressPresenter::Refresh);
     entry.connections +=
-        connect(view, &LogSessionView::progressCancelRequested, this, [this, session] { Cancel(session); });
+        connect(&view->Progress(), &ProgressStrip::cancelRequested, this, [this, session] { Cancel(session); });
     mEntries.push_back(std::move(entry));
 }
 
@@ -119,12 +120,12 @@ void ProgressPresenter::Refresh()
                 entry.runningFor.start();
                 entry.cancelled = false;
             }
-            entry.view->ShowOperationProgress(operation->label, operation->percent);
+            entry.view->Progress().ShowProgress(operation->label, operation->percent);
         }
         else
         {
             entry.runningFor.invalidate();
-            entry.view->HideOperationProgress();
+            entry.view->Progress().HideProgress();
         }
         entry.view->SetContentEnabled(!operation.has_value());
         if (entry.session == mActiveSession)

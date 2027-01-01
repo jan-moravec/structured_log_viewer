@@ -32,7 +32,7 @@ public:
 
     /** @param theme Colors and icons for the rows, in place of the theme of the test. It must outlive the tab. */
     explicit TestTab(ThemeControl *theme = nullptr)
-        : session(ServicesWith(theme)), view(&session)
+        : session(ServicesWith(theme)), view(session)
     {
     }
 

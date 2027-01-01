@@ -73,7 +73,7 @@ private:
 struct Tab
 {
     LogSession session{Services().Session()};
-    LogSessionView view{&session};
+    LogSessionView view{session};
 };
 
 } // namespace

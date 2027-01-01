@@ -301,6 +301,15 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_column_view>
 )
 
+qt_add_executable(apptest_tab_notice_area src/tab_notice_area_test.cpp)
+target_link_libraries(apptest_tab_notice_area PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_tab_notice_area PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_tab_notice_area
+    COMMAND apptest_tab_notice_area
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_tab_notice_area>
+)
+
 qt_add_executable(apptest_app_settings src/app_settings_test.cpp)
 target_link_libraries(apptest_app_settings PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_app_settings PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)

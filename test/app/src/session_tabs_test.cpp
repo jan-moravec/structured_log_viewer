@@ -43,6 +43,7 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
+#include "views/progress_strip.hpp"
 #include "window/column_menus.hpp"
 #include "window/filter_controller.hpp"
 #include "window/highlight_rules_dialog.hpp"
@@ -2299,12 +2300,12 @@ private slots:
         QVERIFY(viewB->IsContentEnabled());
         QVERIFY(sessionA->Exporter()->IsRunning());
         QVERIFY(!viewA->IsContentEnabled());
-        QVERIFY(viewA->IsOperationProgressVisible());
+        QVERIFY(!viewA->Progress().isHidden());
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning(), 60000);
         QVERIFY(viewA->IsContentEnabled());
         QVERIFY(viewB->IsContentEnabled());
-        QVERIFY(!viewA->IsOperationProgressVisible());
+        QVERIFY(viewA->Progress().isHidden());
     }
 
     static void TestConcurrentExportsLockOnlyTheirOwnViews()
@@ -2351,8 +2352,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning() && !sessionB->Exporter()->IsRunning(), 60000);
         QVERIFY(viewA->IsContentEnabled());
         QVERIFY(viewB->IsContentEnabled());
-        QVERIFY(!viewA->IsOperationProgressVisible());
-        QVERIFY(!viewB->IsOperationProgressVisible());
+        QVERIFY(viewA->Progress().isHidden());
+        QVERIFY(viewB->Progress().isHidden());
     }
 
     static void TestConcurrentExportCompletionOrderAThenB()
@@ -2455,7 +2456,7 @@ private slots:
         if (sessionA->Loader()->IsOpeningFile())
         {
             QVERIFY(!viewA->IsContentEnabled());
-            QVERIFY(viewA->IsOperationProgressVisible());
+            QVERIFY(!viewA->Progress().isHidden());
         }
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
@@ -3049,17 +3050,16 @@ private slots:
         window.Tabs()->setCurrentIndex(0);
         ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("cancel-a.slvbundle")));
         QVERIFY(sessionA->Exporter()->IsRunning());
-        QVERIFY(viewA->IsOperationProgressVisible());
-        QVERIFY(viewA->ProgressCancelButton() != nullptr);
-        QVERIFY(viewA->ProgressCancelButton()->isEnabled());
+        QVERIFY(!viewA->Progress().isHidden());
+        QVERIFY(viewA->Progress().CancelButton()->isEnabled());
 
         window.Tabs()->setCurrentIndex(1);
         QVERIFY(sessionA->Exporter()->IsRunning());
-        QVERIFY(viewA->IsOperationProgressVisible());
-        QVERIFY(viewA->ProgressCancelButton()->isEnabled());
-        viewA->ProgressCancelButton()->click();
+        QVERIFY(!viewA->Progress().isHidden());
+        QVERIFY(viewA->Progress().CancelButton()->isEnabled());
+        viewA->Progress().CancelButton()->click();
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning(), 60000);
-        QVERIFY(!viewA->IsOperationProgressVisible());
+        QVERIFY(viewA->Progress().isHidden());
         QVERIFY(viewA->IsContentEnabled());
     }
 

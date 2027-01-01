@@ -140,7 +140,7 @@ private slots:
     static void TestContextObservesGuardedSessionDestruction()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         SessionBindContext context;
         context.session = session.get();
         context.view = view.get();
@@ -158,7 +158,7 @@ private slots:
     static void TestIsBoundGatesOnEverySessionOwnedField()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
 
         // Small helper that repopulates every session-owned pointer
         // from the live session/view. Called between "null one
@@ -224,7 +224,7 @@ private slots:
     static void TestFromSessionAndViewPopulatesEverySessionOwnedField()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
 
         const SessionBindContext context = SessionBindContext::FromSessionAndView(session.get(), view.get());
         QVERIFY(context.IsBound());
@@ -257,7 +257,7 @@ private slots:
         // pointer is DROPPED so downstream Bind slots do not
         // observe a mismatched half-context.
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         const SessionBindContext viewOnly = SessionBindContext::FromSessionAndView(nullptr, view.get());
         QVERIFY(!viewOnly.IsBound());
         QCOMPARE(viewOnly.view.data(), nullptr);
@@ -282,9 +282,9 @@ private slots:
     static void TestTwoSessionContextsAreIndependent()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto viewA = std::make_unique<LogSessionView>(*sessionA);
         auto sessionB = std::make_unique<LogSession>(Services().Session());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        auto viewB = std::make_unique<LogSessionView>(*sessionB);
 
         const SessionBindContext ctxA = SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get());
         const SessionBindContext ctxB = SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get());
@@ -306,9 +306,9 @@ private slots:
     static void TestDestroyingOneSessionDoesNotAffectOthers()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto viewA = std::make_unique<LogSessionView>(*sessionA);
         auto sessionB = std::make_unique<LogSession>(Services().Session());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        auto viewB = std::make_unique<LogSessionView>(*sessionB);
 
         const SessionBindContext ctxA = SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get());
         const SessionBindContext ctxB = SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get());
@@ -352,9 +352,9 @@ private slots:
     static void TestParseErrorsDockBindRoundTripsPerSessionState()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto viewA = std::make_unique<LogSessionView>(*sessionA);
         auto sessionB = std::make_unique<LogSession>(Services().Session());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        auto viewB = std::make_unique<LogSessionView>(*sessionB);
 
         ParseErrorsDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
@@ -380,7 +380,7 @@ private slots:
     static void TestParseErrorsDockIdempotentBindOnSameSession()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         const SessionBindContext context = SessionBindContext::FromSessionAndView(session.get(), view.get());
 
         ParseErrorsDock dock;
@@ -398,7 +398,7 @@ private slots:
     static void TestParseErrorsDockBindMakeUnboundClearsVisibleState()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
 
         ParseErrorsDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
@@ -413,7 +413,7 @@ private slots:
     static void TestParseErrorsDockAnnouncesOnlyTheFirstErrorsOfTheShownSession()
     {
         auto shown = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(shown.get());
+        auto view = std::make_unique<LogSessionView>(*shown);
         auto other = std::make_unique<LogSession>(Services().Session());
 
         ParseErrorsDock dock;
@@ -484,9 +484,9 @@ private slots:
     static void TestAnchorsDockBindSwapsSignalSubscriptions()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto viewA = std::make_unique<LogSessionView>(*sessionA);
         auto sessionB = std::make_unique<LogSession>(Services().Session());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        auto viewB = std::make_unique<LogSessionView>(*sessionB);
 
         AnchorsDock dock(Services().theme);
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
@@ -505,7 +505,7 @@ private slots:
     static void TestAnchorsDockUnbindNullsPointersAndClearsTree()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
 
         AnchorsDock dock(Services().theme);
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
@@ -525,7 +525,7 @@ private slots:
     static void TestAnchorsDockBindMakeUnboundIsSafe()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
 
         AnchorsDock dock(Services().theme);
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
@@ -551,9 +551,9 @@ private slots:
     static void TestHistogramDockBindSwapsGuardedSources()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto viewA = std::make_unique<LogSessionView>(*sessionA);
         auto sessionB = std::make_unique<LogSession>(Services().Session());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        auto viewB = std::make_unique<LogSessionView>(*sessionB);
 
         HistogramDock dock(Services().theme);
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
@@ -585,9 +585,9 @@ private slots:
     static void TestHistogramDockBindRoundTripsPinnedBucketSize()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto viewA = std::make_unique<LogSessionView>(*sessionA);
         auto sessionB = std::make_unique<LogSession>(Services().Session());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        auto viewB = std::make_unique<LogSessionView>(*sessionB);
 
         HistogramDock dock(Services().theme);
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
@@ -614,7 +614,7 @@ private slots:
     static void TestAnotherLogForgetsTheChosenBucketSize()
     {
         const auto session = std::make_unique<LogSession>(Services().Session());
-        const auto view = std::make_unique<LogSessionView>(session.get());
+        const auto view = std::make_unique<LogSessionView>(*session);
         HistogramDock dock(Services().theme);
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         dock.Model()->SetBucketSize(loglib::HistogramBucketSize::TenMinutes);
@@ -631,7 +631,7 @@ private slots:
     static void TestHistogramDockUnbindDetachesFromEverySource()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
 
         HistogramDock dock(Services().theme);
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
@@ -688,9 +688,9 @@ private slots:
     static void TestRecordDetailDockBindResetsPinnedIndexOnCrossSessionSwap()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto viewA = std::make_unique<LogSessionView>(*sessionA);
         auto sessionB = std::make_unique<LogSession>(Services().Session());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        auto viewB = std::make_unique<LogSessionView>(*sessionB);
         viewA->UiState().record = GoneRecord();
 
         RecordDetailDock dock(TestRemembered());
@@ -708,9 +708,9 @@ private slots:
     static void TestRecordDetailDockShowsTheChosenRecordOfATabAgain()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto viewA = std::make_unique<LogSessionView>(*sessionA);
         auto sessionB = std::make_unique<LogSession>(Services().Session());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        auto viewB = std::make_unique<LogSessionView>(*sessionB);
         JsonRowsFixture fixture;
         fixture.PopulateModel(*sessionA->Model(), 5);
 
@@ -731,7 +731,7 @@ private slots:
     static void TestRecordDetailDockUnbindDetachesEverything()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
 
         RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
@@ -751,7 +751,7 @@ private slots:
     static void TestRecordDetailDockBindMakeUnboundShowsPlaceholder()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
 
         RecordDetailDock dock(TestRemembered());
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
@@ -798,7 +798,7 @@ private slots:
     static void TestHistogramDockBindSameSessionIsIdempotent()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
 
         HistogramDock dock(Services().theme);
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
@@ -821,7 +821,7 @@ private slots:
     static void TestRecordDetailDockBindSameSessionIsIdempotent()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         view->UiState().record = GoneRecord();
 
         RecordDetailDock dock(TestRemembered());
@@ -840,9 +840,9 @@ private slots:
     static void TestHistogramDockDoesNotPinAutoPickedBucketSize()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto viewA = std::make_unique<LogSessionView>(*sessionA);
         auto sessionB = std::make_unique<LogSession>(Services().Session());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        auto viewB = std::make_unique<LogSessionView>(*sessionB);
         JsonRowsFixture fixtureA;
         fixtureA.PopulateModel(*sessionA->Model(), 30);
 
@@ -872,9 +872,9 @@ private slots:
         // walk its 20 rows into the bucket index -- the deferred
         // path skips the Rebuild until `PumpDeferredBind`.
         auto sessionEmpty = std::make_unique<LogSession>(Services().Session());
-        auto viewEmpty = std::make_unique<LogSessionView>(sessionEmpty.get());
+        auto viewEmpty = std::make_unique<LogSessionView>(*sessionEmpty);
         auto sessionPopulated = std::make_unique<LogSession>(Services().Session());
-        auto viewPopulated = std::make_unique<LogSessionView>(sessionPopulated.get());
+        auto viewPopulated = std::make_unique<LogSessionView>(*sessionPopulated);
         JsonRowsFixture fixture;
         fixture.PopulateModel(*sessionPopulated->Model(), 20);
         QCOMPARE(sessionPopulated->Model()->rowCount(), 20);
@@ -918,7 +918,7 @@ private slots:
     static void TestRecordDetailDockKeepsAChoiceWhoseRecordIsGone()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         view->UiState().record = GoneRecord();
 
         RecordDetailDock dock(TestRemembered());
@@ -956,7 +956,7 @@ private slots:
     static void TestParseErrorsDockBindMakeUnboundClearsAfterSessionDestruction()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         ParseErrorsDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         Report(*session, QStringLiteral("Batch"), {"a", "b", "c"});
@@ -973,9 +973,9 @@ private slots:
     static void TestAnchorsDockMakesTheChosenAnchorOfATabCurrentAgain()
     {
         auto sessionA = std::make_unique<LogSession>(Services().Session());
-        auto viewA = std::make_unique<LogSessionView>(sessionA.get());
+        auto viewA = std::make_unique<LogSessionView>(*sessionA);
         auto sessionB = std::make_unique<LogSession>(Services().Session());
-        auto viewB = std::make_unique<LogSessionView>(sessionB.get());
+        auto viewB = std::make_unique<LogSessionView>(*sessionB);
         JsonRowsFixture fixture;
         fixture.PopulateModel(*sessionA->Model(), 5);
         const auto first = sessionA->Model()->Anchors().KeyOf(1);

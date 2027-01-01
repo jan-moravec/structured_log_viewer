@@ -12,6 +12,7 @@
 
 #include "session/saved_window.hpp"
 #include "session/session_store.hpp"
+#include "views/tab_commands.hpp"
 #include "window/window_services.hpp"
 
 #include <QByteArray>
@@ -162,6 +163,9 @@ private:
 
     /** @brief Shows what a session reports, also while its tab is not selected. */
     void ConnectSession(LogSession *session, LogSessionView *view);
+
+    /** @brief Returns the actions behind the buttons of a tab. */
+    [[nodiscard]] TabCommands CreateTabCommands(LogSession *session, LogSessionView *view);
 
     /** @brief Creates the page that a tab shows while nothing is open in it. */
     [[nodiscard]] StartPage *CreateStartPage();

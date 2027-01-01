@@ -385,9 +385,6 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
             UpdateActions();
         }
     });
-    connect(view, &LogSessionView::hideOverviewRailRequested, mDocks, [this] {
-        mDocks->ToggleOverviewRail()->setChecked(false);
-    });
     connect(session, &LogSession::savedStateChanged, this, &MainWindow::savedStateChanged);
     connect(session, &LogSession::firstLiveRowsArrived, this, &MainWindow::UpdateTitle);
     connect(session, &LogSession::configurationApplied, this, &MainWindow::UpdateTitle);
@@ -417,18 +414,30 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
     connect(view, &LogSessionView::statusMessageRequested, this, [this, session](const QString &message) {
         ShowStatus(session, message);
     });
-    connect(view, &LogSessionView::clearFiltersRequested, mUi->actionClearAllFilters, &QAction::trigger);
-    connect(view, &LogSessionView::advancedFilterRequested, mUi->actionAdvancedFilter, &QAction::trigger);
-    connect(view, &LogSessionView::startListeningRequested, this, [session] { session->Loader()->StartListening(); });
-    connect(view, &LogSessionView::changeAddressRequested, mOpener, &SessionOpener::ChangeAddress);
-    connect(view, &LogSessionView::changeFailedAddressRequested, mOpener, &SessionOpener::ChangeFailedAddress);
-    connect(view, &LogSessionView::openAnotherFileRequested, mUi->actionOpen, &QAction::trigger);
-    connect(view, &LogSessionView::separateTabsRequested, mOpener, [this, session] {
-        mOpener->OpenInSeparateTabs(session);
-    });
-    connect(view, &LogSessionView::regexTemplatesRequested, mUi->actionRegexTemplates, &QAction::trigger);
+    view->SetCommands(CreateTabCommands(session, view));
     mProgress->AddSession(session, view);
     view->SetStartPage(CreateStartPage());
+}
+
+TabCommands MainWindow::CreateTabCommands(LogSession *session, LogSessionView *view)
+{
+    // A command of one tab has an action of its own, which goes away with the tab.
+    const auto forThisTab = [view](auto receiver, auto command) {
+        auto *const action = new QAction(view);
+        connect(action, &QAction::triggered, receiver, command);
+        return action;
+    };
+    return {
+        .clearFilters = mUi->actionClearAllFilters,
+        .advancedFilter = mUi->actionAdvancedFilter,
+        .open = mUi->actionOpen,
+        .regexTemplates = mUi->actionRegexTemplates,
+        .startListening = forThisTab(session, [session] { session->Loader()->StartListening(); }),
+        .changeAddress = mUi->actionChangeAddress,
+        .changeFailedAddress = forThisTab(mOpener, [this] { mOpener->ChangeFailedAddress(); }),
+        .separateTabs = forThisTab(mOpener, [this, session] { mOpener->OpenInSeparateTabs(session); }),
+        .overviewRail = mDocks->ToggleOverviewRail(),
+    };
 }
 
 StartPage *MainWindow::CreateStartPage()

@@ -158,11 +158,16 @@ set(PROJECT_SOURCES
     src/views/merged_logs_notice.cpp
     src/views/no_rows_notice.cpp
     src/views/open_failure_strip.cpp
+    src/views/progress_strip.cpp
+    src/views/tab_notice_area.cpp
     src/window/drop_areas.cpp
     src/views/overview_rail_widget.cpp
     include/views/merged_logs_notice.hpp
     include/views/no_rows_notice.hpp
     include/views/open_failure_strip.hpp
+    include/views/progress_strip.hpp
+    include/views/tab_commands.hpp
+    include/views/tab_notice_area.hpp
     include/window/drop_areas.hpp
     include/views/overview_rail_widget.hpp
     src/views/record_detail_widget.cpp

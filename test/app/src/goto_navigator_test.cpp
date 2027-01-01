@@ -36,7 +36,7 @@ private slots:
     static void TestSelectSourceRowOnEmptyModelSaysThatTheRowIsNotVisible()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         QSignalSpy spy(&view->Navigator(), &GotoNavigator::statusMessageRequested);
         view->Navigator().SelectSourceRow(0);
         QCOMPARE(spy.count(), 1);
@@ -46,7 +46,7 @@ private slots:
     static void TestSelectSourceRowNegativeIndexSaysThatTheRowIsNotVisible()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         QSignalSpy spy(&view->Navigator(), &GotoNavigator::statusMessageRequested);
         view->Navigator().SelectSourceRow(-1);
         QCOMPARE(spy.count(), 1);
@@ -55,7 +55,7 @@ private slots:
     static void TestExecuteGotoLineOnEmptyModelEmitsStatusMessage()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         QSignalSpy spy(&view->Navigator(), &GotoNavigator::statusMessageRequested);
         view->Navigator().ExecuteGotoLine(QStringLiteral("1"));
         QCOMPARE(spy.count(), 1);
@@ -65,7 +65,7 @@ private slots:
     static void TestExecuteGotoTimestampOnEmptyModelEmitsStatusMessage()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         QSignalSpy spy(&view->Navigator(), &GotoNavigator::statusMessageRequested);
         view->Navigator().ExecuteGotoTimestamp(QStringLiteral("2024-04-28 12:34:56"), std::chrono::system_clock::now());
         QCOMPARE(spy.count(), 1);
@@ -99,7 +99,7 @@ private slots:
         // An empty session returns before latching the timestamp;
         // clearing an unset sticky value remains safe.
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         view->Navigator().ExecuteGotoTimestamp(QStringLiteral("bad-input"), std::chrono::system_clock::now());
         QCOMPARE(view->Navigator().LastGotoTimestampInput(), QString());
         view->Navigator().ClearGotoStickyInputs();
@@ -122,7 +122,7 @@ private slots:
     static void TestJumpToAnchorOnEmptyAnchorsEmitsStatusMessage()
     {
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         QSignalSpy spy(&view->Navigator(), &GotoNavigator::statusMessageRequested);
         view->Navigator().JumpToAnchor(/*forward=*/true);
         QCOMPARE(spy.count(), 1);

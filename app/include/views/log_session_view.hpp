@@ -1,8 +1,8 @@
 #pragma once
 
+#include "views/tab_commands.hpp"
 #include "views/tab_ui_state.hpp"
 
-#include <QPointer>
 #include <QString>
 #include <QWidget>
 
@@ -14,24 +14,17 @@ class GotoNavigator;
 class LogSession;
 class LevelCellDelegate;
 class LogTableView;
-class MergedLogsNotice;
-class NoRowsNotice;
-class OpenFailureStrip;
 class OverviewRailModel;
 class OverviewRailWidget;
-class QLabel;
+class ProgressStrip;
 class QModelIndex;
-class QProgressBar;
-class QPushButton;
-class QVBoxLayout;
-class QWidget;
+class TabNoticeArea;
 
 /**
- * @brief Per-tab workspace bound to one `LogSession`.
+ * @brief The workspace of one tab, bound to one session.
  *
- * The view owns its table, overview rail model, overview rail widget,
- * and progress widgets through Qt parentage. The bound session is
- * borrowed and is not replaced during the view's lifetime.
+ * It puts the table, the overview rail, the notices and the progress strip together, and owns them as its children. The
+ * session is borrowed, is the same for the whole life of the view and outlives it.
  */
 class LogSessionView : public QWidget
 {
@@ -40,10 +33,10 @@ class LogSessionView : public QWidget
 public:
     /**
      * @brief Creates the view of a session, with the theme of that session.
-     * @param session Session to borrow for the view's lifetime; must not be null.
+     * @param session Session to borrow for the view's lifetime.
      * @param parent Parent widget.
      */
-    explicit LogSessionView(LogSession *session, QWidget *parent = nullptr);
+    explicit LogSessionView(LogSession &session, QWidget *parent = nullptr);
     ~LogSessionView() override;
 
     LogSessionView(const LogSessionView &) = delete;
@@ -51,11 +44,14 @@ public:
     LogSessionView(LogSessionView &&) = delete;
     LogSessionView &operator=(LogSessionView &&) = delete;
 
-    /**
-     * @brief Returns the session bound to this view.
-     * @return The borrowed session, or `nullptr` after it is destroyed.
-     */
-    [[nodiscard]] LogSession *Session() const noexcept;
+    /** @brief The session of this view. */
+    [[nodiscard]] LogSession *Session() const noexcept
+    {
+        return &mSession;
+    }
+
+    /** @brief Gives the buttons of this view their actions. Call it before the session has anything to say. */
+    void SetCommands(const TabCommands &commands);
 
     /**
      * @brief Whether the table of a live stream scrolls to new rows.
@@ -88,13 +84,7 @@ public:
         return mTableView;
     }
 
-    /**
-     * @brief Gives the view a page that covers the table while nothing is open.
-     *
-     * The view owns the page from now on and shows it whenever the table says so, see LogTableView::ShowsStartPage.
-     * The page has to pass the focus on to one of its widgets. The headers stay visible, because a loaded
-     * configuration can have columns before it has a log.
-     */
+    /** @brief Gives the view a page that covers the table while nothing is open, see TabNoticeArea::SetStartPage. */
     void SetStartPage(QWidget *page);
 
     /** @brief Gives the focus to what had it when the tab was last used, or to the start page of a new tab. */
@@ -162,24 +152,11 @@ public:
     /** @brief Scrolls the viewport to the newest visible row. */
     void JumpToNewestRow();
 
-    /**
-     * @brief Shows the per-tab operation progress strip.
-     * @param label Operation label.
-     * @param percent Progress from 0 through 100, or a negative value for indeterminate mode.
-     */
-    void ShowOperationProgress(const QString &label, int percent);
-
-    /**
-     * @brief Updates the visible operation progress strip.
-     * @param label Operation label.
-     * @param percent Progress from 0 through 100, or a negative value for indeterminate mode.
-     *
-     * The call is a no-op while the strip is hidden.
-     */
-    void UpdateOperationProgress(const QString &label, int percent);
-
-    /** @brief Hides and resets the per-tab progress strip. */
-    void HideOperationProgress();
+    /** @brief The strip under the table for loading and exporting. */
+    [[nodiscard]] ProgressStrip &Progress() const noexcept
+    {
+        return *mProgress;
+    }
 
     /**
      * @brief Enables or disables the table and overview rail without affecting the progress strip.
@@ -196,34 +173,7 @@ public:
      */
     [[nodiscard]] bool IsContentEnabled() const noexcept;
 
-    /**
-     * @brief Reports whether the progress strip has been shown.
-     * @return True when the strip is not explicitly hidden.
-     */
-    [[nodiscard]] bool IsOperationProgressVisible() const noexcept;
-
-    /**
-     * @brief Returns the progress strip's Cancel button.
-     * @return The button after the strip is created, or `nullptr`.
-     */
-    [[nodiscard]] QPushButton *ProgressCancelButton() const noexcept
-    {
-        return mProgressCancelButton;
-    }
-
-    /** @brief Keeps the start page over the rows of the table. */
-    bool eventFilter(QObject *watched, QEvent *event) override;
-
 signals:
-    /** @brief The user wants to hide the overview rail, which is a preference for all tabs. */
-    void hideOverviewRailRequested();
-
-    /** @brief The user wants to remove all filters, from the notice that they hide every row. */
-    void clearFiltersRequested();
-
-    /** @brief The user wants to see the advanced filter, from the same notice. */
-    void advancedFilterRequested();
-
     /** @brief Emitted before explicit proxy-row navigation scrolls the view. */
     void followTailDisengageRequested();
 
@@ -233,36 +183,10 @@ signals:
      */
     void statusMessageRequested(const QString &message);
 
-    /** @brief Emitted when the progress strip's Cancel button is clicked. */
-    void progressCancelRequested();
-
-    /** @brief The user wants the network stream of this tab to listen. */
-    void startListeningRequested();
-
-    /** @brief The user wants to change where the network stream of this tab listens. */
-    void changeAddressRequested();
-
-    /** @brief The user wants to open another file, from the strip about a log that could not be opened. */
-    void openAnotherFileRequested();
-
-    /** @brief The user wants another address for a network stream that could not start, from the same strip. */
-    void changeFailedAddressRequested();
-
-    /** @brief The user wants a tab for each of the logs that the table holds. */
-    void separateTabsRequested();
-
-    /** @brief The user wants to add a regex template, from the same strip. */
-    void regexTemplatesRequested();
-
 protected:
     void changeEvent(QEvent *event) override;
 
 private:
-    /** @brief Shows the line about several logs while the session offers separate tabs. */
-    void UpdateMergedLogsNotice();
-
-    MergedLogsNotice *mMergedLogsNotice = nullptr;
-
     /** @brief Shows the overview rail if the preference asks for it and there is a log to draw. */
     void UpdateOverviewRail();
 
@@ -278,16 +202,20 @@ private:
     /** @brief Applies the header colors of the theme. */
     void ApplyHeaderStyle();
 
-    QPointer<LogSession> mSession;
+    LogSession &mSession;
     TabUiState mUiState;
     bool mFollowsNewest = true;
     LogTableView *mTableView = nullptr;
+    TabNoticeArea *mNotices = nullptr;
+    ProgressStrip *mProgress = nullptr;
     OverviewRailModel *mOverviewRailModel = nullptr;
     OverviewRailWidget *mOverviewRailWidget = nullptr;
-    QVBoxLayout *mLayout = nullptr;
 
     // What the preference says. The rail is also hidden while the start page is shown.
     bool mWantsOverviewRail = false;
+
+    // The action that turns the preference off, for the menu of the rail.
+    QAction *mOverviewRailAction = nullptr;
 
     // Draws the level icons.
     LevelCellDelegate *mLevelCellDelegate = nullptr;
@@ -297,44 +225,4 @@ private:
 
     ColumnView *mColumns = nullptr;
     GotoNavigator *mNavigator = nullptr;
-
-    // Lazily-created per-tab progress widgets.
-    QWidget *mProgressStrip = nullptr;
-    QLabel *mProgressLabel = nullptr;
-    QProgressBar *mProgressBar = nullptr;
-    QPushButton *mProgressCancelButton = nullptr;
-
-    /** @brief Shows the notice while the log has rows and the filter shows none of them. */
-    void UpdateNoRowsNotice();
-
-    /** @brief Null until the filter hides every row for the first time. */
-    NoRowsNotice *mNoRowsNotice = nullptr;
-
-    /** @brief Creates the progress strip on first use. */
-    void EnsureProgressStrip();
-
-    /** @brief Shows a strip above the table while the session has a network stream that can be started. */
-    void UpdateListenStrip();
-
-    /** @brief Creates that strip on first use. */
-    void EnsureListenStrip();
-
-    /** @brief Shows the logs that the session could not open. */
-    void UpdateOpenFailures();
-
-    /** @brief Shows or hides the start page. The focus moves between the page and the table, so it is never covered. */
-    void UpdateStartPage();
-
-    void PlaceStartPage();
-
-    QWidget *mStartPage = nullptr;
-
-    /** @brief What has the focus in the place of the table or the start page while an operation disables the table. */
-    QPointer<QWidget> mFocusDuringOperation;
-
-    /** @brief Null until a log could not be opened. */
-    OpenFailureStrip *mFailureStrip = nullptr;
-
-    QWidget *mListenStrip = nullptr;
-    QLabel *mListenLabel = nullptr;
 };

@@ -86,7 +86,7 @@ private slots:
         // change any header state. This pins the "guard-and-
         // no-op" contract on an unwired session.
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         view->Columns().ApplyVisibility();
         QCOMPARE(view->TableView()->horizontalHeader()->count(), 0);
     }
@@ -95,7 +95,7 @@ private slots:
     {
         // Sorting and movable header sections are view defaults.
         auto session = std::make_unique<LogSession>(Services().Session());
-        auto view = std::make_unique<LogSessionView>(session.get());
+        auto view = std::make_unique<LogSessionView>(*session);
         QVERIFY(view->TableView()->isSortingEnabled());
         auto *header = view->TableView()->horizontalHeader();
         QVERIFY(header != nullptr);
