@@ -256,6 +256,118 @@ struct VisualLayout
     return merged;
 }
 
+/** What the parts of the histogram draw with. */
+struct HistogramPaint
+{
+    QPainter &painter;
+    const QPalette &palette;
+    const ThemeControl &theme;
+
+    // Where the bars are.
+    QRect plot;
+};
+
+/**
+ * Draws a frame around the plot. Without it dark bars blend into the dock and read as a smear. It stays between the
+ * table and the muted text, so the bars are the stronger shapes, and it lies outside the plot, so it never clips a bar.
+ */
+void PaintFrame(const HistogramPaint &paint)
+{
+    if (paint.plot.width() <= 0 || paint.plot.height() <= 0)
+    {
+        return;
+    }
+    QPen pen(FrameColor(paint.palette));
+    pen.setCosmetic(true);
+    pen.setWidth(FRAME_PEN_WIDTH);
+
+    paint.painter.save();
+    paint.painter.setPen(pen);
+    paint.painter.setBrush(Qt::NoBrush);
+    paint.painter.drawRect(paint.plot.adjusted(-1, -1, 1, 1));
+    paint.painter.restore();
+}
+
+/** Writes the line under the bars, cut with dots if the dock is too narrow for it. */
+void PaintDetails(const HistogramPaint &paint, const QRect &area, const QString &text)
+{
+    if (area.width() <= 0 || area.height() <= 0)
+    {
+        return;
+    }
+    paint.painter.save();
+    paint.painter.setPen(paint.palette.color(QPalette::WindowText));
+    const QString elided = paint.painter.fontMetrics().elidedText(text, Qt::ElideRight, area.width());
+    paint.painter.drawText(area, Qt::AlignVCenter | Qt::AlignLeft, elided);
+    paint.painter.restore();
+}
+
+/** Draws the columns, each with its levels stacked. */
+void PaintBars(
+    const HistogramPaint &paint,
+    const std::vector<loglib::LevelBucket> &columns,
+    std::uint32_t maxTotal,
+    double columnWidth
+)
+{
+    const int gap = columnWidth >= MIN_GAPPED_BAR_WIDTH_PX ? 1 : 0;
+    // The edges are whole pixels, so that all gaps are equally wide.
+    const auto edgeOf = [&paint, columnWidth](std::size_t col) {
+        return std::round(paint.plot.left() + (static_cast<double>(col) * columnWidth));
+    };
+    const double groundLine = paint.plot.bottom() + 1.0;
+    for (std::size_t col = 0; col < columns.size(); ++col)
+    {
+        const double x = edgeOf(col);
+        const double width = std::max(1.0, edgeOf(col + 1) - x - gap);
+        const auto heights = SegmentHeights(columns[col], maxTotal, paint.plot.height());
+        double top = groundLine;
+        for (std::size_t i = 0; i < STACK_ORDER.size(); ++i)
+        {
+            if (heights[i] > 0.0)
+            {
+                top -= heights[i];
+                paint.painter.fillRect(
+                    QRectF(x, top, width, heights[i]), paint.theme.Style().ChartColorFor(STACK_ORDER[i])
+                );
+            }
+        }
+    }
+}
+
+/** Frames the bar that the keys act on. */
+void PaintCurrentColumn(const HistogramPaint &paint, std::size_t column, double columnWidth)
+{
+    const double x = paint.plot.left() + (static_cast<double>(column) * columnWidth);
+    const QRectF bar(x, paint.plot.top(), std::max<double>(FRAME_PEN_WIDTH, columnWidth), paint.plot.height());
+    paint.painter.setBrush(Qt::NoBrush);
+    // The frame lies on bars of any color, so a wider line in the color of the surface sets it off from them.
+    for (const auto &[role, width] :
+         {std::pair(QPalette::Base, 2 * FRAME_PEN_WIDTH), std::pair(QPalette::Text, FRAME_PEN_WIDTH)})
+    {
+        QPen pen(paint.palette.color(role), width);
+        pen.setCosmetic(true);
+        pen.setJoinStyle(Qt::MiterJoin);
+        paint.painter.setPen(pen);
+        paint.painter.drawRect(bar);
+    }
+}
+
+/** Marks the range that a drag has covered so far. */
+void PaintDragBrush(const HistogramPaint &paint, int fromX, int toX)
+{
+    // The fill and the frame use the same rectangle, so the outline stays symmetric.
+    const QRectF brush(fromX, paint.plot.top(), std::max(1, toX - fromX), paint.plot.height());
+    QColor fill = paint.palette.color(QPalette::Highlight);
+    fill.setAlpha(DRAG_BRUSH_ALPHA);
+    paint.painter.fillRect(brush, fill);
+    QPen pen(paint.palette.color(QPalette::Highlight));
+    pen.setCosmetic(true);
+    paint.painter.setPen(pen);
+    paint.painter.setBrush(Qt::NoBrush);
+    paint.painter.drawRect(brush);
+}
+
 } // namespace
 
 HistogramWidget::HistogramWidget(HistogramModel *model, const ThemeControl &theme, QWidget *parent)
@@ -513,37 +625,13 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, false);
 
-    const QRect plotRect = PlotRect();
+    const HistogramPaint paint{.painter = painter, .palette = palette(), .theme = *mTheme, .plot = PlotRect()};
+    const QRect &plotRect = paint.plot;
 
-    // Without a frame, dark bars blend into the dock and the strip reads as a smear. The frame stays between the table
-    // and the muted text, so that the bars are the stronger shapes. It lies outside the plot, so it never clips a bar.
-    // It is drawn even without bars, to show where they will appear.
-    const QColor frameColor = FrameColor(palette());
-    if (plotRect.width() > 0 && plotRect.height() > 0)
-    {
-        painter.save();
-        QPen framePen(frameColor);
-        framePen.setCosmetic(true);
-        framePen.setWidth(FRAME_PEN_WIDTH);
-        painter.setPen(framePen);
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRect(plotRect.adjusted(-1, -1, 1, 1));
-        painter.restore();
-    }
-
-    // Details strip below the bars. Drawn before any early return so
-    // the readout is present in every state. Elided with font metrics
-    // so narrow docks truncate cleanly instead of clipping mid-glyph.
-    const QRect detailsRect = DetailsRect();
-    if (detailsRect.width() > 0 && detailsRect.height() > 0)
-    {
-        painter.save();
-        painter.setPen(palette().color(QPalette::WindowText));
-        const QString detailsText = DetailsText();
-        const QString elidedDetails = fontMetrics().elidedText(detailsText, Qt::ElideRight, detailsRect.width());
-        painter.drawText(detailsRect, Qt::AlignVCenter | Qt::AlignLeft, elidedDetails);
-        painter.restore();
-    }
+    // Without bars too, to show where they will appear.
+    PaintFrame(paint);
+    // Before any early return, so that the text is there in every state.
+    PaintDetails(paint, DetailsRect(), DetailsText());
 
     if (plotRect.height() <= 0 || plotRect.width() <= 0)
     {
@@ -559,13 +647,10 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
     const auto buckets = mModel->Bars();
     const std::size_t nBuckets = buckets.size();
 
-    const double plotWidth = plotRect.width();
-    const double plotHeight = plotRect.height();
-
     // Fold consecutive buckets into single visual columns when the
     // bar width would drop below 1 px. `stride` is 1 when every
     // bucket gets its own pixel.
-    const VisualLayout layout = ComputeVisualLayout(nBuckets, plotWidth);
+    const VisualLayout layout = ComputeVisualLayout(nBuckets, plotRect.width());
     if (layout.columnCount == 0)
     {
         return;
@@ -588,66 +673,16 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
         return;
     }
 
-    // Each column stacks its levels. The edges are whole pixels, so that all gaps are equally wide.
-    const auto colorOf = [this](loglib::LogLevel level) { return mTheme->Style().ChartColorFor(level); };
-    const int gap = layout.columnWidth >= MIN_GAPPED_BAR_WIDTH_PX ? 1 : 0;
-    const auto edgeOf = [&](std::size_t col) {
-        return std::round(plotRect.left() + (static_cast<double>(col) * layout.columnWidth));
-    };
-    const double groundLine = plotRect.bottom() + 1.0;
-    for (std::size_t col = 0; col < layout.columnCount; ++col)
-    {
-        const double columnX = edgeOf(col);
-        const double barWidth = std::max(1.0, edgeOf(col + 1) - columnX - gap);
-        const auto heights = SegmentHeights(merged[col], maxTotal, plotHeight);
-        double top = groundLine;
-        for (std::size_t i = 0; i < STACK_ORDER.size(); ++i)
-        {
-            if (heights[i] > 0.0)
-            {
-                top -= heights[i];
-                painter.fillRect(QRectF(columnX, top, barWidth, heights[i]), colorOf(STACK_ORDER[i]));
-            }
-        }
-    }
-
-    // Anchor tick strip. Painted after the bars so ticks sit visibly
-    // on top of any bar that reaches the plot's top edge.
+    PaintBars(paint, merged, maxTotal, layout.columnWidth);
+    // After the bars, so that the ticks stay on top of a bar that reaches the top edge.
     PaintAnchorTickStrip(painter);
-
-    // The bar that the keys act on.
     if (const std::optional<std::size_t> current = CurrentColumn(); hasFocus() && current.has_value())
     {
-        const double columnX = plotRect.left() + (static_cast<double>(*current) * layout.columnWidth);
-        const QRectF bar(columnX, plotRect.top(), std::max<double>(FRAME_PEN_WIDTH, layout.columnWidth), plotHeight);
-        painter.setBrush(Qt::NoBrush);
-        // The frame lies on bars of any color, so a wider line in the color of the surface sets it off from them.
-        for (const auto &[role, width] :
-             {std::pair(QPalette::Base, 2 * FRAME_PEN_WIDTH), std::pair(QPalette::Text, FRAME_PEN_WIDTH)})
-        {
-            QPen focusPen(palette().color(role), width);
-            focusPen.setCosmetic(true);
-            focusPen.setJoinStyle(Qt::MiterJoin);
-            painter.setPen(focusPen);
-            painter.drawRect(bar);
-        }
+        PaintCurrentColumn(paint, *current, layout.columnWidth);
     }
-
-    // Drag brush overlay. Fill and frame use the same `QRectF` so
-    // the outline stays symmetric.
     if (mDragging)
     {
-        const qreal x1 = std::min(mDragStartX, mDragCurrentX);
-        const qreal x2 = std::max(mDragStartX, mDragCurrentX);
-        const QRectF brushRect(x1, plotRect.top(), std::max<qreal>(1.0, x2 - x1), plotRect.height());
-        QColor brushColor = palette().color(QPalette::Highlight);
-        brushColor.setAlpha(DRAG_BRUSH_ALPHA);
-        painter.fillRect(brushRect, brushColor);
-        QPen framePen(palette().color(QPalette::Highlight));
-        framePen.setCosmetic(true);
-        painter.setPen(framePen);
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRect(brushRect);
+        PaintDragBrush(paint, std::min(mDragStartX, mDragCurrentX), std::max(mDragStartX, mDragCurrentX));
     }
 }
 
