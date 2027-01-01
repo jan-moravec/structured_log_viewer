@@ -12,6 +12,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 /**
  * @brief Owns connections and disconnects them when it is destroyed or cleared.
  *
@@ -89,3 +92,5 @@ public:
 private:
     std::vector<QMetaObject::Connection> mConnections;
 };
+
+} // namespace logapp

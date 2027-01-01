@@ -16,6 +16,9 @@ namespace loglib
 class LogTable;
 }
 
+namespace logapp
+{
+
 /**
  * @brief Returns the condition that accepts the rows with the value of a cell.
  *
@@ -25,3 +28,5 @@ class LogTable;
 [[nodiscard]] std::optional<loglib::FilterCondition> ConditionForCell(
     const loglib::LogTable &table, std::size_t row, std::size_t column
 );
+
+} // namespace logapp

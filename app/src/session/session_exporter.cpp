@@ -22,6 +22,9 @@
 #include <stdexcept>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -73,7 +76,7 @@ void SessionExporter::ExportRows(loglib::ExportRequest request, const QString &d
     Start(
         {.destination = destination, .formatLabel = formatLabel, .error = {}},
         rowsTotal,
-        [this, rowsTotal, request = std::move(request), path = logapp::QStringToFsPath(destination)] {
+        [this, rowsTotal, request = std::move(request), path = QStringToFsPath(destination)] {
             // Without Finish the sink removes the unfinished file, so a failed export leaves nothing behind.
             loglib::FileSink sink(path);
             loglib::ExportRows(request, sink);
@@ -115,9 +118,7 @@ void SessionExporter::ExportBundle(const QString &destination, int compressionLe
         [table = &model.Table(),
          configuration = std::move(configuration),
          options = std::move(options),
-         path = logapp::QStringToFsPath(destination)] {
-            loglib::WriteSessionBundle(*table, configuration, path, options);
-        }
+         path = QStringToFsPath(destination)] { loglib::WriteSessionBundle(*table, configuration, path, options); }
     );
 }
 
@@ -196,7 +197,7 @@ void SessionExporter::Report(const ExportResult &result)
         mSession.ShowFailure(title, result.error);
         return;
     }
-    const QString elapsed = logapp::ReadableDuration(result.elapsed);
+    const QString elapsed = ReadableDuration(result.elapsed);
     const QString text =
         result.isBundle
             ? tr("Exported session bundle with %L1 rows to %2 in %3").arg(result.rows).arg(name, elapsed)
@@ -234,3 +235,5 @@ void SessionExporter::DrainWorker()
     mWatcher.waitForFinished();
     mWatcher.setFuture(QFuture<Outcome>{});
 }
+
+} // namespace logapp

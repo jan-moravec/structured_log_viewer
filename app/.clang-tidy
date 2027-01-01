@@ -70,3 +70,6 @@ CheckOptions:
   # alias still bypass it for the `struct { ... }; helper();`
   # aggregate pattern used by `ExportRequest`.
   - { key: misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic, value: true }
+
+  # A function that does not fit on a screen or two does several things. The lines are those between its braces.
+  - { key: readability-function-size.LineThreshold, value: 100 }

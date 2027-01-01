@@ -17,6 +17,10 @@ class QBoxLayout;
 class QLabel;
 class QMenu;
 class QPushButton;
+
+namespace logapp
+{
+
 class RecentSessionButton;
 class SessionStore;
 
@@ -88,3 +92,5 @@ private:
     /** @brief How many of the session buttons have a session. */
     qsizetype mSessionCount = 0;
 };
+
+} // namespace logapp

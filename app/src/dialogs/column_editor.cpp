@@ -22,11 +22,12 @@
 #include <string>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
-/// One row in the "Type" combo. The "Auto-detect" entry maps to
-/// `(Type::Any, autoDetect=true)`; every other entry pairs a
-/// concrete type with `autoDetect=false`.
+/** An entry of the type list: a type, and whether it is detected from the values. */
 struct TypeChoice
 {
     QString label;
@@ -53,7 +54,7 @@ const std::vector<TypeChoice> &TypeChoices()
                  Type::Level,
              })
         {
-            choices.push_back({.label = logapp::ColumnTypeName(type), .type = type, .autoDetect = false});
+            choices.push_back({.label = ColumnTypeName(type), .type = type, .autoDetect = false});
         }
         return choices;
     }();
@@ -70,10 +71,8 @@ int FindTypeChoiceIndex(loglib::ColumnType type, bool autoDetect)
             return static_cast<int>(i);
         }
     }
-    // Auto-promoted columns carry `(concreteType, autoDetect=true)`,
-    // which has no exact combo entry. Fall back to the concrete-type
-    // entry; `WriteBack()`'s change-gate preserves `autoDetect` if
-    // the user accepts without touching the combo.
+    // A detected type has no entry of its own, so select the entry of the type. It is only written if the user picks
+    // another one.
     for (size_t i = 0; i < choices.size(); ++i)
     {
         if (choices[i].type == type)
@@ -118,7 +117,7 @@ QString FormatHealthLine(
     {
         return QStringLiteral("All %1 values match the configured type.").arg(present);
     }
-    if (!logapp::HasTypeMismatch(column, health))
+    if (!HasTypeMismatch(column, health))
     {
         return QStringLiteral("%1 of %2 values do not match the detected type.").arg(mismatched).arg(present);
     }
@@ -206,12 +205,11 @@ void ColumnEditor::Populate()
     mKeysLabel->setText(FormatKeys(column.keys));
     const int initialIndex = FindTypeChoiceIndex(column.type, column.autoDetect);
     mTypeCombo->setCurrentIndex(initialIndex);
-    // Captured so `WriteBack()` can tell "untouched" from "re-picked
-    // the same entry" -- only the latter writes through.
+    // Kept to tell whether the user changed the type.
     mInitialTypeChoiceIndex = initialIndex;
     mVisibleCheck->setChecked(column.visible);
     mHealthLabel->setText(FormatHealthLine(
-        column, mModel->ColumnHealth(mColumnIndex), logapp::ErrorTextColorHex(palette().color(QPalette::Window))
+        column, mModel->ColumnHealth(mColumnIndex), ErrorTextColorHex(palette().color(QPalette::Window))
     ));
 }
 
@@ -253,12 +251,7 @@ void ColumnEditor::WriteBack()
     table.SetColumnHeader(idx, std::move(header));
     table.SetColumnVisible(idx, mVisibleCheck->isChecked());
 
-    // Only run the type edit when the combo selection actually
-    // changed: an untouched auto-promoted column would otherwise
-    // resolve to a concrete entry and get silently pinned to
-    // `autoDetect=false`. `ApplyColumnTypeEdit` handles the atomic
-    // write, row re-encode, enum dictionary teardown, and the
-    // `enumColumnsChanged` / `columnHealthChanged` signals.
+    // Only a changed type is written, or a detected type would become a chosen one.
     if (comboIndex != mInitialTypeChoiceIndex)
     {
         mModel->ApplyColumnTypeEdit(mColumnIndex, choice.type, choice.autoDetect);
@@ -266,3 +259,5 @@ void ColumnEditor::WriteBack()
 
     mModel->NotifyColumnEdited(mColumnIndex);
 }
+
+} // namespace logapp

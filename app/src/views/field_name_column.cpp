@@ -13,6 +13,9 @@
 #include <algorithm>
 #include <optional>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -112,3 +115,5 @@ void FieldNameColumn::UpdateTooltips() const
         item->setToolTip(cut ? QStringLiteral("<qt>%1</qt>").arg(item->text().toHtmlEscaped()) : QString());
     }
 }
+
+} // namespace logapp

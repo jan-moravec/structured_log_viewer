@@ -17,10 +17,10 @@ namespace loglib
 struct Theme;
 } // namespace loglib
 
-struct LogFontChoice;
-
-namespace log_font
+namespace logapp
 {
+
+struct LogFontChoice;
 
 /**
  * @brief Returns the family of the included font. The first call loads its files.
@@ -28,13 +28,13 @@ namespace log_font
  * Needs a running QGuiApplication. A program without the resource file, as some tests are, gets the fixed-width font
  * of the system.
  */
-[[nodiscard]] QString IncludedFamily();
+[[nodiscard]] QString IncludedLogFontFamily();
 
 /** @brief Returns the font that a theme names, or an empty name. */
-[[nodiscard]] QString FamilyOf(const loglib::Theme &theme);
+[[nodiscard]] QString LogFontFamilyOf(const loglib::Theme &theme);
 
 /** @brief Returns whether there is such a font on this system. The included one is always there. */
-[[nodiscard]] bool IsInstalled(const QString &family);
+[[nodiscard]] bool IsFontInstalled(const QString &family);
 
 /**
  * @brief Returns the font for log text. It never joins several characters into one symbol.
@@ -46,6 +46,6 @@ namespace log_font
  * @param appFont The font of the menus, which already is the one of the theme if the theme names a font. It gives the
  * size unless the user chose one.
  */
-[[nodiscard]] QFont Resolve(const LogFontChoice &choice, const loglib::Theme &theme, const QFont &appFont);
+[[nodiscard]] QFont ResolveLogFont(const LogFontChoice &choice, const loglib::Theme &theme, const QFont &appFont);
 
-} // namespace log_font
+} // namespace logapp

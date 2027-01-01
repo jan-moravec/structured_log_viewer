@@ -1,5 +1,7 @@
 /** Tests for the menus and dialogs that sort, hide and edit the columns of the selected tab. */
 
+#include "commands/column_menus.hpp"
+#include "commands/filter_controller.hpp"
 #include "dialogs/column_editor.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/configuration_diagnostics_dialog.hpp"
@@ -8,8 +10,7 @@
 #include "session/session_loader.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
-#include "window/column_menus.hpp"
-#include "window/filter_controller.hpp"
+#include "views/column_view.hpp"
 #include "window/status_panel.hpp"
 
 #include <loglib/config/column.hpp>
@@ -36,6 +37,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -241,8 +244,8 @@ private slots:
     void TestSortMenuSaysWhyItIsEmpty()
     {
         QMenu menu;
-        mTab->view.SetColumnVisible(0, false);
-        mTab->view.SetColumnVisible(1, false);
+        mTab->view.Columns().SetVisible(0, false);
+        mTab->view.Columns().SetVisible(1, false);
         mMenus->FillSortMenu(&menu);
         QCOMPARE(menu.actions().size(), 1);
         QVERIFY(!menu.actions().front()->isEnabled());

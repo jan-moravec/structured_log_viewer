@@ -28,6 +28,9 @@
 #include <algorithm>
 #include <optional>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -84,7 +87,7 @@ void LogCellDelegate::PaintFindMarks(
         return;
     }
 
-    const auto [background, text] = logapp::MatchColorsFor(cell.palette.color(QPalette::Base));
+    const auto [background, text] = MatchColorsFor(cell.palette.color(QPalette::Base));
     painter->save();
     QRegion marked;
     for (const QRect &mark : marks)
@@ -179,3 +182,5 @@ QSize LogCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QModel
     bold.fontMetrics = QFontMetrics(bold.font);
     return StyleOf(option)->sizeFromContents(QStyle::CT_ItemViewItem, &bold, QSize(), option.widget);
 }
+
+} // namespace logapp

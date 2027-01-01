@@ -10,6 +10,9 @@
 #include <unordered_set>
 #include <utility>
 
+namespace logapp
+{
+
 std::vector<loglib::Column> MergeColumns(
     std::vector<loglib::Column> configuration, const std::vector<loglib::Column> &shown, const loglib::KeyIndex &logKeys
 )
@@ -64,3 +67,5 @@ std::vector<loglib::Column> MergeColumns(
     std::ranges::move(empty, std::back_inserter(merged));
     return merged;
 }
+
+} // namespace logapp

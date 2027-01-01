@@ -22,6 +22,9 @@
 
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 constexpr int DIALOG_INITIAL_WIDTH = 720;
@@ -32,7 +35,7 @@ constexpr int COL_TYPE = 2;
 constexpr int COL_AUTODETECT = 3;
 constexpr int COL_VISIBLE = 4;
 constexpr int COL_COUNT = 5;
-// Visual spacing tokens; matches Qt's stock dialog dressing.
+// The spacing of the dialog.
 constexpr int OUTER_MARGIN = 16;
 constexpr int SECTION_SPACING = 12;
 constexpr int BUTTON_SPACING = 8;
@@ -41,7 +44,7 @@ constexpr int ROW_VERTICAL_PADDING = 8;
 QString FormatType(const loglib::Column &column)
 {
     return column.autoDetect && column.type == loglib::ColumnType::Any ? QStringLiteral("Auto-detect")
-                                                                       : logapp::ColumnTypeName(column.type);
+                                                                       : ColumnTypeName(column.type);
 }
 
 QString FormatKeys(const std::vector<std::string> &keys)
@@ -84,15 +87,24 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     mIntroLabel = new QLabel(tr("Uncheck a column to hide it."), this);
     mIntroLabel->setObjectName(QStringLiteral("introLabel"));
     mIntroLabel->setWordWrap(true);
-    // Muted helper text via `PlaceholderText`. `RefreshPalette`
-    // re-applies it on theme change.
+    // The intro text is muted. RefreshPalette does it again after a change of the theme.
     RefreshPalette();
     layout->addWidget(mIntroLabel);
 
     auto *body = new QHBoxLayout();
     body->setSpacing(SECTION_SPACING);
     layout->addLayout(body, 1);
+    CreateTable();
+    body->addWidget(mTable, 1);
+    body->addLayout(CreateSideButtons());
+    CreateFooter(layout);
+    ConnectSignals();
 
+    Refresh();
+}
+
+void ColumnsManagerDialog::CreateTable()
+{
     mTable = new QTableWidget(this);
     mTable->setAccessibleName(tr("Columns"));
     mTable->setObjectName(QStringLiteral("columnsTable"));
@@ -112,8 +124,7 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     mTable->setShowGrid(false);
     mTable->verticalHeader()->setVisible(false);
 
-    // Bold + left-aligned header labels so they don't blend with
-    // the data rows on dark themes.
+    // Bold and left aligned, so that the header stands out from the rows on dark themes.
     QHeaderView *hHeader = mTable->horizontalHeader();
     QFont headerFont = hHeader->font();
     headerFont.setBold(true);
@@ -121,8 +132,7 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     hHeader->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     hHeader->setHighlightSections(false);
 
-    // Stretch the wide `Keys` column to fill leftover width; pin
-    // the categorical columns to their content.
+    // The keys take the width that is left, and the other columns fit their content.
     hHeader->setSectionResizeMode(COL_HEADER, QHeaderView::Interactive);
     hHeader->setSectionResizeMode(COL_KEYS, QHeaderView::Stretch);
     hHeader->setSectionResizeMode(COL_TYPE, QHeaderView::ResizeToContents);
@@ -130,13 +140,13 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     hHeader->setSectionResizeMode(COL_VISIBLE, QHeaderView::ResizeToContents);
     hHeader->setStretchLastSection(false);
 
-    // Row height derived from font metrics so DPI / font-size
-    // changes scale with it.
+    // From the font, so that it grows with the font and the screen resolution.
     const int derivedRowHeight = mTable->fontMetrics().height() + (ROW_VERTICAL_PADDING * 2);
     mTable->verticalHeader()->setDefaultSectionSize(derivedRowHeight);
+}
 
-    body->addWidget(mTable, 1);
-
+QLayout *ColumnsManagerDialog::CreateSideButtons()
+{
     auto *buttons = new QVBoxLayout();
     buttons->setSpacing(BUTTON_SPACING);
     mMoveUpButton = new QPushButton(tr("Move &Up"), this);
@@ -145,15 +155,17 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     mMoveDownButton->setObjectName(QStringLiteral("moveDownButton"));
     mEditButton = new QPushButton(tr("&Edit\u2026"), this);
     mEditButton->setObjectName(QStringLiteral("editButton"));
-    // Uniform minimum width so the right-rail buttons line up.
+    // The buttons on the side have the same width.
     buttons->addWidget(mMoveUpButton);
     buttons->addWidget(mMoveDownButton);
     buttons->addWidget(mEditButton);
     buttons->addStretch(1);
-    body->addLayout(buttons);
+    return buttons;
+}
 
-    // Separator above the footer so the lone Close button is
-    // visually anchored rather than floating.
+void ColumnsManagerDialog::CreateFooter(QVBoxLayout *layout)
+{
+    // A line above the Close button, so that it does not float.
     auto *separator = new QFrame(this);
     separator->setObjectName(QStringLiteral("footerSeparator"));
     separator->setFrameShape(QFrame::HLine);
@@ -167,14 +179,16 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     mCloseButton->setDefault(true);
     closeRow->addWidget(mCloseButton);
     layout->addLayout(closeRow);
+}
 
+void ColumnsManagerDialog::ConnectSignals()
+{
     connect(mMoveUpButton, &QPushButton::clicked, this, &ColumnsManagerDialog::MoveSelectedUp);
     connect(mMoveDownButton, &QPushButton::clicked, this, &ColumnsManagerDialog::MoveSelectedDown);
     connect(mEditButton, &QPushButton::clicked, this, &ColumnsManagerDialog::EditSelected);
     connect(mCloseButton, &QPushButton::clicked, this, &QDialog::close);
 
-    // Double-click a row to open the editor (mirrors the
-    // diagnostics dialog drill-down).
+    // A double click opens the editor, as in the diagnostics dialog.
     connect(mTable, &QTableWidget::cellDoubleClicked, this, [this](int, int) { EditSelected(); });
 
     connect(mTable, &QTableWidget::itemChanged, this, &ColumnsManagerDialog::OnItemChanged);
@@ -182,8 +196,7 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
     if (mModel)
     {
         connect(mModel, &LogModel::modelReset, this, &ColumnsManagerDialog::Refresh);
-        // Per-column re-render so a single column edit doesn't
-        // rebuild every row.
+        // A change of one column updates only its row.
         connect(mModel, &LogModel::headerDataChanged, this, [this](Qt::Orientation orientation, int first, int last) {
             if (orientation != Qt::Horizontal)
             {
@@ -191,11 +204,9 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
             }
             RefreshRange(first, last);
         });
-        // Reorders only fire `columnsMoved`; without this hook the
-        // manager would keep showing the pre-move order.
+        // A move only emits columnsMoved.
         connect(mModel, &QAbstractItemModel::columnsMoved, this, [this]() { Refresh(); });
-        // Skip rebuilds while hidden so frequent promote/demote
-        // events during streaming don't churn an invisible widget.
+        // Streaming changes the health often, so a hidden dialog does not fill its table.
         connect(mModel, &LogModel::columnHealthChanged, this, [this]() {
             if (isVisible())
             {
@@ -203,8 +214,6 @@ ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
             }
         });
     }
-
-    Refresh();
 }
 
 void ColumnsManagerDialog::Refresh()
@@ -234,8 +243,7 @@ void ColumnsManagerDialog::RefreshRange(int firstColumn, int lastColumn)
     const int rowCount = static_cast<int>(columns.size());
     if (mTable->rowCount() != rowCount)
     {
-        // Shape changed (column added / removed) -- the range
-        // signal alone can't grow / shrink the layout.
+        // A column was added or removed, so fill the table again.
         Refresh();
         return;
     }
@@ -355,9 +363,7 @@ void ColumnsManagerDialog::RefreshPalette()
     {
         return;
     }
-    // Read `PlaceholderText` from the app palette, not the label's
-    // own -- a prior override on the label can shadow theme
-    // changes via the resolve mask.
+    // From the application palette, because a color that was set on the label before would hide a new theme.
     QPalette introPalette = mIntroLabel->palette();
     introPalette.setColor(mIntroLabel->foregroundRole(), qApp->palette().color(QPalette::PlaceholderText));
     mIntroLabel->setPalette(introPalette);
@@ -375,3 +381,5 @@ void ColumnsManagerDialog::EditSelected()
         emit columnEditRequested(row);
     }
 }
+
+} // namespace logapp

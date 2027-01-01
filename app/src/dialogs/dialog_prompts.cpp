@@ -6,6 +6,9 @@
 #include <Qt>
 #include <QtGlobal>
 
+namespace logapp
+{
+
 namespace
 {
 [[nodiscard]] QMessageBox::Icon IconFor(UserPrompts::Severity severity)
@@ -67,3 +70,5 @@ QString DialogPrompts::ChooseFileToSave(QWidget *parent, const FileChoice &choic
         choice.confirmOverwrite ? QFileDialog::Options() : QFileDialog::DontConfirmOverwrite;
     return QFileDialog::getSaveFileName(parent, choice.title, choice.folder, choice.filter, nullptr, options);
 }
+
+} // namespace logapp

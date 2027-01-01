@@ -12,6 +12,8 @@
 
 #include <optional>
 
+using namespace logapp;
+
 namespace apptest_support
 {
 

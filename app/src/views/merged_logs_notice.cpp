@@ -1,10 +1,15 @@
 #include "views/merged_logs_notice.hpp"
 
+#include "views/tab_commands.hpp"
+
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QStyle>
 #include <QToolButton>
+
+namespace logapp
+{
 
 namespace
 {
@@ -15,7 +20,7 @@ constexpr int SPACING = 6;
 
 } // namespace
 
-MergedLogsNotice::MergedLogsNotice(QWidget *parent)
+MergedLogsNotice::MergedLogsNotice(QAction *separateTabs, QWidget *parent)
     : QWidget(parent), mText(new QLabel(this))
 {
     setObjectName(QStringLiteral("mergedLogsNotice"));
@@ -24,7 +29,7 @@ MergedLogsNotice::MergedLogsNotice(QWidget *parent)
 
     auto *const split = new QPushButton(tr("Open in Separate Tabs"), this);
     split->setObjectName(QStringLiteral("mergedLogsSplitButton"));
-    connect(split, &QPushButton::clicked, this, &MergedLogsNotice::splitRequested);
+    TriggerOnClick(split, separateTabs);
 
     auto *const close = new QToolButton(this);
     close->setObjectName(QStringLiteral("mergedLogsCloseButton"));
@@ -46,3 +51,5 @@ void MergedLogsNotice::SetLogCount(int count)
 {
     mText->setText(tr("%n logs are shown together in this table.", nullptr, count));
 }
+
+} // namespace logapp

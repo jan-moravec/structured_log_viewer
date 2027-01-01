@@ -14,6 +14,7 @@
 #include <QString>
 #include <QTimer>
 
+#include <optional>
 #include <utility>
 
 #ifdef Q_OS_WIN
@@ -25,6 +26,9 @@
 #include <unistd.h>
 #include <vector>
 #endif
+
+namespace logapp
+{
 
 namespace
 {
@@ -117,6 +121,152 @@ QString TakeoverLockPath(const QString &socketName)
     }
     return QDir(dir).filePath(socketName + QStringLiteral(".takeover.lock"));
 }
+/** The message that hands files to the running instance. Empty if it cannot be made small enough. */
+std::optional<QByteArray> ForwardPayload(
+    const QStringList &forwardFiles, SingleInstanceGuard::LaunchFlagsBitmask launchFlags
+)
+{
+    // The other instance tells the user how many files were left out.
+    QStringList trimmed = forwardFiles;
+    quint32 truncatedCount = 0;
+    if (trimmed.size() > MAX_FORWARDED_FILES)
+    {
+        truncatedCount = static_cast<quint32>(trimmed.size() - MAX_FORWARDED_FILES);
+        qWarning() << "SingleInstanceGuard: truncating forwarded file list from" << trimmed.size() << "to"
+                   << MAX_FORWARDED_FILES << "entries (" << truncatedCount
+                   << "dropped); the primary will be notified to surface a warning.";
+        trimmed = trimmed.mid(0, MAX_FORWARDED_FILES);
+    }
+
+    // Long paths can exceed the size limit although the number of files is allowed, so drop files until they fit.
+    const auto launchFlagsRaw = static_cast<quint32>(launchFlags);
+    auto serialise = [&trimmed, &truncatedCount, launchFlagsRaw]() {
+        QByteArray buf;
+        QDataStream stream(&buf, QIODevice::WriteOnly);
+        stream.setVersion(QDataStream::Qt_6_0);
+        stream << QByteArray(WIRE_MAGIC);
+        stream << static_cast<quint8>(WIRE_VERSION);
+        stream << trimmed;
+        stream << truncatedCount;
+        stream << launchFlagsRaw;
+        return buf;
+    };
+    QByteArray payload = serialise();
+    while (payload.size() > MAX_PAYLOAD_BYTES && !trimmed.isEmpty())
+    {
+        trimmed.removeLast();
+        ++truncatedCount;
+        payload = serialise();
+    }
+    // Without files, the other instance opens an empty window. That is wrong only if there were files at first.
+    if (payload.size() > MAX_PAYLOAD_BYTES || (!forwardFiles.isEmpty() && trimmed.isEmpty()))
+    {
+        LogWarning() << "SingleInstanceGuard: forward payload" << payload.size() << "bytes exceeds cap"
+                     << MAX_PAYLOAD_BYTES
+                     << "even after tail trim; falling through to listen so the user still gets a window.";
+        return std::nullopt;
+    }
+    return payload;
+}
+
+/** Sends a message over a connected socket. False if it may not have arrived. */
+bool SendPayload(QLocalSocket &socket, const QByteArray &payload)
+{
+    const qint64 written = socket.write(payload);
+    if (written != payload.size())
+    {
+        LogWarning() << "SingleInstanceGuard: short write forwarding to primary; wrote" << written << "of"
+                     << payload.size() << "bytes; error:" << socket.error() << socket.errorString();
+        return false;
+    }
+    // The result does not matter. On Windows it can be false although everything was sent.
+    socket.flush();
+    socket.waitForBytesWritten(WRITE_TIMEOUT_MS);
+    // The other instance disconnects when it has read everything. It is stuck only if bytes are still waiting.
+    const bool ack = socket.waitForDisconnected(WRITE_TIMEOUT_MS);
+    if (!ack && socket.state() == QLocalSocket::ConnectedState && socket.bytesToWrite() > 0)
+    {
+        LogWarning() << "SingleInstanceGuard: forward stalled with" << socket.bytesToWrite()
+                     << "bytes still pending; error:" << socket.error() << socket.errorString();
+        return false;
+    }
+    return true;
+}
+
+/** Hands the message to an instance that listens, and says whether that worked. Empty if none listens. */
+std::optional<bool> TryForward(const QString &socketName, const std::optional<QByteArray> &payload)
+{
+    QLocalSocket socket;
+    socket.connectToServer(socketName);
+    if (!socket.waitForConnected(CONNECT_TIMEOUT_MS))
+    {
+        return std::nullopt;
+    }
+    return payload.has_value() && SendPayload(socket, *payload);
+}
+
+/** Whether the start of a message shows that it is not from this program, or from a version too different. */
+bool IsFromStranger(const QByteArray &buffer)
+{
+    if (buffer.size() < MAGIC_FRAME_PEEK_BYTES)
+    {
+        return false;
+    }
+    QDataStream peek(buffer);
+    peek.setVersion(QDataStream::Qt_6_0);
+    QByteArray magic;
+    peek >> magic;
+    quint8 version = 0;
+    peek >> version;
+    if (peek.status() == QDataStream::Ok && magic == QByteArray(WIRE_MAGIC) && version >= WIRE_VERSION_MIN_SUPPORTED &&
+        version <= WIRE_VERSION_MAX_SUPPORTED)
+    {
+        return false;
+    }
+    LogWarning() << "SingleInstanceGuard: rejecting peer with bad magic or unsupported version" << version;
+    return true;
+}
+
+/** What another launch asks for. */
+struct ForwardedLaunch
+{
+    QStringList files;
+    quint32 truncatedCount = 0;
+    SingleInstanceGuard::LaunchFlagsBitmask launchFlags;
+};
+
+/** Reads a message. Empty if not all of it is there yet. */
+std::optional<ForwardedLaunch> ParseMessage(const QByteArray &buffer)
+{
+    QDataStream stream(buffer);
+    stream.setVersion(QDataStream::Qt_6_0);
+    QByteArray magic;
+    quint8 version = 0;
+    ForwardedLaunch launch;
+    stream >> magic >> version >> launch.files >> launch.truncatedCount;
+    quint32 launchFlagsRaw = 0;
+    if (version >= WIRE_VERSION_WITH_FLAGS)
+    {
+        stream >> launchFlagsRaw;
+    }
+    if (stream.status() != QDataStream::Ok)
+    {
+        return std::nullopt;
+    }
+    // The sender may not have applied the limit.
+    if (launch.files.size() > MAX_FORWARDED_FILES)
+    {
+        launch.truncatedCount += static_cast<quint32>(launch.files.size() - MAX_FORWARDED_FILES);
+        launch.files = launch.files.mid(0, MAX_FORWARDED_FILES);
+    }
+    // A newer version may send flags that this one does not know. Ignore them.
+    if ((launchFlagsRaw & static_cast<quint32>(SingleInstanceGuard::LaunchFlags::DisableRotationHistory)) != 0)
+    {
+        launch.launchFlags |= SingleInstanceGuard::LaunchFlags::DisableRotationHistory;
+    }
+    return launch;
+}
+
 } // namespace
 
 SingleInstanceGuard::SingleInstanceGuard(QString socketName, QObject *parent)
@@ -151,81 +301,12 @@ bool SingleInstanceGuard::TryAcquire(
         return true;
     }
 
-    // The other instance tells the user how many files were left out.
-    QStringList trimmed = forwardFiles;
-    quint32 truncatedCount = 0;
-    if (trimmed.size() > MAX_FORWARDED_FILES)
-    {
-        truncatedCount = static_cast<quint32>(trimmed.size() - MAX_FORWARDED_FILES);
-        qWarning() << "SingleInstanceGuard: truncating forwarded file list from" << trimmed.size() << "to"
-                   << MAX_FORWARDED_FILES << "entries (" << truncatedCount
-                   << "dropped); the primary will be notified to surface a warning.";
-        trimmed = trimmed.mid(0, MAX_FORWARDED_FILES);
-    }
-
-    // Long paths can exceed the size limit although the number of files is allowed, so drop files until they fit.
-    const auto launchFlagsRaw = static_cast<quint32>(launchFlags);
-    auto serialise = [&trimmed, &truncatedCount, launchFlagsRaw]() {
-        QByteArray buf;
-        QDataStream stream(&buf, QIODevice::WriteOnly);
-        stream.setVersion(QDataStream::Qt_6_0);
-        stream << QByteArray(WIRE_MAGIC);
-        stream << static_cast<quint8>(WIRE_VERSION);
-        stream << trimmed;
-        stream << truncatedCount;
-        stream << launchFlagsRaw;
-        return buf;
-    };
-    QByteArray payload = serialise();
-    while (payload.size() > MAX_PAYLOAD_BYTES && !trimmed.isEmpty())
-    {
-        trimmed.removeLast();
-        ++truncatedCount;
-        payload = serialise();
-    }
-    // Without files, the other instance opens an empty window. That is wrong only if there were files at first.
-    const bool payloadFits = payload.size() <= MAX_PAYLOAD_BYTES && (forwardFiles.isEmpty() || !trimmed.isEmpty());
-    if (!payloadFits)
-    {
-        logapp::LogWarning() << "SingleInstanceGuard: forward payload" << payload.size() << "bytes exceeds cap"
-                             << MAX_PAYLOAD_BYTES
-                             << "even after tail trim; falling through to listen so the user still gets a window.";
-    }
-
-    auto forwardTo = [&payload](QLocalSocket &probe) -> bool {
-        const qint64 written = probe.write(payload);
-        if (written != payload.size())
-        {
-            logapp::LogWarning() << "SingleInstanceGuard: short write forwarding to primary; wrote" << written << "of"
-                                 << payload.size() << "bytes; error:" << probe.error() << probe.errorString();
-            return false;
-        }
-        // The result does not matter. On Windows it can be false although everything was sent.
-        probe.flush();
-        probe.waitForBytesWritten(WRITE_TIMEOUT_MS);
-        // The other instance disconnects when it has read everything. It is stuck only if bytes are still waiting.
-        const bool ack = probe.waitForDisconnected(WRITE_TIMEOUT_MS);
-        if (!ack && probe.state() == QLocalSocket::ConnectedState && probe.bytesToWrite() > 0)
-        {
-            logapp::LogWarning() << "SingleInstanceGuard: forward stalled with" << probe.bytesToWrite()
-                                 << "bytes still pending; error:" << probe.error() << probe.errorString();
-            return false;
-        }
-        return true;
-    };
+    const std::optional<QByteArray> payload = ForwardPayload(forwardFiles, launchFlags);
 
     // First look for a running instance. If that fails, go on, so that the user always gets a window.
-    if (payloadFits)
+    if (payload.has_value() && TryForward(mSocketName, payload).value_or(false))
     {
-        QLocalSocket probe;
-        probe.connectToServer(mSocketName);
-        if (probe.waitForConnected(CONNECT_TIMEOUT_MS))
-        {
-            if (forwardTo(probe))
-            {
-                return false;
-            }
-        }
+        return false;
     }
 
     // Then become the first instance. The lock keeps two launches from removing the socket of each other.
@@ -233,18 +314,9 @@ bool SingleInstanceGuard::TryAcquire(
     takeover.setStaleLockTime(0);
     if (!takeover.tryLock(TAKEOVER_LOCK_TIMEOUT_MS))
     {
-        logapp::LogWarning() << "SingleInstanceGuard: takeover lock contended; retrying forward path";
-        QLocalSocket retry;
-        retry.connectToServer(mSocketName);
-        if (retry.waitForConnected(CONNECT_TIMEOUT_MS))
-        {
-            if (payloadFits && forwardTo(retry))
-            {
-                return false;
-            }
-        }
+        LogWarning() << "SingleInstanceGuard: takeover lock contended; retrying forward path";
         // Running without coordination is better than waiting any longer.
-        return true;
+        return !TryForward(mSocketName, payload).value_or(false);
     }
 
     QLocalServer::removeServer(mSocketName);
@@ -256,21 +328,16 @@ bool SingleInstanceGuard::TryAcquire(
     {
         const QString listenError = mServer->errorString();
         // Another program may have taken the name in the meantime, so try to reach it once more.
-        QLocalSocket retry;
-        retry.connectToServer(mSocketName);
-        if (retry.waitForConnected(CONNECT_TIMEOUT_MS))
+        const std::optional<bool> forwarded = TryForward(mSocketName, payload);
+        if (!forwarded.has_value())
         {
-            const bool forwarded = payloadFits && forwardTo(retry);
-            mServer.reset();
-            takeover.unlock();
-            return !forwarded;
+            // Nobody listens either. The path of the socket is probably too long, as the limit is about 100 bytes.
+            LogWarning() << "SingleInstanceGuard: listen on" << mSocketName << "failed:" << listenError
+                         << "-- running uncoordinated (no primary).";
         }
-        // Nobody listens either. The path of the socket is probably too long, because the limit is about 100 bytes.
-        logapp::LogWarning() << "SingleInstanceGuard: listen on" << mSocketName << "failed:" << listenError
-                             << "-- running uncoordinated (no primary).";
         mServer.reset();
         takeover.unlock();
-        return true;
+        return !forwarded.value_or(false);
     }
     mServer->setMaxPendingConnections(MAX_PENDING_CONNECTIONS);
     takeover.unlock();
@@ -315,95 +382,58 @@ void SingleInstanceGuard::HandleNewConnection()
             socket->deleteLater();
         });
 
-        // The data can arrive in pieces, so read it from the start each time.
-        auto tryDecode = [this, socket]() {
-            auto it = mConnections.find(socket);
-            if (it == mConnections.end())
-            {
-                return; // Disconnected in the meantime.
-            }
-            if (it->frameConsumed)
-            {
-                // The socket closes later. Ignore what still arrives, so that a message is not handled twice.
-                (void)socket->readAll();
-                return;
-            }
-            QByteArray &buffer = it->buffer;
-            buffer.append(socket->readAll());
-            if (buffer.size() > MAX_PAYLOAD_BYTES)
-            {
-                logapp::LogWarning() << "SingleInstanceGuard: dropping peer that exceeded MAX_PAYLOAD_BYTES";
-                socket->disconnectFromServer();
-                return;
-            }
-            if (it->idleTimer != nullptr)
-            {
-                it->idleTimer->start();
-            }
-
-            // Refuse a stranger before reading a list whose length it chose.
-            if (buffer.size() >= MAGIC_FRAME_PEEK_BYTES)
-            {
-                QDataStream magicPeek(buffer);
-                magicPeek.setVersion(QDataStream::Qt_6_0);
-                QByteArray magic;
-                magicPeek >> magic;
-                quint8 version = 0;
-                magicPeek >> version;
-                if (magicPeek.status() != QDataStream::Ok || magic != QByteArray(WIRE_MAGIC) ||
-                    version < WIRE_VERSION_MIN_SUPPORTED || version > WIRE_VERSION_MAX_SUPPORTED)
-                {
-                    logapp::LogWarning() << "SingleInstanceGuard: rejecting peer with bad magic or unsupported version"
-                                         << version;
-                    socket->disconnectFromServer();
-                    return;
-                }
-            }
-
-            QDataStream stream(buffer);
-            stream.setVersion(QDataStream::Qt_6_0);
-            QByteArray magic;
-            quint8 version = 0;
-            QStringList files;
-            quint32 truncatedCount = 0;
-            stream >> magic >> version >> files >> truncatedCount;
-            quint32 launchFlagsRaw = 0;
-            if (version >= WIRE_VERSION_WITH_FLAGS)
-            {
-                stream >> launchFlagsRaw;
-            }
-            if (stream.status() != QDataStream::Ok)
-            {
-                return; // Wait for the rest.
-            }
-            // The sender may not have applied the limit.
-            if (files.size() > MAX_FORWARDED_FILES)
-            {
-                const auto overrun = static_cast<quint32>(files.size() - MAX_FORWARDED_FILES);
-                truncatedCount += overrun;
-                files = files.mid(0, MAX_FORWARDED_FILES);
-            }
-            // A newer version may send flags that this one does not know. Ignore them.
-            LaunchFlagsBitmask launchFlags;
-            if ((launchFlagsRaw & static_cast<quint32>(LaunchFlags::DisableRotationHistory)) != 0)
-            {
-                launchFlags |= LaunchFlags::DisableRotationHistory;
-            }
-            // Set this first, because a receiver may run the event loop and get here again.
-            it->frameConsumed = true;
-            it->buffer.clear();
-            emit openWindowRequested(files, static_cast<int>(truncatedCount), launchFlags);
-            socket->disconnectFromServer();
-        };
-
-        connect(socket, &QLocalSocket::readyRead, this, tryDecode);
+        connect(socket, &QLocalSocket::readyRead, this, [this, socket] { ReadMessage(socket); });
 
         // On Windows, data may have arrived before the signal was connected. Waiting for more would block the windows.
         if (socket->bytesAvailable() > 0)
         {
-            tryDecode();
+            ReadMessage(socket);
         }
     }
+}
+
+void SingleInstanceGuard::ReadMessage(QLocalSocket *socket)
+{
+    const auto it = mConnections.find(socket);
+    if (it == mConnections.end())
+    {
+        return; // Disconnected in the meantime.
+    }
+    if (it->frameConsumed)
+    {
+        // The socket closes later. Ignore what still arrives, so that a message is not handled twice.
+        (void)socket->readAll();
+        return;
+    }
+    // The data can arrive in pieces, so the whole of it is read from the start each time.
+    QByteArray &buffer = it->buffer;
+    buffer.append(socket->readAll());
+    if (buffer.size() > MAX_PAYLOAD_BYTES)
+    {
+        LogWarning() << "SingleInstanceGuard: dropping peer that exceeded MAX_PAYLOAD_BYTES";
+        socket->disconnectFromServer();
+        return;
+    }
+    if (it->idleTimer != nullptr)
+    {
+        it->idleTimer->start();
+    }
+    // Refuse a stranger before reading a list whose length it chose.
+    if (IsFromStranger(buffer))
+    {
+        socket->disconnectFromServer();
+        return;
+    }
+    const std::optional<ForwardedLaunch> launch = ParseMessage(buffer);
+    if (!launch.has_value())
+    {
+        return; // Wait for the rest.
+    }
+    // Set this first, because a receiver may run the event loop and get here again.
+    it->frameConsumed = true;
+    it->buffer.clear();
+    emit openWindowRequested(launch->files, static_cast<int>(launch->truncatedCount), launch->launchFlags);
+    socket->disconnectFromServer();
 }
 
 QString SingleInstanceGuard::DefaultSocketName()
@@ -423,3 +453,5 @@ QString SingleInstanceGuard::DefaultSocketName()
     const QByteArray digest = QCryptographicHash::hash(salt, QCryptographicHash::Sha1).toHex().left(16);
     return QStringLiteral("structured-log-viewer.") + QString::fromLatin1(digest);
 }
+
+} // namespace logapp

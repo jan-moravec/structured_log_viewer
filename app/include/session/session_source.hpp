@@ -19,6 +19,9 @@
 #include <optional>
 #include <string>
 
+namespace logapp
+{
+
 /** @brief What a session does with its source. */
 enum class SourceState : std::uint8_t
 {
@@ -184,3 +187,5 @@ private:
     bool mHasRead = false;
     QElapsedTimer mLiveTime;
 };
+
+} // namespace logapp

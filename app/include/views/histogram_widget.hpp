@@ -1,3 +1,8 @@
+/**
+ * @brief Paints the histogram of rows over time and turns clicks and keys on it into requests.
+ *
+ * HistogramModel counts the rows and HistogramDock holds the widget and the model.
+ */
 #pragma once
 
 #include "models/histogram_model.hpp"
@@ -12,26 +17,25 @@
 #include <cstddef>
 #include <optional>
 
-class HistogramModel;
-class ThemeControl;
 class QContextMenuEvent;
 class QKeyEvent;
 class QMouseEvent;
 class QPaintEvent;
 class QWheelEvent;
 
-/// Bar-chart strip that renders `HistogramModel::Bars()` and drives
-/// two interactions:
-///   - Single click on a bar -> `bucketClicked(bucketIndex)`.
-///   - Horizontal click-drag -> `timeRangeSelected(fromUs, toUs)` on
-///     release (epoch microseconds, inclusive).
-///
-/// With the keyboard, Left, Right, Home and End choose a bar, Enter clicks
-/// it and the context menu acts on it.
-///
-/// Uses a plain `QWidget::paintEvent` (no chart framework) so live-tail
-/// updates cost one `update()` per coalesced batch. Owns no data:
-/// borrows `HistogramModel` and `ThemeControl`; both must outlive it.
+namespace logapp
+{
+
+class HistogramModel;
+class ThemeControl;
+
+/**
+ * @brief Bars of the rows in each time span, stacked by level, with marks for anchors.
+ *
+ * A click on a bar emits bucketClicked and a drag over bars emits timeRangeSelected. With the keyboard, Left, Right,
+ * Home and End choose a bar, Enter clicks it and the menu key opens the menu for it. The model and the theme are not
+ * owned and must outlive the widget.
+ */
 class HistogramWidget : public QWidget
 {
     Q_OBJECT
@@ -39,37 +43,35 @@ class HistogramWidget : public QWidget
 public:
     HistogramWidget(HistogramModel *model, const ThemeControl &theme, QWidget *parent = nullptr);
 
-    /// Text of the details strip: the hovered column, or the one chosen
-    /// with the keyboard, with its time range and level counts. A
-    /// summary of the plot without such a column. Empty without a time axis.
+    /**
+     * @brief The line below the bars: the time span and counts of the column under the mouse or chosen with the
+     * keyboard, or else a summary of the plot. Empty without a time column.
+     */
     [[nodiscard]] QString DetailsText() const;
 
     /** @brief Why there are no bars. Empty if there are some. */
     [[nodiscard]] QString EmptyText() const;
 
-    /// Widget-coord rect where bars are painted. Excludes the outer
-    /// padding and the details strip along the bottom. The anchor
-    /// tick strip is an overlay *inside* this rect, not reserved above.
+    /** @brief The area of the bars, in the coordinates of the widget. */
     [[nodiscard]] QRect PlotRect() const;
 
-    /// Widget-coord rect for the anchor tick strip. Overlays the top
-    /// of `PlotRect`; empty when no bucket carries an anchor.
+    /** @brief The area of the marks of anchors, which lies over the top of the bars. Empty if there are no anchors. */
     [[nodiscard]] QRect AnchorTickRect() const;
 
 signals:
-    /// Bar clicked (no drag). `bucketIndex` is valid in
-    /// `HistogramModel::Index().Buckets()` at the moment of the click.
+    /** @brief Emitted for a click on a bar, with the index of its bucket in the model. */
     void bucketClicked(std::size_t bucketIndex);
 
-    /// Tick-strip clicked on a column that carries an anchor.
-    /// `sourceRow` is the earliest anchored source-model row in that
-    /// column, so consumers can scroll directly to the anchor rather
-    /// than the bucket's first row. Emitted instead of `bucketClicked`
-    /// for tick-zone clicks.
+    /**
+     * @brief Emitted in place of bucketClicked for a click on a mark, with the first anchored row of that column in
+     * the model of the session.
+     */
     void anchorClicked(int sourceRow);
 
-    /// User dragged a range and released. Epoch microseconds,
-    /// inclusive, invariantly `from <= to`.
+    /**
+     * @brief Emitted when the user has dragged over a range. The times are in microseconds since the epoch, and both
+     * belong to the range.
+     */
     void timeRangeSelected(qint64 fromEpochMicros, qint64 toEpochMicros);
 
 protected:
@@ -100,49 +102,38 @@ private:
     void ZoomOut();
     void CancelDrag();
 
-    /// Visual-column index for pixel @p x, clamped to the visible
-    /// range. `nullopt` when the index is empty or the plot rect is
-    /// degenerate. Single source of truth so click / hover / drag
-    /// agree with the paint layout.
+    /** @brief The column at a position, kept within the plot. No value without bars or without room for them. */
     [[nodiscard]] std::optional<std::size_t> VisualColumnAtX(int x) const;
 
-    /// First raw bucket in the visual column @p columnIndex with a row
-    /// that the filter shows. Falls back to the column's first bucket
-    /// when there is none (caller then surfaces a "no visible row" hint).
+    /** @brief The first bucket of a column with a shown row, or its first bucket if it has none. */
     [[nodiscard]] std::size_t FirstNonEmptyBucketInColumn(std::size_t columnIndex) const;
 
-    /// Half-open raw-bucket range `[begin, end)` merged into visual
-    /// column @p columnIndex. Empty range when out of bounds.
+    /** @brief The buckets of a column, as a range whose end is not part of it. Empty for a column that does not exist.
+     */
     [[nodiscard]] std::pair<std::size_t, std::size_t> BucketRangeForVisualColumn(std::size_t columnIndex) const;
 
-    /// Paint the anchor tick strip. Uses the same stride as the bar
-    /// pass so ticks line up with the columns underneath. No-op when
-    /// the model isn't wired or no anchor exists.
+    /** @brief Draws the marks of anchors over the columns of their rows. */
     void PaintAnchorTickStrip(QPainter &painter);
 
-    /// Widget-coord rect for the always-visible details strip below
-    /// the bars. Empty when the widget is too short to fit it.
+    /** @brief The area of the line below the bars. Empty if the widget is too low for it. */
     [[nodiscard]] QRect DetailsRect() const;
 
-    /// Refresh hover state from pointer position @p pos. Updates
-    /// `mLastHoverBucket` and requests a partial repaint of
-    /// `DetailsRect` only when the visual column changes.
+    /** @brief Follows the mouse, and repaints the line below the bars when it reaches another column. */
     void UpdateHoverState(const QPoint &pos);
 
     QPointer<HistogramModel> mModel;
     QPointer<const ThemeControl> mTheme;
 
-    /// True once the mouse has moved past the drag threshold. Between
-    /// press and release-without-drag, the widget reports a click.
+    /** @brief Set once the mouse has moved far enough after a press. Without that, the release is a click. */
     bool mDragging = false;
-    /// Anchor pixel of the current drag.
+    /** @brief Where the drag started. */
     int mDragStartX = -1;
-    /// Latest pixel of the current drag (updated in `mouseMoveEvent`).
+    /** @brief Where the drag is now. */
     int mDragCurrentX = -1;
-    /// Last visual-column index the pointer was over. `-1` when
-    /// outside the plot rect or invalidated by a data / theme change.
-    /// Stored as a visual-column index (not raw bucket) so the details
-    /// text matches exactly what paint drew.
+    /**
+     * @brief The column under the mouse, or -1. It is a column and not a bucket, so that the text matches what was
+     * painted.
+     */
     int mLastHoverBucket = -1;
 
     /** @brief The start of the chosen bar. A time, because new rows and another bucket size move the columns. */
@@ -150,3 +141,5 @@ private:
 
     static constexpr int DRAG_THRESHOLD_PIXELS = 3;
 };
+
+} // namespace logapp

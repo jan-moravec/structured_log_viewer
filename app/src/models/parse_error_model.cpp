@@ -9,6 +9,9 @@
 #include <cstddef>
 #include <utility>
 
+namespace logapp
+{
+
 ParseErrorModel::ParseErrorModel(QObject *parent)
     : QAbstractListModel(parent)
 {
@@ -241,3 +244,5 @@ QString ParseErrorModel::TextOf(const QModelIndexList &rows) const
     }
     return lines.join(QLatin1Char('\n'));
 }
+
+} // namespace logapp

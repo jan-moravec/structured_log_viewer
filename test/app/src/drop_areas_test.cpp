@@ -2,6 +2,9 @@
 
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
+#include "tabs/drop_areas.hpp"
+#include "tabs/session_opener.hpp"
+#include "tabs/session_tabs.hpp"
 #include "test_appearance.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
@@ -9,9 +12,6 @@
 #include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
-#include "window/drop_areas.hpp"
-#include "window/session_opener.hpp"
-#include "window/session_tabs.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 
@@ -30,6 +30,8 @@
 #include <QUrl>
 
 #include <optional>
+
+using namespace logapp;
 
 using namespace apptest_support;
 

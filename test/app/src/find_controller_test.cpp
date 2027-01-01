@@ -1,5 +1,6 @@
 /** Tests for searching the selected tab from the find bar. */
 
+#include "commands/find_controller.hpp"
 #include "models/find_query.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
@@ -13,7 +14,6 @@
 #include "views/find_record_widget.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "window/find_controller.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 
@@ -33,6 +33,8 @@
 #include <cstdlib>
 
 #include <optional>
+
+using namespace logapp;
 
 using namespace apptest_support;
 

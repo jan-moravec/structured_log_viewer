@@ -38,6 +38,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -58,40 +61,31 @@ constexpr std::array<loglib::LogLevel, loglib::CANONICAL_LEVEL_COUNT + 1> STACK_
 /** The least height of errors in a bar, so that one error among thousands of rows can be seen. */
 constexpr double MIN_ERROR_HEIGHT_PX = 2.0;
 
-/// Horizontal inset for `PlotRect` and `DetailsRect`. Wide enough
-/// to keep the plot-area frame (drawn one pixel outside `PlotRect`)
-/// clear of the widget's outer edge.
+/** The space left and right of the bars, which also holds the frame around them. */
 constexpr int PLOT_HORIZONTAL_PADDING = 4;
 
-/// Vertical inset above the plot rect. Mirrors the horizontal padding.
+/** The space above the bars. */
 constexpr int PLOT_INNER_PADDING = 4;
 
-/// Height of the details strip below the bars. Doubles as the hover
-/// readout (which replaced the old `QToolTip`).
+/** The height of the line of text below the bars, which describes the bar under the mouse or the plot. */
 constexpr int DETAILS_HEIGHT = 18;
 
-/// Gap between the plot-area frame and the details strip so the
-/// frame and text don't visually touch.
+/** The space between the frame and that line. */
 constexpr int DETAILS_TOP_PADDING = 4;
 
-/// Minimum widget height. Preserves ~72 px of plot area after
-/// reserving the bottom chrome.
+/** The least height of the widget, which leaves enough for the bars. */
 constexpr int MIN_WIDGET_HEIGHT = 98;
 
-/// Height of the anchor tick strip. Painted as an overlay at the top
-/// of `PlotRect` rather than reserved chrome above it; reserving a
-/// full row for ticks stole too much visual budget from the bars.
+/** The height of the marks of anchors, which lie over the top of the bars, so that the bars keep their height. */
 constexpr int ANCHOR_TICK_STRIP_HEIGHT = 10;
 
-/// Alpha applied to each tick band. Lets the underlying bar colour
-/// tint through so the tick reads as an overlay marker, not a bar slice.
+/** The alpha of a mark, low enough that it reads as lying on the bar. */
 constexpr int ANCHOR_TICK_ALPHA = 235;
 
-/// Alpha for the drag-brush overlay. Subtle so bars stay readable.
+/** The alpha of the range that a drag covers, so that the bars show through. */
 constexpr int DRAG_BRUSH_ALPHA = 80;
 
-/// Cosmetic pen width for the plot-area frame. Two pixels reads as
-/// a defined chart border on both Hi-DPI and 100% displays.
+/** The width of the frame around the bars, which is visible on screens of every resolution. */
 constexpr int FRAME_PEN_WIDTH = 2;
 
 /** Bars narrower than this have no gap between them, because little would be left of them. */
@@ -110,8 +104,10 @@ QColor FrameColor(const QPalette &palette)
     );
 }
 
-/** @brief The date format for a bucket size. Its precision matches the bucket width, so a one hour bucket does not
- * claim a finer time than it has. The parts are in the order of the default time print format of the table. */
+/**
+ * The date format for a bucket size, with no finer part than a bucket has. The parts are in the order of the default
+ * time format of the table.
+ */
 [[nodiscard]] const char *DateFormatForZoom(loglib::HistogramBucketSize size) noexcept
 {
     switch (size)
@@ -130,9 +126,8 @@ QColor FrameColor(const QPalette &palette)
     return "%F %T";
 }
 
-/// Render @p ts as a local-time string using the same timezone
-/// context and format pipeline the table uses. Rounds to whole
-/// seconds (finest rung is 1 s).
+/** Writes a time as local time, in the way of the table. It is rounded to whole seconds, which is the smallest bucket.
+ */
 QString FormatLocalTimestampForZoom(
     loglib::TimeStamp ts, loglib::HistogramBucketSize size, const loglib::TimeZoneContext &timeZone
 )
@@ -179,9 +174,7 @@ QString CanonicalLevelNameQt(loglib::LogLevel level)
     return QString::fromLatin1(name.data(), static_cast<qsizetype>(name.size()));
 }
 
-/// Bar-width policy: `stride` is how many raw buckets fold into one
-/// visual column when the widget is narrower than the bucket count.
-/// A free helper so paint and hit-testing use the exact same layout.
+/** How many buckets go into one column when there are more buckets than pixels. Painting and the mouse use the same. */
 struct VisualLayout
 {
     std::size_t stride = 1;
@@ -203,7 +196,7 @@ struct VisualLayout
     return layout;
 }
 
-/// Half-open bucket range `[begin, end)` merged into visual column @p col.
+/** The buckets of a column, as a range whose end is not part of it. */
 [[nodiscard]] std::pair<std::size_t, std::size_t> BucketRangeForColumn(
     std::size_t col, const VisualLayout &layout, std::size_t nBuckets
 ) noexcept
@@ -240,7 +233,7 @@ struct VisualLayout
     return heights;
 }
 
-/// Sum the raw buckets in `[begin, end)` into one merged column.
+/** Adds up the buckets of a column. */
 [[nodiscard]] loglib::LevelBucket MergeBuckets(
     std::span<const loglib::LevelBucket> buckets, std::size_t begin, std::size_t end
 ) noexcept
@@ -254,6 +247,120 @@ struct VisualLayout
         }
     }
     return merged;
+}
+
+/** What the parts of the histogram draw with. */
+struct HistogramPaint
+{
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+    QPainter &painter;
+    const QPalette &palette;
+    const ThemeControl &theme;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+
+    // Where the bars are.
+    QRect plot;
+};
+
+/**
+ * Draws a frame around the plot. Without it dark bars blend into the dock and read as a smear. It stays between the
+ * table and the muted text, so the bars are the stronger shapes, and it lies outside the plot, so it never clips a bar.
+ */
+void PaintFrame(const HistogramPaint &paint)
+{
+    if (paint.plot.width() <= 0 || paint.plot.height() <= 0)
+    {
+        return;
+    }
+    QPen pen(FrameColor(paint.palette));
+    pen.setCosmetic(true);
+    pen.setWidth(FRAME_PEN_WIDTH);
+
+    paint.painter.save();
+    paint.painter.setPen(pen);
+    paint.painter.setBrush(Qt::NoBrush);
+    paint.painter.drawRect(paint.plot.adjusted(-1, -1, 1, 1));
+    paint.painter.restore();
+}
+
+/** Writes the line under the bars, cut with dots if the dock is too narrow for it. */
+void PaintDetails(const HistogramPaint &paint, const QRect &area, const QString &text)
+{
+    if (area.width() <= 0 || area.height() <= 0)
+    {
+        return;
+    }
+    paint.painter.save();
+    paint.painter.setPen(paint.palette.color(QPalette::WindowText));
+    const QString elided = paint.painter.fontMetrics().elidedText(text, Qt::ElideRight, area.width());
+    paint.painter.drawText(area, Qt::AlignVCenter | Qt::AlignLeft, elided);
+    paint.painter.restore();
+}
+
+/** Draws the columns, each with its levels stacked. */
+void PaintBars(
+    const HistogramPaint &paint,
+    const std::vector<loglib::LevelBucket> &columns,
+    std::uint32_t maxTotal,
+    double columnWidth
+)
+{
+    const int gap = columnWidth >= MIN_GAPPED_BAR_WIDTH_PX ? 1 : 0;
+    // The edges are whole pixels, so that all gaps are equally wide.
+    const auto edgeOf = [&paint, columnWidth](std::size_t col) {
+        return std::round(paint.plot.left() + (static_cast<double>(col) * columnWidth));
+    };
+    const double groundLine = paint.plot.bottom() + 1.0;
+    for (std::size_t col = 0; col < columns.size(); ++col)
+    {
+        const double x = edgeOf(col);
+        const double width = std::max(1.0, edgeOf(col + 1) - x - gap);
+        const auto heights = SegmentHeights(columns[col], maxTotal, paint.plot.height());
+        double top = groundLine;
+        for (std::size_t i = 0; i < STACK_ORDER.size(); ++i)
+        {
+            if (heights[i] > 0.0)
+            {
+                top -= heights[i];
+                paint.painter.fillRect(
+                    QRectF(x, top, width, heights[i]), paint.theme.Style().ChartColorFor(STACK_ORDER[i])
+                );
+            }
+        }
+    }
+}
+
+/** Frames the bar that the keys act on. */
+void PaintCurrentColumn(const HistogramPaint &paint, std::size_t column, double columnWidth)
+{
+    const double x = paint.plot.left() + (static_cast<double>(column) * columnWidth);
+    const QRectF bar(x, paint.plot.top(), std::max<double>(FRAME_PEN_WIDTH, columnWidth), paint.plot.height());
+    paint.painter.setBrush(Qt::NoBrush);
+    // The frame lies on bars of any color, so a wider line in the color of the surface sets it off from them.
+    for (const auto &[role, width] :
+         {std::pair(QPalette::Base, 2 * FRAME_PEN_WIDTH), std::pair(QPalette::Text, FRAME_PEN_WIDTH)})
+    {
+        QPen pen(paint.palette.color(role), width);
+        pen.setCosmetic(true);
+        pen.setJoinStyle(Qt::MiterJoin);
+        paint.painter.setPen(pen);
+        paint.painter.drawRect(bar);
+    }
+}
+
+/** Marks the range that a drag has covered so far. */
+void PaintDragBrush(const HistogramPaint &paint, int fromX, int toX)
+{
+    // The fill and the frame use the same rectangle, so the outline stays symmetric.
+    const QRectF brush(fromX, paint.plot.top(), std::max(1, toX - fromX), paint.plot.height());
+    QColor fill = paint.palette.color(QPalette::Highlight);
+    fill.setAlpha(DRAG_BRUSH_ALPHA);
+    paint.painter.fillRect(brush, fill);
+    QPen pen(paint.palette.color(QPalette::Highlight));
+    pen.setCosmetic(true);
+    paint.painter.setPen(pen);
+    paint.painter.setBrush(Qt::NoBrush);
+    paint.painter.drawRect(brush);
 }
 
 } // namespace
@@ -272,9 +379,7 @@ HistogramWidget::HistogramWidget(HistogramModel *model, const ThemeControl &them
 
     if (mModel != nullptr)
     {
-        // Any data mutation invalidates the hover cache: the hovered
-        // bucket may now have different counts, a new label, or be
-        // gone entirely. Drop it so the details strip doesn't lie.
+        // The bar under the mouse may have other counts now, or be gone.
         connect(mModel, &HistogramModel::bucketsChanged, this, [this]() {
             mLastHoverBucket = -1;
             update();
@@ -284,14 +389,10 @@ HistogramWidget::HistogramWidget(HistogramModel *model, const ThemeControl &them
             mLastHoverBucket = -1;
             update();
         });
-        // Anchor changes leave bar geometry alone, so the hover cache
-        // stays valid. Still needs a full `update()` because toggling
-        // the strip's presence can change what `PlotRect` returns.
+        // The marks come and go with the anchors, and with them AnchorTickRect.
         connect(mModel, &HistogramModel::anchorBucketsChanged, this, [this]() { update(); });
     }
-    // Theme flip: bar palette and details-strip palette both
-    // change. Drop the hover cache so the next mouse move
-    // re-derives the readout under the new palette.
+    // The colors of the bars and of the text changed.
     connect(mTheme, &ThemeControl::themeChanged, this, [this] {
         mLastHoverBucket = -1;
         update();
@@ -300,10 +401,7 @@ HistogramWidget::HistogramWidget(HistogramModel *model, const ThemeControl &them
 
 QRect HistogramWidget::PlotRect() const
 {
-    // The anchor tick strip is an overlay inside this rect, not
-    // reserved chrome above it, so anchor-free and anchored sessions
-    // share identical plot geometry (bars don't reflow when an
-    // anchor is toggled). Bar heights normalise to `height()`.
+    // The marks of anchors lie over the bars, so the plot is the same with and without them.
     const int x = PLOT_HORIZONTAL_PADDING;
     const int y = PLOT_INNER_PADDING;
     const int w = std::max(0, width() - (2 * PLOT_HORIZONTAL_PADDING));
@@ -319,8 +417,7 @@ QRect HistogramWidget::AnchorTickRect() const
         return {};
     }
     const QRect plot = PlotRect();
-    // Overlay at the top of `PlotRect`. Clamped by `plot.height()`
-    // so a very short widget doesn't spill past the details line.
+    // Not higher than the plot, so that a very short widget has no mark below it.
     const int stripHeight = std::min(ANCHOR_TICK_STRIP_HEIGHT, plot.height());
     return {plot.x(), plot.y(), plot.width(), stripHeight};
 }
@@ -328,8 +425,7 @@ QRect HistogramWidget::AnchorTickRect() const
 QRect HistogramWidget::DetailsRect() const
 {
     const int stripHeight = DETAILS_HEIGHT;
-    // Anchor to the bottom so a resize below `MIN_WIDGET_HEIGHT`
-    // doesn't strand the strip in the middle of the plot area.
+    // At the bottom, also if the widget is shorter than usual.
     const int y = std::max(0, height() - stripHeight);
     const int w = std::max(0, width() - (2 * PLOT_HORIZONTAL_PADDING));
     const int h = std::min(stripHeight, height());
@@ -346,10 +442,7 @@ QString HistogramWidget::DetailsText() const
     const QLocale locale = QLocale::system();
     const loglib::TimeZoneContext timeZone = mModel->TimeZone();
 
-    // Hovered-bucket branch: mirror the merged counts the paint
-    // routine drew under the pointer. Falls through to the plot
-    // summary if the hover cache went stale (column shrank away
-    // between the mouse move and the paint).
+    // Describe the column under the mouse. If it is gone, describe the plot.
     std::optional<std::size_t> column;
     if (mLastHoverBucket >= 0)
     {
@@ -367,8 +460,7 @@ QString HistogramWidget::DetailsText() const
         {
             const loglib::LevelBucket merged = MergeBuckets(mModel->Bars(), begin, end);
             const auto start = idx.BucketStart(begin);
-            // `end` is exclusive: the span reaches the *end* of the
-            // last merged bucket.
+            // The end is that of the last bucket of the column.
             const auto stop = idx.BucketEnd(end - 1);
             QString body = QStringLiteral("%1 \u2013 %2  \u00b7  total: %3")
                                .arg(FormatLocalTimestampForZoom(start, idx.BucketSize(), timeZone))
@@ -477,9 +569,7 @@ void HistogramWidget::PaintAnchorTickStrip(QPainter &painter)
         {
             continue;
         }
-        // One sub-band per set slot (via `popcount`), so a bucket
-        // with one slot fills the strip and a bucket with eight
-        // slots crams eight bands into the same vertical budget.
+        // A column with several anchor colors splits the mark into one band for each.
         const std::size_t slotCount = mergedMask.count();
         const double columnX = tickRect.left() + (static_cast<double>(col) * tickLayout.columnWidth);
         const double columnWidth = std::max(1.0, tickLayout.columnWidth);
@@ -495,8 +585,7 @@ void HistogramWidget::PaintAnchorTickStrip(QPainter &painter)
             const QRectF band(columnX, bandTop, columnWidth, bandHeight);
             const QBrush brush = mTheme->Style().AnchorBrushFor(static_cast<uint8_t>(slot), Qt::BackgroundRole);
             QColor color = brush.style() != Qt::NoBrush ? brush.color() : palette().color(QPalette::Highlight);
-            // Slight alpha so the underlying bar tints through and
-            // the tick reads as an overlay, not a bar slice.
+            // Slightly see-through, so that the mark reads as lying on the bar.
             color.setAlpha(ANCHOR_TICK_ALPHA);
             painter.fillRect(band, color);
             ++bandIndex;
@@ -506,44 +595,19 @@ void HistogramWidget::PaintAnchorTickStrip(QPainter &painter)
 
 void HistogramWidget::paintEvent(QPaintEvent *event)
 {
-    // Even partial repaints (from `UpdateHoverState`) recompute the
-    // plot: bars are cheap and the details rect is often included.
+    // A repaint of a part paints everything, which costs little.
     Q_UNUSED(event);
 
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, false);
 
-    const QRect plotRect = PlotRect();
+    const HistogramPaint paint{.painter = painter, .palette = palette(), .theme = *mTheme, .plot = PlotRect()};
+    const QRect &plotRect = paint.plot;
 
-    // Without a frame, dark bars blend into the dock and the strip reads as a smear. The frame stays between the table
-    // and the muted text, so that the bars are the stronger shapes. It lies outside the plot, so it never clips a bar.
-    // It is drawn even without bars, to show where they will appear.
-    const QColor frameColor = FrameColor(palette());
-    if (plotRect.width() > 0 && plotRect.height() > 0)
-    {
-        painter.save();
-        QPen framePen(frameColor);
-        framePen.setCosmetic(true);
-        framePen.setWidth(FRAME_PEN_WIDTH);
-        painter.setPen(framePen);
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRect(plotRect.adjusted(-1, -1, 1, 1));
-        painter.restore();
-    }
-
-    // Details strip below the bars. Drawn before any early return so
-    // the readout is present in every state. Elided with font metrics
-    // so narrow docks truncate cleanly instead of clipping mid-glyph.
-    const QRect detailsRect = DetailsRect();
-    if (detailsRect.width() > 0 && detailsRect.height() > 0)
-    {
-        painter.save();
-        painter.setPen(palette().color(QPalette::WindowText));
-        const QString detailsText = DetailsText();
-        const QString elidedDetails = fontMetrics().elidedText(detailsText, Qt::ElideRight, detailsRect.width());
-        painter.drawText(detailsRect, Qt::AlignVCenter | Qt::AlignLeft, elidedDetails);
-        painter.restore();
-    }
+    // Without bars too, to show where they will appear.
+    PaintFrame(paint);
+    // Before any early return, so that the text is there in every state.
+    PaintDetails(paint, DetailsRect(), DetailsText());
 
     if (plotRect.height() <= 0 || plotRect.width() <= 0)
     {
@@ -559,21 +623,14 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
     const auto buckets = mModel->Bars();
     const std::size_t nBuckets = buckets.size();
 
-    const double plotWidth = plotRect.width();
-    const double plotHeight = plotRect.height();
-
-    // Fold consecutive buckets into single visual columns when the
-    // bar width would drop below 1 px. `stride` is 1 when every
-    // bucket gets its own pixel.
-    const VisualLayout layout = ComputeVisualLayout(nBuckets, plotWidth);
+    // Columns are at least a pixel wide, so several buckets can share one.
+    const VisualLayout layout = ComputeVisualLayout(nBuckets, plotRect.width());
     if (layout.columnCount == 0)
     {
         return;
     }
 
-    // Precompute merged totals so `maxTotal` reflects the tallest
-    // *visible* column. Using raw bucket totals when `stride > 1`
-    // would let aggregated columns overshoot the plot rect.
+    // Add up the columns first, so that the tallest column decides the scale.
     std::vector<loglib::LevelBucket> merged;
     merged.reserve(layout.columnCount);
     uint32_t maxTotal = 0;
@@ -588,66 +645,16 @@ void HistogramWidget::paintEvent(QPaintEvent *event)
         return;
     }
 
-    // Each column stacks its levels. The edges are whole pixels, so that all gaps are equally wide.
-    const auto colorOf = [this](loglib::LogLevel level) { return mTheme->Style().ChartColorFor(level); };
-    const int gap = layout.columnWidth >= MIN_GAPPED_BAR_WIDTH_PX ? 1 : 0;
-    const auto edgeOf = [&](std::size_t col) {
-        return std::round(plotRect.left() + (static_cast<double>(col) * layout.columnWidth));
-    };
-    const double groundLine = plotRect.bottom() + 1.0;
-    for (std::size_t col = 0; col < layout.columnCount; ++col)
-    {
-        const double columnX = edgeOf(col);
-        const double barWidth = std::max(1.0, edgeOf(col + 1) - columnX - gap);
-        const auto heights = SegmentHeights(merged[col], maxTotal, plotHeight);
-        double top = groundLine;
-        for (std::size_t i = 0; i < STACK_ORDER.size(); ++i)
-        {
-            if (heights[i] > 0.0)
-            {
-                top -= heights[i];
-                painter.fillRect(QRectF(columnX, top, barWidth, heights[i]), colorOf(STACK_ORDER[i]));
-            }
-        }
-    }
-
-    // Anchor tick strip. Painted after the bars so ticks sit visibly
-    // on top of any bar that reaches the plot's top edge.
+    PaintBars(paint, merged, maxTotal, layout.columnWidth);
+    // After the bars, so that the ticks stay on top of a bar that reaches the top edge.
     PaintAnchorTickStrip(painter);
-
-    // The bar that the keys act on.
     if (const std::optional<std::size_t> current = CurrentColumn(); hasFocus() && current.has_value())
     {
-        const double columnX = plotRect.left() + (static_cast<double>(*current) * layout.columnWidth);
-        const QRectF bar(columnX, plotRect.top(), std::max<double>(FRAME_PEN_WIDTH, layout.columnWidth), plotHeight);
-        painter.setBrush(Qt::NoBrush);
-        // The frame lies on bars of any color, so a wider line in the color of the surface sets it off from them.
-        for (const auto &[role, width] :
-             {std::pair(QPalette::Base, 2 * FRAME_PEN_WIDTH), std::pair(QPalette::Text, FRAME_PEN_WIDTH)})
-        {
-            QPen focusPen(palette().color(role), width);
-            focusPen.setCosmetic(true);
-            focusPen.setJoinStyle(Qt::MiterJoin);
-            painter.setPen(focusPen);
-            painter.drawRect(bar);
-        }
+        PaintCurrentColumn(paint, *current, layout.columnWidth);
     }
-
-    // Drag brush overlay. Fill and frame use the same `QRectF` so
-    // the outline stays symmetric.
     if (mDragging)
     {
-        const qreal x1 = std::min(mDragStartX, mDragCurrentX);
-        const qreal x2 = std::max(mDragStartX, mDragCurrentX);
-        const QRectF brushRect(x1, plotRect.top(), std::max<qreal>(1.0, x2 - x1), plotRect.height());
-        QColor brushColor = palette().color(QPalette::Highlight);
-        brushColor.setAlpha(DRAG_BRUSH_ALPHA);
-        painter.fillRect(brushRect, brushColor);
-        QPen framePen(palette().color(QPalette::Highlight));
-        framePen.setCosmetic(true);
-        painter.setPen(framePen);
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRect(brushRect);
+        PaintDragBrush(paint, std::min(mDragStartX, mDragCurrentX), std::max(mDragStartX, mDragCurrentX));
     }
 }
 
@@ -708,9 +715,7 @@ std::size_t HistogramWidget::FirstNonEmptyBucketInColumn(std::size_t columnIndex
             return i;
         }
     }
-    // No bucket has a shown row. Return the column's first bucket so
-    // the click still resolves; the caller then surfaces a "no
-    // visible row" toast.
+    // No bucket has a shown row. The first one lets the click say so.
     return begin;
 }
 
@@ -795,9 +800,7 @@ void HistogramWidget::UpdateHoverState(const QPoint &pos)
         return;
     }
     const std::size_t columnIdx = *columnOpt;
-    // Dedup: only repaint the details strip when the visual column
-    // changes. Otherwise every mouse move inside the same bar would
-    // repaint (flickers on some styles, burns CPU on fast drags).
+    // Only a move to another column changes the text.
     if (mLastHoverBucket >= 0 && std::cmp_equal(mLastHoverBucket, columnIdx))
     {
         return;
@@ -813,10 +816,7 @@ void HistogramWidget::mousePressEvent(QMouseEvent *event)
         QWidget::mousePressEvent(event);
         return;
     }
-    // Reject presses outside the plot rect (outer padding or the
-    // details strip): the user hasn't pointed at a bar, so a
-    // click/drag would jump the table or install a filter from an
-    // accidental touch on the chrome.
+    // A press beside the bars does nothing, so that a slip cannot jump or filter.
     if (!PlotRect().contains(event->pos()))
     {
         QWidget::mousePressEvent(event);
@@ -832,9 +832,7 @@ void HistogramWidget::mouseMoveEvent(QMouseEvent *event)
 {
     const bool dragThresholdCrossedThisEvent = mDragStartX >= 0 && (event->buttons() & Qt::LeftButton) != 0 &&
                                                std::abs(event->pos().x() - mDragStartX) > DRAG_THRESHOLD_PIXELS;
-    // While drag-brushing, the user is pointing at a range, not a
-    // bucket -- suppress the single-bucket hover readout and let
-    // the strip fall back to the plot summary.
+    // A drag points at a range, so the line describes the plot.
     if (mDragging || dragThresholdCrossedThisEvent)
     {
         if (mLastHoverBucket != -1)
@@ -861,8 +859,7 @@ void HistogramWidget::mouseMoveEvent(QMouseEvent *event)
 
 void HistogramWidget::leaveEvent(QEvent *event)
 {
-    // Pointer left the widget: drop the hover cache so the details
-    // strip snaps back to the plot summary.
+    // The mouse has left, so the line describes the plot again.
     if (mLastHoverBucket != -1)
     {
         mLastHoverBucket = -1;
@@ -888,14 +885,8 @@ void HistogramWidget::mouseReleaseEvent(QMouseEvent *event)
 
     if (!wasDragging)
     {
-        // Single click: two outcomes, decided by where the click
-        // landed:
-        //  - Inside the tick strip on an anchored column ->
-        //    `anchorClicked(sourceRow)` so the table lands on the
-        //    anchor itself (not the bucket's first row).
-        //  - Anywhere else (or tick-zone on an anchor-free column)
-        //    -> `bucketClicked` with the first non-empty bucket in
-        //    the visual column (so `stride > 1` clicks don't miss).
+        // A click on a mark goes to the anchor. A click elsewhere takes the first bucket of the column with a shown
+        // row.
         if (const auto columnOpt = VisualColumnAtX(releaseX); columnOpt.has_value())
         {
             const QRect tickRect = AnchorTickRect();
@@ -921,9 +912,7 @@ void HistogramWidget::mouseReleaseEvent(QMouseEvent *event)
         return;
     }
 
-    // Drag release: convert brush endpoints to a time range covering
-    // every raw bucket in the swept visual columns so the installed
-    // filter matches the bars the user swept across.
+    // The range covers all buckets of the columns that the drag went over, as they are shown.
     const auto startColumn = VisualColumnAtX(std::min(startX, releaseX));
     const auto endColumn = VisualColumnAtX(std::max(startX, releaseX));
     if (!startColumn.has_value() || !endColumn.has_value() || mModel == nullptr)
@@ -1124,8 +1113,7 @@ void HistogramWidget::CancelDrag()
     mDragging = false;
     mDragStartX = -1;
     mDragCurrentX = -1;
-    // Drop the hover cache too so the details strip snaps to the
-    // plot summary instead of lingering on a stale bucket.
+    // The line would otherwise describe a bar that is gone.
     mLastHoverBucket = -1;
     update();
 }
@@ -1133,11 +1121,7 @@ void HistogramWidget::CancelDrag()
 void HistogramWidget::changeEvent(QEvent *event)
 {
     QWidget::changeEvent(event);
-    // OS-level palette / style / theme changes bypass `ThemeControl`
-    // (e.g. Windows dark/light system switch arrives as
-    // `QEvent::ThemeChange`). Repaint and drop the hover cache so
-    // the details readout re-derives under the new palette. Same
-    // idiom as `MainWindow::changeEvent` for toolbar icons.
+    // A change of the desktop, such as to dark mode, does not come through ThemeControl.
     if (event == nullptr)
     {
         return;
@@ -1149,3 +1133,5 @@ void HistogramWidget::changeEvent(QEvent *event)
         update();
     }
 }
+
+} // namespace logapp

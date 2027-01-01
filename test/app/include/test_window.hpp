@@ -12,8 +12,8 @@
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
+#include "tabs/session_opener.hpp"
 #include "window/main_window.hpp"
-#include "window/session_opener.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 
@@ -23,9 +23,15 @@
 
 class QAction;
 class QSettings;
+
+namespace logapp
+{
 class RegexTemplateRegistry;
 class SessionStore;
 class ThemeControl;
+} // namespace logapp
+
+using namespace logapp;
 
 namespace apptest_support
 {

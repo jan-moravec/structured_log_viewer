@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <vector>
 
+namespace logapp
+{
+
 WindowRegistry::WindowRegistry(QObject *parent)
     : QObject(parent)
 {
@@ -101,3 +104,5 @@ void WindowRegistry::OnWindowDestroyed()
         emit closedWindowDropped();
     }
 }
+
+} // namespace logapp

@@ -36,6 +36,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 enum class EnumColumnsChangeReason : int;
 class AnchorManager;
 class AppSettings;
@@ -580,3 +583,5 @@ private:
     jspdlog::json_logger mAppLogger;
     jspdlog::json_logger mLogger;
 };
+
+} // namespace logapp

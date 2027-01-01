@@ -13,7 +13,7 @@
 class QInputDialog;
 class QWidget;
 
-namespace goto_dialogs
+namespace logapp
 {
 
 /**
@@ -21,13 +21,13 @@ namespace goto_dialogs
  *
  * @param last The input of the last time, which the field begins with.
  */
-[[nodiscard]] std::unique_ptr<QInputDialog> ForLine(int rowCount, const QString &last, QWidget *parent = nullptr);
+[[nodiscard]] std::unique_ptr<QInputDialog> AskForLine(int rowCount, const QString &last, QWidget *parent = nullptr);
 
 /**
  * @brief Returns the dialog that asks for a time.
  *
  * @param last The input of the last time, which the field begins with.
  */
-[[nodiscard]] std::unique_ptr<QInputDialog> ForTimestamp(const QString &last, QWidget *parent = nullptr);
+[[nodiscard]] std::unique_ptr<QInputDialog> AskForTimestamp(const QString &last, QWidget *parent = nullptr);
 
-} // namespace goto_dialogs
+} // namespace logapp

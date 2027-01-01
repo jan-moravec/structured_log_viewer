@@ -13,6 +13,9 @@
 #include <optional>
 #include <string>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -38,17 +41,30 @@ QColor LinkColor(bool dark, std::initializer_list<QColor> surfaces)
     QColor link(dark ? QStringLiteral("#4C9BE8") : QStringLiteral("#0B5CAD"));
     for (const QColor &surface : surfaces)
     {
-        link = logapp::WithContrast(link, surface, TEXT_CONTRAST);
+        link = WithContrast(link, surface, TEXT_CONTRAST);
     }
     return link;
 }
 
-} // namespace
-
-QPalette ThemePalette(const loglib::Theme &theme, const QPalette &base)
+/** The colors of a theme, with a default for each one that it does not name. */
+struct ThemeColors
 {
-    // Every role that shows text or a surface is set, so that a light theme on a dark desktop, or the other way round,
-    // never draws the text of the desktop on a surface of the theme.
+    QColor baseColor;
+    QColor altBase;
+    QColor text;
+    QColor window;
+    QColor windowText;
+    QColor button;
+    QColor buttonText;
+    QColor placeholder;
+    QColor toolTipBase;
+    QColor toolTipText;
+    QColor highlight;
+    QColor highlightedText;
+};
+
+ThemeColors ColorsOf(const loglib::Theme &theme)
+{
     const bool dark = (theme.kind == loglib::ThemeKind::Dark);
 
     const auto hexOr = [](const std::optional<std::string> &hex, const QColor &fallback) {
@@ -81,31 +97,38 @@ QPalette ThemePalette(const loglib::Theme &theme, const QPalette &base)
     const QColor highlightedText =
         hexOr(theme.table.selectionForeground, dark ? QColor(0xFF, 0xFF, 0xFF) : QColor(0x00, 0x00, 0x00));
 
-    // Roles that no theme names, such as Mid and Shadow, stay as the base has them.
-    QPalette palette = base;
+    return ThemeColors{
+        .baseColor = baseColor,
+        .altBase = altBase,
+        .text = text,
+        .window = window,
+        .windowText = windowText,
+        .button = button,
+        .buttonText = buttonText,
+        .placeholder = placeholder,
+        .toolTipBase = toolTipBase,
+        .toolTipText = toolTipText,
+        .highlight = highlight,
+        .highlightedText = highlightedText,
+    };
+}
 
-    palette.setColor(QPalette::Base, baseColor);
-    palette.setColor(QPalette::AlternateBase, altBase);
-    palette.setColor(QPalette::Text, text);
-    palette.setColor(QPalette::Window, window);
-    palette.setColor(QPalette::WindowText, windowText);
-    palette.setColor(QPalette::Button, button);
-    palette.setColor(QPalette::ButtonText, buttonText);
-    palette.setColor(QPalette::ToolTipBase, toolTipBase);
-    palette.setColor(QPalette::ToolTipText, toolTipText);
-    palette.setColor(QPalette::PlaceholderText, placeholder);
-
-    // Without this they keep the dark blue of the style, which cannot be read on a dark theme.
-    const QColor link = LinkColor(dark, {window, baseColor, altBase});
-    palette.setColor(QPalette::Link, link);
-    palette.setColor(QPalette::LinkVisited, link);
-
-    // A window without focus keeps the color of the selection. The calls above set the other roles for all groups.
-    for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive})
-    {
-        palette.setColor(group, QPalette::Highlight, highlight);
-        palette.setColor(group, QPalette::HighlightedText, highlightedText);
-    }
+/** Sets the colors of disabled widgets. */
+void SetDisabledColors(QPalette &palette, const ThemeColors &colors, const QColor &link)
+{
+    const auto
+        &[baseColor,
+          altBase,
+          text,
+          window,
+          windowText,
+          button,
+          buttonText,
+          placeholder,
+          toolTipBase,
+          toolTipText,
+          highlight,
+          highlightedText] = colors;
 
     // Disabled text is mixed into the surface behind it, so that it looks weaker but can still be read.
     constexpr float DISABLED_TEXT_MIX = 0.55F;
@@ -158,6 +181,58 @@ QPalette ThemePalette(const loglib::Theme &theme, const QPalette &base)
     palette.setColor(QPalette::Disabled, QPalette::Window, window);
     palette.setColor(QPalette::Disabled, QPalette::Button, button);
     palette.setColor(QPalette::Disabled, QPalette::ToolTipBase, toolTipBase);
+}
 
+} // namespace
+
+QPalette ThemePalette(const loglib::Theme &theme, const QPalette &base)
+{
+    // Every role that shows text or a surface is set, so that a light theme on a dark desktop, or the other way round,
+    // never draws the text of the desktop on a surface of the theme.
+    const bool dark = (theme.kind == loglib::ThemeKind::Dark);
+    const ThemeColors colors = ColorsOf(theme);
+    const auto
+        &[baseColor,
+          altBase,
+          text,
+          window,
+          windowText,
+          button,
+          buttonText,
+          placeholder,
+          toolTipBase,
+          toolTipText,
+          highlight,
+          highlightedText] = colors;
+
+    // Roles that no theme names, such as Mid and Shadow, stay as the base has them.
+    QPalette palette = base;
+
+    palette.setColor(QPalette::Base, baseColor);
+    palette.setColor(QPalette::AlternateBase, altBase);
+    palette.setColor(QPalette::Text, text);
+    palette.setColor(QPalette::Window, window);
+    palette.setColor(QPalette::WindowText, windowText);
+    palette.setColor(QPalette::Button, button);
+    palette.setColor(QPalette::ButtonText, buttonText);
+    palette.setColor(QPalette::ToolTipBase, toolTipBase);
+    palette.setColor(QPalette::ToolTipText, toolTipText);
+    palette.setColor(QPalette::PlaceholderText, placeholder);
+
+    // Without this they keep the dark blue of the style, which cannot be read on a dark theme.
+    const QColor link = LinkColor(dark, {window, baseColor, altBase});
+    palette.setColor(QPalette::Link, link);
+    palette.setColor(QPalette::LinkVisited, link);
+
+    // A window without focus keeps the color of the selection. The calls above set the other roles for all groups.
+    for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive})
+    {
+        palette.setColor(group, QPalette::Highlight, highlight);
+        palette.setColor(group, QPalette::HighlightedText, highlightedText);
+    }
+
+    SetDisabledColors(palette, colors, link);
     return palette;
 }
+
+} // namespace logapp

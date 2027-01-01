@@ -34,6 +34,9 @@
 #include <optional>
 #include <utility>
 
+namespace logapp
+{
+
 LogSession::LogSession(const SessionServices &services, QObject *parent, SessionInstanceId id)
     : QObject(parent),
       mSettings(services.settings),
@@ -44,8 +47,8 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
       mAnchors(new AnchorManager(this)),
       mHighlights(new HighlightRuleSet(this)),
       mModel(new LogModel(services.theme, this, mAnchors, mHighlights)),
-      mRowOrderProxyModel(new RowOrderProxyModel(this)),
-      mSortFilterProxyModel(new LogFilterModel(this)),
+      mRowOrderProxyModel(new RowOrderProxyModel(*mModel, this)),
+      mSortFilterProxyModel(new LogFilterModel(*mRowOrderProxyModel, this)),
       mAnchorRemovals(new RemovedAnchors(mAnchors, mModel, this)),
       mParseErrors(new ParseErrorModel(this))
 {
@@ -54,9 +57,6 @@ LogSession::LogSession(const SessionServices &services, QObject *parent, Session
     mLogger = services.loggers.loglib.with({loglib::field::SESSION, mInstanceId.value()});
     mModel->SetLogger(mAppLogger);
     mModel->SetTimeZone(services.timeZone);
-    mRowOrderProxyModel->setSourceModel(mModel);
-    mSortFilterProxyModel->setSourceModel(mRowOrderProxyModel);
-    mSortFilterProxyModel->SetLogModel(mModel);
     mFindMatches = new FindMatches(*mSortFilterProxyModel, this);
     mHighlightDelay = new HighlightDelay(*mModel, *mHighlights, mView, this);
     mFilters = new SessionFilters(*mModel, *mSortFilterProxyModel, mView, this);
@@ -470,7 +470,7 @@ loglib::LogConfiguration LogSession::BuildConfiguration()
 
 void LogSession::SaveToFile(const QString &path, loglib::SaveScope scope)
 {
-    loglib::SaveConfiguration(BuildConfiguration(), logapp::QStringToFsPath(path), scope);
+    loglib::SaveConfiguration(BuildConfiguration(), QStringToFsPath(path), scope);
     if (scope == loglib::SaveScope::Full)
     {
         ClearFiltersDirty();
@@ -695,3 +695,5 @@ std::size_t LogSession::NetworkDroppedBytes() const
 {
     return Source().IsNetworkStream() ? mModel->DroppedByteCount() : 0;
 }
+
+} // namespace logapp

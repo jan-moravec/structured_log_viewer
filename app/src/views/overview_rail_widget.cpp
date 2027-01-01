@@ -44,33 +44,31 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vector>
+
+namespace logapp
+{
 
 namespace
 {
 
-/// Vertical inset so tick outlines don't clip against the widget's
-/// top / bottom edges.
+/** The space at the top and bottom, so that the marks are not cut off. */
 constexpr int RAIL_VERTICAL_INSET = 2;
 
-/// Horizontal inset for the level-underlay column. Steps in 1 px
-/// from the wash so the two read as concentric bands.
+/** The space at the left and right of the bars. */
 constexpr int RAIL_UNDERLAY_INSET = 1;
 
-/// The lane of the search matches takes this part of the width, but it
-/// never gets narrower than this.
+/** The lane of the search matches takes this part of the width, but it never gets narrower than this. */
 constexpr int MATCH_LANE_DIVISOR = 4;
 constexpr int MIN_MATCH_LANE_PX = 3;
 constexpr int MATCH_LANE_GAP_PX = 1;
 
-/// Minimum bar width for a non-empty bucket; guarantees a single
-/// row still paints as a visible tick.
+/** The least width of a bar, so that one row can be seen. */
 constexpr int MIN_BAR_WIDTH_PX = 2;
 
-/// Minimum width per severity segment. Keeps a rare level from
-/// rounding to zero; 1 px so the floor doesn't manufacture a
-/// bright band on the left edge.
+/** The least width of the part of a level, so that a rare one does not round to nothing. */
 constexpr int MIN_SEGMENT_WIDTH_PX = 1;
 
 /**
@@ -80,52 +78,41 @@ constexpr int MIN_SEGMENT_WIDTH_PX = 1;
 constexpr int MIN_ERROR_WIDTH_DIVISOR = 4;
 constexpr int MIN_ERROR_HEIGHT_PX = 2;
 
-/// Alpha for the 1 px separator at the rail's left edge.
+/** The alpha of the line at the left edge. */
 constexpr int SEPARATOR_ALPHA = 255;
 
-/// Viewport-indicator fill alpha; overlay marker without erasing
-/// the underlying wash.
+/** The alpha of the fill of the box of visible rows, through which the bars show. */
 constexpr int INDICATOR_FILL_ALPHA = 60;
 
-/// Viewport-indicator outline alpha (`QPalette::Highlight`).
+/** The alpha of the outline of that box. */
 constexpr int INDICATOR_OUTLINE_ALPHA = 200;
 
-/// Corner radius on the viewport indicator; matches the platform's
-/// rounded-thumb look.
+/** The corner radius of that box. */
 constexpr int INDICATOR_CORNER_RADIUS = 3;
 
-/// Minimum indicator height so a tall session still has a hittable
-/// target.
+/** The least height of that box, so that it can be seen and hit in a long log. */
 constexpr int INDICATOR_MIN_HEIGHT_PX = 12;
 
-/// Minimum rail width in DP; hittable at small font sizes.
+/** The least width of the rail, which the mouse can still hit with a small font. */
 constexpr int RAIL_MIN_WIDTH_PX = 24;
 
-/// Maximum rail width post-scaling. Sized for `Wide × 2` on
-/// accessibility themes with a large `PM_ScrollBarExtent`.
+/** The largest width of the rail. */
 constexpr int RAIL_MAX_WIDTH_PX = 128;
 
-/// Scale factors per `OverviewRailWidthMode`.
+/** How much wider each setting of the width is than the base. */
 constexpr double RAIL_WIDTH_SCALE_NARROW = 1.0;
 constexpr double RAIL_WIDTH_SCALE_MEDIUM = 1.5;
 constexpr double RAIL_WIDTH_SCALE_WIDE = 2.0;
 
-/// Extra pixels on the DPI-fluent base so the rail doesn't visually
-/// merge with the scrollbar.
+/** Added to the base width, so that the rail does not look like a part of the scroll bar. */
 constexpr int RAIL_WIDTH_PADDING = 2;
 
-/// Trailing-edge debounce for `SyncBucketCountToHeight()` on
-/// resize. Each `SetBucketCount(H)` reallocates buckets and,
-/// with Find open, forces a full rescan; a per-pixel drag storm
-/// would freeze the UI without coalescing. `showEvent` bypasses
-/// the timer.
+/** How long to wait after a change of the height before the buckets are made again. */
 constexpr int BUCKET_SYNC_DEBOUNCE_MS = 100;
 
 QColor ColorForAnchorSlot(const ThemeControl &theme, std::uint8_t colorIndex, const QPalette &palette)
 {
-    // Anchor colours come from `theme.anchorPalette`. Passing
-    // `Qt::BackgroundRole` returns the slot fill; the wrong role
-    // yields an invalid brush and collapses to `Highlight`.
+    // Anchors have the row colors of the theme.
     const QBrush brush = theme.Style().AnchorBrushFor(colorIndex, static_cast<int>(Qt::BackgroundRole));
     if (brush.style() != Qt::NoBrush)
     {
@@ -134,11 +121,10 @@ QColor ColorForAnchorSlot(const ThemeControl &theme, std::uint8_t colorIndex, co
     return palette.color(QPalette::Highlight);
 }
 
-/// Log-scaled intensity in `[0, 1]` for a bucket with @p count
-/// against rail-wide max @p maxCount. `log2(count + 1) /
-/// log2(maxCount + 1)` keeps small bins visible next to hot
-/// spots on power-law distributions (10 vs 10k reads ~30 %
-/// instead of the linear 0.1 %). Returns 0 for an empty bucket.
+/**
+ * How full a bucket is, from 0 to 1, on a logarithmic scale, so that a bucket with few rows stays visible beside one
+ * with many.
+ */
 [[nodiscard]] double IntensityForCount(std::uint32_t count, std::uint32_t maxCount) noexcept
 {
     if (count == 0 || maxCount == 0)
@@ -168,6 +154,222 @@ QColor ColorForAnchorSlot(const ThemeControl &theme, std::uint8_t colorIndex, co
     }
 }
 
+/** The levels in the order of their severity, which is the order of the parts of a bar from the left. */
+constexpr std::array<loglib::LogLevel, loglib::CANONICAL_LEVEL_COUNT + 1> SEVERITY_DESCENDING{
+    loglib::LogLevel::Fatal,
+    loglib::LogLevel::Error,
+    loglib::LogLevel::Warn,
+    loglib::LogLevel::Info,
+    loglib::LogLevel::Debug,
+    loglib::LogLevel::Trace,
+    loglib::LogLevel::Unknown,
+};
+
+/** Fatal and Error come first, so their parts are the left end of a bar. */
+constexpr std::size_t ERROR_LEVEL_COUNT = 2;
+
+/** The width of the part of a bar for each level, in the order of SEVERITY_DESCENDING. */
+using SegmentWidths = std::array<int, SEVERITY_DESCENDING.size()>;
+
+/**
+ * Splits a bar into the parts of its levels. Each level with rows gets a least width first, and the rest is shared by
+ * the logarithms of the counts, so a rare level stays visible beside a frequent one. The errors get at least a part of
+ * the bar.
+ */
+SegmentWidths SplitBar(const loglib::LevelBucket &levels, int barWidth)
+{
+    SegmentWidths widths{};
+    std::array<double, SEVERITY_DESCENDING.size()> weights{};
+    double totalWeight = 0.0;
+    int reserved = 0;
+    for (std::size_t s = 0; s < SEVERITY_DESCENDING.size(); ++s)
+    {
+        const std::uint32_t count = levels.counts[static_cast<std::size_t>(SEVERITY_DESCENDING[s])];
+        if (count > 0)
+        {
+            widths[s] = MIN_SEGMENT_WIDTH_PX;
+            reserved += MIN_SEGMENT_WIDTH_PX;
+            weights[s] = std::log2(static_cast<double>(count) + 1.0);
+            totalWeight += weights[s];
+        }
+    }
+
+    const int extra = std::max(0, barWidth - reserved);
+    if (extra > 0 && totalWeight > 0.0)
+    {
+        int allocated = 0;
+        for (std::size_t s = 0; s < SEVERITY_DESCENDING.size(); ++s)
+        {
+            if (weights[s] > 0.0)
+            {
+                widths[s] += static_cast<int>((weights[s] / totalWeight) * static_cast<double>(extra));
+            }
+            allocated += widths[s];
+        }
+        // What rounding leaves over goes to the level with the most rows, so that the bar ends at its width.
+        if (allocated < barWidth)
+        {
+            const auto heaviest = std::distance(weights.begin(), std::max_element(weights.begin(), weights.end()));
+            widths[static_cast<std::size_t>(heaviest)] += barWidth - allocated;
+        }
+    }
+
+    const int errorWidth = widths[0] + widths[1];
+    const int missing = (barWidth / MIN_ERROR_WIDTH_DIVISOR) - errorWidth;
+    if (errorWidth > 0 && missing > 0)
+    {
+        // The widest other part has enough room, because the errors have less than their share.
+        int &widest = *std::max_element(widths.begin() + ERROR_LEVEL_COUNT, widths.end());
+        const int moved = std::clamp(widest - MIN_SEGMENT_WIDTH_PX, 0, missing);
+        widest -= moved;
+        widths[weights[1] > weights[0] ? 1 : 0] += moved;
+    }
+    return widths;
+}
+
+/** What the passes of the rail draw with. */
+struct RailPaint
+{
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+    QPainter &painter;
+    const QPalette &palette;
+    const ThemeControl &theme;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+
+    std::span<const OverviewRailModel::Bucket> buckets;
+
+    // The top of each bucket, followed by the bottom of the last one.
+    std::span<const int> yEdges;
+
+    // The column of the bars and marks.
+    int left = 0;
+    int width = 0;
+
+    /** The rectangle of this width at this place in the row of a bucket. */
+    [[nodiscard]] QRect RectOf(std::size_t bucket, int x, int rectWidth) const
+    {
+        return {x, yEdges[bucket], rectWidth, std::max(1, yEdges[bucket + 1] - yEdges[bucket])};
+    }
+};
+
+/**
+ * Draws one bar for each bucket with rows. Its width says how many rows the bucket has, on a logarithmic scale, and its
+ * parts say how many of them each level has.
+ */
+void PaintBars(const RailPaint &rail, int barsWidth)
+{
+    std::uint32_t maxCount = 0;
+    for (const auto &bucket : rail.buckets)
+    {
+        maxCount = std::max(maxCount, bucket.levels.Total());
+    }
+
+    const auto hasErrors = [&rail](std::size_t i) {
+        const auto &counts = rail.buckets[i].levels.counts;
+        return counts[static_cast<std::size_t>(loglib::LogLevel::Fatal)] > 0 ||
+               counts[static_cast<std::size_t>(loglib::LogLevel::Error)] > 0;
+    };
+    // The lower ends of errors that need more height than their bucket has. They cover a part of the next bucket.
+    std::vector<std::pair<QRect, QColor>> errorEnds;
+    for (std::size_t i = 0; i < rail.buckets.size(); ++i)
+    {
+        const std::uint32_t count = rail.buckets[i].levels.Total();
+        if (count == 0)
+        {
+            continue;
+        }
+        const int barWidth = OverviewRailWidget::BarWidth(count, maxCount, barsWidth);
+        const SegmentWidths widths = SplitBar(rail.buckets[i].levels, barWidth);
+        int x = rail.left;
+        for (std::size_t s = 0; s < SEVERITY_DESCENDING.size(); ++s)
+        {
+            if (widths[s] == 0)
+            {
+                continue;
+            }
+            const int width = std::min(widths[s], barWidth - (x - rail.left));
+            if (width <= 0)
+            {
+                break;
+            }
+            const QColor color = rail.theme.Style().ChartColorFor(SEVERITY_DESCENDING[s]);
+            const QRect part = rail.RectOf(i, x, width);
+            rail.painter.fillRect(part, color);
+            if (s < ERROR_LEVEL_COUNT && part.height() < MIN_ERROR_HEIGHT_PX && i + 1 < rail.buckets.size() &&
+                !hasErrors(i + 1))
+            {
+                errorEnds.emplace_back(
+                    QRect(x, part.y() + part.height(), width, MIN_ERROR_HEIGHT_PX - part.height()), color
+                );
+            }
+            x += width;
+        }
+    }
+    for (const auto &[end, color] : errorEnds)
+    {
+        rail.painter.fillRect(end, color);
+    }
+}
+
+/** Marks the buckets with matches of a search, in a lane at the right edge of the column. */
+void PaintMatches(const RailPaint &rail, int laneWidth)
+{
+    const QColor base = rail.palette.color(QPalette::Base);
+    const QColor color = WithContrast(MatchColorsFor(base).background, base, SHAPE_CONTRAST);
+    const int laneLeft = rail.left + rail.width - laneWidth;
+    for (std::size_t i = 0; i < rail.buckets.size(); ++i)
+    {
+        if (rail.buckets[i].matchCount != 0)
+        {
+            rail.painter.fillRect(rail.RectOf(i, laneLeft, laneWidth), color);
+        }
+    }
+}
+
+/** Marks the buckets with anchors over the whole column. A bucket with several colors shows the first one. */
+void PaintAnchors(const RailPaint &rail)
+{
+    for (std::size_t i = 0; i < rail.buckets.size(); ++i)
+    {
+        const auto &mask = rail.buckets[i].anchorSlots;
+        if (mask.none())
+        {
+            continue;
+        }
+        std::size_t slot = 0;
+        while (!mask.test(slot))
+        {
+            ++slot;
+        }
+        const QColor color = ColorForAnchorSlot(rail.theme, static_cast<std::uint8_t>(slot), rail.palette);
+        rail.painter.fillRect(rail.RectOf(i, rail.left, rail.width), color);
+    }
+}
+
+/** Draws the rows that the table shows as a rounded, translucent box with an outline. */
+void PaintVisibleArea(const RailPaint &rail, const QRect &area)
+{
+    if (area.isEmpty())
+    {
+        return;
+    }
+    QColor fill = rail.palette.color(QPalette::Highlight);
+    fill.setAlpha(INDICATOR_FILL_ALPHA);
+    QColor outline = rail.palette.color(QPalette::Highlight);
+    outline.setAlpha(INDICATOR_OUTLINE_ALPHA);
+    QPen pen(outline);
+    pen.setCosmetic(true);
+    pen.setWidth(1);
+
+    rail.painter.save();
+    rail.painter.setBrush(fill);
+    rail.painter.setPen(pen);
+    // Half a pixel inside, so that the thin pen covers whole pixels.
+    const QRectF rounded(area.left() + 0.5, area.top() + 0.5, area.width() - 1.0, area.height() - 1.0);
+    rail.painter.drawRoundedRect(rounded, INDICATOR_CORNER_RADIUS, INDICATOR_CORNER_RADIUS);
+    rail.painter.restore();
+}
+
 } // namespace
 
 OverviewRailWidget::OverviewRailWidget(
@@ -175,11 +377,7 @@ OverviewRailWidget::OverviewRailWidget(
 )
     : QWidget(parent), mModel(model), mTheme(&theme), mTableView(tableView)
 {
-    // Opaque `QPalette::Base` — same role the viewport and
-    // histogram paint on. The chart colors are made for this
-    // background. `WA_OpaquePaintEvent` skips Qt's auto-fill;
-    // `paintEvent` does its own fill to avoid scroll-drag
-    // artefacts.
+    // The chart colors are made for the base color, which paintEvent fills itself.
     setAttribute(Qt::WA_OpaquePaintEvent, true);
     setFocusPolicy(Qt::NoFocus);
     setMouseTracking(false);
@@ -204,7 +402,7 @@ OverviewRailWidget::OverviewRailWidget(
         }
     }
 
-    // Debounce for drag-resize storms; see `BUCKET_SYNC_DEBOUNCE_MS`.
+    // See BUCKET_SYNC_DEBOUNCE_MS.
     mBucketSyncTimer = new QTimer(this);
     mBucketSyncTimer->setObjectName(QStringLiteral("overviewRailBucketSyncTimer"));
     mBucketSyncTimer->setSingleShot(true);
@@ -219,17 +417,14 @@ void OverviewRailWidget::SetWidthMode(OverviewRailWidthMode mode)
         return;
     }
     mWidthMode = mode;
-    // Nudges the layout system so `LogTableView` re-reads
-    // `sizeHint()` and refreshes the reserved right margin.
+    // The table reads the new size and reserves its margin again.
     updateGeometry();
     update();
 }
 
 QSize OverviewRailWidget::sizeHint() const
 {
-    // Base = `2 × max(PM_ScrollBarExtent, font 'M') + padding`,
-    // floored at `RAIL_MIN_WIDTH_PX`. Width mode scales it, then
-    // clamp into `[RAIL_MIN_WIDTH_PX, RAIL_MAX_WIDTH_PX]`.
+    // Twice the larger of the scroll bar and a letter, scaled by the width setting and kept within limits.
     const QStyle *s = style();
     const int scrollbarExtent = (s != nullptr) ? s->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this) : 0;
     const int fontExtent = fontMetrics().horizontalAdvance(QLatin1Char('M'));
@@ -275,14 +470,10 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
     const QPalette pal = palette();
     const QRect widgetRect = rect();
 
-    // Explicit background fill: `WA_OpaquePaintEvent` disables
-    // Qt's auto-fill; without this the previous paint smears
-    // during scrollbar drags.
+    // The widget fills its background itself, see the constructor.
     painter.fillRect(widgetRect, pal.color(QPalette::Base));
 
-    // 1 px `Dark` separator at the left edge so the boundary
-    // against the viewport reads on any palette. Painted (not
-    // stylesheet) so it survives style overrides.
+    // A line at the left edge, so that the rail ends clearly at the rows with every palette.
     if (widgetRect.width() > 0)
     {
         QColor sepColor = pal.color(QPalette::Dark);
@@ -310,20 +501,8 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
         return;
     }
 
-    const QColor highlightColor = pal.color(QPalette::Highlight);
-    const auto colorOf = [this](loglib::LogLevel level) { return mTheme->Style().ChartColorFor(level); };
-
-    // Single content slot shared by bins + overlays. Paint order
-    // anchors > matches > bins so a bucket with all three still
-    // surfaces the user-set anchor.
-    const int contentLeft = rail.left() + RAIL_UNDERLAY_INSET;
-    const int contentWidth = std::max(1, rail.width() - (2 * RAIL_UNDERLAY_INSET));
-
-    // Precompute every bucket-edge Y once. Each paint pass reads
-    // top from `yEdges[i]` and bottom from `yEdges[i+1]`, keeping
-    // seams consistent across passes. Cached on
-    // `(nBuckets, railTop, railHeight)` so drag-scroll bursts
-    // skip the alloc.
+    // The edges of the buckets are the same for every pass, so the seams match. They are kept for the next paint,
+    // because dragging the scroll bar paints often.
     if (mCachedYEdgesBuckets != nBuckets || mCachedYEdgesRailTop != railTop || mCachedYEdgesRailHeight != railHeight)
     {
         mCachedYEdges.assign(nBuckets + 1, 0);
@@ -335,244 +514,31 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
         mCachedYEdgesRailTop = railTop;
         mCachedYEdgesRailHeight = railHeight;
     }
-    const std::vector<int> &yEdges = mCachedYEdges;
 
-    // Rail-wide max bucket total; drives the log-scaled bar
-    // width in Pass 1. `nBuckets` ≈ 600, so recomputing per paint
-    // is trivial and cheaper than plumbing a "maxChanged" signal.
-    std::uint32_t maxCount = 0;
-    for (const auto &bucket : buckets)
-    {
-        maxCount = std::max(maxCount, bucket.levels.Total());
-    }
-
+    const RailPaint paint{
+        .painter = painter,
+        .palette = pal,
+        .theme = *mTheme,
+        .buckets = buckets,
+        .yEdges = mCachedYEdges,
+        .left = rail.left() + RAIL_UNDERLAY_INSET,
+        .width = std::max(1, rail.width() - (2 * RAIL_UNDERLAY_INSET)),
+    };
     // The matches of a search have a lane of their own at the right edge, so the levels stay visible beside them.
     const bool searching = mModel->HasMatchTicks();
-    const int laneWidth = std::min(contentWidth, std::max(MIN_MATCH_LANE_PX, contentWidth / MATCH_LANE_DIVISOR));
-    const int barsWidth = searching ? std::max(1, contentWidth - laneWidth - MATCH_LANE_GAP_PX) : contentWidth;
+    const int laneWidth = std::min(paint.width, std::max(MIN_MATCH_LANE_PX, paint.width / MATCH_LANE_DIVISOR));
 
-    // Pass 1 (base): one bin bar per non-empty bucket, split into
-    // severity segments in descending order (Fatal → Unknown).
-    // Bar width = log-scaled total density; per-segment width =
-    // that level's share of the bucket. Every non-zero level gets
-    // `MIN_SEGMENT_WIDTH_PX` so a rare Fatal in a 500-Trace bucket
-    // still lights a pixel.
-    //
-    // Match ticks (Pass 2) and anchor ticks (Pass 3) overlay this
-    // base for buckets that carry them, so their signal wins over
-    // the level painting.
-    //
-    // Hard-coded severity list rather than reading from the model
-    // so the widget's paint has no cross-file coupling; grow this
-    // alongside `LEVEL_SEVERITY_RANK` if the canonical list ever
-    // grows.
-    constexpr std::size_t SEVERITY_LEVEL_COUNT = loglib::CANONICAL_LEVEL_COUNT + 1;
-    constexpr std::array<loglib::LogLevel, SEVERITY_LEVEL_COUNT> SEVERITY_DESCENDING{
-        loglib::LogLevel::Fatal,
-        loglib::LogLevel::Error,
-        loglib::LogLevel::Warn,
-        loglib::LogLevel::Info,
-        loglib::LogLevel::Debug,
-        loglib::LogLevel::Trace,
-        loglib::LogLevel::Unknown,
-    };
-    // Fatal and Error come first, so their parts are the left end of a bar.
-    constexpr std::size_t ERROR_LEVEL_COUNT = 2;
-    if (contentWidth > 0)
+    // Anchors come after matches, so a mark that the user set wins over the state of a search.
+    PaintBars(paint, searching ? std::max(1, paint.width - laneWidth - MATCH_LANE_GAP_PX) : paint.width);
+    if (searching)
     {
-        const auto hasErrors = [&buckets](std::size_t i) {
-            const auto &counts = buckets[i].levels.counts;
-            return counts[static_cast<std::size_t>(loglib::LogLevel::Fatal)] > 0 ||
-                   counts[static_cast<std::size_t>(loglib::LogLevel::Error)] > 0;
-        };
-        // The lower ends of errors that need more height than their bucket has. They cover a part of the next bucket.
-        std::vector<std::pair<QRect, QColor>> errorEnds;
-        for (std::size_t i = 0; i < nBuckets; ++i)
-        {
-            const auto &bucket = buckets[i];
-            const std::uint32_t count = bucket.levels.Total();
-            if (count == 0)
-            {
-                continue;
-            }
-            const int y = yEdges[i];
-            const int height = std::max(1, yEdges[i + 1] - y);
-
-            const int barWidth = BarWidth(count, maxCount, barsWidth);
-
-            // Two-pass segment sizing:
-            //   1. Assign every non-zero level a
-            //      `MIN_SEGMENT_WIDTH_PX` floor.
-            //   2. Distribute the remainder proportionally to each
-            //      level's `log2(count + 1)` weight.
-            // Log weights compress the dynamic range so a rare
-            // Fatal in a Trace-heavy bucket gets a readable slice
-            // (~7 % vs 0.2 % linear) without erasing the majority.
-            std::array<int, SEVERITY_LEVEL_COUNT> segWidths{};
-            std::array<double, SEVERITY_LEVEL_COUNT> segWeights{};
-            double totalWeight = 0.0;
-            int reserved = 0;
-            for (std::size_t s = 0; s < SEVERITY_DESCENDING.size(); ++s)
-            {
-                const auto levelIdx = static_cast<std::size_t>(SEVERITY_DESCENDING[s]);
-                const std::uint32_t levelCount = bucket.levels.counts[levelIdx];
-                if (levelCount > 0)
-                {
-                    segWidths[s] = MIN_SEGMENT_WIDTH_PX;
-                    reserved += MIN_SEGMENT_WIDTH_PX;
-                    segWeights[s] = std::log2(static_cast<double>(levelCount) + 1.0);
-                    totalWeight += segWeights[s];
-                }
-            }
-            const int extra = std::max(0, barWidth - reserved);
-            if (extra > 0 && totalWeight > 0.0)
-            {
-                for (std::size_t s = 0; s < SEVERITY_DESCENDING.size(); ++s)
-                {
-                    if (segWeights[s] <= 0.0)
-                    {
-                        continue;
-                    }
-                    const int share = static_cast<int>((segWeights[s] / totalWeight) * static_cast<double>(extra));
-                    segWidths[s] += share;
-                }
-                // Rounding leftovers go to the heaviest level so
-                // the bar ends exactly at `barWidth` and the
-                // dominant severity wins the visual tie-break.
-                int allocated = 0;
-                for (const int w : segWidths)
-                {
-                    allocated += w;
-                }
-                if (allocated < barWidth)
-                {
-                    std::size_t heaviest = 0;
-                    double heaviestWeight = 0.0;
-                    for (std::size_t s = 0; s < SEVERITY_DESCENDING.size(); ++s)
-                    {
-                        if (segWeights[s] > heaviestWeight)
-                        {
-                            heaviestWeight = segWeights[s];
-                            heaviest = s;
-                        }
-                    }
-                    if (heaviestWeight > 0.0)
-                    {
-                        segWidths[heaviest] += (barWidth - allocated);
-                    }
-                }
-            }
-
-            const int errorWidth = segWidths[0] + segWidths[1];
-            const int missing = (barWidth / MIN_ERROR_WIDTH_DIVISOR) - errorWidth;
-            if (errorWidth > 0 && missing > 0)
-            {
-                // The widest other part has enough room, because the errors have less than their share.
-                int &widest = *std::max_element(segWidths.begin() + ERROR_LEVEL_COUNT, segWidths.end());
-                const int moved = std::clamp(widest - MIN_SEGMENT_WIDTH_PX, 0, missing);
-                widest -= moved;
-                segWidths[segWeights[1] > segWeights[0] ? 1 : 0] += moved;
-            }
-
-            int xCursor = contentLeft;
-            for (std::size_t s = 0; s < SEVERITY_DESCENDING.size(); ++s)
-            {
-                if (segWidths[s] == 0)
-                {
-                    continue;
-                }
-                const int w = std::min(segWidths[s], barWidth - (xCursor - contentLeft));
-                if (w <= 0)
-                {
-                    break;
-                }
-                const QColor color = colorOf(SEVERITY_DESCENDING[s]);
-                painter.fillRect(QRect(xCursor, y, w, height), color);
-                if (s < ERROR_LEVEL_COUNT && height < MIN_ERROR_HEIGHT_PX && i + 1 < nBuckets && !hasErrors(i + 1))
-                {
-                    errorEnds.emplace_back(QRect(xCursor, y + height, w, MIN_ERROR_HEIGHT_PX - height), color);
-                }
-                xCursor += w;
-            }
-        }
-        for (const auto &[end, color] : errorEnds)
-        {
-            painter.fillRect(end, color);
-        }
+        PaintMatches(paint, laneWidth);
     }
-
-    // Pass 2 (overlay): match ticks, in their lane.
-    if (searching && contentWidth > 0)
+    if (mModel->HasAnchorTicks())
     {
-        const QColor base = pal.color(QPalette::Base);
-        const QColor matchColor =
-            logapp::WithContrast(logapp::MatchColorsFor(base).background, base, logapp::SHAPE_CONTRAST);
-        const int laneLeft = contentLeft + contentWidth - laneWidth;
-        for (std::size_t i = 0; i < nBuckets; ++i)
-        {
-            if (buckets[i].matchCount == 0)
-            {
-                continue;
-            }
-            const int y = yEdges[i];
-            const int height = std::max(1, yEdges[i + 1] - y);
-            painter.fillRect(QRect(laneLeft, y, laneWidth, height), matchColor);
-        }
+        PaintAnchors(paint);
     }
-
-    // Pass 3 (overlay): anchor ticks. Full content width for
-    // every bucket with an anchor. Drawn after matches so
-    // user-set markers outrank live search state.
-    if (mModel->HasAnchorTicks() && contentWidth > 0)
-    {
-        for (std::size_t i = 0; i < nBuckets; ++i)
-        {
-            const auto &mask = buckets[i].anchorSlots;
-            if (mask.none())
-            {
-                continue;
-            }
-            const int y = yEdges[i];
-            const int height = std::max(1, yEdges[i + 1] - y);
-            // Paint the lowest-index set slot: multiple anchor
-            // colours in one bucket collapse to first-set
-            // (deterministic; rare on a small rail).
-            for (std::size_t s = 0; s < mask.size(); ++s)
-            {
-                if (mask.test(s))
-                {
-                    const QColor c = ColorForAnchorSlot(*mTheme, static_cast<std::uint8_t>(s), pal);
-                    painter.fillRect(QRect(contentLeft, y, contentWidth, height), c);
-                    break;
-                }
-            }
-        }
-    }
-
-    // Pass 4: viewport indicator. Rounded translucent fill with a
-    // solid outline so the visible range reads as interactive
-    // chrome over the level / tick painting.
-    const QRect indicator = ViewportIndicatorRect();
-    if (!indicator.isEmpty())
-    {
-        painter.save();
-        QColor fill = highlightColor;
-        fill.setAlpha(INDICATOR_FILL_ALPHA);
-        QColor outline = highlightColor;
-        outline.setAlpha(INDICATOR_OUTLINE_ALPHA);
-        painter.setBrush(fill);
-        QPen pen(outline);
-        pen.setCosmetic(true);
-        pen.setWidth(1);
-        painter.setPen(pen);
-        // Half-pixel inset so the cosmetic pen lands on whole rows
-        // and the rounded corners anti-alias cleanly.
-        const QRectF rounded(
-            indicator.left() + 0.5, indicator.top() + 0.5, indicator.width() - 1.0, indicator.height() - 1.0
-        );
-        painter.drawRoundedRect(rounded, INDICATOR_CORNER_RADIUS, INDICATOR_CORNER_RADIUS);
-        painter.restore();
-    }
+    PaintVisibleArea(paint, ViewportIndicatorRect());
 }
 
 void OverviewRailWidget::contextMenuEvent(QContextMenuEvent *event)
@@ -593,9 +559,7 @@ void OverviewRailWidget::mousePressEvent(QMouseEvent *event)
     }
     mDragging = true;
     mLastEmittedRow = INT_MIN;
-    // Fresh click commits: allow the handler to replace the
-    // current selection with just this row (same idiom as the
-    // histogram tick strip and anchors dock).
+    // A click selects the row, as a click on a mark of the histogram does.
     EmitProxyRowForY(static_cast<int>(event->position().y()), /*replaceSelection=*/true);
     event->accept();
 }
@@ -607,8 +571,7 @@ void OverviewRailWidget::mouseMoveEvent(QMouseEvent *event)
         QWidget::mouseMoveEvent(event);
         return;
     }
-    // Scrubbing: scroll without touching the selection so a
-    // carefully-built multi-row selection survives a rail scrub.
+    // A drag only scrolls, so that the selected rows stay selected.
     EmitProxyRowForY(static_cast<int>(event->position().y()), /*replaceSelection=*/false);
     event->accept();
 }
@@ -627,9 +590,7 @@ void OverviewRailWidget::mouseReleaseEvent(QMouseEvent *event)
 
 void OverviewRailWidget::wheelEvent(QWheelEvent *event)
 {
-    // Swallow wheel during a drag so a fumbled scroll doesn't
-    // fight the scrub. Otherwise forward to the table's
-    // scrollbar so the rail behaves like an extension of it.
+    // The wheel scrolls the table, but not during a drag, which it would fight.
     if (mDragging)
     {
         event->accept();
@@ -646,26 +607,14 @@ void OverviewRailWidget::wheelEvent(QWheelEvent *event)
         event->ignore();
         return;
     }
-    // Translate local position into the scrollbar's coord space
-    // before forwarding. `QAbstractSlider::wheelEvent` only reads
-    // `angleDelta` today, but a future style / accessibility
-    // layer inspecting the point would see coords outside `vbar`
-    // without this. Global position stays as-is.
-    //
-    // Attribute the forthcoming `valueChanged` as user-driven:
-    // `sendEvent` bypasses `LogTableView::wheelEvent` (the
-    // normal attribution path), so we set the flag explicitly to
-    // keep Follow-newest disengage correct even if a style /
-    // platform path bypasses `triggerAction`.
+    // As a scroll of the scroll bar, with the position in its coordinates. It counts as a scroll by the user, which the
+    // event does not say when it is sent this way.
     auto *logView = qobject_cast<LogTableView *>(mTableView.data());
     if (logView != nullptr)
     {
         logView->AttributeNextScrollToUser();
     }
-    // Snapshot so we can detect the pinned-edge case: wheel
-    // forwarded but scrollbar already at `minimum()` /
-    // `maximum()`, so `valueChanged` never fires and the
-    // attribution flag would survive until the next value change.
+    // A scroll bar that is at its end does not change.
     const int valueBefore = vbar->value();
     const QPointF globalPos = event->globalPosition();
     const QPointF localPos = vbar->mapFromGlobal(globalPos.toPoint());
@@ -682,10 +631,7 @@ void OverviewRailWidget::wheelEvent(QWheelEvent *event)
         event->pointingDevice()
     );
     QApplication::sendEvent(vbar, &translated);
-    // Pinned-edge cleanup: value didn't move, so
-    // `OnVerticalScrollValueChanged` never fired and the flag we
-    // set is stranded. Clear it so a later programmatic
-    // `setValue` isn't misattributed as a user scroll.
+    // No change followed, so the next change is not one by the user.
     if (logView != nullptr && vbar->value() == valueBefore)
     {
         logView->ClearNextScrollUserAttribution();
@@ -696,14 +642,8 @@ void OverviewRailWidget::wheelEvent(QWheelEvent *event)
 void OverviewRailWidget::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    // Debounce: a window drag fires one resize per pixel of
-    // height change; each `SetBucketCount(H±1)` drops the durable
-    // per-bucket match counts and forces a full find rescan.
-    // Coalescing collapses the burst to one update + one rescan
-    // when the drag settles. Paints during the window use the
-    // previous bucket count against the current height (slight
-    // stretch, visually indistinguishable); hit-testing resolves
-    // against the live widget height regardless.
+    // A drag of the window border changes the height often, and each new set of buckets makes a search read the log
+    // again.
     if (mBucketSyncTimer != nullptr)
     {
         mBucketSyncTimer->start();
@@ -717,10 +657,7 @@ void OverviewRailWidget::resizeEvent(QResizeEvent *event)
 void OverviewRailWidget::hideEvent(QHideEvent *event)
 {
     QWidget::hideEvent(event);
-    // Cancel pending sync: `SetOverviewRailVisible(false)` drops
-    // the model's bucket vector right after; a queued
-    // `SyncBucketCountToHeight` would re-populate it and undo the
-    // hidden-rail rebuild-cost optimisation.
+    // A hidden rail drops its buckets, which a waiting update would fill again.
     if (mBucketSyncTimer != nullptr)
     {
         mBucketSyncTimer->stop();
@@ -730,12 +667,7 @@ void OverviewRailWidget::hideEvent(QHideEvent *event)
 void OverviewRailWidget::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
-    // Re-arm the model after a hide-toggle dropped its bucket
-    // vector. Skip when unsized (first show before geometry
-    // runs) — `resizeEvent` supersedes with the real height.
-    // Show is a discrete user action and must not wait on the
-    // resize debounce; cancel any pending sync to avoid a
-    // double-fire on the same H.
+    // Fill the buckets at once. Without a size yet, resizeEvent does it.
     if (height() > 0)
     {
         if (mBucketSyncTimer != nullptr)
@@ -769,11 +701,7 @@ void OverviewRailWidget::changeEvent(QEvent *event)
 
 QRect OverviewRailWidget::InteractiveRailRect() const
 {
-    // Whole-file overview: rail top = first row, rail bottom =
-    // last row, bars fill the widget height. Follows klogg /
-    // VS Code minimap — vertical position is a linear projection
-    // of file row index, not viewport Y. Restricting to viewport
-    // Y was tried; users read it as "the rail is broken".
+    // The rail stands for the whole log, from the first row at the top to the last at the bottom.
     QRect r = rect();
     r.adjust(0, RAIL_VERTICAL_INSET, 0, -RAIL_VERTICAL_INSET);
     return r;
@@ -785,22 +713,12 @@ QRect OverviewRailWidget::ViewportIndicatorRect() const
     {
         return {};
     }
-    // The visible range is best expressed via `indexAt` on the
-    // table (top + bottom of the viewport). `indexAt` already
-    // tolerates a null model (returns an invalid index whose
-    // `.row()` is `-1`), which the row-resolution branch below
-    // treats the same as "empty layout".
+    // indexAt gives no row for a table without a model.
     if (mTableView->model() == nullptr)
     {
         return {};
     }
-    // Prefer the *live* row count from the attached table's model
-    // over `mModel->ProxyRowCount()`. The latter is a snapshot
-    // from the last rebuild -- between rebuilds during a heavy
-    // stream it can lag the true count by a batch, and the
-    // indicator would size against the stale value. Fall back to
-    // the cached count when the live query returns 0 (rare, but
-    // guards against a torn read during teardown).
+    // The count of the table is newer than that of the model, which can lag behind a stream.
     int totalRows = mTableView->model()->rowCount();
     if (totalRows <= 0)
     {
@@ -817,16 +735,13 @@ QRect OverviewRailWidget::ViewportIndicatorRect() const
     }
     const QRect viewport = mTableView->viewport()->rect();
     const int topRow = mTableView->indexAt(QPoint(0, 0)).row();
-    // `indexAt(bottom)` returns -1 past the last row; fall back
-    // to the row count so the indicator extends to the tail on
-    // the last page.
+    // Below the last row, indexAt gives no row.
     const int bottomIdxRow = mTableView->indexAt(QPoint(0, std::max(0, viewport.height() - 1))).row();
     int bottomRow = (bottomIdxRow >= 0) ? bottomIdxRow : (totalRows - 1);
 
     int visibleTop = (topRow >= 0) ? topRow : 0;
     bottomRow = std::max(bottomRow, visibleTop);
-    // Clamp so the indicator can't run past the rail under a
-    // transient row-count mismatch.
+    // Kept within the rows, which can differ for a moment.
     visibleTop = std::clamp(visibleTop, 0, totalRows - 1);
     bottomRow = std::clamp(bottomRow, visibleTop, totalRows - 1);
 
@@ -837,14 +752,10 @@ QRect OverviewRailWidget::ViewportIndicatorRect() const
                               static_cast<long long>(totalRows);
     const int naturalHeight = static_cast<int>(yBottom - yTop);
     const int indicatorHeight = std::max(naturalHeight, INDICATOR_MIN_HEIGHT_PX);
-    // When the natural span is shorter than the min-height floor
-    // (common on tall logs), expand around the centre of the
-    // visible range so a mid-viewport row lines up with the
-    // indicator's middle rather than its top edge.
+    // A box that would be too low is made higher around its middle.
     const long long yCenter = (yTop + yBottom) / 2;
     int indicatorTop = rail.top() + static_cast<int>(yCenter) - (indicatorHeight / 2);
-    // Clamp so centring + min-height boost can't push the
-    // indicator past either inset.
+    // Kept within the rail.
     if (indicatorTop + indicatorHeight > rail.bottom() + 1)
     {
         indicatorTop = rail.bottom() + 1 - indicatorHeight;
@@ -862,9 +773,7 @@ void OverviewRailWidget::SyncBucketCountToHeight()
     }
     const QRect rail = InteractiveRailRect();
     const int height = std::max(0, rail.height());
-    // One bucket per pixel row keeps the paint math trivial
-    // (fillRect at each Y). `SetBucketCount` is a no-op on a
-    // matching count.
+    // One bucket for each row of pixels. Nothing happens if the number stays the same.
     mModel->SetBucketCount(static_cast<std::size_t>(height));
 }
 
@@ -888,3 +797,5 @@ void OverviewRailWidget::EmitProxyRowForY(int y, bool replaceSelection)
     mLastEmittedRow = proxyRow;
     emit proxyRowClicked(proxyRow, replaceSelection);
 }
+
+} // namespace logapp

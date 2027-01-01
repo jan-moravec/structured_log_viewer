@@ -10,6 +10,10 @@
 
 class QAction;
 class QMenu;
+
+namespace logapp
+{
+
 class ThemedIcons;
 
 /** @brief The main toolbar of one window. */
@@ -63,3 +67,5 @@ private:
 
     void AddIcons(const Actions &actions, ThemedIcons &icons);
 };
+
+} // namespace logapp

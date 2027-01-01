@@ -1,3 +1,9 @@
+/**
+ * @brief The panel with the histogram of the selected tab.
+ *
+ * It holds a HistogramModel and the HistogramWidget that paints it, and passes on what the user clicks there.
+ * WindowDocks creates the dock and binds it to the selected tab.
+ */
 #pragma once
 
 #include "models/histogram_model.hpp"
@@ -7,20 +13,19 @@
 
 #include <cstddef>
 
+class QCloseEvent;
+class QShowEvent;
+
+namespace logapp
+{
+
 class HistogramWidget;
 class LogSession;
 class LogSessionView;
 class ThemeControl;
-class QCloseEvent;
-class QShowEvent;
 struct SessionBindContext;
 
-/**
- * @brief Dockable histogram of per-level rows in time buckets.
- *
- * The dock owns a `HistogramModel` and `HistogramWidget`, and
- * forwards their navigation signals.
- */
+/** @brief Shows how many rows of each level fall into each time span. */
 class HistogramDock : public QDockWidget
 {
     Q_OBJECT
@@ -29,69 +34,46 @@ public:
     /** @brief Creates a dock without a session. Bind gives it one. */
     explicit HistogramDock(const ThemeControl &theme, QWidget *parent = nullptr);
 
-    /**
-     * @brief Returns the owned histogram model.
-     * @return A borrowed pointer to the model.
-     */
+    /** @brief Returns the model of the histogram, which the dock owns. */
     [[nodiscard]] HistogramModel *Model() const noexcept
     {
         return mModel;
     }
 
     /**
-     * @brief Binds the histogram to a session context.
-     * @param context Incoming session, models, and anchor sources.
+     * @brief Shows the histogram of the session of a context.
      *
-     * A changed binding cancels pending coalesced notification, swaps
-     * sources, and applies the bucket size that the view of the tab
-     * remembers. Rebuild is deferred while hidden and completed on the
-     * next show. An identical non-null binding is a no-op. No
-     * ownership is transferred.
+     * It takes over the bucket size that the view of the tab remembers. A hidden dock counts the rows when it is shown.
+     * Nothing happens for the session that is shown already. The dock owns nothing of the context.
      */
     void Bind(const SessionBindContext &context);
 
-    /** @brief Releases all borrowed session sources. */
+    /** @brief Empties the histogram and lets go of the session. */
     void Unbind();
 
-    /**
-     * @brief Returns the currently bound session.
-     * @return The borrowed session, or `nullptr` when unbound.
-     */
+    /** @brief Returns the session that is shown, or null. */
     [[nodiscard]] LogSession *BoundSession() const noexcept;
 
 signals:
-    /**
-     * @brief Emitted when a histogram bucket is clicked.
-     * @param bucketIndex Raw bucket index.
-     */
+    /** @brief Emitted when the user clicks a bar, with the index of its bucket. */
     void bucketClicked(std::size_t bucketIndex);
 
     /**
-     * @brief Emitted when an anchor tick is clicked.
-     * @param sourceRow Earliest anchored source row in the clicked column.
+     * @brief Emitted when the user clicks the mark of an anchor, with the first anchored row of that place in the
+     * model of the session.
      */
     void anchorClicked(int sourceRow);
 
-    /**
-     * @brief Emitted when the user selects an inclusive time range.
-     * @param fromEpochMicros Inclusive range start in epoch microseconds.
-     * @param toEpochMicros Inclusive range end in epoch microseconds.
-     */
+    /** @brief Emitted when the user selects a time range. Both ends belong to it. */
     void timeRangeSelected(qint64 fromEpochMicros, qint64 toEpochMicros);
 
     /** @brief Emitted when the user closes the dock. */
     void closed();
 
 protected:
-    /**
-     * @brief Emits `closed()` after an accepted close.
-     * @param event Close event.
-     */
+    /** @brief Emits closed if the close goes through. */
     void closeEvent(QCloseEvent *event) override;
-    /**
-     * @brief Completes a deferred source rebuild when shown.
-     * @param event Show event.
-     */
+    /** @brief Counts the rows that arrived while the dock was hidden. */
     void showEvent(QShowEvent *event) override;
 
 private:
@@ -110,3 +92,5 @@ private:
     // Defers a full rebuild until a hidden dock becomes visible.
     bool mDeferredRebuildOnShow = false;
 };
+
+} // namespace logapp

@@ -12,6 +12,9 @@
 #include <algorithm>
 #include <exception>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -72,7 +75,7 @@ SessionDatabase::SessionDatabase(const QString &path)
     mPath = NumberedPath(first, number);
     if (!QSqlDatabase::isDriverAvailable(QLatin1String(DRIVER)) || !first.dir().mkpath(QStringLiteral(".")))
     {
-        logapp::LogWarning() << "Sessions cannot be saved: no SQLite driver, or no folder for" << path;
+        LogWarning() << "Sessions cannot be saved: no SQLite driver, or no folder for" << path;
         return;
     }
     QSqlDatabase::addDatabase(QLatin1String(DRIVER), mConnection);
@@ -97,12 +100,12 @@ SessionDatabase::SessionDatabase(const QString &path)
     catch (const SessionDatabaseError &error)
     {
         // A busy file is checked again at the next start.
-        logapp::LogWarning() << "The session database could not be checked:" << error.what();
+        LogWarning() << "The session database could not be checked:" << error.what();
         isDamaged = error.IsDamage();
     }
     if (isDamaged)
     {
-        logapp::LogWarning() << "The session database is damaged and stays as it is:" << mPath;
+        LogWarning() << "The session database is damaged and stays as it is:" << mPath;
         mDamagedFile = mPath;
         mPath = NumberedPath(first, number + 1);
         if (!Open())
@@ -144,7 +147,7 @@ bool SessionDatabase::Open()
     }
     else
     {
-        logapp::LogWarning() << "Sessions cannot be saved:" << mPath << database.lastError().text();
+        LogWarning() << "Sessions cannot be saved:" << mPath << database.lastError().text();
     }
     return mIsOpen;
 }
@@ -187,12 +190,12 @@ bool SessionDatabase::Transaction(std::chrono::milliseconds wait, const std::fun
         catch (const SessionDatabaseError &error)
         {
             mWasBusy = error.IsBusy();
-            logapp::LogWarning() << "Saving to the session database failed:" << error.what();
+            LogWarning() << "Saving to the session database failed:" << error.what();
             return false;
         }
         catch (const std::exception &error)
         {
-            logapp::LogWarning() << "Saving to the session database failed:" << error.what();
+            LogWarning() << "Saving to the session database failed:" << error.what();
             return false;
         }
     };
@@ -213,7 +216,7 @@ bool SessionDatabase::Transaction(std::chrono::milliseconds wait, const std::fun
     catch (const SessionDatabaseError &error)
     {
         mWasBusy = error.IsBusy();
-        logapp::LogWarning() << "The session database is not available:" << error.what();
+        LogWarning() << "The session database is not available:" << error.what();
         return false;
     }
     mIsInTransaction = true;
@@ -234,7 +237,7 @@ bool SessionDatabase::Transaction(std::chrono::milliseconds wait, const std::fun
     catch (const SessionDatabaseError &error)
     {
         mWasBusy = error.IsBusy();
-        logapp::LogWarning() << "Saving to the session database failed:" << error.what();
+        LogWarning() << "Saving to the session database failed:" << error.what();
     }
     mIsInTransaction = false;
     if (done)
@@ -250,7 +253,7 @@ bool SessionDatabase::Transaction(std::chrono::milliseconds wait, const std::fun
         catch (const SessionDatabaseError &error)
         {
             // SQLite undoes some failed changes by itself, and then there is nothing left to undo.
-            logapp::LogWarning() << "Nothing to undo in the session database:" << error.what();
+            LogWarning() << "Nothing to undo in the session database:" << error.what();
         }
     }
     return done;
@@ -289,3 +292,5 @@ void SessionDatabase::CreateTables() const
     Run(QStringLiteral("CREATE TABLE IF NOT EXISTS state (restoring INTEGER NOT NULL)"));
     Run(QStringLiteral("INSERT INTO state SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM state)"));
 }
+
+} // namespace logapp

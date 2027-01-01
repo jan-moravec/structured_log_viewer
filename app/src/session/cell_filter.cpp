@@ -10,6 +10,9 @@
 #include <string>
 #include <variant>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -85,3 +88,5 @@ std::optional<loglib::FilterCondition> ConditionForCell(
     condition.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = std::string(text)};
     return condition;
 }
+
+} // namespace logapp

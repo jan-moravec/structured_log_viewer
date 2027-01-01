@@ -20,6 +20,9 @@
 #include <optional>
 #include <vector>
 
+namespace logapp
+{
+
 class RowBatchReceiver;
 
 /**
@@ -263,3 +266,5 @@ private:
     /** @brief Set by Arm, and cleared when the parse ends or DropPendingBatches runs. GUI thread. */
     bool mActive = false;
 };
+
+} // namespace logapp

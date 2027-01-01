@@ -1,3 +1,9 @@
+/**
+ * @brief The dialog that shows how well the values of each column fit its type.
+ *
+ * It helps to find a column whose type is wrong. ColumnMenus opens it from the menus, and StatusPanel uses its count of
+ * such columns.
+ */
 #pragma once
 
 #include "models/log_model.hpp"
@@ -9,6 +15,9 @@
 class QLabel;
 class QPushButton;
 class QTableWidget;
+
+namespace logapp
+{
 
 /**
  * @brief Shows how well the values of each column fit its type, with one row per column.
@@ -24,27 +33,29 @@ class ConfigurationDiagnosticsDialog : public QDialog
 public:
     explicit ConfigurationDiagnosticsDialog(LogModel *model, QWidget *parent = nullptr);
 
-    /// Repopulate from `LogModel::ColumnHealth`. Auto-invoked on
-    /// `columnHealthChanged`.
+    /** @brief Fills the table again from the health of the columns. It also happens when that changes. */
     void Refresh();
 
     /** @brief Counts the columns with values that do not fit the type chosen for them. The status bar shows it. */
     [[nodiscard]] static int MismatchedColumnCount(const LogModel &model);
 
 protected:
-    /// Re-render so the warning-row tint follows Light <-> Dark
-    /// switches while the dialog is open.
+    /** @brief Takes the colors of the warning rows from a new theme. */
     void changeEvent(QEvent *event) override;
 
 signals:
-    /// Emitted when the user double-clicks a row. `MainWindow` opens
-    /// the column editor in response.
+    /** @brief Emitted when the user double-clicks a row, to open the editor of its column. */
     void editColumnRequested(int columnIndex);
 
 private:
+    /** @brief Fills the row of a column, and says whether its values do not match the chosen type. */
+    bool FillRow(int i);
+
     QPointer<LogModel> mModel;
     QLabel *mSummaryLabel = nullptr;
     QTableWidget *mTable = nullptr;
     QPushButton *mRefreshButton = nullptr;
     QPushButton *mCloseButton = nullptr;
 };
+
+} // namespace logapp

@@ -17,6 +17,9 @@
 
 #include <optional>
 
+namespace logapp
+{
+
 class HighlightRuleSet;
 class ThemeControl;
 
@@ -62,3 +65,5 @@ private:
     const HighlightRuleSet *mHighlights;
     const ThemeControl *mTheme;
 };
+
+} // namespace logapp

@@ -18,6 +18,9 @@
 #include <system_error>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -204,7 +207,7 @@ LiveStream OpenFileTail(
     const jspdlog::json_logger &logger
 )
 {
-    const std::filesystem::path path = logapp::QStringToFsPath(file);
+    const std::filesystem::path path = QStringToFsPath(file);
     auto producer = std::make_shared<loglib::TailingBytesProducer>(
         path, retention, loglib::TailingBytesProducer::Options{.logger = logger}
     );
@@ -214,8 +217,7 @@ LiveStream OpenFileTail(
             {
                 .kind = loglib::SourceDescriptor::Kind::File,
                 .format = DetectFileFormat(path, templates),
-                .locators =
-                    {{.path = logapp::CanonicalDisplayPath(file).toStdString(), .key = logapp::PathKeyOf(file)}},
+                .locators = {{.path = CanonicalDisplayPath(file).toStdString(), .key = PathKeyOf(file)}},
                 .follow = true,
             },
         .name = QFileInfo(file).fileName(),
@@ -257,9 +259,7 @@ LiveStream OpenNetworkListener(
         options.maxQueueBytes = maxQueueBytes.value_or(options.maxQueueBytes);
         if (source.listener.has_value() && source.listener->tls.has_value())
         {
-            const auto path = [](const std::string &file) {
-                return logapp::QStringToFsPath(QString::fromStdString(file));
-            };
+            const auto path = [](const std::string &file) { return QStringToFsPath(QString::fromStdString(file)); };
             const loglib::ListenerTls &tls = *source.listener->tls;
             options.tls.emplace();
             options.tls->certificateChain = path(tls.certificateChain);
@@ -289,3 +289,5 @@ LiveStream OpenNetworkListener(
         .detectFormat = config.format == NetworkStreamConfig::Format::AutoDetect,
     };
 }
+
+} // namespace logapp

@@ -1,3 +1,9 @@
+/**
+ * @brief The dialog for the settings of one column.
+ *
+ * The user sets its name, its type and whether the table shows it. ColumnMenus opens it, from the menus and from the
+ * other dialogs about columns.
+ */
 #pragma once
 
 #include "models/log_model.hpp"
@@ -13,26 +19,27 @@ class QDialogButtonBox;
 class QLabel;
 class QLineEdit;
 
-/// Modal dialog for editing one column's `header`, `type`,
-/// `autoDetect`, and `visible` fields. `keys` are shown read-only
-/// (owned by the parser). The type combo folds `Type::Any +
-/// autoDetect` into a single "Auto-detect" entry at the top. On
-/// accept, writes through `ColumnLayout` and refreshes
-/// the diagnostics health cache.
+namespace logapp
+{
+
+/**
+ * @brief Edits the header, type and visibility of one column of a model.
+ *
+ * The keys are shown but cannot be changed, because they come from the log. One entry of the type list stands for a
+ * type that is detected from the values.
+ */
 class ColumnEditor : public QDialog
 {
     Q_OBJECT
 
 public:
-    /// Bind the editor to @p columnIndex of @p model. Rejects on
-    /// first show if the index is out of range.
+    /** @brief Creates the dialog for a column. The index must be that of a column of the model. */
     ColumnEditor(LogModel *model, int columnIndex, QWidget *parent = nullptr);
 
-    /// Write the form back to the model and accept. Public so tests
-    /// can drive the apply path without poking at the button box.
+    /** @brief Writes the fields to the model and accepts the dialog. OK does this. */
     void Apply();
 
-    /// Column this editor is bound to, or -1 if unbound.
+    /** @brief Returns the index of the column. */
     [[nodiscard]] int ColumnIndex() const noexcept
     {
         return mColumnIndex;
@@ -52,11 +59,11 @@ private:
     QLabel *mHealthLabel = nullptr;
     QDialogButtonBox *mButtonBox = nullptr;
 
-    /// Combo selection captured at `Populate()` time. `WriteBack()`
-    /// only commits a type / autoDetect change when the user actually
-    /// picked a different entry -- otherwise an auto-promoted column
-    /// (e.g. `(Enumeration, autoDetect=true)`, a pair the combo lacks
-    /// an exact entry for) would be silently pinned to
-    /// `autoDetect=false` on accept.
+    /**
+     * @brief The entry of the type list at the start. The type is only written if the user picked another one, so that
+     * a detected type stays detected.
+     */
     int mInitialTypeChoiceIndex = -1;
 };
+
+} // namespace logapp

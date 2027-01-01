@@ -28,6 +28,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -330,9 +333,8 @@ void StatusPanel::RefreshSort()
         return;
     }
     const auto &columns = mSession->Model()->Layout().Columns();
-    const QString label = std::cmp_less(column, columns.size())
-                              ? logapp::ColumnLabel(columns, static_cast<std::size_t>(column))
-                              : tr("(unknown column)");
+    const QString label = std::cmp_less(column, columns.size()) ? ColumnLabel(columns, static_cast<std::size_t>(column))
+                                                                : tr("(unknown column)");
     const QString direction =
         mSession->FilterProxy()->SortOrder() == Qt::DescendingOrder ? tr("descending") : tr("ascending");
     mClearSortButton->setToolTip(tr("Sorted by \"%1\" (%2) - click to clear.").arg(label, direction));
@@ -386,3 +388,5 @@ void StatusPanel::ShowParseErrorCount(int count, int droppedCount)
         tr("%Ln parse errors in this session. Click to open the Parse Errors panel.", nullptr, count)
     );
 }
+
+} // namespace logapp

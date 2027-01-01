@@ -2,6 +2,9 @@
 
 #include <QRegularExpressionMatch>
 
+namespace logapp
+{
+
 FindMatcher::FindMatcher(const FindQuery &query)
     : mIsEmpty(query.text.isEmpty())
 {
@@ -60,3 +63,5 @@ std::optional<FindMatcher::Span> FindMatcher::FirstMatch(const QString &text, qs
     return match.hasMatch() ? std::optional(Span{.start = match.capturedStart(), .length = match.capturedLength()})
                             : std::nullopt;
 }
+
+} // namespace logapp

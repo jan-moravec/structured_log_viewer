@@ -1,5 +1,7 @@
 #include "views/no_rows_notice.hpp"
 
+#include "views/tab_commands.hpp"
+
 #include <QAbstractScrollArea>
 #include <QEvent>
 #include <QHBoxLayout>
@@ -7,7 +9,10 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
-NoRowsNotice::NoRowsNotice(QAbstractScrollArea *table)
+namespace logapp
+{
+
+NoRowsNotice::NoRowsNotice(QAbstractScrollArea *table, QAction *clearFilters, QAction *advancedFilter)
     : QFrame(table), mTable(table), mCount(new QLabel(this))
 {
     setObjectName(QStringLiteral("noRowsNotice"));
@@ -27,10 +32,10 @@ NoRowsNotice::NoRowsNotice(QAbstractScrollArea *table)
 
     auto *const clear = new QPushButton(tr("Clear All Filters"), this);
     clear->setObjectName(QStringLiteral("noRowsClearFiltersButton"));
-    connect(clear, &QPushButton::clicked, this, &NoRowsNotice::clearFiltersRequested);
+    TriggerOnClick(clear, clearFilters);
     auto *const advanced = new QPushButton(tr("Advanced Filter\u2026"), this);
     advanced->setObjectName(QStringLiteral("noRowsAdvancedFilterButton"));
-    connect(advanced, &QPushButton::clicked, this, &NoRowsNotice::advancedFilterRequested);
+    TriggerOnClick(advanced, advancedFilter);
 
     auto *const buttons = new QHBoxLayout();
     buttons->addStretch(1);
@@ -85,3 +90,5 @@ void NoRowsNotice::Place()
     const QSize size = sizeHint().boundedTo(rows.size());
     setGeometry(QRect(rows.center() - QPoint(size.width() / 2, size.height() / 2), size));
 }
+
+} // namespace logapp

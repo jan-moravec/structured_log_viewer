@@ -2,43 +2,6 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="en_US">
 <context>
-    <name>Application</name>
-    <message numerus="yes">
-        <source>Opened forwarded files; %n additional files were dropped (single-launch limit).</source>
-        <translation>
-            <numerusform>Opened forwarded files; %n additional file was dropped (single-launch limit).</numerusform>
-            <numerusform>Opened forwarded files; %n additional files were dropped (single-launch limit).</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
-    <name>ConfigurationDiagnosticsDialog</name>
-    <message numerus="yes">
-        <source>%n columns have values that do not match the configured type. Either change the column&apos;s type in the Column Editor or leave auto-detect enabled.</source>
-        <translation>
-            <numerusform>%n column has values that do not match the configured type. Either change the column&apos;s type in the Column Editor or leave auto-detect enabled.</numerusform>
-            <numerusform>%n columns have values that do not match the configured type. Either change the column&apos;s type in the Column Editor or leave auto-detect enabled.</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
-    <name>ExportDialog</name>
-    <message numerus="yes">
-        <source>Will export %Ln rows (%L1 selected of %L2 in the current filter).</source>
-        <translation>
-            <numerusform>Will export %Ln row (%L1 selected of %L2 in the current filter).</numerusform>
-            <numerusform>Will export %Ln rows (%L1 selected of %L2 in the current filter).</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Will export %Ln rows matching the current filter.</source>
-        <translation>
-            <numerusform>Will export %Ln row matching the current filter.</numerusform>
-            <numerusform>Will export %Ln rows matching the current filter.</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
     <name>FilterValidation</name>
     <message numerus="yes">
         <source>%n saved filters were dropped because they no longer fit the column layout:
@@ -55,7 +18,54 @@
     </message>
 </context>
 <context>
-    <name>FindRecordWidget</name>
+    <name>TabState</name>
+    <message numerus="yes">
+        <source>%n parse errors</source>
+        <translation>
+            <numerusform>%n parse error</numerusform>
+            <numerusform>%n parse errors</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>logapp::Application</name>
+    <message numerus="yes">
+        <source>Opened forwarded files; %n additional files were dropped (single-launch limit).</source>
+        <translation>
+            <numerusform>Opened forwarded files; %n additional file was dropped (single-launch limit).</numerusform>
+            <numerusform>Opened forwarded files; %n additional files were dropped (single-launch limit).</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>logapp::ConfigurationDiagnosticsDialog</name>
+    <message numerus="yes">
+        <source>%n columns have values that do not match the configured type. Either change the column&apos;s type in the Column Editor or leave auto-detect enabled.</source>
+        <translation>
+            <numerusform>%n column has values that do not match the configured type. Either change the column&apos;s type in the Column Editor or leave auto-detect enabled.</numerusform>
+            <numerusform>%n columns have values that do not match the configured type. Either change the column&apos;s type in the Column Editor or leave auto-detect enabled.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>logapp::ExportDialog</name>
+    <message numerus="yes">
+        <source>Will export %Ln rows (%L1 selected of %L2 in the current filter).</source>
+        <translation>
+            <numerusform>Will export %Ln row (%L1 selected of %L2 in the current filter).</numerusform>
+            <numerusform>Will export %Ln rows (%L1 selected of %L2 in the current filter).</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Will export %Ln rows matching the current filter.</source>
+        <translation>
+            <numerusform>Will export %Ln row matching the current filter.</numerusform>
+            <numerusform>Will export %Ln rows matching the current filter.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>logapp::FindRecordWidget</name>
     <message numerus="yes">
         <source>%Ln matches</source>
         <translation>
@@ -65,7 +75,7 @@
     </message>
 </context>
 <context>
-    <name>JumpToTailPill</name>
+    <name>logapp::JumpToTailPill</name>
     <message numerus="yes">
         <source>%n new lines</source>
         <comment>jump-to-tail pill running count</comment>
@@ -83,7 +93,7 @@
     </message>
 </context>
 <context>
-    <name>LogSession</name>
+    <name>logapp::LogSession</name>
     <message numerus="yes">
         <source>%n anchors from a newer schema had their color clamped to slot %1.</source>
         <translation>
@@ -100,7 +110,7 @@
     </message>
 </context>
 <context>
-    <name>MergedLogsNotice</name>
+    <name>logapp::MergedLogsNotice</name>
     <message numerus="yes">
         <source>%n logs are shown together in this table.</source>
         <translation>
@@ -110,7 +120,7 @@
     </message>
 </context>
 <context>
-    <name>NoRowsNotice</name>
+    <name>logapp::NoRowsNotice</name>
     <message numerus="yes">
         <source>%Ln rows are hidden.</source>
         <translation>
@@ -120,7 +130,7 @@
     </message>
 </context>
 <context>
-    <name>OpenFailureStrip</name>
+    <name>logapp::OpenFailureStrip</name>
     <message numerus="yes">
         <source>and %n more</source>
         <translation>
@@ -130,7 +140,7 @@
     </message>
 </context>
 <context>
-    <name>ParseErrorModel</name>
+    <name>logapp::ParseErrorModel</name>
     <message numerus="yes">
         <source>(… %Ln earlier errors dropped)</source>
         <translation>
@@ -140,7 +150,7 @@
     </message>
 </context>
 <context>
-    <name>ParseErrorsDock</name>
+    <name>logapp::ParseErrorsDock</name>
     <message numerus="yes">
         <source>%Ln errors; %L1 earlier dropped.</source>
         <translation>
@@ -157,7 +167,7 @@
     </message>
 </context>
 <context>
-    <name>SessionArchive</name>
+    <name>logapp::SessionArchive</name>
     <message numerus="yes">
         <source>%n filters</source>
         <translation>
@@ -181,7 +191,7 @@
     </message>
 </context>
 <context>
-    <name>SessionExporter</name>
+    <name>logapp::SessionExporter</name>
     <message numerus="yes">
         <source>%Ln new lines did not fit in the row limit. </source>
         <translation>
@@ -191,7 +201,7 @@
     </message>
 </context>
 <context>
-    <name>SessionLoader</name>
+    <name>logapp::SessionLoader</name>
     <message numerus="yes">
         <source>Loaded %n rotated companions alongside %1. Undo with File ▸ Undo Rotated History.</source>
         <translation>
@@ -215,7 +225,7 @@
     </message>
 </context>
 <context>
-    <name>SessionOpener</name>
+    <name>logapp::SessionOpener</name>
     <message numerus="yes">
         <source>Found %n configuration files in the input. Drop or open exactly one configuration file alongside your log files.
 
@@ -241,17 +251,7 @@ Configurations:
     </message>
 </context>
 <context>
-    <name>SessionDescription</name>
-    <message numerus="yes">
-        <source>%n parse errors</source>
-        <translation>
-            <numerusform>%n parse error</numerusform>
-            <numerusform>%n parse errors</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
-    <name>StatusPanel</name>
+    <name>logapp::StatusPanel</name>
     <message numerus="yes">
         <source>Removed %Ln anchors</source>
         <translation>
@@ -310,7 +310,7 @@ Configurations:
     </message>
 </context>
 <context>
-    <name>TabMenus</name>
+    <name>logapp::TabMenus</name>
     <message numerus="yes">
         <source>%n paths copied.</source>
         <translation>

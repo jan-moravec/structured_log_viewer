@@ -39,6 +39,8 @@
 #include <utility>
 #include <vector>
 
+using namespace logapp;
+
 using Rule = loglib::HighlightRule;
 
 using apptest_support::Services;

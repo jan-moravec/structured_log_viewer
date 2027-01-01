@@ -13,6 +13,9 @@
 #include <QSize>
 #include <QToolButton>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -102,7 +105,7 @@ bool FindBar::event(QEvent *event)
 void FindBar::RefreshCloseIcon()
 {
     const QColor color = palette().color(QPalette::Active, QPalette::WindowText);
-    mCloseButton->setIcon(
-        icon_loader::MakeThemedIcon(QStringLiteral(":/icons/x.svg"), color, CLOSE_ICON_PX, devicePixelRatioF())
-    );
+    mCloseButton->setIcon(MakeThemedIcon(QStringLiteral(":/icons/x.svg"), color, CLOSE_ICON_PX, devicePixelRatioF()));
 }
+
+} // namespace logapp

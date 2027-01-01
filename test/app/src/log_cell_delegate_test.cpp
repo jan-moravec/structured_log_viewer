@@ -22,6 +22,8 @@
 #include <functional>
 #include <optional>
 
+using namespace logapp;
+
 namespace
 {
 

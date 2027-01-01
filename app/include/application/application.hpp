@@ -5,7 +5,7 @@
  * back, chooses a window for files that arrive later, and saves sessions and windows while the program runs and when it
  * quits.
  *
- * The main function reads the command line and passes the result to it. WindowRegistry keeps the open windows for it.
+ * main.cpp reads the command line and passes the result to it. WindowRegistry keeps the open windows for it.
  */
 #pragma once
 
@@ -34,13 +34,13 @@
 #include <memory>
 #include <vector>
 
+namespace logapp
+{
+
 class LogSession;
 class UserPrompts;
 
-namespace logapp
-{
 struct ParsedCli;
-} // namespace logapp
 
 /** @brief Owns the shared objects and the windows. */
 class Application : public QObject
@@ -90,7 +90,7 @@ public:
      *
      * If it names nothing, the windows of the last run come back, unless the user turned that off.
      */
-    void Start(const logapp::ParsedCli &commandLine);
+    void Start(const ParsedCli &commandLine);
 
     /**
      * @brief Opens files from another launch or from the operating system.
@@ -193,3 +193,5 @@ private:
     std::vector<QPointer<LogSession>> mRestoring;
     WindowRegistry mWindows;
 };
+
+} // namespace logapp

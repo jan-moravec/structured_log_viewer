@@ -16,6 +16,9 @@
 
 class QSettings;
 
+namespace logapp
+{
+
 /** @brief Reads and writes what the app remembers. */
 class RememberedState
 {
@@ -151,3 +154,5 @@ private:
     std::optional<int> mFieldNameWidth;
     int mPreferencesPage = 0;
 };
+
+} // namespace logapp

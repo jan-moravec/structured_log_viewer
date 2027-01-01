@@ -40,6 +40,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 LogModel::LogModel(const ThemeControl &theme, QObject *parent, AnchorManager *anchors, HighlightRuleSet *highlights)
     : LogModel(theme, parent, QtStreamingLogSink::PENDING_CAPACITY_DEFAULT, anchors, highlights)
 {
@@ -235,6 +238,7 @@ void LogModel::BeginStreamingShared(std::unique_ptr<loglib::LineSource> source)
         mLogTable.AddSource(std::move(source));
     }
     mRowAnchors.AddNewSources();
+    mLevelColumn.Forget();
 
     mErrorCount = 0;
     mStreamingErrors.clear();
@@ -686,6 +690,8 @@ void LogModel::AppendStreamingErrors(std::vector<loglib::ParseError> &errors)
 
 void LogModel::EmitColumnEvents(const std::vector<loglib::ColumnEvent> &events)
 {
+    // A column can have become the level column or stopped being it, and listeners ask for it.
+    mLevelColumn.Forget();
     for (const loglib::ColumnEvent &event : events)
     {
         const int column = static_cast<int>(event.firstColumn);
@@ -1353,3 +1359,5 @@ int FindColumnByKeys(const LogModel &model, const std::vector<std::string> &keys
     }
     return -1;
 }
+
+} // namespace logapp

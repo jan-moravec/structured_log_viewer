@@ -12,6 +12,9 @@ namespace loglib
 class KeyIndex;
 } // namespace loglib
 
+namespace logapp
+{
+
 /** @brief Takes the rows and the end of a parse, on the GUI thread. */
 class RowBatchReceiver
 {
@@ -35,3 +38,5 @@ protected:
     /** @brief Receivers are never deleted through this interface. */
     ~RowBatchReceiver() = default;
 };
+
+} // namespace logapp

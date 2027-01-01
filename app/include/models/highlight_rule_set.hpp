@@ -20,6 +20,9 @@ namespace loglib
 class LogTable;
 } // namespace loglib
 
+namespace logapp
+{
+
 /**
  * @brief Finds the highlight rule that applies to each row.
  *
@@ -142,3 +145,5 @@ private:
     std::size_t mInactiveCount = 0;
     std::size_t mActiveCount = 0;
 };
+
+} // namespace logapp

@@ -22,6 +22,9 @@ namespace loglib
 class RegexTemplateCatalog;
 }
 
+namespace logapp
+{
+
 /** @brief The files of one open, separated by kind. */
 struct SortedInputFiles
 {
@@ -101,3 +104,5 @@ struct RotatedFiles
  * banner above the records and a first record that is longer than the part that detection reads.
  */
 [[nodiscard]] bool CanOpenFileFormat(const std::filesystem::path &file, const loglib::RegexTemplateCatalog &catalog);
+
+} // namespace logapp

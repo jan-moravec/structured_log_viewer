@@ -15,20 +15,21 @@ class QAction;
 class QMainWindow;
 QT_END_NAMESPACE
 
-namespace shortcut_catalog
+namespace logapp
 {
+
 /** @brief The text of an action without the marks for access keys, and its shortcut as the system writes it. */
-struct Entry
+struct ShortcutEntry
 {
     QString text;
     QString shortcut;
 };
 
 /** @brief The shortcuts of one menu, or those of all actions without a menu. */
-struct Group
+struct ShortcutGroup
 {
     QString title;
-    QList<Entry> entries;
+    QList<ShortcutEntry> entries;
 };
 
 /**
@@ -36,5 +37,6 @@ struct Group
  *
  * The groups follow the menu bar. Actions that belong only to the window come last, under Other.
  */
-[[nodiscard]] QList<Group> Build(const QMainWindow *root);
-} // namespace shortcut_catalog
+[[nodiscard]] QList<ShortcutGroup> BuildShortcutGroups(const QMainWindow *root);
+
+} // namespace logapp

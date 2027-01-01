@@ -11,6 +11,9 @@
 #include <exception>
 #include <filesystem>
 
+namespace logapp
+{
+
 DiagnosticsLoggers OpenDiagnosticsLog()
 {
     constexpr std::size_t MAX_FILE_BYTES = std::size_t{5} * 1024 * 1024;
@@ -37,7 +40,9 @@ DiagnosticsLoggers OpenDiagnosticsLog()
     }
     catch (const std::exception &e)
     {
-        logapp::LogWarning() << "diagnostics log disabled:" << e.what();
+        LogWarning() << "diagnostics log disabled:" << e.what();
         return {};
     }
 }
+
+} // namespace logapp

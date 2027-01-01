@@ -9,6 +9,8 @@
 #include "session/log_session.hpp"
 #include "session/session_source.hpp"
 
+using namespace logapp;
+
 namespace apptest_support
 {
 

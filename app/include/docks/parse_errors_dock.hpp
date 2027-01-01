@@ -12,13 +12,17 @@
 #include <QPointer>
 #include <QString>
 
-class ParseErrorModel;
 class QCloseEvent;
 class QLabel;
 class QListView;
 class QModelIndex;
 class QPoint;
 class QPushButton;
+
+namespace logapp
+{
+
+class ParseErrorModel;
 class LogSession;
 struct SessionBindContext;
 
@@ -73,3 +77,5 @@ private:
     /** @brief Whether the list goes to its end after the errors that are being added. */
     bool mFollowsAppend = false;
 };
+
+} // namespace logapp

@@ -28,63 +28,6 @@ set(PROJECT_SOURCES
     include/application/single_instance_guard.hpp
     src/application/window_registry.cpp
     include/application/window_registry.hpp
-    src/window/action_hints.cpp
-    include/window/action_hints.hpp
-    src/window/column_menus.cpp
-    include/window/column_menus.hpp
-    src/window/export_actions.cpp
-    include/window/export_actions.hpp
-    src/window/filter_controller.cpp
-    include/window/filter_controller.hpp
-    src/window/find_controller.cpp
-    include/window/find_controller.hpp
-    src/window/help_actions.cpp
-    include/window/help_actions.hpp
-    src/window/highlight_rules_dialog.cpp
-    include/window/highlight_rules_dialog.hpp
-    src/window/main_toolbar.cpp
-    include/window/main_toolbar.hpp
-    src/window/main_window.cpp
-    include/window/main_window.hpp
-    src/window/menu_roles.cpp
-    include/window/menu_roles.hpp
-    src/window/pane_navigator.cpp
-    include/window/pane_navigator.hpp
-    src/window/progress_presenter.cpp
-    include/window/progress_presenter.hpp
-    src/window/recent_sessions_menu.cpp
-    include/window/recent_sessions_menu.hpp
-    src/window/record_details.cpp
-    include/window/record_details.hpp
-    src/window/rotation_actions.cpp
-    include/window/rotation_actions.hpp
-    src/window/row_actions.cpp
-    include/window/row_actions.hpp
-    src/window/tab_menus.cpp
-    include/window/tab_menus.hpp
-    src/window/session_archive.cpp
-    include/window/session_archive.hpp
-    src/window/session_opener.cpp
-    include/window/session_opener.hpp
-    src/window/session_tabs.cpp
-    include/window/session_tabs.hpp
-    src/window/tab_notices.cpp
-    include/window/tab_notices.hpp
-    src/window/status_panel.cpp
-    include/window/status_panel.hpp
-    src/window/disabled_reason.cpp
-    include/window/disabled_reason.hpp
-    src/window/stream_controls.cpp
-    include/window/stream_controls.hpp
-    src/window/themed_icons.cpp
-    include/window/themed_icons.hpp
-    src/window/view_actions.cpp
-    include/window/view_actions.hpp
-    src/window/window_docks.cpp
-    include/window/window_docks.hpp
-    include/window/window_services.hpp
-    src/window/window_title.cpp
-    include/window/window_title.hpp
     src/dialogs/about_dialog.cpp
     include/dialogs/about_dialog.hpp
     src/dialogs/advanced_filter_editor.cpp
@@ -99,18 +42,31 @@ set(PROJECT_SOURCES
     include/dialogs/configuration_diagnostics_dialog.hpp
     src/dialogs/export_dialog.cpp
     include/dialogs/export_dialog.hpp
+    src/dialogs/condition_form.cpp
+    include/dialogs/condition_form.hpp
+    src/dialogs/time_range_fields.cpp
+    include/dialogs/time_range_fields.hpp
+    src/dialogs/value_list_fields.cpp
+    include/dialogs/value_list_fields.hpp
     src/dialogs/filter_editor.cpp
     include/dialogs/filter_editor.hpp
     src/dialogs/highlight_rules_editor.cpp
     include/dialogs/highlight_rules_editor.hpp
+    include/dialogs/input_problem.hpp
+    src/dialogs/network_regex_fields.cpp
+    include/dialogs/network_regex_fields.hpp
+    src/dialogs/network_tls_fields.cpp
+    include/dialogs/network_tls_fields.hpp
     src/dialogs/network_stream_dialog.cpp
     include/dialogs/network_stream_dialog.hpp
     src/dialogs/log_font_picker.cpp
     include/dialogs/log_font_picker.hpp
+    src/dialogs/theme_fields.cpp
+    include/dialogs/theme_fields.hpp
     src/dialogs/preferences_editor.cpp
     include/dialogs/preferences_editor.hpp
-    src/dialogs/record_detail_window.cpp
-    include/dialogs/record_detail_window.hpp
+    src/dialogs/record_details_window.cpp
+    include/dialogs/record_details_window.hpp
     src/dialogs/regex_templates_editor.cpp
     include/dialogs/regex_templates_editor.hpp
     src/dialogs/session_bundle_dialog.cpp
@@ -123,10 +79,12 @@ set(PROJECT_SOURCES
     include/docks/histogram_dock.hpp
     src/docks/parse_errors_dock.cpp
     include/docks/parse_errors_dock.hpp
-    src/docks/record_detail_dock.cpp
-    include/docks/record_detail_dock.hpp
+    src/docks/record_details_dock.cpp
+    include/docks/record_details_dock.hpp
     src/docks/session_bind_context.cpp
     include/docks/session_bind_context.hpp
+    src/views/column_view.cpp
+    include/views/column_view.hpp
     src/views/column_width_scaler.cpp
     include/views/column_width_scaler.hpp
     src/views/field_name_column.cpp
@@ -137,6 +95,8 @@ set(PROJECT_SOURCES
     include/views/find_record_widget.hpp
     src/views/goto_dialogs.cpp
     include/views/goto_dialogs.hpp
+    src/views/goto_navigator.cpp
+    include/views/goto_navigator.hpp
     src/views/histogram_widget.cpp
     include/views/histogram_widget.hpp
     src/views/jump_to_tail_pill.cpp
@@ -145,6 +105,8 @@ set(PROJECT_SOURCES
     include/views/level_cell_delegate.hpp
     src/views/log_cell_delegate.cpp
     include/views/log_cell_delegate.hpp
+    src/views/log_header_view.cpp
+    include/views/log_header_view.hpp
     src/views/log_session_view.cpp
     include/views/log_session_view.hpp
     src/views/log_table_view.cpp
@@ -152,15 +114,18 @@ set(PROJECT_SOURCES
     src/views/merged_logs_notice.cpp
     src/views/no_rows_notice.cpp
     src/views/open_failure_strip.cpp
-    src/window/drop_areas.cpp
+    src/views/progress_strip.cpp
+    src/views/tab_notice_area.cpp
     src/views/overview_rail_widget.cpp
     include/views/merged_logs_notice.hpp
     include/views/no_rows_notice.hpp
     include/views/open_failure_strip.hpp
-    include/window/drop_areas.hpp
+    include/views/progress_strip.hpp
+    include/views/tab_commands.hpp
+    include/views/tab_notice_area.hpp
     include/views/overview_rail_widget.hpp
-    src/views/record_detail_widget.cpp
-    include/views/record_detail_widget.hpp
+    src/views/record_details_widget.cpp
+    include/views/record_details_widget.hpp
     src/views/start_page.cpp
     include/views/start_page.hpp
     include/views/tab_ui_state.hpp
@@ -265,6 +230,8 @@ set(PROJECT_SOURCES
     include/theme/theme_palette.hpp
     src/theme/theme_style.cpp
     include/theme/theme_style.hpp
+    src/theme/themed_icons.cpp
+    include/theme/themed_icons.hpp
     src/settings/app_settings.cpp
     include/settings/app_settings.hpp
     src/settings/remembered_state.cpp
@@ -300,8 +267,65 @@ set(PROJECT_SOURCES
     include/support/uuid_utils.hpp
     src/support/wrapping_layout.cpp
     include/support/wrapping_layout.hpp
+    src/support/disabled_reason.cpp
+    include/support/disabled_reason.hpp
     src/dialogs/dialog_prompts.cpp
     include/dialogs/dialog_prompts.hpp
+    src/tabs/drop_areas.cpp
+    include/tabs/drop_areas.hpp
+    src/tabs/session_archive.cpp
+    include/tabs/session_archive.hpp
+    src/tabs/session_opener.cpp
+    include/tabs/session_opener.hpp
+    src/tabs/session_tabs.cpp
+    include/tabs/session_tabs.hpp
+    src/tabs/tab_menus.cpp
+    include/tabs/tab_menus.hpp
+    src/tabs/tab_notices.cpp
+    include/tabs/tab_notices.hpp
+    include/tabs/window_services.hpp
+    src/commands/action_hints.cpp
+    include/commands/action_hints.hpp
+    src/commands/column_menus.cpp
+    include/commands/column_menus.hpp
+    src/commands/export_actions.cpp
+    include/commands/export_actions.hpp
+    src/commands/filter_controller.cpp
+    include/commands/filter_controller.hpp
+    src/commands/find_controller.cpp
+    include/commands/find_controller.hpp
+    src/commands/help_actions.cpp
+    include/commands/help_actions.hpp
+    src/commands/highlight_rules_controller.cpp
+    include/commands/highlight_rules_controller.hpp
+    src/commands/menu_roles.cpp
+    include/commands/menu_roles.hpp
+    src/commands/recent_sessions_menu.cpp
+    include/commands/recent_sessions_menu.hpp
+    src/commands/record_details_controller.cpp
+    include/commands/record_details_controller.hpp
+    src/commands/rotation_actions.cpp
+    include/commands/rotation_actions.hpp
+    src/commands/row_actions.cpp
+    include/commands/row_actions.hpp
+    src/commands/view_actions.cpp
+    include/commands/view_actions.hpp
+    src/window/main_toolbar.cpp
+    include/window/main_toolbar.hpp
+    src/window/main_window.cpp
+    include/window/main_window.hpp
+    src/window/pane_navigator.cpp
+    include/window/pane_navigator.hpp
+    src/window/progress_presenter.cpp
+    include/window/progress_presenter.hpp
+    src/window/status_panel.cpp
+    include/window/status_panel.hpp
+    src/window/stream_controls.cpp
+    include/window/stream_controls.hpp
+    src/window/window_docks.cpp
+    include/window/window_docks.hpp
+    src/window/window_title.cpp
+    include/window/window_title.hpp
     src/settings/regex_template_registry.cpp
     include/settings/regex_template_registry.hpp
     src/settings/shortcut_catalog.cpp

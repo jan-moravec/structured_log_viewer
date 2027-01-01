@@ -11,6 +11,9 @@
 
 #include <cstdint>
 
+namespace logapp
+{
+
 /** @brief How the text of a search is read. */
 enum class FindMode : std::uint8_t
 {
@@ -32,4 +35,6 @@ struct FindQuery
     friend bool operator==(const FindQuery &, const FindQuery &) = default;
 };
 
-Q_DECLARE_METATYPE(FindQuery)
+} // namespace logapp
+
+Q_DECLARE_METATYPE(logapp::FindQuery)

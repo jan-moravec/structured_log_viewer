@@ -22,6 +22,9 @@
 #include <cstddef>
 #include <string>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -32,7 +35,7 @@ QString TypeName(const loglib::Column &column, bool isAwaitingDetection)
         // Detection leaves a column as Any if its values are of more than one kind.
         return isAwaitingDetection ? QStringLiteral("Any (autodetect)") : QStringLiteral("Any (mixed values)");
     }
-    return logapp::ColumnTypeName(column.type);
+    return ColumnTypeName(column.type);
 }
 
 /** The name, the keys and the type of a column, as far as it has them. */
@@ -123,7 +126,7 @@ QVariant HeaderAppearance::Text(int column) const
 
 QVariant HeaderAppearance::Icon(int column, const std::optional<loglib::ColumnTypeHealth> &health) const
 {
-    if (logapp::HasTypeMismatch(mTable.Layout().Columns()[static_cast<std::size_t>(column)], health))
+    if (HasTypeMismatch(mTable.Layout().Columns()[static_cast<std::size_t>(column)], health))
     {
         return QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning);
     }
@@ -150,7 +153,7 @@ const QIcon &HeaderAppearance::Funnel() const
     // Draw it in the size of the header, so that it is not scaled whenever the header is painted.
     if (mFunnelLook != look)
     {
-        mFunnel = icon_loader::MakeThemedIcon(QStringLiteral(":/icons/funnel.svg"), color, look.size, look.scale);
+        mFunnel = MakeThemedIcon(QStringLiteral(":/icons/funnel.svg"), color, look.size, look.scale);
         mFunnelLook = look;
     }
     return mFunnel;
@@ -171,7 +174,7 @@ QString HeaderAppearance::ToolTip(
             text += QStringLiteral("<br/>&bull; %1").arg(title.toHtmlEscaped());
         }
     }
-    if (health.has_value() && logapp::HasTypeMismatch(described, health))
+    if (health.has_value() && HasTypeMismatch(described, health))
     {
         text += QStringLiteral(
                     "<br/><span style=\"color:%3;\"><b>"
@@ -180,7 +183,7 @@ QString HeaderAppearance::ToolTip(
         )
                     .arg(static_cast<qulonglong>(health->presentSlots - health->matchingSlots))
                     .arg(static_cast<qulonglong>(health->presentSlots))
-                    .arg(logapp::ErrorTextColorHex(QToolTip::palette().color(QPalette::ToolTipBase)));
+                    .arg(ErrorTextColorHex(QToolTip::palette().color(QPalette::ToolTipBase)));
     }
     if (isReading)
     {
@@ -188,3 +191,5 @@ QString HeaderAppearance::ToolTip(
     }
     return text;
 }
+
+} // namespace logapp

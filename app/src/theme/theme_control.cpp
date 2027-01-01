@@ -15,6 +15,9 @@
 #include <string>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -24,7 +27,7 @@ constexpr char BUILTIN_DARK_NAME[] = "Dark";
 /** An empty name counts as none. */
 bool NamesFontFamily(const loglib::Theme &theme)
 {
-    return !log_font::FamilyOf(theme).isEmpty();
+    return !LogFontFamilyOf(theme).isEmpty();
 }
 
 } // namespace
@@ -95,7 +98,7 @@ QFont ThemeControl::ApplicationFont() const
     QFont font = mDesktopFont;
     if (NamesFontFamily(mActive))
     {
-        font.setFamily(log_font::FamilyOf(mActive));
+        font.setFamily(LogFontFamilyOf(mActive));
     }
     // A size that cannot be used counts as none.
     if (const int size = mActive.app.fontSize.value_or(0); size > 0)
@@ -126,7 +129,7 @@ void ThemeControl::UpdateLogFont()
 
 bool ThemeControl::TakeLogFont()
 {
-    const QFont font = log_font::Resolve(mSettings.LogFont(), mActive, ApplicationFont());
+    const QFont font = ResolveLogFont(mSettings.LogFont(), mActive, ApplicationFont());
     if (font == mLogFont)
     {
         return false;
@@ -260,8 +263,7 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     const QString newName = QString::fromStdString(chosen.name);
     const bool unchanged = (newName == mActiveName);
 
-    // A Force<->Auto flip with the same resolved name still needs
-    // `ApplyColorSchemeHint` to pin or release the scheme of the desktop.
+    // Switching between Auto and a chosen theme of the same name still has to pin or release the scheme of the desktop.
     const bool selectionModeChanged = mActiveSelection.isEmpty() != mAppliedSelection.isEmpty();
 
     // A theme of the same name is not announced again.
@@ -269,15 +271,13 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
     {
         if (selectionModeChanged)
         {
-            // Only the colour-scheme hint needs updating; palette
-            // and caches are still valid.
             ApplyColorSchemeHint(mActive);
             mAppliedSelection = mActiveSelection;
         }
         return;
     }
 
-    // ReloadAll fast-path: byte-equal theme means nothing to do.
+    // The theme files were read again, and the active one did not change.
     if (unchanged && emitWhenUnchanged && chosen == mActive && !selectionModeChanged)
     {
         return;
@@ -317,3 +317,5 @@ void ThemeControl::ApplyColorSchemeHint(const loglib::Theme &theme)
     }
     mSystemColorScheme->Pin(theme.kind == loglib::ThemeKind::Dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
 }
+
+} // namespace logapp

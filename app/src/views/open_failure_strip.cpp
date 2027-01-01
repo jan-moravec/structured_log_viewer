@@ -1,5 +1,7 @@
 #include "views/open_failure_strip.hpp"
 
+#include "views/tab_commands.hpp"
+
 #include <QAccessible>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -12,6 +14,9 @@
 #include <algorithm>
 #include <cstddef>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -21,7 +26,7 @@ constexpr int SPACING = 6;
 
 } // namespace
 
-OpenFailureStrip::OpenFailureStrip(QWidget *parent)
+OpenFailureStrip::OpenFailureStrip(const OpenFailureCommands &commands, QWidget *parent)
     : QWidget(parent),
       mText(new QLabel(this)),
       mTemplates(new QPushButton(tr("Regex Templates\u2026"), this)),
@@ -41,9 +46,9 @@ OpenFailureStrip::OpenFailureStrip(QWidget *parent)
     mTemplates->setObjectName(QStringLiteral("openFailureTemplatesButton"));
     mOpenFile->setObjectName(QStringLiteral("openFailureOpenButton"));
     mChangeAddress->setObjectName(QStringLiteral("openFailureAddressButton"));
-    connect(mTemplates, &QPushButton::clicked, this, &OpenFailureStrip::regexTemplatesRequested);
-    connect(mOpenFile, &QPushButton::clicked, this, &OpenFailureStrip::openAnotherFileRequested);
-    connect(mChangeAddress, &QPushButton::clicked, this, &OpenFailureStrip::changeAddressRequested);
+    TriggerOnClick(mTemplates, commands.regexTemplates);
+    TriggerOnClick(mOpenFile, commands.open);
+    TriggerOnClick(mChangeAddress, commands.changeAddress);
 
     // The log of the tab can go on, so nothing else may ever take the strip away.
     auto *const close = new QToolButton(this);
@@ -110,3 +115,5 @@ void OpenFailureStrip::Show(const std::vector<OpenFailure> &failures)
         QAccessible::updateAccessibility(&event);
     }
 }
+
+} // namespace logapp

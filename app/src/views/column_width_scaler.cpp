@@ -8,6 +8,9 @@
 
 #include <algorithm>
 
+namespace logapp
+{
+
 ColumnWidthScaler::ColumnWidthScaler(QTableView *table)
     : mTable(table)
 {
@@ -71,3 +74,5 @@ void ColumnWidthScaler::Forget()
 {
     mColumns.clear();
 }
+
+} // namespace logapp

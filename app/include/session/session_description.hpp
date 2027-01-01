@@ -10,6 +10,9 @@
 
 #include <cstdint>
 
+namespace logapp
+{
+
 class LogSession;
 
 /** @brief What a session is doing that a tab has to show. If several apply, the first one in this order counts. */
@@ -83,3 +86,5 @@ struct SessionDescription
 
 /** @brief Tells the user why a network stream has lost bytes. */
 [[nodiscard]] QString NetworkDropExplanation();
+
+} // namespace logapp

@@ -21,6 +21,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 class ThemeControl;
 
 /** @brief Answers the roles of Qt for the column headers of a table. */
@@ -80,3 +83,5 @@ private:
     mutable QIcon mFunnel;
     mutable std::optional<FunnelLook> mFunnelLook;
 };
+
+} // namespace logapp

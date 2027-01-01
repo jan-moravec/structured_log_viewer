@@ -16,6 +16,9 @@
 #include <exception>
 #include <optional>
 
+namespace logapp
+{
+
 /** @brief A log that could not be opened, and why. */
 struct OpenFailure
 {
@@ -61,5 +64,7 @@ struct OpenFailure
     /** @brief Why listening on a port failed, as one sentence. */
     [[nodiscard]] static QString ListenReason(const std::exception &error, std::uint16_t port);
 
-    Q_DECLARE_TR_FUNCTIONS(OpenFailure)
+    Q_DECLARE_TR_FUNCTIONS(logapp::OpenFailure)
 };
+
+} // namespace logapp

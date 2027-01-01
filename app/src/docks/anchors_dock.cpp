@@ -47,15 +47,16 @@
 #include <unordered_set>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
-/// Swatch edge length when no `QStyle` is reachable (headless tests).
+/** The edge of a color square if there is no style to ask. */
 constexpr int SWATCH_ICON_FALLBACK_PX = 14;
 
-/// Column indices for the two-column tree. Kept as named constants
-/// so the `itemChanged` handler and inline-edit code can key off
-/// them without magic numbers.
+/** The columns of the list. */
 constexpr int COLUMN_ANCHOR = 0;
 constexpr int COLUMN_NOTE = 1;
 
@@ -72,11 +73,7 @@ constexpr int COLUMN_NOTE = 1;
     return SWATCH_ICON_FALLBACK_PX;
 }
 
-/// Anchor identity pulled off a `QTreeWidgetItem`'s user-role data.
-/// Used by `RefreshAlways` to remember selection + focus across a
-/// `clear()` + repopulate. Lives at file scope (not inside the
-/// function) because MSVC's `unordered_set` traits reject
-/// locally-scoped key types.
+/** The key of an anchor as a value of Qt types. It is at file scope, because MSVC rejects a local key type in a set. */
 struct AnchorKeyCarrier
 {
     QString locator;
@@ -91,7 +88,7 @@ struct AnchorKeyCarrierHash
     {
         const std::size_t locatorHash = qHash(carrier.locator);
         const std::size_t lineIdHash = std::hash<qulonglong>{}(carrier.lineId);
-        // boost::hash_combine mix (same as `AnchorManager::KeyHash`).
+        // Mixed as in boost::hash_combine.
         constexpr std::size_t GOLDEN_RATIO_HASH = 0x9E3779B9U;
         constexpr std::size_t LEFT_SHIFT = 6U;
         constexpr std::size_t RIGHT_SHIFT = 2U;
@@ -100,7 +97,7 @@ struct AnchorKeyCarrierHash
     }
 };
 
-/// User-role slots carrying the `(locator, lineId)` key for each item.
+/** The roles that hold the key of the anchor of an item. */
 constexpr int ANCHOR_KEY_LOCATOR_ROLE = Qt::UserRole + 1;
 constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
 
@@ -113,10 +110,7 @@ constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
     };
 }
 
-/// Filename portion of @p displayPath. Uses `QFileInfo` (UTF-16)
-/// so non-ASCII paths (`логи/приложение.jsonl`) survive on Windows,
-/// where `std::filesystem::path(std::string)` would mangle them via
-/// the ANSI codepage.
+/** The name of the file of a path. QFileInfo keeps names that are not ASCII intact on Windows. */
 [[nodiscard]] QString FilenameFromDisplayPath(const QString &displayPath)
 {
     if (displayPath.isEmpty())
@@ -127,8 +121,7 @@ constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
     return filename.isEmpty() ? displayPath : filename;
 }
 
-/// Map @p locator (a path key) back to the
-/// display-case path. Falls back to @p locator on a miss.
+/** Returns the path of a locator as it was written when the file was opened, or the locator if there is none. */
 [[nodiscard]] QString DisplayPathForLocator(const LogSession *session, const std::string &locator)
 {
     if (session == nullptr || locator.empty())
@@ -151,30 +144,26 @@ constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
     return QString::fromStdString(locator);
 }
 
-/// QString adapter for `AnchorManager::SanitiseNote`. Round-trips
-/// through UTF-8 to keep non-ASCII notes intact.
+/** A note as it is saved, without line breaks and tabs. */
 [[nodiscard]] QString SanitiseNote(const QString &raw)
 {
     return QString::fromStdString(AnchorManager::SanitiseNote(raw.toStdString()));
 }
 
-/// The line number to show for an anchor, which counts from one.
+/** The line number to show for an anchor, which counts from one. */
 [[nodiscard]] std::uint64_t LineNumberOf(const LogModel *model, const std::string &locator, std::uint64_t lineId)
 {
     return model != nullptr ? model->Anchors().LineNumberOf(locator, lineId) : lineId + 1;
 }
 
-/// `<qt>`-wrapped tooltip HTML shared by the full rebuild and the
-/// surgical note-refresh paths. Centralised so the escaping and
-/// wrapper rules can't drift between the two.
+/** The tooltip of an entry. It is here once, so that filling the list and changing one entry give the same text. */
 [[nodiscard]] QString BuildAnchorTooltipHtml(
     std::uint8_t colorIndex, std::uint64_t lineNumber, const QString &displayPath, const QString &noteText
 )
 {
     const QString escapedDisplayPath = displayPath.toHtmlEscaped();
     const QString escapedNote = noteText.toHtmlEscaped();
-    // `AnchorsDock::tr` (not `QObject::tr`) so Linguist groups
-    // the dock's user-visible strings together.
+    // With the context of the dock, like its other texts.
     const QString tooltipBody =
         escapedDisplayPath.isEmpty()
             ? AnchorsDock::tr("Anchor #%1, line %2").arg(colorIndex + 1).arg(lineNumber)
@@ -184,11 +173,7 @@ constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
     return QStringLiteral("<qt>%1</qt>").arg(tooltipBodyWithNote);
 }
 
-/// Delegate installed on `COLUMN_ANCHOR` to hard-refuse editor
-/// creation. `Qt::ItemIsEditable` is item-wide (no per-column flag
-/// on `QTreeWidgetItem`), so without this a user pressing F2 on
-/// the anchor column would open an editor for the "line N - file"
-/// label. Painting and size-hint stay on the defaults.
+/** Keeps the anchor column from being edited. An item is editable as a whole, so the column cannot say it itself. */
 class NoEditDelegate : public QStyledItemDelegate
 {
 public:
@@ -202,12 +187,8 @@ public:
     }
 };
 
-/// Populate the anchor cell (icon + label + key user-role data)
-/// and both column tooltips of @p item from @p entry. The note
-/// cell is deliberately NOT touched -- surgical callers may hit
-/// items whose note is under active inline edit, and rewriting
-/// `COLUMN_NOTE` would clobber the in-flight text. Full-rebuild
-/// callers set the note cell separately after this call.
+/** Fills the anchor column of an item and both tooltips. The note column is left alone, because it may be being edited.
+ */
 void PopulateAnchorCellForEntry(
     QTreeWidgetItem *item,
     const loglib::AnchorEntry &entry,
@@ -224,22 +205,108 @@ void PopulateAnchorCellForEntry(
                                              : AnchorsDock::tr("line %1 - %2").arg(lineNumber).arg(filename);
     const QString noteText = QString::fromStdString(entry.note);
 
-    item->setIcon(COLUMN_ANCHOR, logapp::AnchorColorIcon(theme, entry.colorIndex, swatchPx));
+    item->setIcon(COLUMN_ANCHOR, AnchorColorIcon(theme, entry.colorIndex, swatchPx));
     item->setText(COLUMN_ANCHOR, label);
     item->setData(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE, QString::fromStdString(entry.pathKey));
     item->setData(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE, QVariant::fromValue<qulonglong>(entry.lineId));
 
-    // Item-wide editable flag (Qt has no per-column equivalent);
-    // `NoEditDelegate` on `COLUMN_ANCHOR` enforces per-column
-    // read-only behaviour.
+    // NoEditDelegate keeps the anchor column from being edited.
     item->setFlags(item->flags() | Qt::ItemIsEditable);
 
-    // `<qt>` wrapper forces rich-text mode; without it Qt's
-    // `mightBeRichText` heuristic misfires on notes containing
-    // `&` or `>` but no `<`.
+    // Say that it is rich text, because Qt guesses wrong for a note with an ampersand.
     const QString tooltipHtml = BuildAnchorTooltipHtml(entry.colorIndex, lineNumber, displayPath, noteText);
     item->setToolTip(COLUMN_ANCHOR, tooltipHtml);
     item->setToolTip(COLUMN_NOTE, tooltipHtml);
+}
+
+/** The place of a new anchor in a list that is sorted like AnchorManager::Entries. */
+int SortedPosition(const QTreeWidget &tree, const AnchorManager::Key &key)
+{
+    // The locators are compared as UTF-8, because UTF-16 orders characters outside the basic plane differently.
+    for (int row = 0; row < tree.topLevelItemCount(); ++row)
+    {
+        const QTreeWidgetItem *candidate = tree.topLevelItem(row);
+        if (candidate == nullptr)
+        {
+            continue;
+        }
+        const std::string locator = candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString();
+        const auto lineId = candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong();
+        if (locator > key.locator || (locator == key.locator && lineId > static_cast<qulonglong>(key.lineId)))
+        {
+            return row;
+        }
+    }
+    return tree.topLevelItemCount();
+}
+
+[[nodiscard]] AnchorKeyCarrier KeyOfItem(const QTreeWidgetItem &item)
+{
+    return AnchorKeyCarrier{
+        .locator = item.data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString(),
+        .lineId = item.data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
+    };
+}
+
+/** What is current and selected in the list, by key, so that it survives filling the list again. */
+struct TreeSelection
+{
+    std::optional<AnchorKeyCarrier> focused;
+    /** The column too, so that a refresh does not move an edit of a note to the anchor. */
+    int focusedColumn = COLUMN_ANCHOR;
+    std::unordered_set<AnchorKeyCarrier, AnchorKeyCarrierHash> selected;
+};
+
+TreeSelection SelectionOf(const QTreeWidget &tree)
+{
+    TreeSelection selection;
+    if (const QTreeWidgetItem *focused = tree.currentItem(); focused != nullptr)
+    {
+        selection.focused = KeyOfItem(*focused);
+        if (tree.currentColumn() == COLUMN_NOTE)
+        {
+            selection.focusedColumn = COLUMN_NOTE;
+        }
+    }
+    const auto items = tree.selectedItems();
+    selection.selected.reserve(static_cast<std::size_t>(items.size()));
+    for (const QTreeWidgetItem *item : items)
+    {
+        selection.selected.insert(KeyOfItem(*item));
+    }
+    return selection;
+}
+
+/** Selects in a filled list what was selected before. Anchors that are gone are left out. */
+void Select(QTreeWidget &tree, const TreeSelection &selection, const std::optional<AnchorKeyCarrier> &remembered)
+{
+    if (!selection.focused.has_value() && selection.selected.empty() && !remembered.has_value())
+    {
+        return;
+    }
+    // One selectionChanged for all of it would be enough, and observers ask the list anyway.
+    const QSignalBlocker blocker(&tree);
+    for (int row = 0; row < tree.topLevelItemCount(); ++row)
+    {
+        QTreeWidgetItem *item = tree.topLevelItem(row);
+        if (item == nullptr)
+        {
+            continue;
+        }
+        const AnchorKeyCarrier key = KeyOfItem(*item);
+        if (selection.selected.contains(key))
+        {
+            item->setSelected(true);
+        }
+        if (selection.focused == key)
+        {
+            tree.setCurrentItem(item, selection.focusedColumn, QItemSelectionModel::NoUpdate);
+        }
+        if (remembered == key)
+        {
+            tree.setCurrentItem(item);
+        }
+    }
 }
 
 } // namespace
@@ -257,7 +324,7 @@ AnchorsDock::AnchorsDock(const ThemeControl &theme, QWidget *parent)
     auto *header = new QHBoxLayout();
     mClearAllButton = new QPushButton(tr("Clear All"), host);
     mClearAllButton->setObjectName(QStringLiteral("anchorsClearAll"));
-    // `Refresh()` enables this once there is something to clear.
+    // Filling the list enables it once there is an anchor.
     mClearAllButton->setEnabled(false);
     header->addStretch(1);
     header->addWidget(mClearAllButton);
@@ -271,16 +338,11 @@ AnchorsDock::AnchorsDock(const ThemeControl &theme, QWidget *parent)
     mTree->setUniformRowHeights(true);
     mTree->setSelectionMode(QAbstractItemView::ExtendedSelection);
     mTree->setContextMenuPolicy(Qt::CustomContextMenu);
-    // Inline note editing: double-click on the note column or F2.
-    // `NoEditDelegate` on `COLUMN_ANCHOR` (below) blocks editor
-    // construction there, so F2 on the anchor column is a no-op
-    // rather than opening an editor for the display label.
+    // A double click or F2 edits a note.
     mTree->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
-    // Parented to the tree so the delegate lives as long as the
-    // column it guards.
+    // The tree owns the delegate.
     mTree->setItemDelegateForColumn(COLUMN_ANCHOR, new NoEditDelegate(mTree));
-    // Note column carries most of the content; stretch so long
-    // notes don't clip.
+    // Notes are the longer text, so their column takes the rest of the width.
     if (auto *headerView = mTree->header(); headerView != nullptr)
     {
         headerView->setSectionResizeMode(COLUMN_ANCHOR, QHeaderView::ResizeToContents);
@@ -315,27 +377,19 @@ AnchorsDock::AnchorsDock(const ThemeControl &theme, QWidget *parent)
 
     setWidget(host);
 
-    // Two paths into the jump handler: `itemDoubleClicked` is the
-    // primary mouse gesture (always fires on left double-click);
-    // `itemActivated` covers keyboard Enter / Return and, on some
-    // styles, double-click too. `OnItemActivated` filters note-
-    // column activations so double-click there opens the inline
-    // editor (via the tree's `DoubleClicked` edit trigger) instead
-    // of jumping.
+    // A double click and Enter go to the row. OnItemActivated leaves the note column to the editor.
     connect(mTree, &QTreeWidget::itemDoubleClicked, this, &AnchorsDock::OnItemActivated);
     connect(mTree, &QTreeWidget::itemActivated, this, &AnchorsDock::OnItemActivated);
     connect(mTree, &QTreeWidget::itemChanged, this, &AnchorsDock::OnItemChanged);
     connect(mTree, &QTreeWidget::currentItemChanged, this, &AnchorsDock::RememberCurrent);
     connect(mTree, &QWidget::customContextMenuRequested, this, &AnchorsDock::OnContextMenuRequested);
-    logapp::OpenMenuWithKeys(mTree);
+    OpenMenuWithKeys(mTree);
     connect(mClearAllButton, &QPushButton::clicked, this, &AnchorsDock::OnClearAllClicked);
 
     // F2 edits a note here, although it is a shortcut of the window too.
     mTree->installEventFilter(this);
 
-    // Bypass the visibility gate here: visibility just opened, so
-    // this call is the first `RefreshAlways` a session sees. Don't
-    // call `Refresh()` in the ctor -- the dock starts hidden.
+    // The list is filled when the dock becomes visible, so the constructor does not fill it.
     connect(this, &QDockWidget::visibilityChanged, this, [this](bool visible) {
         mPerceivedVisible = visible;
         if (visible)
@@ -347,13 +401,8 @@ AnchorsDock::AnchorsDock(const ThemeControl &theme, QWidget *parent)
 
 void AnchorsDock::InstallSessionSubscriptions()
 {
-    // All three wired paths gate on visibility so a buried dock
-    // pays nothing. `anchorChanged` and `anchorNoteChanged` take
-    // scoped per-key handlers so an unrelated mutation (Ctrl+1..8
-    // elsewhere, streaming FIFO eviction, ...) doesn't clear the
-    // tree and drop an in-flight inline note edit. Bulk resets
-    // (`ClearAll`, `Replace`, multi-key ops) take the full-rebuild
-    // path -- rare during active editing.
+    // A change of one anchor changes only its entry, so that an edit of another note goes on. The other changes fill
+    // the list again.
     if (mAnchors != nullptr)
     {
         mSessionConnections += connect(mAnchors, &AnchorManager::anchorChanged, this, &AnchorsDock::OnAnchorChanged);
@@ -362,14 +411,13 @@ void AnchorsDock::InstallSessionSubscriptions()
         mSessionConnections += connect(mAnchors, &AnchorManager::anchorsReset, this, [this]() { Refresh(); });
     }
 
-    // `modelReset` matters: a streamed batch can promote a previously
-    // empty locator and change the resolved filename column.
+    // A new batch of rows can change which file a line belongs to, and so the names in the list.
     if (mModel != nullptr)
     {
         mSessionConnections += connect(mModel, &QAbstractItemModel::modelReset, this, [this]() { Refresh(); });
     }
 
-    // Theme switch repaints all swatches.
+    // The colors of the squares come from the theme.
     mSessionConnections += connect(mTheme, &ThemeControl::themeChanged, this, [this] { Refresh(); });
 }
 
@@ -379,15 +427,8 @@ void AnchorsDock::CloseInPlaceEditors()
     {
         return;
     }
-    // Drop selection + focus so any active inline editor loses
-    // focus and its delegate closes. A mid-edit rebind must NOT
-    // flow the pending text change into the outgoing session's
-    // `AnchorManager` -- the `mSuppressItemChanged` counter
-    // silently drops the commit's `itemChanged` emit in case the
-    // delegate's focus-out commits before the pointer swap.
-    // `QAbstractItemView::setState`/`NoState` would be more direct
-    // but both are protected; the focus/current dance produces
-    // the same visible behaviour without breaking encapsulation.
+    // Takes the focus from an open editor, which closes it. Text that it writes back on the way is ignored, so it does
+    // not reach the anchors of the session that is going away.
     ++mSuppressItemChanged;
     mTree->setCurrentItem(nullptr);
     mTree->clearFocus();
@@ -396,7 +437,7 @@ void AnchorsDock::CloseInPlaceEditors()
 
 void AnchorsDock::Bind(const SessionBindContext &context)
 {
-    // Skip only when every live alias already matches the context.
+    // Nothing to do for the same session with the same sources.
     LogSession *incoming = context.session.data();
     if (mBoundSession.data() == incoming && incoming != nullptr && mAnchors == context.anchors.data() &&
         mModel == context.model.data())
@@ -404,13 +445,13 @@ void AnchorsDock::Bind(const SessionBindContext &context)
         return;
     }
 
-    // Disconnect before swapping aliases.
+    // Disconnect before the sources are replaced.
     mSessionConnections.Clear();
 
-    // Prevent an editor commit into the outgoing anchor manager.
+    // Close an editor without writing to the anchors of the old session.
     CloseInPlaceEditors();
 
-    // Clear under suppression so item destruction cannot write notes.
+    // Clearing the items must not write their texts as notes.
     {
         ++mSuppressItemChanged;
         const auto suppressGuard = qScopeGuard([this] { --mSuppressItemChanged; });
@@ -428,7 +469,7 @@ void AnchorsDock::Bind(const SessionBindContext &context)
 
     InstallSessionSubscriptions();
 
-    // Hidden docks defer population until they become visible.
+    // Fills the list, unless the dock cannot be seen.
     Refresh();
 }
 
@@ -454,7 +495,7 @@ void AnchorsDock::Unbind()
     --mSuppressItemChanged;
     mAnchors = nullptr;
     mModel = nullptr;
-    // The window-scoped theme survives session unbinds.
+    // The theme belongs to the window and stays.
     mBoundSession = nullptr;
     mView = nullptr;
 }
@@ -466,8 +507,7 @@ LogSession *AnchorsDock::BoundSession() const noexcept
 
 void AnchorsDock::Refresh()
 {
-    // Buried docks skip the rebuild; `visibilityChanged(true)` will
-    // drive `RefreshAlways` directly when the user re-opens it.
+    // The list is filled when the dock becomes visible.
     if (!IsVisibleForRefresh())
     {
         return;
@@ -481,48 +521,17 @@ void AnchorsDock::RefreshAlways()
     {
         return;
     }
-    // Snapshot focus + selection by key so the user's highlight
-    // survives the `clear()` + repopulate below. Selection lives in
-    // an `unordered_set` so restore stays O(N) even at hundreds of
-    // selected anchors. Focus column is captured too so a mid-edit
-    // refresh doesn't teleport back to `COLUMN_ANCHOR`.
-    AnchorKeyCarrier focusedKey;
-    bool hadFocus = false;
-    int focusedColumn = COLUMN_ANCHOR;
-    if (const QTreeWidgetItem *focused = mTree->currentItem(); focused != nullptr)
-    {
-        focusedKey.locator = focused->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString();
-        focusedKey.lineId = focused->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong();
-        hadFocus = true;
-        if (const int currentColumn = mTree->currentColumn(); currentColumn == COLUMN_NOTE)
-        {
-            focusedColumn = COLUMN_NOTE;
-        }
-    }
-    std::unordered_set<AnchorKeyCarrier, AnchorKeyCarrierHash> selectedKeys;
-    const auto selectedItems = mTree->selectedItems();
-    selectedKeys.reserve(static_cast<std::size_t>(selectedItems.size()));
-    for (const QTreeWidgetItem *selected : selectedItems)
-    {
-        selectedKeys.insert(
-            AnchorKeyCarrier{
-                .locator = selected->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString(),
-                .lineId = selected->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
-            }
-        );
-    }
+    const TreeSelection selection = SelectionOf(*mTree);
 
     // A list that was empty, after a tab switch or while hidden, gets the anchor that the view remembers.
     std::optional<AnchorKeyCarrier> remembered;
     const std::optional<AnchorManager::Key> anchor = mView.isNull() ? std::nullopt : mView->UiState().anchor;
-    if (!hadFocus && anchor.has_value())
+    if (!selection.focused.has_value() && anchor.has_value())
     {
         remembered = AnchorKeyCarrier{.locator = QString::fromStdString(anchor->locator), .lineId = anchor->lineId};
     }
 
-    // Suppress the `itemChanged` cascade that `clear()` + `setText`
-    // would otherwise fire back into `SetAnchorNote`. Scope guard
-    // keeps the counter balanced across an allocator throw.
+    // Filling the list changes items, which must not be written back as notes.
     ++mSuppressItemChanged;
     const auto suppressGuard = qScopeGuard([this] { --mSuppressItemChanged; });
     mTree->clear();
@@ -531,7 +540,7 @@ void AnchorsDock::RefreshAlways()
         return;
     }
 
-    // Resolve once so swatches scale with HiDPI / native style.
+    // Asked once for all squares.
     const int swatchPx = SwatchIconPixels(this);
 
     const auto entries = mAnchors->Entries();
@@ -539,46 +548,11 @@ void AnchorsDock::RefreshAlways()
     {
         auto *item = new QTreeWidgetItem(mTree);
         PopulateAnchorCellForEntry(item, entry, mModel.data(), mBoundSession.data(), *mTheme, swatchPx);
-        // Full rebuild owns the note cell: no in-flight editor can
-        // exist here since we just cleared the tree.
+        // No editor is open on a list that was just cleared.
         item->setText(COLUMN_NOTE, QString::fromStdString(entry.note));
     }
-
-    if (mClearAllButton != nullptr)
-    {
-        mClearAllButton->setEnabled(!mAnchors->Empty());
-    }
-
-    // Restore selection + focus under a signal blocker so observers
-    // see a single selectionChanged. Vanished items are dropped.
-    if (hadFocus || !selectedKeys.empty() || remembered.has_value())
-    {
-        const QSignalBlocker selectionBlocker(mTree);
-        for (int row = 0; row < mTree->topLevelItemCount(); ++row)
-        {
-            QTreeWidgetItem *item = mTree->topLevelItem(row);
-            if (item == nullptr)
-            {
-                continue;
-            }
-            const AnchorKeyCarrier itemKey{
-                .locator = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString(),
-                .lineId = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
-            };
-            if (selectedKeys.contains(itemKey))
-            {
-                item->setSelected(true);
-            }
-            if (hadFocus && itemKey == focusedKey)
-            {
-                mTree->setCurrentItem(item, focusedColumn, QItemSelectionModel::NoUpdate);
-            }
-            if (remembered == itemKey)
-            {
-                mTree->setCurrentItem(item);
-            }
-        }
-    }
+    UpdateClearAllButton();
+    Select(*mTree, selection, remembered);
 }
 
 bool AnchorsDock::IsVisibleForRefresh() const noexcept
@@ -642,10 +616,7 @@ int AnchorsDock::SourceRowForItem(const QTreeWidgetItem *item) const
 
 void AnchorsDock::OnItemActivated(QTreeWidgetItem *item, int column)
 {
-    // Only the anchor column jumps. On the note column Enter is
-    // reserved for commit-edit and double-click opens the inline
-    // editor -- rerouting either to a jump would swallow the
-    // user's intent to type.
+    // Enter and a double click edit a note, so they only go to the row from the anchor column.
     if (column != COLUMN_ANCHOR)
     {
         return;
@@ -659,8 +630,7 @@ void AnchorsDock::OnItemChanged(QTreeWidgetItem *item, int column)
     {
         return;
     }
-    // Only the note column is user-editable; drop mutations on
-    // column 0 defensively.
+    // Only the note can be edited.
     if (column != COLUMN_NOTE)
     {
         return;
@@ -672,17 +642,12 @@ void AnchorsDock::OnItemChanged(QTreeWidgetItem *item, int column)
     const QString sanitised = SanitiseNote(item->text(COLUMN_NOTE));
     if (sanitised != item->text(COLUMN_NOTE))
     {
-        // Newline/tab typed: reflect the sanitised form back into
-        // the item so the display matches what we're persisting.
+        // Show the note as it is saved, without the line breaks and tabs that were typed or pasted.
         ++mSuppressItemChanged;
         const auto suppressGuard = qScopeGuard([this] { --mSuppressItemChanged; });
         item->setText(COLUMN_NOTE, sanitised);
     }
-    // `SetAnchorNote` may trigger a full-rebuild refresh (fallback
-    // path in `OnAnchorNoteChanged`); don't touch `item` past this
-    // line without re-resolving it. `Entries()` filters runtime-
-    // only anchors out of the tree, so no persistence warning is
-    // needed here.
+    // This can fill the list again, which deletes the item.
     mAnchors->SetAnchorNote(key, sanitised.toStdString());
 }
 
@@ -722,7 +687,7 @@ void AnchorsDock::OnContextMenuRequested(const QPoint &pos)
     });
     menu->addAction(tr("Edit Note\u2026"), this, [this, key] { EditNoteOf(key); });
     const QList<QAction *> colors =
-        logapp::AppendAnchorColors(menu->addMenu(tr("Set Color")), *mTheme, mAnchors->ColorFor(key));
+        AppendAnchorColors(menu->addMenu(tr("Set Color")), *mTheme, mAnchors->ColorFor(key));
     for (qsizetype color = 0; color < colors.size(); ++color)
     {
         connect(colors[color], &QAction::triggered, this, [this, keys, color] {
@@ -792,38 +757,16 @@ void AnchorsDock::RemoveSelected()
 
 void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
 {
-    // Buried docks skip: a visibility flip drives a full refresh.
+    // The list is filled when the dock becomes visible.
     if (!IsVisibleForRefresh() || mTree == nullptr || mAnchors.isNull())
     {
         return;
     }
 
-    // Linear scan for the item -- the tree is at most a few hundred
-    // rows, and a parallel lookup table would have to survive theme
-    // flips / reorders.
-    QTreeWidgetItem *existing = nullptr;
-    const QString keyLocator = QString::fromStdString(key.locator);
-    const auto keyLineId = static_cast<qulonglong>(key.lineId);
-    for (int row = 0; row < mTree->topLevelItemCount(); ++row)
-    {
-        QTreeWidgetItem *candidate = mTree->topLevelItem(row);
-        if (candidate == nullptr)
-        {
-            continue;
-        }
-        if (candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString() == keyLocator &&
-            candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong() == keyLineId)
-        {
-            existing = candidate;
-            break;
-        }
-    }
-
+    QTreeWidgetItem *const existing = ItemFor(key);
     const auto colourOpt = mAnchors->ColorFor(key);
 
-    // Removal branch: delete the item (if present) and leave every
-    // other row alone -- an in-flight inline edit elsewhere must
-    // survive an unrelated eviction.
+    // A removed anchor takes only its entry with it, so an edit of another note goes on.
     if (!colourOpt.has_value())
     {
         if (existing != nullptr)
@@ -836,30 +779,18 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
                 delete mTree->takeTopLevelItem(idx);
             }
         }
-        if (mClearAllButton != nullptr)
-        {
-            mClearAllButton->setEnabled(!mAnchors->Empty());
-        }
+        UpdateClearAllButton();
         return;
     }
 
-    // Runtime-only anchors are filtered out of the tree by
-    // `Entries()`; mirror the filter here. Still refresh the
-    // "Clear All" enable state -- `Empty()` counts runtime-only
-    // anchors, and the button drives `ClearAll` (which wipes them).
+    // The list leaves out anchors that are not saved, but Clear All removes them too.
     if (key.locator.empty())
     {
-        if (mClearAllButton != nullptr)
-        {
-            mClearAllButton->setEnabled(!mAnchors->Empty());
-        }
+        UpdateClearAllButton();
         return;
     }
 
-    // Note text stays out of this update: on recolour it hasn't
-    // changed, on insert the new item starts empty (matching what
-    // `SetAnchor` seeds); the note flow goes through
-    // `OnAnchorNoteChanged` instead.
+    // The note is not copied here. A new anchor has none, and a change of color keeps it.
     const loglib::AnchorEntry entry{
         .pathKey = key.locator,
         .lineId = key.lineId,
@@ -867,8 +798,7 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
         .note = mAnchors->NoteFor(key).value_or(std::string{}),
     };
 
-    // Suppress `itemChanged` re-entry from `setText` / `setIcon`
-    // so we don't feed the new label back into `SetAnchorNote`.
+    // Changing the item must not write its text back as a note.
     ++mSuppressItemChanged;
     const auto suppressGuard = qScopeGuard([this] { --mSuppressItemChanged; });
 
@@ -877,44 +807,37 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
     if (existing != nullptr)
     {
         PopulateAnchorCellForEntry(existing, entry, mModel.data(), mBoundSession.data(), *mTheme, swatchPx);
-        if (mClearAllButton != nullptr)
-        {
-            mClearAllButton->setEnabled(!mAnchors->Empty());
-        }
+        UpdateClearAllButton();
         return;
     }
 
-    // Insert at the sorted position (`(locator, lineId)` ascending)
-    // that `Entries()` would use so a later full rebuild produces
-    // the same order. Comparison uses the canonical `std::string`
-    // locator (matches `BuildSortedEntries`); UTF-16 code-unit and
-    // UTF-8 byte orderings diverge on non-BMP characters.
-    int insertPos = mTree->topLevelItemCount();
-    for (int row = 0; row < mTree->topLevelItemCount(); ++row)
-    {
-        const QTreeWidgetItem *candidate = mTree->topLevelItem(row);
-        if (candidate == nullptr)
-        {
-            continue;
-        }
-        const std::string candLocator =
-            candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString();
-        const auto candLineId = candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong();
-        const bool candGreater = (candLocator > key.locator) ||
-                                 (candLocator == key.locator && candLineId > static_cast<qulonglong>(key.lineId));
-        if (candGreater)
-        {
-            insertPos = row;
-            break;
-        }
-    }
     auto *newItem = new QTreeWidgetItem();
     PopulateAnchorCellForEntry(newItem, entry, mModel.data(), mBoundSession.data(), *mTheme, swatchPx);
-    // Insert path owns the note cell too: no editor can exist on
-    // an item that doesn't yet exist.
+    // A new item has no open editor, so its note can be set.
     newItem->setText(COLUMN_NOTE, QString::fromStdString(entry.note));
-    mTree->insertTopLevelItem(insertPos, newItem);
+    mTree->insertTopLevelItem(SortedPosition(*mTree, key), newItem);
+    UpdateClearAllButton();
+}
 
+QTreeWidgetItem *AnchorsDock::ItemFor(const AnchorManager::Key &key) const
+{
+    // A linear search: the list has a few hundred rows at most, and a table beside it would have to stay in step.
+    const QString locator = QString::fromStdString(key.locator);
+    const auto lineId = static_cast<qulonglong>(key.lineId);
+    for (int row = 0; row < mTree->topLevelItemCount(); ++row)
+    {
+        QTreeWidgetItem *candidate = mTree->topLevelItem(row);
+        if (candidate != nullptr && candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString() == locator &&
+            candidate->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong() == lineId)
+        {
+            return candidate;
+        }
+    }
+    return nullptr;
+}
+
+void AnchorsDock::UpdateClearAllButton()
+{
     if (mClearAllButton != nullptr)
     {
         mClearAllButton->setEnabled(!mAnchors->Empty());
@@ -923,15 +846,13 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
 
 void AnchorsDock::OnAnchorNoteChanged(const AnchorManager::Key &key)
 {
-    // Buried docks skip: a visibility flip drives a full refresh.
+    // The list is filled when the dock becomes visible.
     if (!IsVisibleForRefresh() || mTree == nullptr || mAnchors.isNull())
     {
         return;
     }
 
-    // Linear scan matches `OnAnchorChanged` rationale: the tree is
-    // small and parallel lookup tables would have to survive
-    // theme flips / reorders.
+    // A linear search, as in ItemFor.
     QTreeWidgetItem *target = nullptr;
     const QString keyLocator = QString::fromStdString(key.locator);
     const auto keyLineId = static_cast<qulonglong>(key.lineId);
@@ -951,8 +872,7 @@ void AnchorsDock::OnAnchorNoteChanged(const AnchorManager::Key &key)
     }
     if (target == nullptr)
     {
-        // Key not currently rendered (dock was hidden when the
-        // anchor was created, or a bulk reset raced the signal).
+        // The anchor is not in the list, for example because the dock was hidden when it was set.
         RefreshAlways();
         return;
     }
@@ -960,8 +880,7 @@ void AnchorsDock::OnAnchorNoteChanged(const AnchorManager::Key &key)
     const auto note = mAnchors->NoteFor(key);
     if (!note.has_value())
     {
-        // Anchor removed between `SetAnchorNote` and this slot
-        // (queued-signal race). Full refresh drops the row.
+        // The anchor is gone by now, so fill the list again without it.
         RefreshAlways();
         return;
     }
@@ -972,8 +891,7 @@ void AnchorsDock::OnAnchorNoteChanged(const AnchorManager::Key &key)
     const QString tooltipHtml =
         BuildAnchorTooltipHtml(colorIndex, LineNumberOf(mModel.data(), key.locator, key.lineId), displayPath, noteText);
 
-    // Suppress the `itemChanged` re-entry from `setText` so we
-    // don't feed the text back into `SetAnchorNote`.
+    // Setting the text must not write it back as a note.
     ++mSuppressItemChanged;
     const auto suppressGuard = qScopeGuard([this] { --mSuppressItemChanged; });
     if (target->text(COLUMN_NOTE) != noteText)
@@ -995,14 +913,11 @@ void AnchorsDock::BeginEditingCurrentNote()
     {
         return;
     }
-    // Force focus onto the tree so the editor actually grabs the
-    // keyboard: F4 can reach here from "Clear All" or the tree
-    // header, in which case some styles open the editor without
-    // routing keystrokes to it.
+    // Some styles open an editor without giving it the keys if the tree has no focus, as after a click on Clear All.
     mTree->setFocus(Qt::ShortcutFocusReason);
-    // Retarget to `COLUMN_NOTE`: `editItem` on `COLUMN_ANCHOR`
-    // is a silent no-op (`NoEditDelegate` refuses to build an
-    // editor), so mirror what a user's double-click / F2 does.
+    // The anchor column cannot be edited, so edit the note.
     mTree->setCurrentItem(item, COLUMN_NOTE);
     mTree->editItem(item, COLUMN_NOTE);
 }
+
+} // namespace logapp

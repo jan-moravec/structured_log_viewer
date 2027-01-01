@@ -1,10 +1,10 @@
 /** Tests for the two actions about rotated logs. */
 
+#include "commands/rotation_actions.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "test_services.hpp"
 #include "test_session_tabs.hpp"
-#include "window/rotation_actions.hpp"
 
 #include <QAction>
 #include <QFile>
@@ -12,6 +12,8 @@
 #include <QTest>
 
 #include <optional>
+
+using namespace logapp;
 
 using namespace apptest_support;
 

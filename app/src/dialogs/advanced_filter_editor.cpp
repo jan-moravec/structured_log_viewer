@@ -38,40 +38,30 @@
 #include <variant>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
-/// Initial dialog geometry, sized so the help table and a typical
-/// query fit on one line without wrapping.
+/** The first size, which is wide enough for each row of the help text. */
 constexpr int DIALOG_INITIAL_WIDTH_PX = 720;
 constexpr int DIALOG_INITIAL_HEIGHT_PX = 380;
 
-/// Pretty-print @p expression. Match-all renders as the empty
-/// string, which the caller shows as an empty text field.
+/** Returns an expression as a query. One that keeps every row gives an empty text. */
 [[nodiscard]] QString ExpressionToQueryText(const loglib::FilterExpression &expression)
 {
     return QString::fromStdString(loglib::FormatExpression(expression));
 }
 
-/// The first invalid regex found in an expression tree: pattern
-/// text (for the status message) and Qt's error text.
+/** A regular expression in a query that is not valid, and what is wrong with it. */
 struct RegexIssue
 {
     QString pattern;
     QString errorText;
 };
 
-/// Return the first regex `Leaf` whose pattern fails
-/// `QRegularExpression::isValid()`, or `nullopt` when all compile.
-/// Short-circuits so the status message pins one actionable
-/// pattern rather than a summary list. Wildcard leaves are always
-/// valid (they go through `wildcardToRegularExpression`).
-///
-/// clang-tidy misc-no-recursion fires on the visitor lambdas even
-/// though the recursion is intentional (walking the boolean AST);
-/// silenced with a NOLINT on the entry point rather than on each
-/// synthesised visitor specialisation.
-// NOLINTNEXTLINE(misc-no-recursion)
+/** Returns the first regular expression that is not valid, if there is one. Wildcards are always valid. */
 [[nodiscard]] std::optional<RegexIssue> FindInvalidRegex(const loglib::FilterExpression &expression)
 {
     return std::visit(
@@ -147,7 +137,7 @@ void AdvancedFilterEditor::changeEvent(QEvent *event)
     // The event can arrive before the constructor has created the label.
     if (event->type() == QEvent::PaletteChange && mHelpLabel != nullptr)
     {
-        logapp::UseMutedColor(mHelpLabel);
+        UseMutedColor(mHelpLabel);
         mHighlighter->UpdateColors();
         // The status and the underline of an error have colors of the old theme.
         ReparseAndUpdate();
@@ -166,14 +156,11 @@ void AdvancedFilterEditor::SetupLayout()
     mQueryEdit->setObjectName(QStringLiteral("advancedFilterQueryEdit"));
     SetLogFont(mQueryEdit->font());
     editorLabel->setBuddy(mQueryEdit);
-    // Live syntax highlighting; parented to the document, Qt owns it.
+    // The highlighter belongs to the document.
     mHighlighter = new AdvancedFilterHighlighter(mQueryEdit->document());
     layout->addWidget(mQueryEdit);
 
-    // Concise operator cheat-sheet. The literal is inlined (not
-    // hoisted into a constexpr) so `lupdate` can extract it for
-    // translation. Two-column table keeps the italic gloss
-    // vertically aligned regardless of example width.
+    // The text is written here, so that lupdate finds it.
     mHelpLabel = new QLabel(
         tr("Combine <b>conditions</b> (column, operator, value &mdash; see below) with "
            "<b>AND</b> / <b>OR</b> / <b>NOT</b> / <b>IN</b> (case-insensitive) and parentheses. "
@@ -200,7 +187,7 @@ void AdvancedFilterEditor::SetupLayout()
     mHelpLabel->setTextFormat(Qt::RichText);
     mHelpLabel->setWordWrap(true);
     mHelpLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    logapp::UseMutedColor(mHelpLabel);
+    UseMutedColor(mHelpLabel);
     layout->addWidget(mHelpLabel);
 
     mStatusLabel = new QLabel(this);
@@ -265,10 +252,7 @@ void AdvancedFilterEditor::ReparseAndUpdate()
     auto parsed = loglib::ParseQuery(source, mTimeZone);
     if (parsed.has_value())
     {
-        // Second-stage regex validity check: `ParseQuery` extracts
-        // the `/.../` body verbatim, so a valid query can still
-        // carry a broken pattern that would silently reject every
-        // row. Gate OK on it and name the offending pattern.
+        // The parser takes a regular expression as it is, so check it here. A broken one would match no row.
         if (auto regexIssue = FindInvalidRegex(*parsed); regexIssue.has_value())
         {
             mCachedResult.reset();
@@ -276,10 +260,9 @@ void AdvancedFilterEditor::ReparseAndUpdate()
                 tr("Invalid regular expression /%1/: %2").arg(regexIssue->pattern, regexIssue->errorText)
             );
             mStatusLabel->setStyleSheet(
-                QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Base)))
+                QStringLiteral("color: %1;").arg(ErrorTextColorHex(palette().color(QPalette::Base)))
             );
-            // Query parsed, so any stale syntax-error underline
-            // would point at the wrong spot -- clear it.
+            // The query was read, so an underline of an earlier mistake would be in the wrong place.
             ClearErrorHighlight();
             mOkButton->setEnabled(false);
             return;
@@ -291,9 +274,7 @@ void AdvancedFilterEditor::ReparseAndUpdate()
         }
         else
         {
-            // Show the canonical form only when it differs from the
-            // typed text (whitespace-insensitive), so the user sees
-            // what will be saved when casing/spacing normalises.
+            // If the saved form differs from the typed one in more than spaces, show what will be saved.
             const std::string formatted = loglib::FormatExpression(*mCachedResult);
             const QString canonical = QString::fromStdString(formatted);
             const QString typedTrimmed = queryText.simplified();
@@ -322,14 +303,13 @@ void AdvancedFilterEditor::ReparseAndUpdate()
     {
         mCachedResult.reset();
         const auto &err = parsed.error();
-        // Display column is 1-based; the raw offset is 0-based and
-        // stays 0-based for the underline call below.
+        // The column in the message counts from 1, and the offset from 0.
         const auto displayOffset = static_cast<qsizetype>(err.offset.value_or(0)) + 1;
         mStatusLabel->setText(
             tr("Parse error at position %1: %2").arg(displayOffset).arg(QString::fromStdString(err.message))
         );
         mStatusLabel->setStyleSheet(
-            QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Base)))
+            QStringLiteral("color: %1;").arg(ErrorTextColorHex(palette().color(QPalette::Base)))
         );
         HighlightErrorAt(queryText, err.offset.value_or(0));
         mOkButton->setEnabled(false);
@@ -359,7 +339,7 @@ QString AdvancedFilterEditor::DescribeUnknownColumns() const
     for (const std::string &key : unknown)
     {
         const QString name = QString::fromStdString(key);
-        const QString similar = logapp::FindSimilarName(name, known);
+        const QString similar = FindSimilarName(name, known);
         QString line = tr("No column \"%1\".").arg(name);
         if (!similar.isEmpty())
         {
@@ -380,44 +360,36 @@ void AdvancedFilterEditor::HighlightErrorAt(const QString &queryText, std::size_
     {
         return;
     }
-    // Byte-offset -> UTF-16 code-unit index for QTextCursor.
-    // Walking the prefix is fine: queries are short.
+    // The offset is in bytes of UTF-8, and the cursor counts UTF-16 units.
     const QByteArray utf8 = queryText.toUtf8();
     const auto clampedByteOffset = std::min(byteOffset, static_cast<std::size_t>(utf8.size()));
-    // Query text is UI-bounded (a single dialog input); narrowing
-    // the code-unit count to `int` is safe and matches Qt's
-    // `QTextCursor::setPosition` argument type.
     const int codeUnitOffset =
         static_cast<int>(QString::fromUtf8(utf8.constData(), static_cast<qsizetype>(clampedByteOffset)).size());
     const int textSize = static_cast<int>(queryText.size());
     const int selectStart = std::min(codeUnitOffset, textSize);
-    // For a caret at EOF, back up one glyph so at least one
-    // character is underlined and visible.
+    // A mistake at the end has no character, so underline the one before it.
     QTextEdit::ExtraSelection selection;
     QTextCursor cursor(mQueryEdit->document());
     if (selectStart >= textSize && textSize > 0)
     {
         cursor.setPosition(textSize);
-        // `PreviousCharacter` walks by grapheme, so surrogate pairs
-        // and combining marks stay intact.
+        // Moving by characters keeps surrogate pairs and combining marks together.
         cursor.movePosition(QTextCursor::PreviousCharacter, QTextCursor::KeepAnchor);
     }
     else if (textSize > 0)
     {
         cursor.setPosition(selectStart);
-        // Grapheme-aware advance: avoids splitting surrogate pairs
-        // on supplementary-plane characters.
         cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
     }
     else
     {
-        // Empty text: nothing to underline. Status label carries the cue.
+        // An empty query has nothing to underline.
         ClearErrorHighlight();
         return;
     }
     QTextCharFormat fmt;
     fmt.setUnderlineStyle(QTextCharFormat::WaveUnderline);
-    fmt.setUnderlineColor(QColor(logapp::ErrorTextColorHex(palette().color(QPalette::Base))));
+    fmt.setUnderlineColor(QColor(ErrorTextColorHex(palette().color(QPalette::Base))));
     selection.cursor = cursor;
     selection.format = fmt;
     mQueryEdit->setExtraSelections({selection});
@@ -431,3 +403,5 @@ void AdvancedFilterEditor::ClearErrorHighlight()
     }
     mQueryEdit->setExtraSelections({});
 }
+
+} // namespace logapp

@@ -34,6 +34,9 @@
 #include <algorithm>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -120,9 +123,9 @@ public:
     void Show(const RecentSession &entry)
     {
         mId = entry.id;
-        mName = logapp::RecentSessionName(entry);
+        mName = RecentSessionName(entry);
         mDay = FormatDay(entry.listedAt);
-        mIsMissing = logapp::IsFileMissing(entry);
+        mIsMissing = IsFileMissing(entry);
         const bool isStream = entry.kind == RecentSession::Kind::NetworkStream;
         mPlace = isStream ? QString() : QDir::toNativeSeparators(QFileInfo(entry.path).path());
         if (mIsMissing)
@@ -130,7 +133,7 @@ public:
             mPlace = StartPage::tr("File not found: %1").arg(mPlace);
         }
         // Screen readers read the text of a button.
-        setText(logapp::LiteralMenuText(mName));
+        setText(LiteralMenuText(mName));
         setAccessibleDescription(QStringList{mDay, mPlace}.join(QStringLiteral(", ")));
         setToolTip(mIsMissing ? StartPage::tr("%1\nThe file does not exist any more.").arg(entry.path) : entry.path);
         update();
@@ -283,7 +286,7 @@ QPushButton *StartPage::CreateOpenButton(QAction *action)
     // Outside a dialog, the Enter key presses only such a button.
     button->setAutoDefault(true);
     const auto follow = [this, action, button] {
-        button->setText(logapp::LiteralMenuText(TextOf(action)));
+        button->setText(LiteralMenuText(TextOf(action)));
         button->setIcon(action->icon());
         button->setToolTip(action->toolTip());
         button->setEnabled(action->isEnabled());
@@ -374,7 +377,7 @@ void StartPage::UpdateFonts()
 
 void StartPage::ListRecentSessions()
 {
-    const QList<RecentSession> entries = logapp::OnePerLiveSource(mStore->Recent());
+    const QList<RecentSession> entries = OnePerLiveSource(mStore->Recent());
     mSessionCount = std::min(entries.size(), mSessions.size());
     for (qsizetype index = 0; index < mSessionCount; ++index)
     {
@@ -473,3 +476,5 @@ void StartPage::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
     ListRecentSessions();
 }
+
+} // namespace logapp

@@ -15,6 +15,9 @@
 #include <QSysInfo>
 #include <QVBoxLayout>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -101,3 +104,5 @@ void AboutDialog::RefreshIcon()
     const int size = 2 * style()->pixelMetric(QStyle::PM_LargeIconSize, nullptr, this);
     mIcon->setPixmap(QApplication::windowIcon().pixmap(size));
 }
+
+} // namespace logapp

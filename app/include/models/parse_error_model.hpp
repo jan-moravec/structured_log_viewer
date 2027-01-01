@@ -15,6 +15,9 @@
 #include <deque>
 #include <vector>
 
+namespace logapp
+{
+
 class ParseErrorModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -110,3 +113,5 @@ private:
     int mDroppedCount = 0;
     bool mHasSeenFirstBatch = false;
 };
+
+} // namespace logapp

@@ -4,6 +4,9 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
 
+namespace logapp
+{
+
 StreamPauseScope::StreamPauseScope(LogSession &session)
     : mSession(&session), mHold(session.HoldRows())
 {
@@ -35,3 +38,5 @@ void StreamPauseScope::Abandon() noexcept
 {
     mHold.reset();
 }
+
+} // namespace logapp

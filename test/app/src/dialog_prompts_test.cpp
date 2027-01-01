@@ -19,6 +19,8 @@
 
 #include <functional>
 
+using namespace logapp;
+
 namespace
 {
 

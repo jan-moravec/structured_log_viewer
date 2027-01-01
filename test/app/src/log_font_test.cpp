@@ -1,11 +1,15 @@
 /** Tests for the font of the log text: which one is used, and that everything that shows log text follows it. */
 
+#include "commands/filter_controller.hpp"
+#include "commands/record_details_controller.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/preferences_editor.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
+#include "tabs/session_opener.hpp"
+#include "tabs/session_tabs.hpp"
 #include "test_appearance.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
@@ -15,10 +19,6 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
-#include "window/filter_controller.hpp"
-#include "window/record_details.hpp"
-#include "window/session_opener.hpp"
-#include "window/session_tabs.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/highlight_rule.hpp>
@@ -56,6 +56,8 @@
 #include <array>
 #include <optional>
 #include <utility>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -544,7 +546,7 @@ private slots:
         const auto *const tabs = window.findChild<SessionTabs *>();
         QTRY_COMPARE_WITH_TIMEOUT(tabs->ActiveSession()->Model()->rowCount(), 3, TestTab::TIMEOUT_MS);
 
-        auto *const details = window.findChild<RecordDetails *>();
+        auto *const details = window.findChild<RecordDetailsController *>();
         details->ShowRow(tabs->ActiveView()->TableView()->model()->index(0, 0));
         details->OpenWindow(1);
         window.Trigger("actionRegexTemplates");

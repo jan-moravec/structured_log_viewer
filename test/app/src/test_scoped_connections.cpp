@@ -8,6 +8,8 @@
 #include <memory>
 #include <utility>
 
+using namespace logapp;
+
 namespace
 {
 /// Minimal test-only signal source.

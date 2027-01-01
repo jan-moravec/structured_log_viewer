@@ -20,6 +20,9 @@ class QStyle;
 class QStyleOption;
 class QWidget;
 
+namespace logapp
+{
+
 /** @brief Draws like Fusion, except for the outline of checkboxes on a dark window and the close button of tabs. */
 class DarkOutlineStyle : public QProxyStyle
 {
@@ -37,3 +40,5 @@ public:
  * Use this instead of the name of the application style. A proxy style has no name of its own.
  */
 [[nodiscard]] QString StyleName(const QStyle *style);
+
+} // namespace logapp

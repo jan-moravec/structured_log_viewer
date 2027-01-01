@@ -1,5 +1,6 @@
 /** Tests for the histogram of a filtered log. They use a window with docks, so that a drag sets a real filter. */
 
+#include "commands/filter_controller.hpp"
 #include "docks/histogram_dock.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
@@ -15,7 +16,6 @@
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "views/histogram_widget.hpp"
-#include "window/filter_controller.hpp"
 #include "window/window_docks.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -41,6 +41,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+
+using namespace logapp;
 
 using namespace apptest_support;
 

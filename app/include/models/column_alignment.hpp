@@ -10,9 +10,14 @@
 
 #include <QVariant>
 
+namespace logapp
+{
+
 /**
  * @brief Returns the value of a column for Qt::TextAlignmentRole. It is invalid for everything but numbers.
  *
  * A column is a number column only when its type is known, so the text does not jump while the type is still detected.
  */
 [[nodiscard]] QVariant ColumnAlignment(const loglib::LogTable &table, int column);
+
+} // namespace logapp

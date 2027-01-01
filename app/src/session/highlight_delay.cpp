@@ -7,6 +7,9 @@
 
 #include <algorithm>
 
+namespace logapp
+{
+
 HighlightDelay::HighlightDelay(
     LogModel &model, HighlightRuleSet &highlights, const loglib::SessionView &view, QObject *parent
 )
@@ -37,3 +40,5 @@ void HighlightDelay::Apply()
     mHighlights.SetRules(mView.highlightRules, mModel.Layout().Columns(), &mModel.Table());
     mDuration = std::chrono::milliseconds{duration.elapsed()};
 }
+
+} // namespace logapp

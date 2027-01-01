@@ -15,6 +15,9 @@
 
 #include <chrono>
 
+namespace logapp
+{
+
 class HighlightRuleSet;
 class LogModel;
 
@@ -51,3 +54,5 @@ private:
     // How long matching took the last time. A large log gets a longer pause, so that typing stays smooth.
     std::chrono::milliseconds mDuration{0};
 };
+
+} // namespace logapp

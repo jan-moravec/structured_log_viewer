@@ -16,27 +16,24 @@
 #include <QStringLiteral>
 #include <QTransform>
 
+namespace logapp
+{
+
 namespace
 {
-/// Reused from the Follow-tail toolbar action. The Up variant is
-/// the same pixmap rotated 180 degrees.
+/** The arrow of the Follow Newest action. It is turned around for the top. */
 constexpr auto ARROW_SVG_PATH = ":/icons/arrow-down-to-line.svg";
 
-/// Logical-pixel edge length for the arrow, sized to match the
-/// surrounding text line height.
+/** The size of the arrow, about the height of a line of text. */
 constexpr int ARROW_ICON_PX = 14;
 
-/// Fade duration. Long enough to read as "appearing", short enough
-/// not to linger over a fast typist / streaming session.
+/** Long enough to see the button appear, and short enough not to be in the way. */
 constexpr int FADE_DURATION_MS = 150;
 
-/// Cap on the displayed count before switching to "999+". Keeps
-/// the pill width bounded across locales.
+/** Larger numbers are shown as this one with a plus, which keeps the button narrow. */
 constexpr int DISPLAYED_COUNT_CAP = 999;
 
-/// HSL lightness split point for the hover-contrast branch: below
-/// is treated as a dark theme (lighten on hover), above as light
-/// (darken on hover).
+/** Below this lightness the theme counts as dark, and the button gets lighter under the mouse instead of darker. */
 constexpr qreal LIGHTNESS_DARK_THEME_THRESHOLD = 0.5;
 } // namespace
 
@@ -45,20 +42,12 @@ JumpToTailPill::JumpToTailPill(QWidget *parent)
 {
     setObjectName(QStringLiteral("jumpToTailPill"));
     setCursor(Qt::PointingHandCursor);
-    // `Qt::TabFocus` keeps the pill reachable for keyboard /
-    // screen-reader / switch-control users (`Space` / `Enter`
-    // activate it via QAbstractButton).
+    // The keyboard and screen readers can reach the button.
     setFocusPolicy(Qt::TabFocus);
-    // `TextBesideIcon` honours QSS padding consistently across
-    // platforms; the platform default can strip the icon on some
-    // Windows styles.
+    // Some Windows styles would drop the icon with another button style.
     setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     setAutoRaise(false);
-    // `accessibleDescription` carries the action; the running
-    // count goes into `accessibleName`, which `RebuildText`
-    // refreshes (Qt's AT bridge prefers `accessibleName` over the
-    // visible `text`, so without the refresh the count never
-    // reaches assistive tech).
+    // The description says what the button does. The name has the number and is set in RebuildText.
     setAccessibleDescription(tr("Jump to the newest row and re-engage Follow Newest if streaming."));
 
     mOpacity = new QGraphicsOpacityEffect(this);
@@ -69,8 +58,7 @@ JumpToTailPill::JumpToTailPill(QWidget *parent)
     mFade->setDuration(FADE_DURATION_MS);
     mFade->setEasingCurve(QEasingCurve::OutQuad);
     connect(mFade, &QPropertyAnimation::finished, this, [this]() {
-        // Drop visibility once fully transparent so the hidden
-        // pill leaves the input + accessibility tree.
+        // A transparent button is hidden, so that it takes no clicks and screen readers skip it.
         if (mOpacity->opacity() <= 0.0)
         {
             QToolButton::setVisible(false);
@@ -93,16 +81,12 @@ void JumpToTailPill::SetCount(int count)
     }
     mCount = sanitised;
     RebuildText();
-    // Emit after `RebuildText` so a listener-driven
-    // `PositionTailPill` sees the new sizeHint. Needed in both
-    // directions: growth, shrink, and crossing the "999+" cap.
+    // After the new text, so that the new size is known.
     emit contentSizeChanged();
 
     if (mCount > 0)
     {
-        // Must `show()` before fading: a hidden widget does not
-        // paint its graphics effect, so animating opacity is a
-        // no-op visually.
+        // A hidden widget does not paint, so show it before it fades in.
         if (!isVisible())
         {
             QToolButton::setVisible(true);
@@ -136,12 +120,7 @@ void JumpToTailPill::changeEvent(QEvent *event)
     {
     case QEvent::PaletteChange:
     case QEvent::ApplicationPaletteChange:
-        // Re-resolve QSS / icon against the new palette on theme
-        // switches. The `mApplyingPalette` guard breaks the
-        // recursion that Qt 6 induces when `setStyleSheet`
-        // synchronously re-emits `PaletteChange`; an external
-        // theme switch arrives outside our `setStyleSheet`, so
-        // the guard is clear and the refresh runs.
+        // A new theme. The style sheet of the button itself also sends these events, which the flag ignores.
         if (!mApplyingPalette)
         {
             ApplyStyleSheet();
@@ -160,8 +139,7 @@ void JumpToTailPill::RebuildText()
                                      : tr("%n new lines", "jump-to-tail pill running count", mCount)
     );
 
-    // Refresh the accessible name so AT users hear the running
-    // count, not just the static action label.
+    // Screen readers read the name, so it has the number.
     if (mCount > 0)
     {
         setAccessibleName(tr("Jump to newest row, %n new lines available", nullptr, mCount));
@@ -177,11 +155,10 @@ void JumpToTailPill::RefreshIcon()
     const QColor tint = palette().color(QPalette::Active, QPalette::HighlightedText);
     const qreal dpr = devicePixelRatioF() > 0.0 ? devicePixelRatioF() : 1.0;
 
-    QPixmap pix = icon_loader::MakeThemedPixmap(QLatin1String(ARROW_SVG_PATH), tint, ARROW_ICON_PX, dpr);
+    QPixmap pix = MakeThemedPixmap(QLatin1String(ARROW_SVG_PATH), tint, ARROW_ICON_PX, dpr);
     if (pix.isNull())
     {
-        // Missing asset: degrade to text-only (same policy as the
-        // other icon-loader call sites).
+        // Without the drawing the button only has its text.
         setIcon(QIcon());
         setIconSize(QSize(ARROW_ICON_PX, ARROW_ICON_PX));
         return;
@@ -189,8 +166,7 @@ void JumpToTailPill::RefreshIcon()
 
     if (mDirection == ArrowDirection::Up)
     {
-        // Rotate the "down to line" source to "up from line" for
-        // newest-first mode.
+        // The same drawing turned around points up.
         const QTransform xform = QTransform().rotate(180);
         pix = pix.transformed(xform, Qt::SmoothTransformation);
     }
@@ -203,10 +179,7 @@ void JumpToTailPill::RefreshIcon()
 
 void JumpToTailPill::ApplyStyleSheet()
 {
-    // Hitting this branch means a future caller forgot the
-    // `mApplyingPalette` gate; assert in debug builds and keep
-    // the early-return as a release-mode stack-overflow firewall
-    // (see header doc on `mApplyingPalette`).
+    // The flag of changeEvent stops this. If it is missed, stop here instead of recursing until the stack is full.
     Q_ASSERT_X(
         !mApplyingPalette,
         "JumpToTailPill::ApplyStyleSheet",
@@ -219,9 +192,7 @@ void JumpToTailPill::ApplyStyleSheet()
     mApplyingPalette = true;
     const auto guardRelease = qScopeGuard([this]() { mApplyingPalette = false; });
 
-    // A generous fixed radius reads as "pill" at every realistic
-    // font size and avoids a sizeHint round-trip on every theme
-    // change.
+    // A large radius rounds the ends at every usual font size.
     constexpr int RADIUS_PX = 12;
     constexpr int PADDING_VERTICAL_PX = 6;
     constexpr int PADDING_HORIZONTAL_PX = 12;
@@ -229,18 +200,13 @@ void JumpToTailPill::ApplyStyleSheet()
     const QColor bg = palette().color(QPalette::Active, QPalette::Highlight);
     const QColor fg = palette().color(QPalette::Active, QPalette::HighlightedText);
 
-    // `QColor::darker` on a dark-theme highlight would pull the
-    // hover *into* the surrounding black, hiding the pill on
-    // hover. Branch on perceived lightness so the adjustment
-    // always increases contrast: lighten on dark themes, darken
-    // on light ones.
+    // Under the mouse the button gets lighter on a dark theme and darker on a light one, so that it always stands out.
     const auto adjustForContrast = [](const QColor &c, int factor) {
         return c.lightnessF() < LIGHTNESS_DARK_THEME_THRESHOLD ? c.lighter(factor) : c.darker(factor);
     };
     const QColor hoverBg = adjustForContrast(bg, 110);
     const QColor pressedBg = adjustForContrast(bg, 125);
-    // Reuse `HighlightedText` for the focus ring so it tracks the
-    // foreground glyph through theme changes.
+    // The focus ring has the color of the text.
     const QColor focusRing = fg;
 
     const QString sheet = QStringLiteral(
@@ -264,9 +230,7 @@ void JumpToTailPill::ApplyStyleSheet()
                               .arg(hoverBg.name(QColor::HexRgb))
                               .arg(pressedBg.name(QColor::HexRgb))
                               .arg(focusRing.name(QColor::HexRgb));
-    // Skip the no-op `setStyleSheet`: a synchronous re-resolve
-    // would re-emit `PaletteChange` / `StyleChange` and bounce
-    // through the recursion guard for no reason.
+    // Setting the same style sheet again would still send change events.
     if (sheet == styleSheet())
     {
         return;
@@ -276,9 +240,7 @@ void JumpToTailPill::ApplyStyleSheet()
 
 void JumpToTailPill::FadeTo(qreal endOpacity)
 {
-    // Retarget any in-flight animation so a fade-in interrupted
-    // by a fade-out (or vice versa) stays smooth instead of
-    // snapping to the previous endpoint.
+    // Start from the current opacity, so that a fade that turns around does not jump.
     if (mFade->state() == QAbstractAnimation::Running)
     {
         mFade->stop();
@@ -287,3 +249,5 @@ void JumpToTailPill::FadeTo(qreal endOpacity)
     mFade->setEndValue(endOpacity);
     mFade->start();
 }
+
+} // namespace logapp

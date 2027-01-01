@@ -1,8 +1,8 @@
 #include "window/pane_navigator.hpp"
 
+#include "tabs/session_tabs.hpp"
 #include "views/find_bar.hpp"
 #include "views/log_session_view.hpp"
-#include "window/session_tabs.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -16,6 +16,9 @@
 #include <algorithm>
 #include <iterator>
 #include <utility>
+
+namespace logapp
+{
 
 namespace
 {
@@ -123,3 +126,5 @@ bool PaneNavigator::Focus(QWidget *pane)
     target->setFocus(REASON);
     return true;
 }
+
+} // namespace logapp

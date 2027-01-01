@@ -19,6 +19,9 @@
 
 #include <optional>
 
+namespace logapp
+{
+
 /**
  * @brief The templates of the program together with those that the user saved.
  *
@@ -101,6 +104,8 @@ private:
     void Publish();
     void RebuildCatalog();
 
-    logapp::UserFileLibrary<loglib::RegexTemplate> mTemplates;
+    UserFileLibrary<loglib::RegexTemplate> mTemplates;
     loglib::RegexTemplateCatalog mCatalog = loglib::RegexTemplateCatalog::Builtin();
 };
+
+} // namespace logapp

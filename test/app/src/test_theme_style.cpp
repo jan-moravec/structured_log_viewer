@@ -15,6 +15,8 @@
 #include <optional>
 #include <string_view>
 
+using namespace logapp;
+
 namespace
 {
 

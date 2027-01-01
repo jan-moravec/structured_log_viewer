@@ -27,20 +27,23 @@
 
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 constexpr int DIALOG_INITIAL_WIDTH = 720;
 constexpr int DIALOG_INITIAL_HEIGHT = 480;
-/// Lightness fallback for "is this dark?" when `colorScheme()` returns Unknown.
+/** Below this lightness of the base color the theme counts as dark, if the desktop reports no color scheme. */
 constexpr int BASE_LUMA_DARK_THRESHOLD = 128;
-/// Warning-tint alpha: low enough to let alternate-row banding through.
+/** The alpha of the red behind a warning row, low enough that the alternating row colors show through. */
 constexpr int WARNING_TINT_ALPHA = 64;
-/// HSV saturation for the warning tint; dark themes need a punchier red.
+/** The saturation of that red. A dark theme needs a stronger one. */
 constexpr int WARNING_HSV_SATURATION_DARK = 200;
 constexpr int WARNING_HSV_SATURATION_LIGHT = 110;
-/// Floor on surface value so a near-black base doesn't render an invisible red.
+/** The lowest value of that red, so that it can be seen on a nearly black surface. */
 constexpr int WARNING_HSV_VALUE_FLOOR = 40;
-/// Warning-text colour biases per theme: nudge red up on dark, clamp down on light.
+/** How far the text of a warning row moves toward red on a dark and on a light theme. */
 constexpr int WARNING_FG_RED_BIAS_DARK = 40;
 constexpr int WARNING_FG_GREEN_BLUE_DARK = 200;
 constexpr int WARNING_FG_RED_FLOOR_LIGHT = 100;
@@ -80,8 +83,7 @@ QTableWidgetItem *MakeReadOnlyItem(const QString &text)
     return item;
 }
 
-/// Item that sorts numerically (using `Qt::UserRole`) so "10" beats
-/// "2" instead of losing on string comparison.
+/** An item that sorts by the number in Qt::UserRole, so that 10 comes after 2. */
 class NumericTableWidgetItem : public QTableWidgetItem
 {
 public:
@@ -114,6 +116,43 @@ QTableWidgetItem *MakePercentItem(double value)
 {
     return new NumericTableWidgetItem(QStringLiteral("%1").arg(value, 0, 'f', 1), value);
 }
+/** How the row of a column with a problem looks. */
+struct RowBrushes
+{
+    QBrush background;
+    QBrush foreground;
+};
+
+/** Colors for a warning on the surface of the palette, so that the themes of the user work too. */
+RowBrushes WarningBrushes(const QPalette &palette)
+{
+    // The color scheme tells whether this is dark. The lightness decides on desktops that report none.
+    Qt::ColorScheme scheme = Qt::ColorScheme::Unknown;
+    if (const QStyleHints *hints = QGuiApplication::styleHints(); hints != nullptr)
+    {
+        scheme = hints->colorScheme();
+    }
+    const bool darkMode =
+        (scheme == Qt::ColorScheme::Dark) ||
+        (scheme == Qt::ColorScheme::Unknown && palette.color(QPalette::Base).lightness() < BASE_LUMA_DARK_THRESHOLD);
+    // Based on the surface of the palette, so that the tint fits the theme.
+    const QColor surface = palette.color(QPalette::Base);
+    QColor warningBg = QColor::fromHsv(
+        /*h=*/0,
+        darkMode ? WARNING_HSV_SATURATION_DARK : WARNING_HSV_SATURATION_LIGHT,
+        std::max(surface.value(), WARNING_HSV_VALUE_FLOOR)
+    );
+    warningBg.setAlpha(WARNING_TINT_ALPHA);
+    const QColor textColor = palette.color(QPalette::Text);
+    const QColor warningFg = darkMode ? QColor(
+                                            std::min(textColor.red() + WARNING_FG_RED_BIAS_DARK, 255),
+                                            WARNING_FG_GREEN_BLUE_DARK,
+                                            WARNING_FG_GREEN_BLUE_DARK
+                                        )
+                                      : QColor(std::max(textColor.red() / 2, WARNING_FG_RED_FLOOR_LIGHT), 0, 0);
+    return RowBrushes{.background = QBrush(warningBg), .foreground = QBrush(warningFg)};
+}
+
 } // namespace
 
 ConfigurationDiagnosticsDialog::ConfigurationDiagnosticsDialog(LogModel *model, QWidget *parent)
@@ -165,9 +204,7 @@ ConfigurationDiagnosticsDialog::ConfigurationDiagnosticsDialog(LogModel *model, 
     layout->addLayout(buttonRow);
 
     connect(mRefreshButton, &QPushButton::clicked, this, [this]() {
-        // The cache recompute below emits `columnHealthChanged`,
-        // which is already wired to `Refresh()` -- avoids a double
-        // rebuild on the common "no change" path.
+        // The counting emits columnHealthChanged, which calls Refresh.
         if (mModel)
         {
             mModel->RefreshColumnHealth();
@@ -179,9 +216,8 @@ ConfigurationDiagnosticsDialog::ConfigurationDiagnosticsDialog(LogModel *model, 
     });
     connect(mCloseButton, &QPushButton::clicked, this, &QDialog::close);
 
-    // Double-click drills into the column editor. The source column
-    // index lives in the row's first item's `Qt::UserRole` so it
-    // survives user-driven sorting.
+    // A double click opens the editor of the column. The first item of the row keeps the index, because the user can
+    // sort the rows.
     connect(mTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int /*col*/) {
         if (auto *item = mTable->item(row, COL_HEADER); item != nullptr)
         {
@@ -197,9 +233,7 @@ ConfigurationDiagnosticsDialog::ConfigurationDiagnosticsDialog(LogModel *model, 
 
     if (mModel)
     {
-        // Skip rebuilds while hidden -- frequent streaming
-        // promote/demote events would otherwise churn O(columns)
-        // per batch on a widget the user can't see.
+        // Streaming changes the health often, so a hidden dialog does not fill its table.
         connect(mModel, &LogModel::columnHealthChanged, this, [this]() {
             if (isVisible())
             {
@@ -224,84 +258,21 @@ void ConfigurationDiagnosticsDialog::Refresh()
     mTable->clearContents();
     mTable->setRowCount(static_cast<int>(columns.size()));
 
-    // Resolve warning brushes once from the active palette so user
-    // themes get sane highlights without a separate code path.
-    // The color scheme tells whether this is dark. The lightness decides on desktops that report none.
-    Qt::ColorScheme scheme = Qt::ColorScheme::Unknown;
-    if (const QStyleHints *hints = QGuiApplication::styleHints(); hints != nullptr)
-    {
-        scheme = hints->colorScheme();
-    }
-    const bool darkMode =
-        (scheme == Qt::ColorScheme::Dark) ||
-        (scheme == Qt::ColorScheme::Unknown && palette().color(QPalette::Base).lightness() < BASE_LUMA_DARK_THRESHOLD);
-    // Tint anchored to the surface (instead of a fixed colour) so the
-    // highlight sits inside the dialog rather than punching through it.
-    const QColor surface = palette().color(QPalette::Base);
-    QColor warningBg = QColor::fromHsv(
-        /*h=*/0,
-        darkMode ? WARNING_HSV_SATURATION_DARK : WARNING_HSV_SATURATION_LIGHT,
-        std::max(surface.value(), WARNING_HSV_VALUE_FLOOR)
-    );
-    warningBg.setAlpha(WARNING_TINT_ALPHA);
-    const QColor textColor = palette().color(QPalette::Text);
-    const QColor warningFg = darkMode ? QColor(
-                                            std::min(textColor.red() + WARNING_FG_RED_BIAS_DARK, 255),
-                                            WARNING_FG_GREEN_BLUE_DARK,
-                                            WARNING_FG_GREEN_BLUE_DARK
-                                        )
-                                      : QColor(std::max(textColor.red() / 2, WARNING_FG_RED_FLOOR_LIGHT), 0, 0);
-    const QBrush highlightBg(warningBg);
-    const QBrush highlightFg(warningFg);
-
+    const RowBrushes warning = WarningBrushes(palette());
     int mismatchedColumns = 0;
     for (int i = 0; std::cmp_less(i, columns.size()); ++i)
     {
-        const auto &column = columns[static_cast<size_t>(i)];
-        const auto healthOpt = mModel->ColumnHealth(i);
-        const auto health = healthOpt.value_or(loglib::ColumnTypeHealth{});
-
-        const qulonglong total = health.totalSlots;
-        const qulonglong present = health.presentSlots;
-        const qulonglong matching = health.matchingSlots;
-        const qulonglong mismatched = present > matching ? present - matching : 0;
-        const double mismatchPct =
-            present == 0 ? 0.0 : 100.0 * static_cast<double>(mismatched) / static_cast<double>(present);
-
-        // The counts of a detected type are only information.
-        const bool isProblem = logapp::HasTypeMismatch(column, healthOpt);
-        if (isProblem)
+        if (!FillRow(i))
         {
-            ++mismatchedColumns;
+            continue;
         }
-
-        auto *headerItem = MakeReadOnlyItem(FormatColumnHeader(column));
-        if (isProblem)
+        ++mismatchedColumns;
+        for (int c = 0; c < mTable->columnCount(); ++c)
         {
-            headerItem->setIcon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning));
-        }
-        // Stash the source-table index so the double-click drill-down
-        // works after user sorting.
-        headerItem->setData(Qt::UserRole, i);
-        mTable->setItem(i, COL_HEADER, headerItem);
-        mTable->setItem(i, COL_TYPE, MakeReadOnlyItem(logapp::ColumnTypeName(column.type)));
-        mTable->setItem(i, COL_AUTODETECT, MakeReadOnlyItem(column.autoDetect ? tr("Yes") : tr("No")));
-        mTable->setItem(i, COL_TOTAL, MakeNumericItem(total));
-        mTable->setItem(i, COL_PRESENT, MakeNumericItem(present));
-        mTable->setItem(i, COL_MATCHING, MakeNumericItem(matching));
-        mTable->setItem(i, COL_MISMATCHED, MakeNumericItem(mismatched));
-
-        mTable->setItem(i, COL_PERCENT, MakePercentItem(mismatchPct));
-
-        if (isProblem)
-        {
-            for (int c = 0; c < mTable->columnCount(); ++c)
+            if (auto *item = mTable->item(i, c); item != nullptr)
             {
-                if (auto *item = mTable->item(i, c); item != nullptr)
-                {
-                    item->setBackground(highlightBg);
-                    item->setForeground(highlightFg);
-                }
+                item->setBackground(warning.background);
+                item->setForeground(warning.foreground);
             }
         }
     }
@@ -325,13 +296,47 @@ void ConfigurationDiagnosticsDialog::Refresh()
     }
 }
 
+bool ConfigurationDiagnosticsDialog::FillRow(int i)
+{
+    const auto &column = mModel->Layout().Columns()[static_cast<size_t>(i)];
+    const auto healthOpt = mModel->ColumnHealth(i);
+    const auto health = healthOpt.value_or(loglib::ColumnTypeHealth{});
+
+    const qulonglong total = health.totalSlots;
+    const qulonglong present = health.presentSlots;
+    const qulonglong matching = health.matchingSlots;
+    const qulonglong mismatched = present > matching ? present - matching : 0;
+    const double mismatchPct =
+        present == 0 ? 0.0 : 100.0 * static_cast<double>(mismatched) / static_cast<double>(present);
+
+    // The counts of a detected type are only information.
+    const bool isProblem = HasTypeMismatch(column, healthOpt);
+    auto *headerItem = MakeReadOnlyItem(FormatColumnHeader(column));
+    if (isProblem)
+    {
+        headerItem->setIcon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning));
+    }
+    // The index of the column, which sorting the rows would otherwise lose.
+    headerItem->setData(Qt::UserRole, i);
+    mTable->setItem(i, COL_HEADER, headerItem);
+    mTable->setItem(i, COL_TYPE, MakeReadOnlyItem(ColumnTypeName(column.type)));
+    mTable->setItem(i, COL_AUTODETECT, MakeReadOnlyItem(column.autoDetect ? tr("Yes") : tr("No")));
+    mTable->setItem(i, COL_TOTAL, MakeNumericItem(total));
+    mTable->setItem(i, COL_PRESENT, MakeNumericItem(present));
+    mTable->setItem(i, COL_MATCHING, MakeNumericItem(matching));
+    mTable->setItem(i, COL_MISMATCHED, MakeNumericItem(mismatched));
+
+    mTable->setItem(i, COL_PERCENT, MakePercentItem(mismatchPct));
+    return isProblem;
+}
+
 int ConfigurationDiagnosticsDialog::MismatchedColumnCount(const LogModel &model)
 {
     const auto &columns = model.Layout().Columns();
     int mismatched = 0;
     for (int i = 0; std::cmp_less(i, columns.size()); ++i)
     {
-        if (logapp::HasTypeMismatch(columns[static_cast<std::size_t>(i)], model.ColumnHealth(i)))
+        if (HasTypeMismatch(columns[static_cast<std::size_t>(i)], model.ColumnHealth(i)))
         {
             ++mismatched;
         }
@@ -347,7 +352,7 @@ void ConfigurationDiagnosticsDialog::changeEvent(QEvent *event)
         if (type == QEvent::PaletteChange || type == QEvent::StyleChange || type == QEvent::ApplicationPaletteChange ||
             type == QEvent::ThemeChange)
         {
-            // Re-render so the warning-row brushes follow the new palette.
+            // The warning rows take the colors of the new palette.
             if (mModel != nullptr)
             {
                 Refresh();
@@ -356,3 +361,5 @@ void ConfigurationDiagnosticsDialog::changeEvent(QEvent *event)
     }
     QDialog::changeEvent(event);
 }
+
+} // namespace logapp

@@ -22,6 +22,8 @@
 #include <utility>
 #include <variant>
 
+using namespace logapp;
+
 namespace apptest_support
 {
 

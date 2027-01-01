@@ -19,6 +19,9 @@
 #include <span>
 #include <vector>
 
+namespace logapp
+{
+
 class LogModel;
 
 /**
@@ -86,3 +89,5 @@ private:
     std::size_t mCount = 0;
     bool mChanging = false;
 };
+
+} // namespace logapp

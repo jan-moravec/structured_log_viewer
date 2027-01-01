@@ -9,8 +9,9 @@
 
 #include <algorithm>
 
-namespace shortcut_catalog
+namespace logapp
 {
+
 namespace
 {
 /** Removes the marks for access keys. A doubled ampersand stands for a real one and becomes one. */
@@ -41,9 +42,9 @@ bool IsListable(const QAction *action)
     return !action->text().isEmpty();
 }
 
-void AppendEntry(Group &group, const QAction *action)
+void AppendEntry(ShortcutGroup &group, const QAction *action)
 {
-    Entry entry;
+    ShortcutEntry entry;
     entry.text = CleanAccelerators(action->text());
     entry.shortcut = action->shortcut().toString(QKeySequence::NativeText);
     group.entries.append(std::move(entry));
@@ -51,7 +52,7 @@ void AppendEntry(Group &group, const QAction *action)
 
 /** Adds the entries of a menu. If all entries of a submenu have shortcuts, it is one line with the first and last. */
 // NOLINTNEXTLINE(misc-no-recursion): menus are nested only a few levels deep.
-void AppendMenu(Group &group, const QMenu *menu, QSet<const QAction *> &claimed)
+void AppendMenu(ShortcutGroup &group, const QMenu *menu, QSet<const QAction *> &claimed)
 {
     for (const QAction *const action : menu->actions())
     {
@@ -82,9 +83,9 @@ void AppendMenu(Group &group, const QMenu *menu, QSet<const QAction *> &claimed)
 }
 } // namespace
 
-QList<Group> Build(const QMainWindow *root)
+QList<ShortcutGroup> BuildShortcutGroups(const QMainWindow *root)
 {
-    QList<Group> result;
+    QList<ShortcutGroup> result;
     if (root == nullptr)
     {
         return result;
@@ -101,7 +102,7 @@ QList<Group> Build(const QMainWindow *root)
             {
                 continue;
             }
-            Group group;
+            ShortcutGroup group;
             group.title = CleanAccelerators(menu->title());
             AppendMenu(group, menu, claimed);
             if (!group.entries.isEmpty())
@@ -113,8 +114,8 @@ QList<Group> Build(const QMainWindow *root)
 
     // An action can belong to the window and to no menu. Searching all children
     // would also find the actions of dialogs.
-    Group other;
-    other.title = QCoreApplication::translate("shortcut_catalog", "Other");
+    ShortcutGroup other;
+    other.title = QCoreApplication::translate("ShortcutCatalog", "Other");
     for (const QAction *action : root->actions())
     {
         if (!IsListable(action) || claimed.contains(action))
@@ -129,7 +130,7 @@ QList<Group> Build(const QMainWindow *root)
     }
 
     // Keys that a panel handles itself, so no action has them.
-    const auto tr = [](const char *text) { return QCoreApplication::translate("shortcut_catalog", text); };
+    const auto tr = [](const char *text) { return QCoreApplication::translate("ShortcutCatalog", text); };
     const auto key = [](Qt::Key code) { return QKeySequence(code).toString(QKeySequence::NativeText); };
     result.append({
         .title = tr("Table and Histogram"),
@@ -147,4 +148,5 @@ QList<Group> Build(const QMainWindow *root)
 
     return result;
 }
-} // namespace shortcut_catalog
+
+} // namespace logapp

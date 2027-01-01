@@ -5,6 +5,9 @@
 #include <QRegularExpressionMatchIterator>
 #include <QTextDocument>
 
+namespace logapp
+{
+
 AdvancedFilterHighlighter::AdvancedFilterHighlighter(QTextDocument *parent)
     : QSyntaxHighlighter(parent)
 {
@@ -31,14 +34,13 @@ void AdvancedFilterHighlighter::RebuildRules()
 
     QTextCharFormat literalFormat;
     literalFormat.setFontItalic(true);
-    // Dimmed: signals "opaque payload, not syntax".
+    // Dimmed, because the content is not part of the syntax.
     literalFormat.setForeground(pal.color(QPalette::PlaceholderText));
 
     mBaseRules.clear();
     mOverlayRules.clear();
 
-    // Keywords: `\b` bounds reject `AND` inside identifiers like
-    // `handle_or_fail`. Case-insensitive to match the grammar.
+    // Whole words only, so that the OR inside a name such as handle_or_fail is not marked. The grammar ignores case.
     mBaseRules.push_back(
         Rule{
             .pattern = QRegularExpression(
@@ -49,7 +51,7 @@ void AdvancedFilterHighlighter::RebuildRules()
         }
     );
 
-    // Two-char operators come first so `>=` isn't half-consumed as `>`.
+    // The longer operators come first, so that >= is not taken as >.
     mBaseRules.push_back(
         Rule{
             .pattern = QRegularExpression(QStringLiteral(">=|<=|[:~%><=]")),
@@ -58,7 +60,7 @@ void AdvancedFilterHighlighter::RebuildRules()
         }
     );
 
-    // Double-quoted strings with `\\.` escapes.
+    // Quoted strings, in which a backslash escapes the next character.
     mOverlayRules.push_back(
         Rule{
             .pattern = QRegularExpression(QStringLiteral("\"(?:\\\\.|[^\"\\\\])*\"")),
@@ -67,8 +69,7 @@ void AdvancedFilterHighlighter::RebuildRules()
         }
     );
 
-    // Regex literals only after `~`, so `path:/var/log` stays plain.
-    // Capture group 1 = `/.../` body, so leading `~` isn't styled.
+    // A slash starts a regular expression only after ~, so that a path stays plain. Group 1 leaves out the ~.
     mOverlayRules.push_back(
         Rule{
             .pattern = QRegularExpression(QStringLiteral("~\\s*(/(?:\\\\.|[^/\\\\])*/)")),
@@ -87,7 +88,6 @@ void AdvancedFilterHighlighter::highlightBlock(const QString &text)
             while (it.hasNext())
             {
                 const auto match = it.next();
-                // qsizetype -> int cast: query text is short.
                 const qsizetype start = match.capturedStart(rule.captureGroup);
                 const qsizetype length = match.capturedLength(rule.captureGroup);
                 if (start < 0 || length <= 0)
@@ -99,6 +99,8 @@ void AdvancedFilterHighlighter::highlightBlock(const QString &text)
         }
     };
     apply(mBaseRules);
-    // Overlay second: literal spans win over keyword/operator formatting.
+    // Strings and regular expressions win over words and operators.
     apply(mOverlayRules);
 }
+
+} // namespace logapp

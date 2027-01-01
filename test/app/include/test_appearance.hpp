@@ -17,6 +17,8 @@
 #include <QStyle>
 #include <QStyleFactory>
 
+using namespace logapp;
+
 namespace apptest_support
 {
 

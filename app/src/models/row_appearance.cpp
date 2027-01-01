@@ -12,6 +12,9 @@
 
 #include <cstddef>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -148,7 +151,7 @@ QVariant RowAppearance::ToolTip(int row, int column) const
     QStringList lines;
     if (const std::optional<QString> note = mAnchors.NoteOf(row); note.has_value() && !note->isEmpty())
     {
-        lines << QCoreApplication::translate("LogModel", "Anchor: %1").arg(note->toHtmlEscaped());
+        lines << QCoreApplication::translate("AnchorTooltip", "Anchor: %1").arg(note->toHtmlEscaped());
     }
     // The cell shows only an icon, so name the level. In a cell with text this would repeat it.
     if (mLevelColumn.ShowsIconsIn(column))
@@ -179,3 +182,5 @@ std::optional<loglib::LogLevel> RowAppearance::ShownLevelOf(int row) const noexc
     return column >= 0 ? mTable.LevelOrUnknownAt(static_cast<std::size_t>(row), static_cast<std::size_t>(column))
                        : std::nullopt;
 }
+
+} // namespace logapp

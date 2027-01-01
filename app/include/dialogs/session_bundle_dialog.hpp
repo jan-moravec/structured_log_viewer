@@ -1,3 +1,9 @@
+/**
+ * @brief The dialog of File, Export Session Bundle.
+ *
+ * A session bundle holds the rows and the settings of a session in one compressed file. ExportActions opens the dialog
+ * and then writes the bundle itself.
+ */
 #pragma once
 
 #include <QDialog>
@@ -11,13 +17,14 @@ class QLineEdit;
 class QPushButton;
 class QSpinBox;
 class QWidget;
+
+namespace logapp
+{
+
 class RememberedState;
 class UserPrompts;
 
-/// Modal dialog for **File -> Export Session Bundle...**.
-///
-/// Collects the destination and optional encoder settings. The caller
-/// starts the export after the dialog is accepted.
+/** @brief Collects where to write the bundle and how hard to compress it. It does not write the file. */
 class SessionBundleDialog : public QDialog
 {
     Q_OBJECT
@@ -26,17 +33,23 @@ public:
     struct Config
     {
         QString destination;
-        /// zstd compression level, 1..22.
+        /** @brief The zstd compression level, from 1 to 22. */
         int compressionLevel = 3;
-        /** The zstd worker threads, passed to the bundle writer as they are. A negative number compresses on one
-         * thread. */
+        /**
+         * @brief The zstd worker threads, passed to the bundle writer as they are. A negative number compresses on one
+         * thread.
+         */
         int totalWorkers = 0;
     };
 
-    /// @p rowCount    retained rows shown in the preview.
-    /// @p defaultStem filename stem used to seed the destination.
-    /// @p defaultDir  starting directory for the browse dialog.
-    /// @p isLiveTail  show the live-tail snapshot caveat when true.
+    /**
+     * @brief Creates the dialog with the choices of the last export.
+     *
+     * @param rowCount How many rows the bundle will hold.
+     * @param defaultStem The name of the log, from which the proposed file name comes.
+     * @param defaultDir The folder of the proposed file, if no bundle was exported before.
+     * @param isLiveTail Whether the log is live, which the dialog then has a note about.
+     */
     SessionBundleDialog(
         UserPrompts &prompts,
         RememberedState &remembered,
@@ -47,7 +60,7 @@ public:
         QWidget *parent = nullptr
     );
 
-    /// Only meaningful after `exec()` returned `Accepted`.
+    /** @brief Returns the choices. Use it after the dialog was accepted. */
     [[nodiscard]] Config Configuration() const;
 
 private slots:
@@ -68,3 +81,5 @@ private:
     QLabel *mPreviewLabel = nullptr;
     QLabel *mLiveTailNote = nullptr;
 };
+
+} // namespace logapp

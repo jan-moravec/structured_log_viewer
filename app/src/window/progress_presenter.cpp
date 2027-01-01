@@ -5,6 +5,7 @@
 #include "session/session_loader.hpp"
 #include "support/readable_amount.hpp"
 #include "views/log_session_view.hpp"
+#include "views/progress_strip.hpp"
 
 #include <QFileInfo>
 #include <QLocale>
@@ -13,6 +14,9 @@
 
 #include <algorithm>
 #include <limits>
+
+namespace logapp
+{
 
 namespace
 {
@@ -45,7 +49,7 @@ void ProgressPresenter::AddSession(LogSession *session, LogSessionView *view)
     entry.connections +=
         connect(session->Exporter(), &SessionExporter::runningChanged, this, &ProgressPresenter::Refresh);
     entry.connections +=
-        connect(view, &LogSessionView::progressCancelRequested, this, [this, session] { Cancel(session); });
+        connect(&view->Progress(), &ProgressStrip::cancelRequested, this, [this, session] { Cancel(session); });
     mEntries.push_back(std::move(entry));
 }
 
@@ -74,8 +78,7 @@ std::optional<ProgressPresenter::Operation> ProgressPresenter::DescribeOperation
         const qint64 read = loader.BytesRead();
         return Operation{
             .title = tr("Opening"),
-            .label =
-                tr("Opening %1\n%2 / %3 read").arg(name, logapp::ReadableBytes(read), logapp::ReadableBytes(total)),
+            .label = tr("Opening %1\n%2 / %3 read").arg(name, ReadableBytes(read), ReadableBytes(total)),
             .percent = PercentOf(read, total),
         };
     }
@@ -119,12 +122,12 @@ void ProgressPresenter::Refresh()
                 entry.runningFor.start();
                 entry.cancelled = false;
             }
-            entry.view->ShowOperationProgress(operation->label, operation->percent);
+            entry.view->Progress().ShowProgress(operation->label, operation->percent);
         }
         else
         {
             entry.runningFor.invalidate();
-            entry.view->HideOperationProgress();
+            entry.view->Progress().HideProgress();
         }
         entry.view->SetContentEnabled(!operation.has_value());
         if (entry.session == mActiveSession)
@@ -187,3 +190,5 @@ void ProgressPresenter::Cancel(const LogSession *session)
     entry->session->Loader()->RequestStop();
     entry->session->Exporter()->RequestStop();
 }
+
+} // namespace logapp

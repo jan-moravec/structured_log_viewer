@@ -14,13 +14,14 @@
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
 #include "settings/app_settings.hpp"
+#include "tabs/session_archive.hpp"
+#include "tabs/session_opener.hpp"
+#include "tabs/session_tabs.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
+#include "views/column_view.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "window/session_archive.hpp"
-#include "window/session_opener.hpp"
-#include "window/session_tabs.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 
@@ -51,6 +52,8 @@
 #include <optional>
 #include <utility>
 #include <vector>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -205,7 +208,7 @@ private:
                 window->Tabs()->AddTab();
             }
             window->Opener()->Open({WriteLog(QStringLiteral("%1.jsonl").arg(i), 3)});
-            QVERIFY(WaitForRows(window->activeSession(), 3));
+            QVERIFY(WaitForRows(window->ActiveSession(), 3));
         }
     }
 
@@ -242,7 +245,7 @@ private slots:
         QCOMPARE(Windows().size(), std::size_t{1});
         QVERIFY(Windows().front()->isVisible());
         QCOMPARE(Windows().front()->Tabs()->count(), 1);
-        QVERIFY(!Windows().front()->activeSession()->Source().Descriptor().has_value());
+        QVERIFY(!Windows().front()->ActiveSession()->Source().Descriptor().has_value());
         QVERIFY(mPrompts->Messages().isEmpty());
     }
 
@@ -250,17 +253,17 @@ private slots:
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
         MainWindow *const first = Windows().front();
-        QVERIFY(WaitForRows(first->activeSession(), 3));
+        QVERIFY(WaitForRows(first->ActiveSession(), 3));
         first->Tabs()->AddTab();
         first->Opener()->Open({WriteLog(QStringLiteral("b.jsonl"), 4)});
-        QVERIFY(WaitForRows(first->activeSession(), 4));
-        first->activeSession()->SetCustomTabLabel(QStringLiteral("second tab"));
+        QVERIFY(WaitForRows(first->ActiveSession(), 4));
+        first->ActiveSession()->SetCustomTabLabel(QStringLiteral("second tab"));
         mProgram->OpenFiles({});
         MainWindow *const second = Windows().back();
         second->Opener()->Open({WriteLog(QStringLiteral("c.jsonl"), 5)});
-        QVERIFY(WaitForRows(second->activeSession(), 5));
+        QVERIFY(WaitForRows(second->ActiveSession(), 5));
         // The session was saved when it was loaded, and this change is newer.
-        second->activeSession()->Filters().Set(
+        second->ActiveSession()->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
         );
         const QList<QStringList> names = NamesOf(Windows());
@@ -273,8 +276,8 @@ private slots:
         QCOMPARE(windows[0]->Tabs()->currentIndex(), 1);
         QVERIFY(WaitForRows(windows[0]->Tabs()->SessionAt(0), 3));
         QVERIFY(WaitForRows(windows[0]->Tabs()->SessionAt(1), 4));
-        QVERIFY(WaitForRows(windows[1]->activeSession(), 5));
-        QCOMPARE(windows[1]->activeSession()->Filters().ById().size(), std::size_t{1});
+        QVERIFY(WaitForRows(windows[1]->ActiveSession(), 5));
+        QCOMPARE(windows[1]->ActiveSession()->Filters().ById().size(), std::size_t{1});
         QVERIFY(mPrompts->Messages().isEmpty());
         QTRY_COMPARE(Saved(QStringLiteral("SELECT restoring FROM state")).toInt(), 0);
     }
@@ -282,9 +285,9 @@ private slots:
     void TestFileExitBringsAllWindowsBack()
     {
         Start();
-        Windows().front()->activeSession()->SetCustomTabLabel(QStringLiteral("first"));
+        Windows().front()->ActiveSession()->SetCustomTabLabel(QStringLiteral("first"));
         mProgram->OpenFiles({});
-        Windows().back()->activeSession()->SetCustomTabLabel(QStringLiteral("second"));
+        Windows().back()->ActiveSession()->SetCustomTabLabel(QStringLiteral("second"));
         const QList<QStringList> names = NamesOf(Windows());
         // This closes the windows one after another, before the program quits.
         QApplication::closeAllWindows();
@@ -299,7 +302,7 @@ private slots:
         const QPointer<MainWindow> first = Windows().front();
         mProgram->OpenFiles({});
         MainWindow *const second = Windows().back();
-        second->activeSession()->SetCustomTabLabel(QStringLiteral("second"));
+        second->ActiveSession()->SetCustomTabLabel(QStringLiteral("second"));
 
         QVERIFY(first->close());
         DestroyClosedWindows();
@@ -307,11 +310,11 @@ private slots:
         // Files go to the window that is left, although it is not the first one.
         mProgram->OpenFiles({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
         QCOMPARE(Windows(), std::vector<MainWindow *>{second});
-        QVERIFY(WaitForRows(second->activeSession(), 3));
+        QVERIFY(WaitForRows(second->ActiveSession(), 3));
 
         QuitAndStartAgain();
         QCOMPARE(Windows().size(), std::size_t{1});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 3));
     }
 
     void TestAClosedWindowDoesNotComeBackAfterACrash()
@@ -332,7 +335,7 @@ private slots:
     void TestTheOperatingSystemEndsTheProgram()
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 3));
         // Only Qt can emit this signal in the usual way.
         QVERIFY(QMetaObject::invokeMethod(qApp, "aboutToQuit"));
         QCOMPARE(SavedWindowCount(), 1);
@@ -349,14 +352,14 @@ private slots:
     void TestTheCommandLineComesBeforeTheLastRun()
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 3));
         mProgram->OpenFiles({});
         mProgram->SaveAndCloseWindows();
 
         Start({.files = {WriteLog(QStringLiteral("b.jsonl"), 5)}, .disableRotationHistory = true});
         QCOMPARE(Windows().size(), std::size_t{1});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 5));
-        QVERIFY(!Windows().front()->activeSession()->Source().Descriptor()->followRotationSiblings);
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 5));
+        QVERIFY(!Windows().front()->ActiveSession()->Source().Descriptor()->followRotationSiblings);
         QCOMPARE(mProgram->Sessions().Recent().size(), 2);
     }
 
@@ -379,7 +382,7 @@ private slots:
 
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}, .allowNewInstance = true});
         QCOMPARE(Windows().size(), std::size_t{1});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 3));
         mProgram->SaveAndCloseWindows();
         QCOMPARE(SavedWindowCount(), 2);
         // Its sessions are saved like any others.
@@ -401,12 +404,12 @@ private slots:
     void TestWindowsAndTabsComeBackAfterACrash()
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 3));
         mProgram->OpenFiles({});
         MainWindow *const second = Windows().back();
         second->Opener()->Open({WriteLog(QStringLiteral("b.jsonl"), 4)});
-        QVERIFY(WaitForRows(second->activeSession(), 4));
-        LogSession *const session = second->activeSession();
+        QVERIFY(WaitForRows(second->ActiveSession(), 4));
+        LogSession *const session = second->ActiveSession();
         session->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
         );
@@ -419,8 +422,8 @@ private slots:
 
         Start();
         QCOMPARE(Windows().size(), std::size_t{2});
-        QVERIFY(WaitForRows(Windows()[0]->activeSession(), 3));
-        const LogSession *const restored = Windows()[1]->activeSession();
+        QVERIFY(WaitForRows(Windows()[0]->ActiveSession(), 3));
+        const LogSession *const restored = Windows()[1]->ActiveSession();
         QVERIFY(WaitForRows(restored, 4));
         QCOMPARE(restored->Filters().ById().size(), std::size_t{1});
         QCOMPARE(restored->Anchors()->Entries().size(), std::size_t{1});
@@ -433,26 +436,26 @@ private slots:
         const QString first = WriteLog(QStringLiteral("a.jsonl"), 3);
         const QString second = WriteLog(QStringLiteral("b.jsonl"), 4);
         Start({.files = {first, second}});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 7));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 7));
         const QString away = first + QStringLiteral(".away");
         // Windows cannot rename a file that the program has open.
         Quit();
         QVERIFY(QFile::rename(first, away));
 
         Start();
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 4));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 4));
         Quit();
         QVERIFY(QFile::rename(away, first));
 
         Start();
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 7));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 7));
     }
 
     void TestLiveSessionsComeBackAfterACrash()
     {
         Start();
         const QString log = WriteLog(QStringLiteral("a.jsonl"), 3);
-        Windows().front()->activeSession()->Loader()->OpenLiveTail(log);
+        Windows().front()->ActiveSession()->Loader()->OpenLiveTail(log);
         mProgram->OpenFiles({});
         Windows().back()->Opener()->OpenNetworkStream(AnyLocalPort());
         QTRY_COMPARE_WITH_TIMEOUT(
@@ -462,11 +465,11 @@ private slots:
 
         Start();
         QCOMPARE(Windows().size(), std::size_t{2});
-        const LogSession *const tail = Windows()[0]->activeSession();
+        const LogSession *const tail = Windows()[0]->ActiveSession();
         QTRY_COMPARE_WITH_TIMEOUT(tail->Model()->rowCount(), 3, TIMEOUT_MS);
         QVERIFY(tail->Source().IsLive());
-        QVERIFY(Windows()[1]->activeSession()->Source().IsNetworkStream());
-        QVERIFY(Windows()[1]->activeSession()->Model()->IsStreamingActive());
+        QVERIFY(Windows()[1]->ActiveSession()->Source().IsNetworkStream());
+        QVERIFY(Windows()[1]->ActiveSession()->Model()->IsStreamingActive());
         QCOMPARE(mProgram->Sessions().Recent().size(), 2);
     }
 
@@ -482,7 +485,7 @@ private slots:
 
         Start();
         QCOMPARE(Windows().size(), std::size_t{1});
-        QVERIFY(!Windows().front()->activeSession()->Source().Descriptor().has_value());
+        QVERIFY(!Windows().front()->ActiveSession()->Source().Descriptor().has_value());
         QCOMPARE(mPrompts->Messages().size(), 1);
         QCOMPARE(mPrompts->Messages().front().title, QStringLiteral("Windows Not Restored"));
         QCOMPARE(mProgram->Sessions().Recent().size(), 5);
@@ -519,23 +522,23 @@ private slots:
         }
         Start(commandLine);
         QCOMPARE(Windows().size(), std::size_t{1});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), namesAFile ? 2 : 0));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), namesAFile ? 2 : 0));
         QCOMPARE(mProgram->Sessions().Recent().size(), namesAFile ? 6 : 5);
     }
 
     void TestQuittingWhileARestoredFileLoadsKeepsIt()
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
-        Windows().front()->activeSession()->Filters().Set(
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 3));
+        Windows().front()->ActiveSession()->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
         );
         QuitAndStartAgain();
         // The file is still loading, because the event loop has not run.
         QuitAndStartAgain();
 
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
-        QCOMPARE(Windows().front()->activeSession()->Filters().ById().size(), std::size_t{1});
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 3));
+        QCOMPARE(Windows().front()->ActiveSession()->Filters().ById().size(), std::size_t{1});
         QVERIFY(mPrompts->Messages().isEmpty());
     }
 
@@ -544,20 +547,20 @@ private slots:
         Start();
         Windows().front()->Opener()->OpenNetworkStream(AnyLocalPort());
         QuitAndStartAgain();
-        QVERIFY(Windows().front()->activeSession()->Model()->IsStreamingActive());
+        QVERIFY(Windows().front()->ActiveSession()->Model()->IsStreamingActive());
         QCOMPARE(mProgram->Sessions().Recent().size(), 1);
 
         mProgram->Settings().SetListenAgainAtStart(false);
         QuitAndStartAgain();
-        LogSession *const session = Windows().front()->activeSession();
+        LogSession *const session = Windows().front()->ActiveSession();
         QVERIFY(session->CanStartListening());
         QVERIFY(session->Loader()->ListenError().isEmpty());
         // A tab that waits for the user does not count as loading.
         QTRY_COMPARE(Saved(QStringLiteral("SELECT restoring FROM state")).toInt(), 0);
         // Quitting without having started it must not lose the address.
         QuitAndStartAgain();
-        QVERIFY(Windows().front()->activeSession()->CanStartListening());
-        QVERIFY(Windows().front()->activeSession()->Loader()->StartListening());
+        QVERIFY(Windows().front()->ActiveSession()->CanStartListening());
+        QVERIFY(Windows().front()->ActiveSession()->Loader()->StartListening());
         QCOMPARE(mProgram->Sessions().Recent().size(), 1);
     }
 
@@ -566,7 +569,7 @@ private slots:
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
         MainWindow *const window = Windows().front();
-        LogSession *const session = window->activeSession();
+        LogSession *const session = window->ActiveSession();
         QVERIFY(WaitForRows(session, 3));
         QTRY_COMPARE_WITH_TIMEOUT(SavedWindowCount(), 1, TIMEOUT_MS);
 
@@ -595,7 +598,7 @@ private slots:
             static_cast<void>(session->Anchors()->SetAnchorNote({.locator = "a.jsonl", .lineId = 1}, "note"));
         }));
         QVERIFY(changesWhat(configuration, [table] { table->sortByColumn(0, Qt::DescendingOrder); }));
-        QVERIFY(changesWhat(configuration, [window] { window->Tabs()->ViewAt(0)->SetColumnVisible(0, false); }));
+        QVERIFY(changesWhat(configuration, [window] { window->Tabs()->ViewAt(0)->Columns().SetVisible(0, false); }));
 
         QVERIFY(changesWhat(QStringLiteral("SELECT custom_title FROM tab"), [session] {
             session->SetCustomTabLabel(QStringLiteral("renamed"));
@@ -623,7 +626,7 @@ private slots:
     void TestChangesThatDoNotStopDoNotDelayTheSave()
     {
         Start();
-        LogSession *const session = Windows().front()->activeSession();
+        LogSession *const session = Windows().front()->ActiveSession();
         int changes = 0;
         QVERIFY(
             QTest::qWaitFor(
@@ -639,11 +642,11 @@ private slots:
     void TestSavingOnTheTimerKeepsTheOrderOfRecentSessions()
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
-        LogSession *const older = Windows().front()->activeSession();
+        LogSession *const older = Windows().front()->ActiveSession();
         QVERIFY(WaitForRows(older, 3));
         Windows().front()->Tabs()->AddTab();
         Windows().front()->Opener()->Open({WriteLog(QStringLiteral("b.jsonl"), 4)});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 4));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 4));
         const QString newest = mProgram->Sessions().Recent().front().id;
 
         older->Filters().Set(
@@ -656,7 +659,7 @@ private slots:
     void TestASaveThatFailsIsTriedAgain()
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
-        LogSession *const session = Windows().front()->activeSession();
+        LogSession *const session = Windows().front()->ActiveSession();
         QVERIFY(WaitForRows(session, 3));
         QTRY_COMPARE_WITH_TIMEOUT(SavedWindowCount(), 1, TIMEOUT_MS);
         const QString configuration = QStringLiteral("SELECT configuration FROM session");
@@ -679,7 +682,7 @@ private slots:
     void TestTheEndOfARestoreIsRecordedLaterIfItFails()
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 3));
         mProgram->SaveAndCloseWindows();
         DestroyClosedWindows();
         const QString restoring = QStringLiteral("SELECT restoring FROM state");
@@ -689,7 +692,7 @@ private slots:
             "CREATE TRIGGER refuse BEFORE UPDATE ON state WHEN NEW.restoring = 0"
             " BEGIN SELECT RAISE(ABORT, 'no'); END"
         ));
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 3));
         QCOMPARE(Saved(restoring).toInt(), 1);
 
         Execute(QStringLiteral("DROP TRIGGER refuse"));
@@ -707,21 +710,21 @@ private slots:
         QCOMPARE(mPrompts->Messages().front().title, QStringLiteral("Sessions Cannot Be Saved"));
         QVERIFY(mPrompts->Messages().front().text.contains(QDir::toNativeSeparators(Database())));
         MainWindow *const window = Windows().front();
-        QVERIFY(WaitForRows(window->activeSession(), 3));
-        window->activeSession()->Filters().Set(
+        QVERIFY(WaitForRows(window->ActiveSession(), 3));
+        window->ActiveSession()->Filters().Set(
             "range", {.condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
         );
         // The change cannot be saved, so it is not dropped without a question.
         mPrompts->AnswerNext(RecordingPrompts::Answer::Cancel);
         emit window->Tabs()->tabCloseRequested(0);
         QCOMPARE(mPrompts->Questions().size(), 1);
-        QVERIFY(window->activeSession()->Source().Descriptor().has_value());
+        QVERIFY(window->ActiveSession()->Source().Descriptor().has_value());
 
         // The answer is enough. The start has already said that nothing is saved.
         mPrompts->AnswerNext(RecordingPrompts::Answer::Discard);
         emit window->Tabs()->tabCloseRequested(0);
         QCOMPARE(mPrompts->Questions().size(), 2);
-        QVERIFY(!window->activeSession()->Source().Descriptor().has_value());
+        QVERIFY(!window->ActiveSession()->Source().Descriptor().has_value());
     }
 
     void TestAStartNamesADamagedDatabase()
@@ -743,7 +746,7 @@ private slots:
     {
         Start({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
         MainWindow *const window = Windows().front();
-        QVERIFY(WaitForRows(window->activeSession(), 3));
+        QVERIFY(WaitForRows(window->ActiveSession(), 3));
         mProgram->OpenFiles({
             .files = {WriteLog(QStringLiteral("b.jsonl"), 5)},
             .droppedCount = 2,
@@ -753,8 +756,8 @@ private slots:
         QCOMPARE(window->Tabs()->count(), 2);
         QCOMPARE(window->Tabs()->currentIndex(), 1);
         QVERIFY(window->statusBar()->currentMessage().contains(QStringLiteral("2 additional files were dropped")));
-        QVERIFY(WaitForRows(window->activeSession(), 5));
-        QVERIFY(!window->activeSession()->Source().Descriptor()->followRotationSiblings);
+        QVERIFY(WaitForRows(window->ActiveSession(), 5));
+        QVERIFY(!window->ActiveSession()->Source().Descriptor()->followRotationSiblings);
         QCOMPARE(window->Tabs()->SessionAt(0)->Model()->rowCount(), 3);
         QVERIFY(window->Tabs()->SessionAt(0)->Source().Descriptor()->followRotationSiblings);
     }
@@ -767,7 +770,7 @@ private slots:
         second->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(second));
         mProgram->OpenFiles({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
-        QVERIFY(WaitForRows(second->activeSession(), 3));
+        QVERIFY(WaitForRows(second->ActiveSession(), 3));
         QCOMPARE(second->Tabs()->count(), 1);
     }
 
@@ -778,7 +781,7 @@ private slots:
         mProgram->OpenFiles({.files = {WriteLog(QStringLiteral("a.jsonl"), 3)}});
         QCOMPARE(Windows().size(), std::size_t{1});
         QVERIFY(Windows().front()->isVisible());
-        QVERIFY(WaitForRows(Windows().front()->activeSession(), 3));
+        QVERIFY(WaitForRows(Windows().front()->ActiveSession(), 3));
     }
 
     void TestTheMenuOpensAWindowThatSharesTheSessions()
@@ -789,7 +792,7 @@ private slots:
         const QPointer<MainWindow> second = Windows().back();
         QVERIFY(second->isVisible());
         second->Opener()->Open({WriteLog(QStringLiteral("a.jsonl"), 3)});
-        QVERIFY(WaitForRows(second->activeSession(), 3));
+        QVERIFY(WaitForRows(second->ActiveSession(), 3));
         QCOMPARE(mProgram->Sessions().Recent().size(), 1);
 
         // The windows use objects of the program, so none may outlive it.

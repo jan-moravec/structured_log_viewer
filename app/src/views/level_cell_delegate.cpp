@@ -29,6 +29,9 @@
 #include <algorithm>
 #include <optional>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -59,17 +62,16 @@ QPixmap Tinted(const QIcon &icon, const QSize &size, const QPainter *target, con
     return pixmap;
 }
 
-/// Pill corner radius (squircle, matches the rest of the chrome).
+/** The corner radius of the pill. */
 constexpr qreal PILL_CORNER_RADIUS_PX = 6.0;
 
-/// Named so clang-tidy's magic-number lint stays quiet on the
-/// recurring "min diameter / centre offset" math below.
+/** Halves a difference to center something, and gives the smallest diameter. */
 constexpr qreal TWO = 2.0;
 
-/// Walk a proxy chain to the source `LogModel` and translate the
-/// index in one pass. Returns an invalid index (and sets
-/// `*outLogModel` to nullptr) when the chain root isn't a
-/// `LogModel`.
+/**
+ * Returns the index of a cell in the LogModel under the proxy models, and the model. Both are empty if there is no
+ * LogModel.
+ */
 QModelIndex MapToLogModelSource(const QModelIndex &index, const LogModel **outLogModel) noexcept
 {
     if (outLogModel != nullptr)
@@ -108,6 +110,71 @@ QModelIndex MapToLogModelSource(const QModelIndex &index, const LogModel **outLo
     return {};
 }
 
+/** Draws the colored pill with the icon of a level into a cell. The palette is the one the cell is drawn with. */
+void PaintPill(
+    QPainter &painter,
+    const QStyleOptionViewItem &option,
+    const ThemeControl &theme,
+    loglib::LogLevel level,
+    const QPalette &palette,
+    const QStyle &style
+)
+{
+    // The pill is the cell without its padding, and at least one diameter so that a narrow column does not draw a dot.
+    const PillMargins margins = MarginsFor(option.widget);
+    QRectF pillRect =
+        QRectF(option.rect).adjusted(margins.padding, margins.padding, -margins.padding, -margins.padding);
+    if (pillRect.width() < PILL_CORNER_RADIUS_PX * TWO)
+    {
+        const qreal centerX = pillRect.center().x();
+        pillRect.setLeft(centerX - PILL_CORNER_RADIUS_PX);
+        pillRect.setRight(centerX + PILL_CORNER_RADIUS_PX);
+    }
+    if (pillRect.height() < PILL_CORNER_RADIUS_PX * TWO)
+    {
+        const qreal centerY = pillRect.center().y();
+        pillRect.setTop(centerY - PILL_CORNER_RADIUS_PX);
+        pillRect.setBottom(centerY + PILL_CORNER_RADIUS_PX);
+    }
+
+    const QBrush pillBackground = theme.Style().PillBackgroundFor(level);
+    if (pillBackground.style() != Qt::NoBrush)
+    {
+        // Clipped, so that smoothed edges stay inside the pill at fractional pixel ratios.
+        QPainterPath path;
+        path.addRoundedRect(pillRect, PILL_CORNER_RADIUS_PX, PILL_CORNER_RADIUS_PX);
+        painter.fillPath(path, pillBackground);
+    }
+
+    // The icon is centered and shrunk to the pill if needed. ThemeStyle has drawn it for the resolution of the screen.
+    const QIcon icon = theme.Style().IconFor(level);
+    if (!icon.isNull())
+    {
+        const int smallIcon =
+            qRound(style.pixelMetric(QStyle::PM_SmallIconSize, &option, option.widget) * theme.TableZoom());
+        const qreal availableWidth = pillRect.width() - (TWO * margins.inset);
+        const qreal availableHeight = pillRect.height() - (TWO * margins.inset);
+        const qreal iconEdge =
+            std::max<qreal>(1.0, std::min<qreal>({static_cast<qreal>(smallIcon), availableWidth, availableHeight}));
+        const QRectF iconRect = QRectF(
+            pillRect.center().x() - (iconEdge / TWO), pillRect.center().y() - (iconEdge / TWO), iconEdge, iconEdge
+        );
+        const bool isOnSelection =
+            pillBackground.style() == Qt::NoBrush && option.state.testFlag(QStyle::State_Selected);
+        if (isOnSelection)
+        {
+            // The icon has the color for its level on a plain row, which can be hard to see on the selection.
+            const QColor color = palette.color(QPalette::HighlightedText);
+            painter.drawPixmap(iconRect.toRect(), Tinted(icon, iconRect.size().toSize(), &painter, color));
+        }
+        else
+        {
+            // The mode for a selected icon would mix the color of the selection into that of the level.
+            icon.paint(&painter, iconRect.toRect(), Qt::AlignCenter, QIcon::Normal);
+        }
+    }
+}
+
 } // namespace
 
 LevelCellDelegate::LevelCellDelegate(const ThemeControl &theme, QObject *parent)
@@ -117,8 +184,7 @@ LevelCellDelegate::LevelCellDelegate(const ThemeControl &theme, QObject *parent)
 
 const LogModel *LevelCellDelegate::ResolveLogModel(const QAbstractItemModel *model) const noexcept
 {
-    // Index-free variant for `sizeHint`, which only needs the
-    // model identity (not a translated index).
+    // sizeHint needs only the model.
     const QAbstractItemModel *current = model;
     while (current != nullptr)
     {
@@ -138,10 +204,7 @@ const LogModel *LevelCellDelegate::ResolveLogModel(const QAbstractItemModel *mod
 
 void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
-    // Resolve source model + source index in a single proxy-chain
-    // walk; both the gate check and the level lookup need them.
-    // Self-gate: anything missing -> fall through to the base
-    // delegate, so install/detach order is just an optimisation.
+    // Anything that is not a level of a log is drawn as text.
     const LogModel *logModel = nullptr;
     const QModelIndex sourceIndex = MapToLogModelSource(index, &logModel);
     if (logModel == nullptr || !sourceIndex.isValid() || !logModel->LevelColumnInfo().ShowsIcons())
@@ -150,8 +213,7 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
         return;
     }
 
-    // `LevelOrUnknownAt` so an unmapped value surfaces as
-    // `Unknown` (generic glyph). nullopt = truly blank cell.
+    // An unknown value gets the icon of the unknown level. A missing one stays blank.
     const auto level = logModel->Table().LevelOrUnknownAt(
         static_cast<size_t>(sourceIndex.row()), static_cast<size_t>(sourceIndex.column())
     );
@@ -161,13 +223,8 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
         return;
     }
 
-    // Row chrome (tint + selection overlay) comes from the QStyle
-    // so anchored rows / Level background / selection still show
-    // outside the pill. Suppress the base's text + decoration by
-    // clearing the fields *and* the feature flags so no text
-    // sub-rect is reserved. `initStyleOption` populates the
-    // model-derived fields (background, font, ...) which the view
-    // leaves blank for delegates to finalise.
+    // The style paints the background of the row, such as that of an anchor, a level or the selection. Text and icon
+    // are taken out, and no room is kept for them.
     QStyleOptionViewItem fillOption = option;
     initStyleOption(&fillOption, index);
     fillOption.text = QString();
@@ -179,76 +236,17 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
 
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
-    // Hard-clip so a user-shrunk column can't bleed into its
-    // neighbour. `sizeHint` only resists below the icon-only
-    // width; manual resizes can still go narrower.
+    // A column that the user made narrower than the icon must not paint into the next one.
     painter->setClipRect(option.rect);
 
-    // The pill is the cell without its padding, and at least one diameter so that a narrow column does not draw a dot.
-    const PillMargins margins = MarginsFor(option.widget);
-    QRectF pillRect =
-        QRectF(option.rect).adjusted(margins.padding, margins.padding, -margins.padding, -margins.padding);
-    if (pillRect.width() < PILL_CORNER_RADIUS_PX * TWO)
-    {
-        const qreal centerX = pillRect.center().x();
-        pillRect.setLeft(centerX - PILL_CORNER_RADIUS_PX);
-        pillRect.setRight(centerX + PILL_CORNER_RADIUS_PX);
-    }
-    if (pillRect.height() < PILL_CORNER_RADIUS_PX * TWO)
-    {
-        const qreal centerY = pillRect.center().y();
-        pillRect.setTop(centerY - PILL_CORNER_RADIUS_PX);
-        pillRect.setBottom(centerY + PILL_CORNER_RADIUS_PX);
-    }
-
-    const QBrush pillBackground = mTheme->Style().PillBackgroundFor(*level);
-    if (pillBackground.style() != Qt::NoBrush)
-    {
-        // Clip path so anti-aliased edges stay inside the inset on
-        // fractional DPRs.
-        QPainterPath path;
-        path.addRoundedRect(pillRect, PILL_CORNER_RADIUS_PX, PILL_CORNER_RADIUS_PX);
-        painter->fillPath(path, pillBackground);
-    }
-
-    // Icon centred in the pill, sized to `PM_SmallIconSize` or
-    // shrunk to fit when the pill is smaller. The cached icon was
-    // already rasterised at the right DPR by ThemeStyle.
-    const QIcon icon = mTheme->Style().IconFor(*level);
-    if (!icon.isNull())
-    {
-        const int smallIcon =
-            qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * mTheme->TableZoom());
-        const qreal availableWidth = pillRect.width() - (TWO * margins.inset);
-        const qreal availableHeight = pillRect.height() - (TWO * margins.inset);
-        const qreal iconEdge =
-            std::max<qreal>(1.0, std::min<qreal>({static_cast<qreal>(smallIcon), availableWidth, availableHeight}));
-        const QRectF iconRect = QRectF(
-            pillRect.center().x() - (iconEdge / TWO), pillRect.center().y() - (iconEdge / TWO), iconEdge, iconEdge
-        );
-        const bool isOnSelection =
-            pillBackground.style() == Qt::NoBrush && option.state.testFlag(QStyle::State_Selected);
-        if (isOnSelection)
-        {
-            // The icon has the color for its level on a plain row, which can be hard to see on the selection.
-            const QColor color = fillOption.palette.color(QPalette::HighlightedText);
-            painter->drawPixmap(iconRect.toRect(), Tinted(icon, iconRect.size().toSize(), painter, color));
-        }
-        else
-        {
-            // The mode for a selected icon would mix the color of the selection into that of the level.
-            icon.paint(painter, iconRect.toRect(), Qt::AlignCenter, QIcon::Normal);
-        }
-    }
-
+    PaintPill(*painter, option, *mTheme, *level, fillOption.palette, *style);
     painter->restore();
     PaintAnchorStrip(painter, option, index);
 }
 
 QSize LevelCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
-    // Fall back to the base hint when icon mode is off so text
-    // columns keep the historical row height + width.
+    // Without icons, the size is that of a text cell.
     const QSize baseHint = LogCellDelegate::sizeHint(option, index);
 
     const LogModel *logModel = ResolveLogModel(index.model());
@@ -262,15 +260,13 @@ QSize LevelCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QMod
     const int smallIcon = qRound(style->pixelMetric(QStyle::PM_SmallIconSize, &option, widget) * mTheme->TableZoom());
     const int headerMark = style->pixelMetric(QStyle::PM_HeaderMarkSize, &option, widget);
 
-    // Width = pill (icon + 2 insets + 2 paddings) + room for the
-    // header sort chevron. Height keeps the row height of text
-    // rows for visual alignment; the icon footprint is the floor.
-    // Returning a narrow width lets `resizeColumnsToContents()`
-    // shrink the column to the icon -- the headline visual change
-    // of icon mode.
+    // The width of the icon with its margins and the sort arrow of the header, so that fitting the columns makes this
+    // one narrow. The height is that of a text row.
     const PillMargins margins = MarginsFor(widget);
     const int iconWidth = smallIcon + (2 * margins.inset) + (2 * margins.padding);
     const int width = iconWidth + std::max(0, headerMark);
     const int height = std::max(baseHint.height(), smallIcon + (2 * margins.padding));
     return {width, height};
 }
+
+} // namespace logapp

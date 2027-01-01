@@ -11,7 +11,7 @@
 
 #include "apptest_wait.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
-#include "docks/record_detail_dock.hpp"
+#include "docks/record_details_dock.hpp"
 #include "docks/session_bind_context.hpp"
 #include "models/log_model.hpp"
 #include "session/session_store.hpp"
@@ -53,6 +53,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+using namespace logapp;
 
 namespace apptest_support
 {
@@ -97,10 +99,10 @@ void LoadLayoutForTest(LogModel &model, const std::string &path);
 
 /// Replaces what the dock shows, so that a test can tell whether the
 /// dock fills in its record again.
-void MarkRecordDetails(const RecordDetailDock &dock);
+void MarkRecordDetails(const RecordDetailsDock &dock);
 
 /// Whether the dock still shows what `MarkRecordDetails` put there.
-[[nodiscard]] bool AreRecordDetailsMarked(const RecordDetailDock &dock);
+[[nodiscard]] bool AreRecordDetailsMarked(const RecordDetailsDock &dock);
 
 /// Collect every `FilterCondition` in the tree, at any depth. Needed where
 /// `WireLeavesOf`'s top-level-only view is too shallow -- e.g. a leaf
@@ -382,6 +384,64 @@ bool HeaderShowsFilter(const LogModel &model, int column);
 // reference for callers that publish raw bytes via `AppendLine`.
 loglib::StreamLineSource &BeginSyntheticStreamSession(LogModel &model);
 
+/** @brief Feeds rows with a msg and a level value to a model, one batch per call, as a live stream does. */
+class LevelStream
+{
+public:
+    explicit LevelStream(LogModel &model)
+        : mModel(model), mSource(BeginSyntheticStreamSession(model))
+    {
+    }
+
+    /** @brief Adds a row for each level. With an extra key, the rows also have a value under it. */
+    void Append(const std::vector<std::string> &levels, const std::string &extraKey = {})
+    {
+        loglib::KeyIndex &keys = mModel.Table().Keys();
+        loglib::RowBatch batch;
+        batch.firstLineNumber = mNextLine;
+        if (mNextLine == 1)
+        {
+            batch.newKeys = {"msg", "level"};
+        }
+        if (!extraKey.empty() && keys.Find(extraKey) == loglib::INVALID_KEY_ID)
+        {
+            batch.newKeys.push_back(extraKey);
+        }
+        for (const std::string &level : levels)
+        {
+            const size_t lineId = mSource.AppendLine(level, std::string{});
+            std::vector<std::pair<loglib::KeyId, loglib::LogValue>> values;
+            values.emplace_back(keys.GetOrInsert("msg"), loglib::LogValue("text " + std::to_string(lineId)));
+            values.emplace_back(keys.GetOrInsert("level"), loglib::LogValue(level));
+            if (!extraKey.empty())
+            {
+                values.emplace_back(keys.GetOrInsert(extraKey), loglib::LogValue(level));
+            }
+            batch.lines.emplace_back(std::move(values), mSource, lineId);
+            ++mNextLine;
+        }
+        mModel.AppendBatch(std::move(batch));
+        QCoreApplication::processEvents();
+    }
+
+    [[nodiscard]] int Column() const
+    {
+        return ColumnByHeader(mModel, QStringLiteral("level"));
+    }
+
+    [[nodiscard]] loglib::ColumnType Type() const
+    {
+        return mModel.Layout().Columns()[static_cast<size_t>(Column())].type;
+    }
+
+private:
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+    LogModel &mModel;
+    loglib::StreamLineSource &mSource;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+    size_t mNextLine = 1;
+};
+
 // Static-mode counterpart of `BeginSyntheticStreamSession`. Installs a
 // synthetic `StreamLineSource` (the `LineSource` flavour is irrelevant
 // for proxy-orientation tests) but without any rows; callers are
@@ -406,7 +466,7 @@ loglib::RowBatch MakeSyntheticBatch(
 // generic Qt API.
 QAction *FindActionByObjectName(QMainWindow *window, const QString &name);
 
-// Tests drive `RecordDetailDock` visibility via `emit
+// Tests drive `RecordDetailsDock` visibility via `emit
 // visibilityChanged(...)` instead of `dock.show()` / `dock.hide()`
 // because the dock's refresh gate keys off `mPerceivedVisible`, which
 // is fed by the `visibilityChanged` signal -- this lets tests simulate

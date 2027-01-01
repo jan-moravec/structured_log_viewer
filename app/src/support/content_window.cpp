@@ -9,14 +9,14 @@
 
 #include <algorithm>
 
+namespace logapp
+{
+
 namespace
 {
 /** Leaves room for the window frame and the panels of the desktop. */
 constexpr double MAX_SCREEN_FRACTION = 0.9;
 } // namespace
-
-namespace logapp
-{
 
 ContentScrollArea::ContentScrollArea(QWidget *parent)
     : QScrollArea(parent)

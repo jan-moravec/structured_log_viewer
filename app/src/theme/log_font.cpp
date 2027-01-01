@@ -11,6 +11,9 @@
 
 #include <string>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -55,31 +58,31 @@ void TurnLigaturesOff(QFont &font)
 
 } // namespace
 
-QString log_font::IncludedFamily()
+QString IncludedLogFontFamily()
 {
     static const QString FAMILY = LoadIncludedFont();
     return !FAMILY.isEmpty() ? FAMILY : QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
 }
 
-QString log_font::FamilyOf(const loglib::Theme &theme)
+QString LogFontFamilyOf(const loglib::Theme &theme)
 {
     return QString::fromStdString(theme.app.fontFamily.value_or(std::string()));
 }
 
-bool log_font::IsInstalled(const QString &family)
+bool IsFontInstalled(const QString &family)
 {
-    return family == IncludedFamily() || QFontDatabase::hasFamily(family);
+    return family == IncludedLogFontFamily() || QFontDatabase::hasFamily(family);
 }
 
-QFont log_font::Resolve(const LogFontChoice &choice, const loglib::Theme &theme, const QFont &appFont)
+QFont ResolveLogFont(const LogFontChoice &choice, const loglib::Theme &theme, const QFont &appFont)
 {
-    const bool useAppFont =
-        choice.kind == LogFontKind::Interface || (choice.kind == LogFontKind::Default && !FamilyOf(theme).isEmpty());
+    const bool useAppFont = choice.kind == LogFontKind::Interface ||
+                            (choice.kind == LogFontKind::Default && !LogFontFamilyOf(theme).isEmpty());
     QFont font = appFont;
     if (!useAppFont)
     {
-        const bool useChosen = choice.kind == LogFontKind::Custom && IsInstalled(choice.family);
-        font = WithSizeOf(useChosen ? choice.family : IncludedFamily(), appFont);
+        const bool useChosen = choice.kind == LogFontKind::Custom && IsFontInstalled(choice.family);
+        font = WithSizeOf(useChosen ? choice.family : IncludedLogFontFamily(), appFont);
         // Letters that the font lacks come from another one, which should be a fixed-width font too.
         font.setStyleHint(QFont::Monospace);
     }
@@ -90,3 +93,5 @@ QFont log_font::Resolve(const LogFontChoice &choice, const loglib::Theme &theme,
     TurnLigaturesOff(font);
     return font;
 }
+
+} // namespace logapp

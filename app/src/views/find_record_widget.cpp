@@ -29,6 +29,9 @@
 #include <algorithm>
 #include <utility>
 
+namespace logapp
+{
+
 namespace
 {
 /** Wait after the last change before the matches are counted, so that typing a word needs one count. */
@@ -282,7 +285,7 @@ void FindRecordWidget::RefreshResultColor()
     if (mResult == Result::NoMatch || mResult == Result::InvalidPattern)
     {
         const QColor surface = palette().color(QPalette::Window);
-        colors.setColor(QPalette::WindowText, QColor(logapp::ErrorTextColorHex(surface)));
+        colors.setColor(QPalette::WindowText, QColor(ErrorTextColorHex(surface)));
     }
     // A palette without own colors takes all of them from the bar.
     mMatchCountLabel->setPalette(colors);
@@ -491,3 +494,5 @@ void FindRecordWidget::EmitMatchCountRequest()
     emit MatchCountRequested(Query());
     mEmittingMatchCountRequest = false;
 }
+
+} // namespace logapp

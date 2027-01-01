@@ -20,113 +20,46 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
-#include <mutex>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <utility>
 
-LogFilterModel::LogFilterModel(QObject *parent)
-    : QAbstractProxyModel{parent}
+namespace logapp
 {
+
+LogFilterModel::LogFilterModel(RowOrderProxyModel &rows, QObject *parent)
+    : QAbstractProxyModel{parent}, mRowOrder(rows), mLogModel(rows.Log())
+{
+    QAbstractProxyModel::setSourceModel(&rows);
+    ConnectSource();
+    RecomputeAcceptedRows();
+    RebuildReverseIndex();
 }
 
 LogFilterModel::~LogFilterModel() = default;
 
-void LogFilterModel::SetLogModel(LogModel *logModel)
+void LogFilterModel::setSourceModel(QAbstractItemModel * /*sourceModel*/)
 {
-    mLogModel = logModel;
-    mOrdering.reset();
-    if (sourceModel() != nullptr)
-    {
-        RebuildAcceptedRows();
-    }
+    Q_ASSERT_X(false, "LogFilterModel::setSourceModel", "the constructor sets the source");
 }
 
-void LogFilterModel::setSourceModel(QAbstractItemModel *sourceModel)
-{
-    beginResetModel();
-
-    // Drop the filter first. It refers to dictionaries of the old table. The caller sets a new one after SetLogModel.
-    mCompiledExpression = loglib::CompiledFilterExpression{};
-    mLogModel = nullptr;
-    mOrdering.reset();
-    mAcceptedSourceRows.clear();
-    mSourceRowToProxyRow.clear();
-    mProxyChainAbove.clear();
-    mSortColumn = -1;
-    mSortOrder = Qt::AscendingOrder;
-
-    for (const QMetaObject::Connection &c : mSourceConnections)
-    {
-        QObject::disconnect(c);
-    }
-    mSourceConnections.clear();
-
-    QAbstractProxyModel::setSourceModel(sourceModel);
-
-    if (sourceModel != nullptr)
-    {
-        RewireSourceConnections();
-        RebuildProxyChainCache();
-        const int n = sourceModel->rowCount();
-        mAcceptedSourceRows.resize(static_cast<size_t>(n));
-        for (int i = 0; i < n; ++i)
-        {
-            mAcceptedSourceRows[static_cast<size_t>(i)] = i;
-        }
-        RebuildReverseIndex();
-    }
-
-    endResetModel();
-}
-
-void LogFilterModel::RewireSourceConnections()
+void LogFilterModel::ConnectSource()
 {
     const QAbstractItemModel *src = sourceModel();
-    if (src == nullptr)
-    {
-        return;
-    }
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::rowsInserted, this, &LogFilterModel::OnSourceRowsInserted)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::rowsAboutToBeRemoved, this, &LogFilterModel::OnSourceRowsAboutToBeRemoved)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::rowsRemoved, this, &LogFilterModel::OnSourceRowsRemoved)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::dataChanged, this, &LogFilterModel::OnSourceDataChanged)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::modelAboutToBeReset, this, &LogFilterModel::OnSourceModelAboutToBeReset)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::modelReset, this, &LogFilterModel::OnSourceModelReset)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::layoutAboutToBeChanged, this, &LogFilterModel::OnSourceLayoutAboutToBeChanged)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::layoutChanged, this, &LogFilterModel::OnSourceLayoutChanged)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::columnsInserted, this, &LogFilterModel::OnSourceColumnsInserted)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::columnsRemoved, this, &LogFilterModel::OnSourceColumnsRemoved)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::columnsAboutToBeMoved, this, &LogFilterModel::OnSourceColumnsAboutToBeMoved)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::columnsMoved, this, &LogFilterModel::OnSourceColumnsMoved)
-    );
-    mSourceConnections.push_back(
-        connect(src, &QAbstractItemModel::headerDataChanged, this, &LogFilterModel::OnSourceHeaderDataChanged)
-    );
+    connect(src, &QAbstractItemModel::rowsInserted, this, &LogFilterModel::OnSourceRowsInserted);
+    connect(src, &QAbstractItemModel::rowsAboutToBeRemoved, this, &LogFilterModel::OnSourceRowsAboutToBeRemoved);
+    connect(src, &QAbstractItemModel::rowsRemoved, this, &LogFilterModel::OnSourceRowsRemoved);
+    connect(src, &QAbstractItemModel::dataChanged, this, &LogFilterModel::OnSourceDataChanged);
+    connect(src, &QAbstractItemModel::modelAboutToBeReset, this, &LogFilterModel::OnSourceModelAboutToBeReset);
+    connect(src, &QAbstractItemModel::modelReset, this, &LogFilterModel::OnSourceModelReset);
+    connect(src, &QAbstractItemModel::layoutAboutToBeChanged, this, &LogFilterModel::OnSourceLayoutAboutToBeChanged);
+    connect(src, &QAbstractItemModel::layoutChanged, this, &LogFilterModel::OnSourceLayoutChanged);
+    connect(src, &QAbstractItemModel::columnsInserted, this, &LogFilterModel::OnSourceColumnsInserted);
+    connect(src, &QAbstractItemModel::columnsRemoved, this, &LogFilterModel::OnSourceColumnsRemoved);
+    connect(src, &QAbstractItemModel::columnsAboutToBeMoved, this, &LogFilterModel::OnSourceColumnsAboutToBeMoved);
+    connect(src, &QAbstractItemModel::columnsMoved, this, &LogFilterModel::OnSourceColumnsMoved);
+    connect(src, &QAbstractItemModel::headerDataChanged, this, &LogFilterModel::OnSourceHeaderDataChanged);
 }
 
 void LogFilterModel::SetFilterExpression(loglib::CompiledFilterExpression expression)
@@ -177,7 +110,7 @@ QModelIndex LogFilterModel::index(int row, int column, const QModelIndex &parent
     {
         return {};
     }
-    if (sourceModel() == nullptr || column >= sourceModel()->columnCount())
+    if (column >= sourceModel()->columnCount())
     {
         return {};
     }
@@ -200,7 +133,7 @@ int LogFilterModel::rowCount(const QModelIndex &parent) const
 
 int LogFilterModel::columnCount(const QModelIndex &parent) const
 {
-    if (parent.isValid() || sourceModel() == nullptr)
+    if (parent.isValid())
     {
         return 0;
     }
@@ -209,7 +142,7 @@ int LogFilterModel::columnCount(const QModelIndex &parent) const
 
 QModelIndex LogFilterModel::mapToSource(const QModelIndex &proxyIndex) const
 {
-    if (!proxyIndex.isValid() || sourceModel() == nullptr)
+    if (!proxyIndex.isValid())
     {
         return {};
     }
@@ -223,7 +156,7 @@ QModelIndex LogFilterModel::mapToSource(const QModelIndex &proxyIndex) const
 
 QModelIndex LogFilterModel::mapFromSource(const QModelIndex &sourceIndex) const
 {
-    if (!sourceIndex.isValid() || sourceModel() == nullptr)
+    if (!sourceIndex.isValid())
     {
         return {};
     }
@@ -242,12 +175,6 @@ QModelIndex LogFilterModel::mapFromSource(const QModelIndex &sourceIndex) const
 
 void LogFilterModel::sort(int column, Qt::SortOrder order)
 {
-    if (sourceModel() == nullptr)
-    {
-        mSortColumn = column;
-        mSortOrder = order;
-        return;
-    }
     // Like in QSortFilterProxyModel, -1 means the order of the source.
     if (column < 0)
     {
@@ -288,11 +215,11 @@ void LogFilterModel::sort(int column, Qt::SortOrder order)
 
 void LogFilterModel::ApplySortPermutation()
 {
-    if (mSortColumn < 0 || mLogModel == nullptr || mAcceptedSourceRows.size() <= 1)
+    if (mSortColumn < 0 || mAcceptedSourceRows.size() <= 1)
     {
         return;
     }
-    const auto &columns = mLogModel->Layout().Columns();
+    const auto &columns = mLogModel.Layout().Columns();
     if (static_cast<size_t>(mSortColumn) >= columns.size())
     {
         return;
@@ -321,15 +248,11 @@ void LogFilterModel::ApplySortPermutation()
 std::vector<size_t> LogFilterModel::LogRowsInDisplayOrder() const
 {
     std::vector<size_t> logRows;
-    if (mLogModel == nullptr)
-    {
-        return logRows;
-    }
     logRows.reserve(mAcceptedSourceRows.size());
-    const std::optional<DirectRowMapping> mapping = FindDirectRowMapping();
+    const DirectRowMapping mapping = RowMapping();
     for (const int sourceRow : mAcceptedSourceRows)
     {
-        const int logRow = mapping.has_value() ? mapping->Map(sourceRow) : SourceRowToLogRow(sourceRow);
+        const int logRow = mapping.Map(sourceRow);
         // Every accepted row was resolved when it was accepted, so a miss means that the proxies changed without a
         // signal. A release build then uses log row 0, which keeps the result as long as the view.
         Q_ASSERT_X(logRow >= 0, "LogFilterModel::LogRowsInDisplayOrder", "source row failed to resolve to a log row");
@@ -338,38 +261,21 @@ std::vector<size_t> LogFilterModel::LogRowsInDisplayOrder() const
     return logRows;
 }
 
-std::optional<LogFilterModel::DirectRowMapping> LogFilterModel::FindDirectRowMapping() const
+LogFilterModel::DirectRowMapping LogFilterModel::RowMapping() const
 {
-    const QAbstractItemModel *source = sourceModel();
-    if (source == nullptr || mLogModel == nullptr)
-    {
-        return std::nullopt;
-    }
-    if (source == mLogModel)
-    {
-        return DirectRowMapping{.rowCount = mLogModel->rowCount(), .reversed = false};
-    }
-    const auto *rowOrder = qobject_cast<const RowOrderProxyModel *>(source);
-    if (rowOrder == nullptr || rowOrder->sourceModel() != mLogModel)
-    {
-        return std::nullopt;
-    }
-    return DirectRowMapping{.rowCount = mLogModel->rowCount(), .reversed = rowOrder->IsReversed()};
+    return DirectRowMapping{.rowCount = mLogModel.rowCount(), .reversed = mRowOrder.IsReversed()};
 }
 
 bool LogFilterModel::LessThanSourceRows(int leftSource, int rightSource) const
 {
-    if (mLogModel == nullptr)
-    {
-        return leftSource < rightSource;
-    }
-    const auto &columns = mLogModel->Layout().Columns();
+    const auto &columns = mLogModel.Layout().Columns();
     if (mSortColumn < 0 || static_cast<size_t>(mSortColumn) >= columns.size())
     {
         return leftSource < rightSource;
     }
-    const int leftLog = SourceRowToLogRow(leftSource);
-    const int rightLog = SourceRowToLogRow(rightSource);
+    const DirectRowMapping mapping = RowMapping();
+    const int leftLog = mapping.Map(leftSource);
+    const int rightLog = mapping.Map(rightSource);
     if (leftLog < 0 || rightLog < 0)
     {
         return leftSource < rightSource;
@@ -387,170 +293,56 @@ bool LogFilterModel::LessThanSourceRows(int leftSource, int rightSource) const
     );
 }
 
-int LogFilterModel::SourceRowToLogRow(int sourceRow) const
-{
-    const QAbstractItemModel *src = sourceModel();
-    if (src == nullptr || sourceRow < 0)
-    {
-        return -1;
-    }
-    return SourceIndexToLogRow(src->index(sourceRow, 0));
-}
-
-int LogFilterModel::SourceIndexToLogRow(QModelIndex sourceIdx) const
-{
-    if (!sourceIdx.isValid() || mLogModel == nullptr)
-    {
-        return -1;
-    }
-    // Go down through the proxies to the LogModel.
-    while (const auto *proxy = qobject_cast<const QAbstractProxyModel *>(sourceIdx.model()))
-    {
-        const QModelIndex mapped = proxy->mapToSource(sourceIdx);
-        if (!mapped.isValid())
-        {
-            return -1;
-        }
-        sourceIdx = mapped;
-    }
-    if (sourceIdx.model() != mLogModel)
-    {
-        return -1;
-    }
-    return sourceIdx.row();
-}
-
-int LogFilterModel::LogRowToSourceRow(int logRow) const
-{
-    if (mLogModel == nullptr || sourceModel() == nullptr || logRow < 0)
-    {
-        return -1;
-    }
-    // Without a proxy in between, the table row is the source row.
-    if (mProxyChainAbove.empty())
-    {
-        return logRow;
-    }
-    QModelIndex idx = mLogModel->index(logRow, 0);
-    if (!idx.isValid())
-    {
-        return -1;
-    }
-    for (const QAbstractProxyModel *proxy : mProxyChainAbove)
-    {
-        idx = proxy->mapFromSource(idx);
-        if (!idx.isValid())
-        {
-            return -1;
-        }
-    }
-    return idx.row();
-}
-
-void LogFilterModel::RebuildProxyChainCache()
-{
-    mProxyChainAbove.clear();
-    // Go down to the LogModel, then reverse the list, because mapFromSource has to go up.
-    QAbstractItemModel *cursor = sourceModel();
-    while (auto *proxy = qobject_cast<QAbstractProxyModel *>(cursor))
-    {
-        mProxyChainAbove.push_back(proxy);
-        cursor = proxy->sourceModel();
-    }
-    std::ranges::reverse(mProxyChainAbove);
-}
-
 bool LogFilterModel::MatchesRulesAtSourceRow(int sourceRow) const
 {
     if (loglib::AcceptsEverything(mCompiledExpression))
     {
         return true;
     }
-    if (mLogModel == nullptr)
-    {
-        // There is a filter but no table to read. Show nothing, so that the mistake is noticed.
-        Q_ASSERT_X(
-            mLogModel != nullptr,
-            "LogFilterModel::MatchesRulesAtSourceRow",
-            "filter expression set without a LogModel; call SetLogModel before SetFilterExpression"
-        );
-        static std::once_flag warnedNoLogModelFlag;
-        std::call_once(warnedNoLogModelFlag, [] {
-            qWarning() << "LogFilterModel: filter expression present but mLogModel is null; rejecting every row";
-        });
-        return false;
-    }
-    const int logRow = SourceRowToLogRow(sourceRow);
+    const int logRow = RowMapping().Map(sourceRow);
     if (logRow < 0)
     {
         return false;
     }
     const auto row = static_cast<size_t>(logRow);
-    const loglib::LogTable &table = mLogModel->Table();
+    const loglib::LogTable &table = mLogModel.Table();
     return loglib::EvaluateExpression(mCompiledExpression, table, row);
 }
 
 void LogFilterModel::RecomputeAcceptedRows()
 {
-    const QAbstractItemModel *src = sourceModel();
     mAcceptedSourceRows.clear();
-    if (src == nullptr)
-    {
-        return;
-    }
 
-    const int n = src->rowCount();
+    const int n = sourceModel()->rowCount();
     mAcceptedSourceRows.reserve(static_cast<size_t>(n));
     if (loglib::AcceptsEverything(mCompiledExpression))
     {
-        // Every row passes, even without a LogModel.
         for (int i = 0; i < n; ++i)
         {
             mAcceptedSourceRows.push_back(i);
         }
         return;
     }
-    if (mLogModel == nullptr)
-    {
-        // There is a filter but no table to read. Show nothing, so that the mistake is noticed.
-        Q_ASSERT_X(
-            false,
-            "LogFilterModel::RecomputeAcceptedRows",
-            "filter expression set without a LogModel; call SetLogModel before SetFilterExpression"
-        );
-        static std::once_flag warnedNoLogModelFlag;
-        std::call_once(warnedNoLogModelFlag, [] {
-            qWarning() << "LogFilterModel: filter expression present but mLogModel is null; rejecting every row";
-        });
-        return;
-    }
 
     // Loglib filters the table on several threads. It knows table rows only, so convert them to source rows.
-    const auto acceptedLogRows = loglib::FilterAcceptedRows(mLogModel->Table(), mCompiledExpression);
-    const std::optional<DirectRowMapping> mapping = FindDirectRowMapping();
+    const auto acceptedLogRows = loglib::FilterAcceptedRows(mLogModel.Table(), mCompiledExpression);
+    const DirectRowMapping mapping = RowMapping();
     mAcceptedSourceRows.reserve(acceptedLogRows.size());
     for (const size_t logRow : acceptedLogRows)
     {
-        const int srcRow =
-            mapping.has_value() ? mapping->Map(static_cast<int>(logRow)) : LogRowToSourceRow(static_cast<int>(logRow));
+        const int srcRow = mapping.Map(static_cast<int>(logRow));
         if (srcRow >= 0)
         {
             mAcceptedSourceRows.push_back(srcRow);
         }
     }
-    // Loglib returns table rows in ascending order, but a proxy in between can reverse them. The reverse index and
-    // later inserts need ascending source rows. If they are in order already, this costs one pass.
+    // Loglib returns table rows in ascending order, but the row order can reverse them. The reverse index and later
+    // inserts need ascending source rows. If they are in order already, this costs one pass.
     std::ranges::sort(mAcceptedSourceRows);
 }
 
 void LogFilterModel::RebuildAcceptedRows()
 {
-    const QAbstractItemModel *src = sourceModel();
-    if (src == nullptr)
-    {
-        return;
-    }
-
     emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
     SnapshotPersistentIndices();
 
@@ -576,7 +368,7 @@ void LogFilterModel::SnapshotPersistentIndices()
     for (const QModelIndex &idx : raw)
     {
         mPersistentIndexSnapshot.append(QPersistentModelIndex{idx});
-        if (src != nullptr && idx.isValid() && static_cast<size_t>(idx.row()) < mAcceptedSourceRows.size())
+        if (idx.isValid() && static_cast<size_t>(idx.row()) < mAcceptedSourceRows.size())
         {
             const int srcRow = mAcceptedSourceRows[static_cast<size_t>(idx.row())];
             // Keep a persistent index of the source and not just a row number. If the source changes its order, as
@@ -592,7 +384,7 @@ void LogFilterModel::SnapshotPersistentIndices()
 
 void LogFilterModel::RebuildReverseIndex()
 {
-    const int srcCount = sourceModel() != nullptr ? sourceModel()->rowCount() : 0;
+    const int srcCount = sourceModel()->rowCount();
     mSourceRowToProxyRow.assign(static_cast<size_t>(srcCount), INVISIBLE_SOURCE_ROW);
     for (size_t proxyRow = 0; proxyRow < mAcceptedSourceRows.size(); ++proxyRow)
     {
@@ -651,7 +443,7 @@ void LogFilterModel::RemapPersistentIndicesForRebuild()
 
 void LogFilterModel::OnSourceRowsInserted(const QModelIndex &parent, int first, int last)
 {
-    if (parent.isValid() || sourceModel() == nullptr)
+    if (parent.isValid())
     {
         return;
     }
@@ -733,7 +525,7 @@ void LogFilterModel::OnSourceRowsAboutToBeRemoved(
 
 void LogFilterModel::OnSourceRowsRemoved(const QModelIndex &parent, int first, int last)
 {
-    if (parent.isValid() || sourceModel() == nullptr)
+    if (parent.isValid())
     {
         return;
     }
@@ -808,10 +600,6 @@ void LogFilterModel::OnSourceDataChanged(
     const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &roles
 )
 {
-    if (sourceModel() == nullptr)
-    {
-        return;
-    }
     if (!topLeft.isValid() || !bottomRight.isValid())
     {
         return;
@@ -871,18 +659,13 @@ void LogFilterModel::OnSourceModelReset()
     mAcceptedSourceRows.clear();
     mSourceRowToProxyRow.clear();
     mOrdering.reset();
-    if (sourceModel() != nullptr)
+    // Filter the new rows on several threads. Checking row by row would make a large reload slow.
+    RecomputeAcceptedRows();
+    if (mSortColumn >= 0)
     {
-        // Route through the parallel-filter helper. A sequential
-        // per-row walk here would pay proxy-chain costs the rest of
-        // the proxy has already escaped (felt on 1 M-row reloads).
-        RecomputeAcceptedRows();
-        if (mSortColumn >= 0)
-        {
-            ApplySortPermutation();
-        }
-        RebuildReverseIndex();
+        ApplySortPermutation();
     }
+    RebuildReverseIndex();
     endResetModel();
 }
 
@@ -898,14 +681,6 @@ void LogFilterModel::OnSourceLayoutChanged()
 {
     // The source may have changed its order. Its start of the layout change was already passed on, so do not emit that
     // signal again.
-    const QAbstractItemModel *src = sourceModel();
-    if (src == nullptr)
-    {
-        // No-op: just close the layoutChanged bracket.
-        RemapPersistentIndicesForRebuild();
-        emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
-        return;
-    }
     // Filter on several threads. Checking row by row here would make reversing a large log slow.
     RecomputeAcceptedRows();
     if (mSortColumn >= 0)
@@ -1003,8 +778,7 @@ void LogFilterModel::OnSourceHeaderDataChanged(Qt::Orientation orientation, int 
 
 const loglib::RowOrdering *LogFilterModel::CurrentOrdering() const
 {
-    if (mLogModel == nullptr || mSortColumn < 0 ||
-        static_cast<size_t>(mSortColumn) >= mLogModel->Layout().Columns().size())
+    if (mSortColumn < 0 || static_cast<size_t>(mSortColumn) >= mLogModel.Layout().Columns().size())
     {
         return nullptr;
     }
@@ -1014,7 +788,7 @@ const loglib::RowOrdering *LogFilterModel::CurrentOrdering() const
     if (!mOrdering.has_value() || mOrdering->Column() != column || mOrdering->Direction() != direction ||
         mOrdering->IsOutdated())
     {
-        mOrdering.emplace(mLogModel->Table(), column, direction);
+        mOrdering.emplace(mLogModel.Table(), column, direction);
     }
     return &*mOrdering;
 }
@@ -1039,7 +813,7 @@ void LogFilterModel::ForEachMatchingRow(
     auto probeCell = [&](const QModelIndex &proxyIndex, int logRowCached) -> bool {
         if (logRowCached >= 0)
         {
-            const std::string formatted = mLogModel->Table().FormattedValueAt(
+            const std::string formatted = mLogModel.Table().FormattedValueAt(
                 static_cast<size_t>(logRowCached), static_cast<size_t>(proxyIndex.column())
             );
             return matcher.Matches(LogModel::ConvertToSingleLineCompactQString(formatted));
@@ -1050,21 +824,17 @@ void LogFilterModel::ForEachMatchingRow(
     constexpr int LOG_ROW_UNRESOLVED = -2;
 
     auto resolveLogRow = [&](const QModelIndex &probeProxyIndex, int &cache) {
-        if (mLogModel != nullptr && cache == LOG_ROW_UNRESOLVED)
+        if (cache == LOG_ROW_UNRESOLVED)
         {
-            cache = SourceIndexToLogRow(mapToSource(probeProxyIndex));
+            cache = RowMapping().Map(mapToSource(probeProxyIndex).row());
         }
     };
 
-    // Skip hidden columns. The user could not see what matched. Without a LogModel no column counts as hidden.
-    const auto *columnsForVisibility = mLogModel != nullptr ? &mLogModel->Layout().Columns() : nullptr;
-    auto isColumnHidden = [columnsForVisibility](int column) {
-        if (columnsForVisibility == nullptr)
-        {
-            return false;
-        }
+    // Skip hidden columns. The user could not see what matched.
+    const auto &columnsForVisibility = mLogModel.Layout().Columns();
+    auto isColumnHidden = [&columnsForVisibility](int column) {
         const auto idx = static_cast<size_t>(column);
-        return idx < columnsForVisibility->size() && !(*columnsForVisibility)[idx].visible;
+        return idx < columnsForVisibility.size() && !columnsForVisibility[idx].visible;
     };
 
     // Returns true if onMatch asked to stop.
@@ -1130,166 +900,188 @@ QList<QModelIndex> LogFilterModel::MatchRow(
     return result;
 }
 
-int FindRowAtOrAfter(const LogFilterModel &proxy, int column, std::int64_t time)
+namespace
 {
-    const auto *const rowOrder = qobject_cast<const QAbstractProxyModel *>(proxy.sourceModel());
-    const auto *const model = rowOrder != nullptr ? qobject_cast<const LogModel *>(rowOrder->sourceModel()) : nullptr;
-    const int sourceRowCount = model != nullptr ? model->rowCount() : 0;
-    if (column < 0 || sourceRowCount == 0)
-    {
-        return -1;
-    }
 
-    // Rows without a timestamp are skipped. Treating them as very old or very new would break the binary search.
-    const auto tsFor = [model, column](int sourceRow) -> std::optional<std::int64_t> {
+/** What FindRowAtOrAfter searches, with the ways to get from a row of the screen to one of the log and back. */
+struct TimeSearch
+{
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+    const LogFilterModel &proxy;
+    const RowOrderProxyModel &rowOrder;
+    const LogModel &model;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+    int column;
+    std::int64_t time;
+
+    /** The time of a row of the log. Empty if it has none. */
+    [[nodiscard]] std::optional<std::int64_t> TimeAt(int sourceRow) const
+    {
         return loglib::AsEpochMicroseconds(
-            model->Table().ValueAt(static_cast<std::size_t>(sourceRow), static_cast<std::size_t>(column))
+            model.Table().ValueAt(static_cast<std::size_t>(sourceRow), static_cast<std::size_t>(column))
         );
-    };
+    }
 
-    const auto isVisible = [&proxy, model, rowOrder](int sourceRow) -> bool {
-        const QModelIndex sourceIdx = model->index(sourceRow, 0);
-        const QModelIndex midIdx = rowOrder->mapFromSource(sourceIdx);
-        if (!midIdx.isValid())
-        {
-            return false;
-        }
-        return proxy.mapFromSource(midIdx).isValid();
-    };
+    /** Whether a row of the log has a time at or after the searched one. */
+    [[nodiscard]] bool IsLate(int sourceRow) const
+    {
+        const auto at = TimeAt(sourceRow);
+        return at.has_value() && *at >= time;
+    }
 
-    // Gives -1 while the proxies are being rearranged.
-    const auto proxyRowToSource = [&proxy, rowOrder](int proxyRow) -> int {
-        const QModelIndex proxyIdx = proxy.index(proxyRow, 0);
-        const QModelIndex midIdx = proxy.mapToSource(proxyIdx);
+    [[nodiscard]] bool IsVisible(int sourceRow) const
+    {
+        const QModelIndex midIdx = rowOrder.mapFromSource(model.index(sourceRow, 0));
+        return midIdx.isValid() && proxy.mapFromSource(midIdx).isValid();
+    }
+
+    /** The row of the log that a row of the screen shows. Gives -1 while the proxies are being rearranged. */
+    [[nodiscard]] int SourceRowAt(int proxyRow) const
+    {
+        const QModelIndex midIdx = proxy.mapToSource(proxy.index(proxyRow, 0));
         if (!midIdx.isValid())
         {
             return -1;
         }
-        const QModelIndex sourceIdx = rowOrder->mapToSource(midIdx);
+        const QModelIndex sourceIdx = rowOrder.mapToSource(midIdx);
         return sourceIdx.isValid() ? sourceIdx.row() : -1;
-    };
-
-    const int userSortColumn = proxy.SortColumn();
-    const bool timestampsMonotonic = model->TimestampsAreMonotonic();
-
-    if (userSortColumn < 0 && timestampsMonotonic)
-    {
-        // Search the rows directly, because an index of them would cost about 40 MiB for 10 million rows.
-        //
-        // A row without a timestamp says nothing about the order, so each step walks forward to the next row that has
-        // one. Before lo, every row is too early or has no timestamp. From hi on, every row is late enough or has no
-        // timestamp.
-        int lo = 0;
-        int hi = sourceRowCount;
-        while (lo < hi)
-        {
-            const int mid = lo + ((hi - lo) / 2);
-            int probe = mid;
-            std::int64_t probeTsValue = 0;
-            bool probeHasTs = false;
-            for (; probe < hi; ++probe)
-            {
-                if (const auto probeTs = tsFor(probe); probeTs.has_value())
-                {
-                    probeTsValue = *probeTs;
-                    probeHasTs = true;
-                    break;
-                }
-            }
-            if (!probeHasTs)
-            {
-                // No row from mid to hi has a timestamp.
-                hi = mid;
-            }
-            else if (probeTsValue < time)
-            {
-                lo = probe + 1;
-            }
-            else
-            {
-                hi = probe;
-            }
-        }
-
-        if (lo >= sourceRowCount)
-        {
-            return -1;
-        }
-
-        // Without a filter this row is usually visible, so the walk below is not needed.
-        {
-            const auto ts = tsFor(lo);
-            if (ts.has_value() && *ts >= time && isVisible(lo))
-            {
-                return lo;
-            }
-        }
-
-        // Every later row with a timestamp is late enough, so take the first visible one. Walk the visible rows,
-        // because a strict filter leaves only a few of them.
-        int best = -1;
-        const int proxyRowCount = proxy.rowCount();
-        for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
-        {
-            const int sourceRow = proxyRowToSource(proxyRow);
-            if (sourceRow < lo)
-            {
-                continue;
-            }
-            const auto ts = tsFor(sourceRow);
-            if (!ts.has_value() || *ts < time)
-            {
-                continue;
-            }
-            if (best < 0 || sourceRow < best)
-            {
-                best = sourceRow;
-            }
-        }
-        return best;
     }
+};
 
-    if (userSortColumn < 0)
+/**
+ * The first row of a log with times in order from which every row with a time is late enough, or the row count.
+ *
+ * It searches the rows directly, because an index of them would cost about 40 MiB for 10 million rows.
+ */
+int FirstLateRow(const TimeSearch &search, int rowCount)
+{
+    // A row without a timestamp says nothing about the order, so each step walks forward to the next row that has one.
+    // Before lo, every row is too early or has no timestamp. From hi on, every row is late enough or has none.
+    int lo = 0;
+    int hi = rowCount;
+    while (lo < hi)
     {
-        // The times are not in order, so look at every visible row for the earliest one that is late enough.
-        int best = -1;
-        std::int64_t bestTs = std::numeric_limits<std::int64_t>::max();
-        const int proxyRowCount = proxy.rowCount();
-        for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
+        const int mid = lo + ((hi - lo) / 2);
+        int probe = mid;
+        std::optional<std::int64_t> probeTime;
+        for (; probe < hi; ++probe)
         {
-            const int sourceRow = proxyRowToSource(proxyRow);
-            if (sourceRow < 0)
+            probeTime = search.TimeAt(probe);
+            if (probeTime.has_value())
             {
-                continue;
-            }
-            const auto ts = tsFor(sourceRow);
-            if (!ts.has_value() || *ts < time)
-            {
-                continue;
-            }
-            if (*ts < bestTs)
-            {
-                bestTs = *ts;
-                best = sourceRow;
+                break;
             }
         }
-        return best;
+        if (!probeTime.has_value())
+        {
+            // No row from mid to hi has a timestamp.
+            hi = mid;
+        }
+        else if (*probeTime < search.time)
+        {
+            lo = probe + 1;
+        }
+        else
+        {
+            hi = probe;
+        }
     }
+    return lo;
+}
 
-    // With a user sort, the first row on the screen counts, even if it is not the earliest one.
-    const int proxyRowCount = proxy.rowCount();
+/** Of the visible rows that are late enough, the first one of the log from firstRow on. -1 if there is none. */
+int FirstVisibleLateRowFrom(const TimeSearch &search, int firstRow)
+{
+    // Walk the visible rows, because a strict filter leaves only a few of them.
+    int best = -1;
+    const int proxyRowCount = search.proxy.rowCount();
     for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
     {
-        const int sourceRow = proxyRowToSource(proxyRow);
+        const int sourceRow = search.SourceRowAt(proxyRow);
+        if (sourceRow < firstRow || !search.IsLate(sourceRow))
+        {
+            continue;
+        }
+        if (best < 0 || sourceRow < best)
+        {
+            best = sourceRow;
+        }
+    }
+    return best;
+}
+
+/** Of all visible rows that are late enough, the one with the earliest time. -1 if there is none. */
+int EarliestVisibleLateRow(const TimeSearch &search)
+{
+    int best = -1;
+    std::int64_t bestTime = std::numeric_limits<std::int64_t>::max();
+    const int proxyRowCount = search.proxy.rowCount();
+    for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
+    {
+        const int sourceRow = search.SourceRowAt(proxyRow);
         if (sourceRow < 0)
         {
             continue;
         }
-        const auto ts = tsFor(sourceRow);
-        if (ts.has_value() && *ts >= time)
+        const auto at = search.TimeAt(sourceRow);
+        if (at.has_value() && *at >= search.time && *at < bestTime)
+        {
+            bestTime = *at;
+            best = sourceRow;
+        }
+    }
+    return best;
+}
+
+/** Of all visible rows that are late enough, the one that is first on the screen. -1 if there is none. */
+int TopmostLateRow(const TimeSearch &search)
+{
+    const int proxyRowCount = search.proxy.rowCount();
+    for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
+    {
+        const int sourceRow = search.SourceRowAt(proxyRow);
+        if (sourceRow >= 0 && search.IsLate(sourceRow))
         {
             return sourceRow;
         }
     }
     return -1;
 }
+
+} // namespace
+
+int FindRowAtOrAfter(const LogFilterModel &proxy, int column, std::int64_t time)
+{
+    const RowOrderProxyModel &rowOrder = proxy.RowOrder();
+    const LogModel &model = rowOrder.Log();
+    const int sourceRowCount = model.rowCount();
+    if (column < 0 || sourceRowCount == 0)
+    {
+        return -1;
+    }
+    // Rows without a timestamp are skipped. Treating them as very old or very new would break the binary search.
+    const TimeSearch search{.proxy = proxy, .rowOrder = rowOrder, .model = model, .column = column, .time = time};
+
+    // With a user sort, the first row on the screen counts, even if it is not the earliest one.
+    if (proxy.SortColumn() >= 0)
+    {
+        return TopmostLateRow(search);
+    }
+    if (!model.TimestampsAreMonotonic())
+    {
+        return EarliestVisibleLateRow(search);
+    }
+    const int first = FirstLateRow(search, sourceRowCount);
+    if (first >= sourceRowCount)
+    {
+        return -1;
+    }
+    // Without a filter this row is usually visible, so the walk over the screen is not needed.
+    if (search.IsLate(first) && search.IsVisible(first))
+    {
+        return first;
+    }
+    return FirstVisibleLateRowFrom(search, first);
+}
+
+} // namespace logapp

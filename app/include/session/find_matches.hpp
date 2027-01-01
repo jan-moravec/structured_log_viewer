@@ -17,6 +17,9 @@
 #include <optional>
 #include <vector>
 
+namespace logapp
+{
+
 class LogFilterModel;
 
 /** @brief The search of one session. */
@@ -83,3 +86,5 @@ private:
     FindQuery mQuery;
     std::optional<Result> mResult;
 };
+
+} // namespace logapp

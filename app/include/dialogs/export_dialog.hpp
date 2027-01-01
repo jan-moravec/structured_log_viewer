@@ -1,5 +1,11 @@
+/**
+ * @brief The dialog of File, Export Filtered Rows.
+ *
+ * It asks for the format and the file. ExportActions opens it and then runs the export itself.
+ */
 #pragma once
 
+#include "settings/remembered_state.hpp"
 #include <loglib/output/exports/row_exporter.hpp>
 
 #include <QDialog>
@@ -11,20 +17,17 @@ class QCheckBox;
 class QComboBox;
 class QEvent;
 class QLabel;
+class QFormLayout;
 class QLineEdit;
+class QVBoxLayout;
 class QPushButton;
-class RememberedState;
+
+namespace logapp
+{
+
 class UserPrompts;
 
-/// Modal-per-window dialog for **File -> Export Filtered Rows...**.
-///
-/// Collects a destination path, an export format, and a few
-/// format-specific toggles. Does NOT run the export itself; the
-/// caller reads `Configuration()` after `accept()` and dispatches
-/// the async worker (see `MainWindow::ExportFilteredRows`).
-///
-/// Built programmatically (like `NetworkStreamDialog`) because
-/// format-conditional toggles are cleaner in C++ than `.ui` XML.
+/** @brief Collects where and how to export. It does not write the file. */
 class ExportDialog : public QDialog
 {
     Q_OBJECT
@@ -34,24 +37,23 @@ public:
     {
         loglib::ExportFormat format = loglib::ExportFormat::JsonLines;
         QString destination;
-        /// Export selection only. Ignored (and toggle disabled)
-        /// when no rows are selected.
+        /** @brief Export only the selected rows. It is false if no row is selected. */
         bool selectionOnly = false;
-        /// Emit CSV / Markdown header row. Ignored by JSON /
-        /// Snapshot.
+        /** @brief Write a row with the column names, for CSV and Markdown. */
         bool includeHeaderRow = true;
-        /// Emit hidden columns in CSV / Markdown. JSON always
-        /// includes every field; Snapshot is row-shape.
+        /** @brief Also write the hidden columns, for CSV and Markdown. The other formats have every field anyway. */
         bool includeHiddenColumns = false;
     };
 
-    /// @p rowCountFiltered  rows in the current filter proxy (drives
-    ///                      the preview label).
-    /// @p rowCountSelected  rows in the current selection; zero
-    ///                      disables the "selection only" toggle.
-    /// @p defaultStem       filename stem used to seed the destination.
-    /// @p defaultDir        starting directory for the browse dialog.
-    /// @p isLiveTail        show the live-tail snapshot caveat when true.
+    /**
+     * @brief Creates the dialog with the choices of the last export.
+     *
+     * @param rowCountFiltered How many rows the filter shows.
+     * @param rowCountSelected How many rows are selected.
+     * @param defaultStem The name of the log, from which the proposed file name comes.
+     * @param defaultDir The folder of the proposed file, where browsing starts too.
+     * @param isLiveTail Whether the log is live, which the dialog then has a note about.
+     */
     ExportDialog(
         UserPrompts &prompts,
         RememberedState &remembered,
@@ -63,12 +65,10 @@ public:
         QWidget *parent = nullptr
     );
 
-    /// Only meaningful after `exec()` returned `Accepted`.
+    /** @brief Returns the choices. Use it after the dialog was accepted. */
     [[nodiscard]] Config Configuration() const;
 
-    /**
-     * @brief Returns the translated dropdown / toast label for @p format.
-     */
+    /** @brief Returns the translated name of a format, for the list and for messages. */
     [[nodiscard]] static QString FormatLabel(loglib::ExportFormat format);
 
 protected:
@@ -82,15 +82,25 @@ private slots:
     void OnAccept();
 
 private:
-    /// Rebuild the row-count preview label.
+    /** @brief Adds the list of formats, with the format of the last export selected. */
+    void CreateFormatRow(QFormLayout *form, int savedFormat);
+
+    /** @brief Adds the path to write to, with a button that browses. The stem names the source. */
+    void CreateDestinationRow(QFormLayout *form, QString defaultStem);
+
+    /** @brief Adds the check boxes, as they were left. */
+    void CreateOptions(QVBoxLayout *layout, const RememberedState::ExportChoices &saved);
+
+    /** @brief Adds the count of rows and the notes below it. */
+    void CreateNotes(QVBoxLayout *layout, bool isLiveTail);
+
+    /** @brief Says how many rows will be exported, and warns if that is a lot for the format. */
     void RefreshPreview();
 
-    /// Swap the destination extension to match the selected
-    /// format, but only if the current path ends in a *known*
-    /// format extension (so a hand-typed `.txt` is preserved).
+    /** @brief Gives the file the extension of the selected format, if it has that of another format. Others stay. */
     void UpdateExtensionSuggestion();
 
-    /// Enable / disable format-specific toggles.
+    /** @brief Enables the options that apply to the selected format. */
     void UpdateOptionVisibility();
 
     UserPrompts &mPrompts;
@@ -109,3 +119,5 @@ private:
     QLabel *mLiveTailNote = nullptr;
     QLabel *mRowSizeWarning = nullptr;
 };
+
+} // namespace logapp

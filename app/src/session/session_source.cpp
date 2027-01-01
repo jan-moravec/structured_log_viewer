@@ -2,6 +2,9 @@
 
 #include <utility>
 
+namespace logapp
+{
+
 SessionSource::SessionSource(QObject *parent)
     : QObject(parent)
 {
@@ -198,3 +201,5 @@ void SessionSource::SetWaiting(bool waiting)
     mIsWaiting = waiting;
     emit changed(false);
 }
+
+} // namespace logapp

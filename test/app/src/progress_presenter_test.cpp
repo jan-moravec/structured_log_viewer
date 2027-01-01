@@ -28,6 +28,8 @@
 #include <optional>
 #include <utility>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace
@@ -73,7 +75,7 @@ private:
 struct Tab
 {
     LogSession session{Services().Session()};
-    LogSessionView view{&session};
+    LogSessionView view{session};
 };
 
 } // namespace

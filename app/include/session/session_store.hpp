@@ -27,6 +27,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 class AppSettings;
 
 /**
@@ -251,3 +254,5 @@ private:
     mutable QList<RecentSession> mLastRecent;
     bool mListChanged = false;
 };
+
+} // namespace logapp

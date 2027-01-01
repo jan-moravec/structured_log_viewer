@@ -23,6 +23,9 @@
 #include <utility>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -89,7 +92,7 @@ OverviewRailModel::OverviewRailModel(
     }
 
     // Prime the cached column index and bucket vector.
-    mLevelColumnIndex = ComputeLevelColumnIndex();
+    mLevelColumnIndex = LevelColumnOfLog();
 }
 
 void OverviewRailModel::SetBucketCount(std::size_t nBuckets)
@@ -257,7 +260,7 @@ void OverviewRailModel::OnRowsRemoved(const QModelIndex & /*parent*/, int /*firs
 
 void OverviewRailModel::OnModelReset()
 {
-    mLevelColumnIndex = ComputeLevelColumnIndex();
+    mLevelColumnIndex = LevelColumnOfLog();
     Rebuild();
 }
 
@@ -268,7 +271,7 @@ void OverviewRailModel::OnLayoutChanged()
 
 void OverviewRailModel::OnColumnsChanged()
 {
-    const int fresh = ComputeLevelColumnIndex();
+    const int fresh = LevelColumnOfLog();
     if (fresh == mLevelColumnIndex)
     {
         return;
@@ -279,7 +282,7 @@ void OverviewRailModel::OnColumnsChanged()
 
 void OverviewRailModel::OnEnumColumnsChanged()
 {
-    const int fresh = ComputeLevelColumnIndex();
+    const int fresh = LevelColumnOfLog();
     if (fresh == mLevelColumnIndex)
     {
         // Unrelated column changed; skip the rebuild.
@@ -459,21 +462,9 @@ int OverviewRailModel::BucketForProxyRow(int proxyRow) const noexcept
     return static_cast<int>(std::min(bucketIdx, mBuckets.size() - 1));
 }
 
-int OverviewRailModel::ComputeLevelColumnIndex() const noexcept
+int OverviewRailModel::LevelColumnOfLog() const noexcept
 {
-    if (mSourceModel == nullptr)
-    {
-        return -1;
-    }
-    const auto &columns = mSourceModel->Layout().Columns();
-    for (std::size_t i = 0; i < columns.size(); ++i)
-    {
-        if (columns[i].type == loglib::ColumnType::Level)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
+    return mSourceModel != nullptr ? mSourceModel->LevelColumnInfo().Index() : -1;
 }
 
 void OverviewRailModel::EmitAnchorChangeIfDifferent(std::size_t previousBitsSet)
@@ -483,3 +474,5 @@ void OverviewRailModel::EmitAnchorChangeIfDifferent(std::size_t previousBitsSet)
         emit anchorBucketsChanged();
     }
 }
+
+} // namespace logapp

@@ -15,10 +15,11 @@
 
 class QAction;
 class QMenu;
-class ThemeControl;
 
 namespace logapp
 {
+
+class ThemeControl;
 
 /** @brief Draws a square in an anchor color of the active theme. */
 [[nodiscard]] QIcon AnchorColorIcon(const ThemeControl &theme, std::uint8_t color, int size);

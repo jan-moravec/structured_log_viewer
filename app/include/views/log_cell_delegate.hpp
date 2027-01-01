@@ -22,6 +22,9 @@
 
 #include <vector>
 
+namespace logapp
+{
+
 /** @brief Paints and measures the cells of the log table. */
 class LogCellDelegate : public QStyledItemDelegate
 {
@@ -59,3 +62,5 @@ private:
 
     FindMatcher mMatcher;
 };
+
+} // namespace logapp

@@ -11,13 +11,13 @@
 #include "session/session_loader.hpp"
 #include "session_edits.hpp"
 #include "support/uuid_utils.hpp"
+#include "tabs/session_archive.hpp"
+#include "tabs/session_opener.hpp"
 #include "test_services.hpp"
 #include "test_session_tabs.hpp"
 #include "test_window.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "window/session_archive.hpp"
-#include "window/session_opener.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -44,6 +44,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+
+using namespace logapp;
 
 using namespace apptest_support;
 using Protocol = NetworkStreamConfig::Protocol;

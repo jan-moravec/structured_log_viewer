@@ -10,6 +10,9 @@
 
 #include <optional>
 
+namespace logapp
+{
+
 class ThemeControl;
 
 /** @brief The first column with a level. */
@@ -48,3 +51,5 @@ private:
     bool mWantsIcons = true;
     mutable std::optional<int> mIndex;
 };
+
+} // namespace logapp

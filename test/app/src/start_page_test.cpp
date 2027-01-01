@@ -5,6 +5,7 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
+#include "tabs/session_tabs.hpp"
 #include "test_appearance.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
@@ -12,7 +13,6 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/start_page.hpp"
-#include "window/session_tabs.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 
@@ -35,6 +35,8 @@
 #include <memory>
 #include <optional>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace
@@ -56,7 +58,7 @@ class StartPageTest : public QObject
 private:
     [[nodiscard]] StartPage *Page() const
     {
-        return mWindow->activeSessionView()->findChild<StartPage *>();
+        return mWindow->ActiveView()->findChild<StartPage *>();
     }
 
     [[nodiscard]] QAbstractButton *Button(const char *name) const
@@ -90,7 +92,7 @@ private:
 
     [[nodiscard]] bool WaitForRows() const
     {
-        const LogSession *const session = mWindow->activeSession();
+        const LogSession *const session = mWindow->ActiveSession();
         return QTest::qWaitFor(
             [session] { return session->Model()->rowCount() == 2 && !session->Source().IsActive(); }, TIMEOUT_MS
         );
@@ -192,15 +194,15 @@ private slots:
             QCOMPARE(QApplication::focusWidget(), Button(name));
         }
 
-        mWindow->activeSession()->Loader()->OpenFiles({mDir->filePath(QStringLiteral("a.jsonl"))});
+        mWindow->ActiveSession()->Loader()->OpenFiles({mDir->filePath(QStringLiteral("a.jsonl"))});
         QVERIFY(WaitForRows());
-        QVERIFY(mWindow->activeSessionView()->TableView()->hasFocus());
+        QVERIFY(mWindow->ActiveView()->TableView()->hasFocus());
 
         mWindow->Trigger("actionNewTab");
         QVERIFY(Page()->isVisible());
         QVERIFY(Page()->isAncestorOf(QApplication::focusWidget()));
         mWindow->Trigger("actionPreviousTab");
-        QVERIFY(mWindow->activeSessionView()->TableView()->hasFocus());
+        QVERIFY(mWindow->ActiveView()->TableView()->hasFocus());
         mWindow->Trigger("actionNewSession");
         QVERIFY(Page()->isVisible());
         QVERIFY(Page()->isAncestorOf(QApplication::focusWidget()));
@@ -212,10 +214,10 @@ private slots:
         mWindow->Trigger("actionFind");
         QWidget *const field = QApplication::focusWidget();
         QVERIFY(!Page()->isAncestorOf(field));
-        mWindow->activeSession()->Loader()->OpenFiles({WriteLog()});
+        mWindow->ActiveSession()->Loader()->OpenFiles({WriteLog()});
         QVERIFY(WaitForRows());
         QCOMPARE(QApplication::focusWidget(), field);
-        mWindow->activeSession()->Clear();
+        mWindow->ActiveSession()->Clear();
         QVERIFY(Page()->isVisible());
         QCOMPARE(QApplication::focusWidget(), field);
     }
@@ -335,12 +337,11 @@ private slots:
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write("just some words\n") > 0);
         file.close();
-        LogSession *const session = mWindow->activeSession();
+        LogSession *const session = mWindow->ActiveSession();
         session->Loader()->OpenFiles({path});
         QTRY_VERIFY_WITH_TIMEOUT(!session->Loader()->OpenFailures().empty(), TIMEOUT_MS);
 
-        const auto *const strip =
-            mWindow->activeSessionView()->findChild<QWidget *>(QStringLiteral("openFailureStrip"));
+        const auto *const strip = mWindow->ActiveView()->findChild<QWidget *>(QStringLiteral("openFailureStrip"));
         QVERIFY(strip != nullptr && !strip->isHidden());
         const auto *const label = strip->findChild<QLabel *>(QStringLiteral("openFailureLabel"));
         QVERIFY(label->text().contains(QStringLiteral("notes.bin")));
@@ -353,13 +354,13 @@ private slots:
 
     void TestTheStartPageStaysAfterAFailure()
     {
-        LogSession *const session = mWindow->activeSession();
+        LogSession *const session = mWindow->ActiveSession();
         session->Loader()->OpenFiles(
             {mDir->filePath(QStringLiteral("missing.log")), mDir->filePath(QStringLiteral("gone.log"))}
         );
         QTRY_COMPARE_WITH_TIMEOUT(session->Loader()->OpenFailures().size(), std::size_t{2}, TIMEOUT_MS);
         QCOMPARE(mWindow->Tabs()->tabText(0), QStringLiteral("Untitled"));
-        QVERIFY(mWindow->activeSessionView()->TableView()->ShowsStartPage());
+        QVERIFY(mWindow->ActiveView()->TableView()->ShowsStartPage());
         QVERIFY(Page()->isVisible());
 
         // The logs that did open are not a failed tab either.
@@ -397,11 +398,11 @@ private slots:
                 QSKIP("This system reads a file without the permission.");
             }
         }
-        LogSession *const session = mWindow->activeSession();
+        LogSession *const session = mWindow->ActiveSession();
         session->Loader()->OpenFiles({path});
         QTRY_VERIFY_WITH_TIMEOUT(!session->Loader()->OpenFailures().empty(), TIMEOUT_MS);
 
-        const auto *const label = mWindow->activeSessionView()->findChild<QLabel *>(QStringLiteral("openFailureLabel"));
+        const auto *const label = mWindow->ActiveView()->findChild<QLabel *>(QStringLiteral("openFailureLabel"));
         QVERIFY(label != nullptr);
         QVERIFY2(label->text().contains(name) && label->text().contains(reason), qPrintable(label->text()));
     }

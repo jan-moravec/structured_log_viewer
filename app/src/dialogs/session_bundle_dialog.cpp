@@ -21,6 +21,9 @@
 
 #include <algorithm>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -30,7 +33,7 @@ constexpr int DEFAULT_ZSTD_LEVEL = 3;
 constexpr int MAX_WORKER_THREADS = 64;
 constexpr int WORKER_THREAD_CAP = 8;
 constexpr int DIALOG_PREFERRED_WIDTH = 560;
-/// Align the advanced form with the checkbox label.
+/** The indent of the advanced options, which puts them under the text of their check box. */
 constexpr int ADVANCED_FORM_INDENT_PX = 16;
 
 /** Uses up to WORKER_THREAD_CAP workers, and one thread on a computer with a single core. */
@@ -49,7 +52,7 @@ QString BundleFileFilter()
     return QStringLiteral("Session bundle (*%1);;All Files (*)").arg(loglib::SESSION_BUNDLE_EXTENSION);
 }
 
-/// Append `.slvbundle` when needed, preserving empty input.
+/** Adds the extension of a bundle to a path that does not end in it. An empty path stays empty. */
 QString AppendBundleExtensionIfMissing(QString path)
 {
     if (path.isEmpty())
@@ -100,7 +103,7 @@ SessionBundleDialog::SessionBundleDialog(
     destinationLabel->setBuddy(mDestinationEdit);
     form->addRow(destinationLabel, destinationRow);
 
-    // Seed the destination with `<default-dir>/<stem>.slvbundle`.
+    // Propose a file with the name of the log, in the folder of the last export.
     const RememberedState::BundleChoices saved = mRemembered.LoadBundleChoices({
         .compressionLevel = DEFAULT_ZSTD_LEVEL,
         .workerThreads = DefaultWorkerThreads(),
@@ -126,13 +129,13 @@ SessionBundleDialog::SessionBundleDialog(
     mLiveTailNote->setVisible(isLiveTail);
     form->addRow(mLiveTailNote);
 
-    // A sibling container collapses without `QGroupBox` title padding.
+    // A check box shows and hides the options. A group box would keep space for its title.
     mAdvancedToggle = new QCheckBox(tr("&Advanced options"), this);
     mAdvancedToggle->setChecked(false);
 
     mAdvancedContainer = new QWidget(this);
     auto *advancedForm = new QFormLayout(mAdvancedContainer);
-    // Visually nest the form under the disclosure checkbox.
+    // Indented under the check box.
     advancedForm->setContentsMargins(ADVANCED_FORM_INDENT_PX, 0, 0, 0);
 
     mCompressionLevelSpin = new QSpinBox(mAdvancedContainer);
@@ -160,7 +163,7 @@ SessionBundleDialog::SessionBundleDialog(
 
     connect(mAdvancedToggle, &QCheckBox::toggled, this, [this](bool checked) {
         mAdvancedContainer->setVisible(checked);
-        // Refresh the height immediately while preserving user-set width.
+        // Fit the height to the options, and keep the width that the user chose.
         if (auto *lay = layout())
         {
             lay->activate();
@@ -200,7 +203,7 @@ void SessionBundleDialog::OnBrowseClicked()
             ? QDir(mDefaultDir)
                   .filePath(QStringLiteral("session%1").arg(QString::fromLatin1(loglib::SESSION_BUNDLE_EXTENSION)))
             : seed;
-    // `OnAccept` handles overwrite confirmation for all paths.
+    // OnAccept asks before a file is overwritten, also for a typed name.
     const QString chosen = mPrompts.ChooseFileToSave(
         this,
         {
@@ -219,7 +222,7 @@ void SessionBundleDialog::OnBrowseClicked()
 
 void SessionBundleDialog::OnAccept()
 {
-    // Validate before appending the extension.
+    // Check the input before the extension is added.
     const QString trimmed = mDestinationEdit->text().trimmed();
     if (trimmed.isEmpty())
     {
@@ -229,7 +232,7 @@ void SessionBundleDialog::OnAccept()
         return;
     }
     const QString dest = AppendBundleExtensionIfMissing(trimmed);
-    // Confirm both browsed and manually entered destinations here.
+    // Ask here for typed and chosen names alike.
     const QFileInfo destInfo(dest);
     if (destInfo.exists())
     {
@@ -256,3 +259,5 @@ void SessionBundleDialog::OnAccept()
     mDestinationEdit->setText(dest);
     accept();
 }
+
+} // namespace logapp

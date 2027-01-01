@@ -8,8 +8,6 @@
 
 #include <QString>
 
-struct SessionFilter;
-
 namespace loglib
 {
 struct FilterCondition;
@@ -18,6 +16,8 @@ class TimeZoneContext;
 
 namespace logapp
 {
+
+struct SessionFilter;
 
 /**
  * @brief Returns what a filter looks for, without the column.

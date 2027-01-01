@@ -20,11 +20,14 @@
 #include <array>
 #include <cstddef>
 
+namespace logapp
+{
+
 namespace
 {
 
 /** The context of the translations of this file. */
-constexpr auto TR_CONTEXT = "SessionDescription";
+constexpr auto TR_CONTEXT = "TabState";
 
 QString Tr(const char *text, int count = -1)
 {
@@ -44,47 +47,47 @@ constexpr std::array ACTIVITY_MARKS = {
     ActivityMark{
         .activity = SessionActivity::Failed,
         .symbol = "\u26A0",
-        .word = QT_TRANSLATE_NOOP("SessionDescription", "Failed"),
+        .word = QT_TRANSLATE_NOOP("TabState", "Failed"),
     },
     ActivityMark{
         .activity = SessionActivity::Disconnected,
         .symbol = "\u2205",
-        .word = QT_TRANSLATE_NOOP("SessionDescription", "Disconnected"),
+        .word = QT_TRANSLATE_NOOP("TabState", "Disconnected"),
     },
     ActivityMark{
         .activity = SessionActivity::Listening,
         .symbol = "\u25CB",
-        .word = QT_TRANSLATE_NOOP("SessionDescription", "Listening"),
+        .word = QT_TRANSLATE_NOOP("TabState", "Listening"),
     },
     ActivityMark{
         .activity = SessionActivity::Paused,
         .symbol = "\u23F8",
-        .word = QT_TRANSLATE_NOOP("SessionDescription", "Paused"),
+        .word = QT_TRANSLATE_NOOP("TabState", "Paused"),
     },
     ActivityMark{
         .activity = SessionActivity::Live,
         .symbol = "\u25B6",
-        .word = QT_TRANSLATE_NOOP("SessionDescription", "Live"),
+        .word = QT_TRANSLATE_NOOP("TabState", "Live"),
     },
     ActivityMark{
         .activity = SessionActivity::Decompressing,
         .symbol = "\u21BB",
-        .word = QT_TRANSLATE_NOOP("SessionDescription", "Decompressing"),
+        .word = QT_TRANSLATE_NOOP("TabState", "Decompressing"),
     },
     ActivityMark{
         .activity = SessionActivity::Exporting,
         .symbol = "\u21E7",
-        .word = QT_TRANSLATE_NOOP("SessionDescription", "Exporting"),
+        .word = QT_TRANSLATE_NOOP("TabState", "Exporting"),
     },
     ActivityMark{
         .activity = SessionActivity::Parsing,
         .symbol = "\u2026",
-        .word = QT_TRANSLATE_NOOP("SessionDescription", "Parsing"),
+        .word = QT_TRANSLATE_NOOP("TabState", "Parsing"),
     },
     ActivityMark{
         .activity = SessionActivity::Waiting,
         .symbol = "\u29D6",
-        .word = QT_TRANSLATE_NOOP("SessionDescription", "Waiting"),
+        .word = QT_TRANSLATE_NOOP("TabState", "Waiting"),
     },
 };
 
@@ -98,7 +101,7 @@ const ActivityMark *MarkOf(SessionActivity activity)
 
 QString NameFrom(const SessionLabels &labels)
 {
-    return labels.shortLabel.isEmpty() ? Tr(QT_TRANSLATE_NOOP("SessionDescription", "Untitled")) : labels.shortLabel;
+    return labels.shortLabel.isEmpty() ? Tr(QT_TRANSLATE_NOOP("TabState", "Untitled")) : labels.shortLabel;
 }
 
 } // namespace
@@ -159,7 +162,7 @@ SessionLabels LabelsOf(const LogSession &session)
         loglib::LogConfiguration named;
         // The name of a followed file must not change with every rotated file that loads before it.
         named.source = source->follow ? session.Loader()->SourceWithWaitingFiles() : *source;
-        labels.shortLabel = logapp::LabelOf(named.source);
+        labels.shortLabel = LabelOf(named.source);
         labels.tooltip = QString::fromStdString(MainLocatorOf(*named.source).path);
         if (labels.tooltip.isEmpty())
         {
@@ -175,7 +178,7 @@ SessionLabels LabelsOf(const LogSession &session)
     }
     else if (hasLocators)
     {
-        labels.shortLabel = logapp::LabelOf(source);
+        labels.shortLabel = LabelOf(source);
         labels.tooltip = labels.shortLabel;
     }
     else
@@ -214,7 +217,7 @@ SessionDescription DescribeSession(const LogSession &session, bool hasFailureNot
     // An empty tab stays ready for another log, and a log that is open works without the files that are missing.
     const bool hasFailed = hasFailureNotice || (session.Source().State() == SourceState::Named &&
                                                 !session.Loader()->OpenFailures().empty());
-    description.state = Tr(QT_TRANSLATE_NOOP("SessionDescription", "Idle"));
+    description.state = Tr(QT_TRANSLATE_NOOP("TabState", "Idle"));
     if (const ActivityMark *const mark = MarkOf(ActivityOf(session, hasFailed)); mark != nullptr)
     {
         description.state = Tr(mark->word);
@@ -231,15 +234,15 @@ SessionDescription DescribeSession(const LogSession &session, bool hasFailureNot
     lines << description.state;
     if (session.HasUnsavedChanges())
     {
-        lines << Tr(QT_TRANSLATE_NOOP("SessionDescription", "Unsaved changes"));
+        lines << Tr(QT_TRANSLATE_NOOP("TabState", "Unsaved changes"));
     }
     if (errorCount > 0)
     {
-        lines << Tr(QT_TRANSLATE_N_NOOP("SessionDescription", "%n parse errors"), static_cast<int>(errorCount));
+        lines << Tr(QT_TRANSLATE_N_NOOP("TabState", "%n parse errors"), static_cast<int>(errorCount));
     }
     if (const std::size_t dropped = session.NetworkDroppedBytes(); dropped > 0)
     {
-        lines << Tr(QT_TRANSLATE_NOOP("SessionDescription", "%1 bytes dropped. %2"))
+        lines << Tr(QT_TRANSLATE_NOOP("TabState", "%1 bytes dropped. %2"))
                      .arg(QLocale::system().toString(static_cast<qlonglong>(dropped)), NetworkDropExplanation());
     }
     description.tooltip = lines.join(QLatin1Char('\n'));
@@ -250,3 +253,5 @@ QString NetworkDropExplanation()
 {
     return Tr("The network stream was read more slowly than the sender wrote, so the oldest bytes were dropped.");
 }
+
+} // namespace logapp

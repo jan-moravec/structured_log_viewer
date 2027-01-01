@@ -1,0 +1,315 @@
+#include "tabs/session_tabs.hpp"
+
+#include "models/log_model.hpp"
+#include "session/log_session.hpp"
+#include "session/session_description.hpp"
+#include "session/session_loader.hpp"
+#include "support/menu_text.hpp"
+#include "views/log_session_view.hpp"
+
+#include <QCoreApplication>
+#include <QEvent>
+#include <QKeyEvent>
+#include <QLatin1Char>
+#include <QLineEdit>
+#include <QStackedWidget>
+#include <QStringList>
+#include <QStyle>
+#include <QTabBar>
+
+#include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <utility>
+
+namespace logapp
+{
+
+SessionTabs::SessionTabs(WindowServices services, QWidget *parent)
+    : QTabWidget(parent), mServices(std::move(services))
+{
+    setTabsClosable(true);
+    setMovable(true);
+    setDocumentMode(true);
+    setUsesScrollButtons(true);
+    setElideMode(Qt::ElideRight);
+    setAccessibleName(tr("Session Tabs"));
+
+    QTabBar *const strip = tabBar();
+    strip->setFocusPolicy(Qt::ClickFocus);
+    // The editor is placed over its tab and would stay behind.
+    connect(strip, &QTabBar::tabMoved, this, &SessionTabs::CancelRename);
+    connect(this, &QTabWidget::currentChanged, this, &SessionTabs::OnCurrentChanged);
+    connect(&mNotices, &TabNotices::changed, this, [this](SessionInstanceId tab) {
+        for (const LogSession *const session : Sessions())
+        {
+            if (session->InstanceId() == tab)
+            {
+                RefreshTab(session);
+            }
+        }
+    });
+
+    AddTab();
+}
+
+SessionTabs::~SessionTabs()
+{
+    // Nothing may react to the sessions and tabs that go away one after another.
+    disconnect();
+    for (const LogSession *const session : Sessions())
+    {
+        session->disconnect(this);
+        session->Loader()->ResetForNewSource();
+    }
+}
+
+LogSession *SessionTabs::AddTab(bool select, SessionInstanceId id)
+{
+    auto *const session = new LogSession(mServices.session, this, id);
+    auto *const view = new LogSessionView(*session);
+    connect(session, &LogSession::presentationChanged, this, [this, session] { RefreshTab(session); });
+    connect(session->Loader(), &SessionLoader::openFailuresChanged, this, [this, session] { RefreshTab(session); });
+
+    const int index = addTab(view, {});
+    RefreshTab(session);
+    emit tabAdded(session, view);
+    if (select)
+    {
+        setCurrentIndex(index);
+    }
+    return session;
+}
+
+void SessionTabs::RemoveTab(int index)
+{
+    LogSessionView *const view = ViewAt(index);
+    if (view == nullptr || count() < 2)
+    {
+        return;
+    }
+    LogSession *const session = view->Session();
+    if (session == mRenamedSession)
+    {
+        CancelRename();
+    }
+    emit tabRemoving(session);
+    session->disconnect(this);
+    // Nobody can select the tab any more.
+    (void)mNotices.Take(session->InstanceId());
+    // This selects another tab if needed, so nothing shows the session any more when it stops.
+    removeTab(index);
+    UpdateStripVisibility();
+    session->Loader()->ResetForNewSource();
+
+    // A callback can still be waiting in the event loop.
+    view->setParent(nullptr);
+    view->deleteLater();
+    session->deleteLater();
+}
+
+LogSession *SessionTabs::ActiveSession() const
+{
+    return ActiveView()->Session();
+}
+
+LogSessionView *SessionTabs::ActiveView() const
+{
+    return mActiveView;
+}
+
+LogSessionView *SessionTabs::ViewAt(int index) const
+{
+    return qobject_cast<LogSessionView *>(widget(index));
+}
+
+LogSession *SessionTabs::SessionAt(int index) const
+{
+    const LogSessionView *const view = ViewAt(index);
+    return view != nullptr ? view->Session() : nullptr;
+}
+
+int SessionTabs::IndexOf(const LogSession *session) const
+{
+    const std::vector<LogSession *> sessions = Sessions();
+    const auto found = std::ranges::find(sessions, session);
+    return found != sessions.end() ? static_cast<int>(std::distance(sessions.begin(), found)) : -1;
+}
+
+std::vector<LogSession *> SessionTabs::Sessions() const
+{
+    std::vector<LogSession *> sessions;
+    sessions.reserve(static_cast<std::size_t>(count()));
+    for (int index = 0; index < count(); ++index)
+    {
+        sessions.push_back(SessionAt(index));
+    }
+    return sessions;
+}
+
+void SessionTabs::OnCurrentChanged()
+{
+    LogSessionView *const view = ViewAt(currentIndex());
+    // Qt also reports a change when the selected tab is moved.
+    if (view == nullptr || view == mActiveView)
+    {
+        return;
+    }
+    if (!mActiveView.isNull())
+    {
+        view->TakeFocusBack();
+    }
+    mActiveView = view;
+    emit activeTabChanged();
+}
+
+void SessionTabs::RefreshTab(const LogSession *session)
+{
+    const int index = IndexOf(session);
+    if (index < 0)
+    {
+        return;
+    }
+    const SessionDescription description = DescribeSession(*session, mNotices.Of(session->InstanceId()).HasFailure());
+    setTabText(index, LiteralMenuText(description.title));
+    setTabToolTip(index, description.tooltip);
+    setTabIcon(index, description.hasParseErrors ? style()->standardIcon(QStyle::SP_MessageBoxWarning) : QIcon());
+    UpdateStripVisibility();
+}
+
+void SessionTabs::UpdateStripVisibility()
+{
+    const LogSession *const session = SessionAt(0);
+    // A tab with a failure that nobody has seen must not look empty.
+    const bool onlyBlank = count() == 1 && session->IsBlank() && !mNotices.Of(session->InstanceId()).HasFailure() &&
+                           !session->HasUnsavedChanges() && LabelsOf(*session).shortLabel.isEmpty();
+    tabBar()->setVisible(!mRenameEditor.isNull() || !onlyBlank);
+}
+
+void SessionTabs::SetHeader(QWidget *header)
+{
+    mHeader = header;
+    mPages = findChild<QStackedWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    const bool wasHidden = header->isHidden();
+    header->setParent(this);
+    header->setHidden(wasHidden);
+    header->installEventFilter(this);
+    mPages->installEventFilter(this);
+    PlaceHeader();
+}
+
+void SessionTabs::PlaceHeader()
+{
+    if (mHeader.isNull() || mPages.isNull())
+    {
+        return;
+    }
+    const int height = mHeader->isHidden() ? 0 : mHeader->sizeHint().height();
+    // The pages fill what the margins of their container leave over.
+    mPages->setContentsMargins(0, height, 0, 0);
+    mHeader->setGeometry(mPages->x(), mPages->y(), mPages->width(), height);
+    mHeader->raise();
+}
+
+void SessionTabs::SelectNeighbor(int offset)
+{
+    setCurrentIndex((currentIndex() + offset + count()) % count());
+}
+
+void SessionTabs::StartRename(int index)
+{
+    LogSession *const session = SessionAt(index);
+    if (session == nullptr)
+    {
+        return;
+    }
+    if (!mRenameEditor.isNull() && session == mRenamedSession)
+    {
+        mRenameEditor->setFocus(Qt::OtherFocusReason);
+        mRenameEditor->selectAll();
+        return;
+    }
+    CancelRename();
+
+    QTabBar *const strip = tabBar();
+    if (strip->isHidden())
+    {
+        // The tab has no size before the layout knows about the strip.
+        strip->show();
+        QCoreApplication::sendPostedEvents(this, QEvent::LayoutRequest);
+    }
+    mRenamedSession = session;
+    const QString customName = session->CustomTabLabel();
+    mRenameSeed = customName.isEmpty() ? NameOf(*session) : customName;
+    mRenameEditor = new QLineEdit(strip);
+    mRenameEditor->setObjectName(QStringLiteral("tabRenameEditor"));
+    mRenameEditor->setMaxLength(LogSession::MAX_TAB_LABEL_LENGTH);
+    mRenameEditor->setFont(strip->font());
+    mRenameEditor->setText(mRenameSeed);
+    mRenameEditor->setGeometry(strip->tabRect(index));
+    mRenameEditor->setClearButtonEnabled(true);
+    mRenameEditor->installEventFilter(this);
+    connect(mRenameEditor.data(), &QLineEdit::editingFinished, this, [this] { FinishRename(true); });
+    mRenameEditor->show();
+    mRenameEditor->setFocus(Qt::OtherFocusReason);
+    mRenameEditor->selectAll();
+}
+
+void SessionTabs::CancelRename()
+{
+    FinishRename(false);
+}
+
+void SessionTabs::FinishRename(bool accept)
+{
+    // Hiding the editor takes its focus away, which would finish the renaming once more.
+    QLineEdit *const editor = std::exchange(mRenameEditor, nullptr);
+    if (editor == nullptr)
+    {
+        return;
+    }
+    editor->disconnect();
+    editor->hide();
+    editor->deleteLater();
+    if (accept && !mRenamedSession.isNull() && editor->text() != mRenameSeed)
+    {
+        mRenamedSession->SetCustomTabLabel(editor->text().trimmed());
+    }
+    UpdateStripVisibility();
+}
+
+bool SessionTabs::eventFilter(QObject *watched, QEvent *event)
+{
+    if (!mHeader.isNull() && (watched == mHeader || watched == mPages))
+    {
+        switch (event->type())
+        {
+        case QEvent::ShowToParent:
+        case QEvent::HideToParent:
+        case QEvent::LayoutRequest:
+        case QEvent::Resize:
+        case QEvent::Move:
+            PlaceHeader();
+            break;
+        default:
+            break;
+        }
+        return QTabWidget::eventFilter(watched, event);
+    }
+    if (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride)
+    {
+        return QTabWidget::eventFilter(watched, event);
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): the type of the event was checked above.
+    const auto *const keyEvent = static_cast<const QKeyEvent *>(event);
+    const bool pressed = event->type() == QEvent::KeyPress;
+    const int key = keyEvent->key();
+    if (pressed && watched == mRenameEditor && (key == Qt::Key_Escape || key == Qt::Key_Return || key == Qt::Key_Enter))
+    {
+        FinishRename(key != Qt::Key_Escape);
+        return true;
+    }
+    return QTabWidget::eventFilter(watched, event);
+}
+
+} // namespace logapp

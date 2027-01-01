@@ -13,6 +13,9 @@
 #include <cstdint>
 #include <vector>
 
+namespace logapp
+{
+
 /** @brief One entry of Recent Sessions. The session itself is read when the user opens it. */
 struct RecentSession
 {
@@ -65,3 +68,5 @@ struct SavedWindow
     std::vector<SavedTab> tabs;
     int activeTab = 0;
 };
+
+} // namespace logapp

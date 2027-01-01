@@ -11,7 +11,7 @@
 #include "dialogs/highlight_rules_editor.hpp"
 #include "dialogs/network_stream_dialog.hpp"
 #include "dialogs/preferences_editor.hpp"
-#include "dialogs/record_detail_window.hpp"
+#include "dialogs/record_details_window.hpp"
 #include "dialogs/regex_templates_editor.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "dialogs/shortcuts_dialog.hpp"
@@ -24,7 +24,7 @@
 #include "theme/theme_control.hpp"
 #include "views/goto_dialogs.hpp"
 #include "views/log_session_view.hpp"
-#include "views/record_detail_widget.hpp"
+#include "views/record_details_widget.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -66,6 +66,8 @@
 #include <utility>
 #include <vector>
 
+using namespace logapp;
+
 using namespace apptest_support;
 
 namespace
@@ -77,6 +79,14 @@ constexpr auto LINES =
 )";
 
 using Create = std::function<std::unique_ptr<QWidget>()>;
+
+loglib::HighlightRule RuleOn(const char *key, decltype(loglib::FilterCondition::test) test)
+{
+    loglib::HighlightRule rule;
+    rule.name = "rule";
+    rule.condition = {.columnKeys = {key}, .test = std::move(test)};
+    return rule;
+}
 
 /** Says whether a widget is a control of its own, and not a part of another one. */
 bool IsControl(const QWidget *widget)
@@ -301,14 +311,20 @@ private:
             },
             {
                 "highlight rules",
-                [this, model] { return std::make_unique<HighlightRulesEditor>(model->Layout().Columns(), *mTheme); },
+                [this, model] {
+                    auto dialog = std::make_unique<HighlightRulesEditor>(*mTheme);
+                    dialog->SetModel(model);
+                    return dialog;
+                },
             },
-            {"go to line", [] { return goto_dialogs::ForLine(100, QString()); }},
-            {"go to timestamp", [] { return goto_dialogs::ForTimestamp(QString()); }},
+            {"go to line", [] { return AskForLine(100, QString()); }},
+            {"go to timestamp", [] { return AskForTimestamp(QString()); }},
             {
                 "record window",
                 [model] {
-                    return std::make_unique<RecordDetailWindow>(BuildRecordDetailContent(*model, 0), TestRemembered());
+                    return std::make_unique<RecordDetailsWindow>(
+                        BuildRecordDetailsContent(*model, 0), TestRemembered()
+                    );
                 },
             },
             {
@@ -368,6 +384,24 @@ private:
                     std::make_unique<PreferencesEditor>(TestSettings(), TestPrompts(), TestRemembered(), *mTheme);
                 dialog->UpdateFields();
                 dialog->findChild<QListWidget *>(QStringLiteral("preferencesPages"))->setCurrentRow(page);
+                return dialog;
+            });
+        }
+        // The fields of the editor of rules depend on what the selected rule looks for.
+        const std::pair<const char *, loglib::HighlightRule> rules[] = {
+            {"text", RuleOn("n", loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = ""})},
+            {"time", RuleOn("time", loglib::TimeCondition{})},
+            {"number", RuleOn("n", loglib::NumberCondition{.min = 1.0, .max = 0.0})},
+            {"values", RuleOn("level", loglib::EnumerationCondition{.values = {"Info", "Fatal"}})},
+            {"true or false", RuleOn("flag", loglib::BooleanCondition{})},
+            {"missing column", RuleOn("nowhere", loglib::NumberCondition{})},
+        };
+        for (const auto &[kind, rule] : rules)
+        {
+            dialogs.emplace_back(QByteArray("highlight rule for ") + kind, [this, model, rule] {
+                auto dialog = std::make_unique<HighlightRulesEditor>(*mTheme);
+                dialog->SetModel(model);
+                dialog->ShowRules({rule}, {}, 0);
                 return dialog;
             });
         }
@@ -501,7 +535,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         window.Trigger(action.toLatin1().constData());
         QCoreApplication::processEvents();
-        const int width = window.activeSessionView()->width();
+        const int width = window.ActiveView()->width();
         QVERIFY2(width >= 900 * 0.6, qPrintable(QString::number(width)));
     }
 
@@ -539,8 +573,8 @@ private slots:
 
     void TestALongFieldNameLeavesRoomForTheValue()
     {
-        RecordDetailWidget widget(TestRemembered());
-        RecordDetailContent content;
+        RecordDetailsWidget widget(TestRemembered());
+        RecordDetailsContent content;
         content.valid = true;
         const QString longName(80, QLatin1Char('n'));
         content.fields.append({longName, QStringLiteral("a value")});
@@ -564,7 +598,7 @@ private slots:
         table->horizontalHeader()->resizeSection(0, DRAGGED);
         widget.SetContent(content);
         QCOMPARE(table->columnWidth(0), DRAGGED);
-        RecordDetailWidget other(TestRemembered());
+        RecordDetailsWidget other(TestRemembered());
         other.SetContent(content);
         other.resize(600, 500);
         other.show();
@@ -577,8 +611,8 @@ private slots:
 
     static void TestTheRawJsonShowsOnlyWhileItsBoxIsChecked()
     {
-        RecordDetailWidget widget(TestRemembered());
-        RecordDetailContent content;
+        RecordDetailsWidget widget(TestRemembered());
+        RecordDetailsContent content;
         content.valid = true;
         content.rawJson = QStringLiteral("{}");
         content.formattedJson = content.rawJson;
@@ -589,7 +623,7 @@ private slots:
         QVERIFY(!edit->isVisibleTo(&widget));
         box->click();
         QVERIFY(edit->isVisibleTo(&widget));
-        widget.SetContent(RecordDetailContent{});
+        widget.SetContent(RecordDetailsContent{});
         QVERIFY(!edit->isVisibleTo(&widget));
         widget.SetContent(content);
         QVERIFY(edit->isVisibleTo(&widget));

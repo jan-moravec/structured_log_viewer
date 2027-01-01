@@ -1,10 +1,12 @@
 /** Tests for the messages that wait for tabs which are not selected. */
 
-#include "window/tab_notices.hpp"
+#include "tabs/tab_notices.hpp"
 
 #include <QSignalSpy>
 #include <QString>
 #include <QTest>
+
+using namespace logapp;
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class TabNoticesTest : public QObject

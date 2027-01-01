@@ -1,3 +1,8 @@
+/**
+ * @brief The window in which the user manages the regular expressions that read log formats.
+ *
+ * The templates belong to RegexTemplateRegistry. MainWindow opens the window from the Settings menu.
+ */
 #pragma once
 
 #include "loglib/parse/regex_templates.hpp"
@@ -8,6 +13,8 @@
 class QCheckBox;
 class QCloseEvent;
 class QComboBox;
+class QFormLayout;
+class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -16,49 +23,65 @@ class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
 class QTimer;
+
+namespace logapp
+{
+
 class RegexTemplateRegistry;
 class UserPrompts;
 
-/// Modeless editor for the merged regex-template catalog. Shows a
-/// list of every built-in + user template alongside an inline form
-/// for the selected entry's fields (`name`, `pattern`, `sampleLines`,
-/// `autoDetect`, `priority`, `description`). Built-ins are
-/// read-only — the `Duplicate` button is the path to customise
-/// them — while user templates can be created, edited, validated,
-/// saved, and deleted in place.
-///
-/// Opened from `MainWindow` via `Settings -> Regex templates...`.
-/// Constructed lazily; deleted-on-close is intentionally **not**
-/// set so selection and half-typed edits survive close/reopen
-/// (mirrors `PreferencesEditor`).
-///
-/// Built programmatically (not from a `.ui` file): the layout is
-/// small and the built-in vs user enablement logic is awkward in
-/// static XML.
+/**
+ * @brief Lists the templates of the program and of the user, and edits one of them.
+ *
+ * The templates of the program can only be read. Duplicate makes a copy that the user can change. The window is not
+ * deleted when it is closed, so the selection is still there when it is opened again.
+ */
 class RegexTemplatesEditor : public QWidget
 {
     Q_OBJECT
 
 public:
-    /** @param templates The templates that the editor reads and writes. Not owned, and must outlive the widget. */
+    /** @brief Creates the window. The templates that it reads and writes are not owned and must outlive it. */
     RegexTemplatesEditor(RegexTemplateRegistry &templates, UserPrompts &prompts, QWidget *parent = nullptr);
 
     /** @brief Sets the font of the expressions and the sample lines. */
     void SetLogFont(const QFont &font);
 
-    /// Repopulate the list after an external `registry->Reload()`
-    /// or a `templatesChanged()` signal. Preserves the current
-    /// selection by name if the entry still exists.
+    /** @brief Fills the list again and keeps the selection by name. */
     void RefreshList();
 
 protected:
-    /// Warn before discarding unsaved edits when the user closes
-    /// via Esc / X / Alt+F4.
+    /** @brief Asks before unsaved changes are lost. */
     void closeEvent(QCloseEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void changeEvent(QEvent *event) override;
 
 private:
+    /** @brief Creates the buttons above the list, which act on the list and on the folder of templates. */
+    [[nodiscard]] QHBoxLayout *CreateTopBar();
+
+    void CreateList(QWidget *parent);
+
+    /** @brief Creates the fields of the selected template, with the buttons for them below. */
+    [[nodiscard]] QWidget *CreateFormPane(QWidget *parent);
+
+    /** @brief Adds the rows for the name and the source. */
+    void AddIdentityRows(QFormLayout *formLayout);
+
+    /** @brief Adds the rows for the pattern, the sample lines and the part in auto-detection. */
+    void AddPatternRows(QFormLayout *formLayout);
+
+    /** @brief Adds the rows for records of several lines. */
+    void AddContinuationRows(QFormLayout *formLayout);
+
+    void AddDescriptionRow(QFormLayout *formLayout);
+
+    /** @brief Creates the line below the form, with the messages and the button that closes. */
+    [[nodiscard]] QHBoxLayout *CreateStatusBar();
+
+    /** @brief Connects the buttons and fields, after all of them exist and have their first values. */
+    void ConnectSignals();
+
     /** @brief Makes the list as wide as its longest name, up to a share of the dialog. */
     void FitListWidth();
 
@@ -75,41 +98,43 @@ private slots:
     void OnReloadClicked();
 
 private:
-    /// Build the list row label. Includes `(user)` / `(manual only)`
-    /// badges so the source is visible without opening the form.
+    /**
+     * @brief The text of a list entry, which says whether the template is of the user and whether it is left out of
+     * auto-detection.
+     */
     [[nodiscard]] static QString FormatListLabel(const QString &name, bool fromUser, bool autoDetect);
 
-    /// Populate the form from the registry entry @p name. An empty
-    /// name clears the form (e.g. after Delete or in "New template"
-    /// mode). Controls are disabled for built-ins and enabled for
-    /// user entries and new drafts.
+    /** @brief Shows a template in the fields. An empty name empties them. */
     void LoadIntoForm(const QString &name);
 
-    /// Read the form's current state as a `RegexTemplate`. Throws
-    /// on malformed input (empty name, etc.) so callers can surface
-    /// a status message instead of writing garbage.
+    /** @brief Puts all of a template but its name into the fields. */
+    void FillFields(const loglib::RegexTemplate &shown);
+
+    /** @brief Lets the user change the fields, or only read them. */
+    void SetFieldsEditable(bool editable);
+
+    /**
+     * @brief Returns the template that the fields describe. Its name can still be empty.
+     *
+     * @throws std::runtime_error If the pattern is empty.
+     */
     [[nodiscard]] loglib::RegexTemplate GatherForm() const;
 
-    /// Mark the form dirty; enables Save / Revert. Idempotent;
-    /// called by every field's change signal.
+    /** @brief Records that there are unsaved changes, or that there are none. */
     void MarkDirty();
     void MarkClean();
 
-    /// Show a transient status message at the bottom of the dialog
-    /// (auto-clears after a few seconds).
+    /** @brief Shows a message below the form. A message that is no error goes away after a few seconds. */
     void ShowStatus(const QString &message, bool isError = false);
 
-    /// True iff the current form is editable — a user template is
-    /// selected or a new draft is being authored. Built-ins are
-    /// read-only.
+    /** @brief Whether the fields can be changed: a template of the user is selected, or a new one is being written. */
     [[nodiscard]] bool IsCurrentEditable() const;
 
-    /// Keep the header-anchor field usable only when the current
-    /// template is editable and its continuation mode uses it.
+    /** @brief Enables the field for the start of a record only if it can be changed and the mode uses it. */
     void SyncHeaderAnchorEnabled();
 
-    /// Prompt "discard unsaved edits?" and return true to proceed.
-    /// Returns true immediately when there are no unsaved edits.
+    /** @brief Asks whether unsaved changes may be lost, and returns true to go on. It does not ask if there are none.
+     */
     [[nodiscard]] bool ConfirmDiscardEdits();
 
     UserPrompts &mPrompts;
@@ -122,12 +147,11 @@ private:
     QPlainTextEdit *mSampleLinesEdit = nullptr;
     QCheckBox *mAutoDetectCheck = nullptr;
     QSpinBox *mPrioritySpin = nullptr;
-    /// Controls how continuation lines join the previous record.
+    /** @brief How a line that continues a record is recognized. */
     QComboBox *mContinuationModeCombo = nullptr;
-    /// Optional record-header pattern for `UntilNextHeader` mode.
+    /** @brief The pattern for the first line of a record, for the mode that needs one. */
     QLineEdit *mHeaderAnchorEdit = nullptr;
-    /// Multi-line so descriptions can hold a paragraph covering
-    /// the format and an optional upstream attribution.
+    /** @brief Takes several lines, for a description of the format and its origin. */
     QPlainTextEdit *mDescriptionEdit = nullptr;
     QLabel *mSourceLabel = nullptr;
 
@@ -143,24 +167,19 @@ private:
     QLabel *mStatusLabel = nullptr;
     QTimer *mStatusClearTimer = nullptr;
 
-    /// Selected entry's name. Empty in "New template..." mode
-    /// (no list row backs it).
+    /** @brief The name of the selected template, or empty for a new one. */
     QString mCurrentName;
 
-    /// True when authoring an unsaved new template (no list row
-    /// backs it). Controls Save's create-vs-overwrite semantics
-    /// and the close-without-saving confirmation.
+    /** @brief Whether the fields hold a new template that was not saved yet. */
     bool mIsNewDraft = false;
 
-    /// True when the form has unsaved edits relative to the loaded
-    /// template. Drives Save / Revert enablement and the close
-    /// confirmation.
+    /** @brief Whether the fields differ from the saved template. */
     bool mDirty = false;
 
-    /// Re-entrancy guard: programmatic form fills via
-    /// `LoadIntoForm` must not be misread as user edits by field
-    /// change signals.
+    /** @brief Set while the editor fills the fields itself, so that this does not count as a change by the user. */
     bool mSuppressDirtySignals = false;
 
     bool mSizedToContent = false;
 };
+
+} // namespace logapp

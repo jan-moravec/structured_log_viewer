@@ -19,6 +19,9 @@
 
 #include <optional>
 
+namespace logapp
+{
+
 HistogramDock::HistogramDock(const ThemeControl &theme, QWidget *parent)
     : QDockWidget(tr("Histogram"), parent)
 {
@@ -47,7 +50,7 @@ void HistogramDock::Bind(const SessionBindContext &context)
     // Until the new view is set, a change of the size is not a choice of the user.
     mView = nullptr;
     mModel->CancelPendingEmit();
-    // Hidden binds subscribe immediately but defer the full walk.
+    // A hidden dock connects now and counts the rows when it is shown.
     const bool deferRebuild = !isVisible();
     mModel->BindSources(context.model, context.filterProxy, context.anchors, deferRebuild);
     mDeferredRebuildOnShow = deferRebuild;
@@ -86,10 +89,7 @@ void HistogramDock::RememberBucketSize()
 
 void HistogramDock::closeEvent(QCloseEvent *event)
 {
-    // Mirror `AnchorsDock::closeEvent`: let the base class run first
-    // so `closed()` fires only when the close actually goes through
-    // (not on a vetoed close, which would leave the toggle out of
-    // sync with a still-visible dock).
+    // closed follows only a close that goes through, so the menu entry stays in step with the dock.
     QDockWidget::closeEvent(event);
     if (event->isAccepted())
     {
@@ -103,7 +103,9 @@ void HistogramDock::showEvent(QShowEvent *event)
     if (mDeferredRebuildOnShow)
     {
         mDeferredRebuildOnShow = false;
-        // Include auto-sizing against rows accumulated while hidden.
+        // Also chooses the bucket size for the rows that arrived while hidden.
         mModel->PumpDeferredBind();
     }
 }
+
+} // namespace logapp

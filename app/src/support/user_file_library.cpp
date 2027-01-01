@@ -11,6 +11,9 @@
 #include <algorithm>
 #include <array>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -29,12 +32,12 @@ bool IsReservedWindowsName(const QString &name)
 
 } // namespace
 
-QString logapp::Capitalized(const QString &text)
+QString Capitalized(const QString &text)
 {
     return text.left(1).toUpper() + text.mid(1);
 }
 
-QString logapp::SanitiseFileName(const QString &name, const QString &kind)
+QString SanitiseFileName(const QString &name, const QString &kind)
 {
     const auto refuse = [&kind](const std::string &reason) {
         throw std::runtime_error(Capitalized(kind).toStdString() + " name " + reason);
@@ -77,7 +80,7 @@ QString logapp::SanitiseFileName(const QString &name, const QString &kind)
     return name;
 }
 
-std::optional<std::string> logapp::ReadWholeFile(const QString &path)
+std::optional<std::string> ReadWholeFile(const QString &path)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
@@ -88,7 +91,7 @@ std::optional<std::string> logapp::ReadWholeFile(const QString &path)
     return std::string(bytes.constData(), static_cast<std::size_t>(bytes.size()));
 }
 
-void logapp::ReplaceFile(const QString &path, const std::string &content, const QString &kind)
+void ReplaceFile(const QString &path, const std::string &content, const QString &kind)
 {
     const auto fail = [&](const char *step, const QString &reason) {
         throw std::runtime_error(
@@ -113,7 +116,7 @@ void logapp::ReplaceFile(const QString &path, const std::string &content, const 
     }
 }
 
-bool logapp::RevealFolder(const QDir &folder)
+bool RevealFolder(const QDir &folder)
 {
     if (!folder.exists() && !folder.mkpath(QStringLiteral(".")))
     {
@@ -121,3 +124,5 @@ bool logapp::RevealFolder(const QDir &folder)
     }
     return QDesktopServices::openUrl(QUrl::fromLocalFile(folder.absolutePath()));
 }
+
+} // namespace logapp

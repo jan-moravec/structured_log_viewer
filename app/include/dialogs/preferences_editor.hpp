@@ -11,20 +11,23 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QLabel>
 #include <QSpinBox>
-#include <QTimer>
 #include <QWidget>
 
 #include <optional>
 
-class LogFontPicker;
 class QCloseEvent;
 class QListWidget;
 class QShowEvent;
 class QStackedWidget;
 class QVBoxLayout;
+
+namespace logapp
+{
+
+class LogFontPicker;
 class ThemeControl;
+class ThemeFields;
 class RememberedState;
 class UserPrompts;
 
@@ -42,6 +45,8 @@ class PreferencesEditor : public QWidget
 
 public:
     /**
+     * @brief Creates the dialog with the saved values.
+     *
      * @param settings Not owned, and must outlive the dialog.
      * @param remembered Keeps the page that was shown last. Not owned, and must outlive the dialog.
      * @param theme Tells which themes there are. Not owned, and must outlive the dialog.
@@ -89,6 +94,13 @@ private:
         OverviewRailWidthMode railWidth = OverviewRailWidthMode::Medium;
     };
 
+    /** @brief Creates the page for the theme, the font and the other things that show while one tries them out. */
+    void CreateAppearancePage(UserPrompts &prompts);
+
+    void CreateStreamingPage();
+    void CreateFilesPage();
+    void CreateSessionsPage();
+
     /** @brief Adds an empty page with an entry in the list, and returns the layout for its settings. */
     [[nodiscard]] QVBoxLayout *AddPage(const QString &name);
 
@@ -104,15 +116,6 @@ private:
     /** @brief Saves the values that are not saved yet, and keeps the look. */
     void Accept();
 
-    /** @brief Fills the list of themes and selects the active one. Auto is the first entry. */
-    void RepopulateThemeCombo();
-
-    /** @brief Describes the active theme below the list. */
-    void RefreshThemePreview();
-
-    /** @brief Shows a message below the theme buttons for a few seconds. An empty message removes the current one. */
-    void ShowThemeStatus(const QString &message);
-
     /** @brief Disables the box for level icons if the active theme has none, and says why in the tooltip. */
     void RefreshLevelIconsCheckboxAvailability();
 
@@ -120,17 +123,13 @@ private:
     void RefreshHighContrastCheckboxAvailability();
 
     AppSettings &mSettings;
-    UserPrompts &mPrompts;
     RememberedState &mRemembered;
 
     /** @brief Not owned. */
     ThemeControl *mTheme;
 
-    QComboBox *mThemeComboBox;
-    QLabel *mThemePreviewLabel;
+    ThemeFields *mThemeFields = nullptr;
     LogFontPicker *mLogFontPicker;
-    QLabel *mThemeStatusLabel;
-    QTimer *mThemeStatusClearTimer;
     QSpinBox *mStreamRetentionSpinBox;
     QCheckBox *mStreamNewestFirstCheckBox;
     QCheckBox *mStaticNewestFirstCheckBox;
@@ -148,3 +147,5 @@ private:
     /** @brief The look before the first change. Empty if nothing changed, or the change was accepted. */
     std::optional<Look> mLookBefore;
 };
+
+} // namespace logapp

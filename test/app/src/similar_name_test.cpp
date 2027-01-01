@@ -4,6 +4,8 @@
 
 #include <QTest>
 
+using namespace logapp;
+
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class SimilarNameTest : public QObject
 {

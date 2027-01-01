@@ -16,6 +16,9 @@ namespace loglib
 class KeyIndex;
 }
 
+namespace logapp
+{
+
 /**
  * @brief Returns the columns for a table that shows a log and gets a configuration.
  *
@@ -31,3 +34,5 @@ class KeyIndex;
 [[nodiscard]] std::vector<loglib::Column> MergeColumns(
     std::vector<loglib::Column> configuration, const std::vector<loglib::Column> &shown, const loglib::KeyIndex &logKeys
 );
+
+} // namespace logapp

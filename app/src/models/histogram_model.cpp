@@ -23,6 +23,9 @@
 #include <span>
 #include <vector>
 
+namespace logapp
+{
+
 namespace
 {
 
@@ -124,7 +127,7 @@ void HistogramModel::BindSources(LogModel *logModel, LogFilterModel *filter, Anc
     const int newTimeColumn = ComputeTimeColumnIndex();
     const bool availabilityChanged = (newTimeColumn >= 0) != (mTimeColumnIndex >= 0);
     mTimeColumnIndex = newTimeColumn;
-    mLevelColumnIndex = ComputeLevelColumnIndex();
+    mLevelColumnIndex = LevelColumnOfLog();
     if (availabilityChanged)
     {
         emit timeColumnAvailabilityChanged(mTimeColumnIndex >= 0);
@@ -498,7 +501,7 @@ void HistogramModel::OnRowsInserted(const QModelIndex &parent, int first, int la
     // A parser can find the type of a column late and then converts the rows before it. Count all rows again in that
     // case. Check both columns here, so that a batch that changes both causes one pass.
     const int freshTimeColumn = ComputeTimeColumnIndex();
-    const int freshLevelColumn = ComputeLevelColumnIndex();
+    const int freshLevelColumn = LevelColumnOfLog();
     if (freshTimeColumn != mTimeColumnIndex || freshLevelColumn != mLevelColumnIndex)
     {
         const bool wasUnavailable = mTimeColumnIndex < 0;
@@ -539,7 +542,7 @@ void HistogramModel::OnModelReset()
     const int newTimeColumn = ComputeTimeColumnIndex();
     const bool availabilityChanged = (newTimeColumn >= 0) != (mTimeColumnIndex >= 0);
     mTimeColumnIndex = newTimeColumn;
-    mLevelColumnIndex = ComputeLevelColumnIndex();
+    mLevelColumnIndex = LevelColumnOfLog();
     if (availabilityChanged)
     {
         emit timeColumnAvailabilityChanged(mTimeColumnIndex >= 0);
@@ -555,7 +558,7 @@ void HistogramModel::OnEnumColumnsChanged()
     // Do nothing if neither column moved. A dictionary grows in many batches of a wide log, and counting everything
     // again each time would be slow. The level of a row is not cached, so new spellings need no pass either.
     const int freshTimeColumn = ComputeTimeColumnIndex();
-    const int freshLevelColumn = ComputeLevelColumnIndex();
+    const int freshLevelColumn = LevelColumnOfLog();
     if (freshTimeColumn == mTimeColumnIndex && freshLevelColumn == mLevelColumnIndex)
     {
         return;
@@ -576,7 +579,7 @@ void HistogramModel::OnColumnsMoved()
     // Bail if neither tracked column moved -- e.g. the user dragged
     // an unrelated header, which mustn't repaint the strip.
     const int freshTimeColumn = ComputeTimeColumnIndex();
-    const int freshLevelColumn = ComputeLevelColumnIndex();
+    const int freshLevelColumn = LevelColumnOfLog();
     if (freshTimeColumn == mTimeColumnIndex && freshLevelColumn == mLevelColumnIndex)
     {
         return;
@@ -668,21 +671,9 @@ int HistogramModel::ComputeTimeColumnIndex() const
     return -1;
 }
 
-int HistogramModel::ComputeLevelColumnIndex() const
+int HistogramModel::LevelColumnOfLog() const
 {
-    if (mLogModel == nullptr)
-    {
-        return -1;
-    }
-    const auto &columns = mLogModel->Layout().Columns();
-    for (std::size_t i = 0; i < columns.size(); ++i)
-    {
-        if (columns[i].type == loglib::ColumnType::Level)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
+    return mLogModel != nullptr ? mLogModel->LevelColumnInfo().Index() : -1;
 }
 
 std::optional<loglib::TimeStamp> HistogramModel::TimeStampForRow(int row) const
@@ -954,3 +945,5 @@ void HistogramModel::OnAnchorsReset()
 {
     RebuildAnchorBuckets();
 }
+
+} // namespace logapp

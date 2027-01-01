@@ -32,7 +32,11 @@
 
 #include <cstddef>
 #include <exception>
+#include <optional>
 #include <utility>
+
+namespace logapp
+{
 
 namespace
 {
@@ -40,21 +44,14 @@ namespace
 constexpr int COMFORTABLE_WIDTH_CHARS = 130;
 constexpr int STATUS_CLEAR_MS = 6000;
 
-/// Priority spinner bounds. Built-ins ship between 10 and 30; the
-/// upper bound is generous so users can stage rare formats far
-/// down the probe order without saturating.
+/** The range of the priority. The templates of the program use a small part of it. */
 constexpr int PRIORITY_MIN = 0;
 constexpr int PRIORITY_MAX = 10000;
 
-/// Horizontal spacing (px) between the auto-detect checkbox and
-/// the priority row. Wide enough to read as two controls,
-/// narrow enough to keep the form compact.
+/** The space between the check box for auto-detection and the priority. */
 constexpr int FLAGS_ROW_SPACING_PX = 16;
 
-/// Replace every character `logapp::SanitiseFileName`
-/// would reject with an underscore, yielding a filename-safe name.
-/// Used by `Duplicate` so a built-in like "Apache / nginx Combined
-/// Log Format" seeds a name Save can accept without manual editing.
+/** Replaces what is not allowed in a file name with an underscore, so that a copy of any template can be saved. */
 [[nodiscard]] QString MakeFilenameSafe(const QString &name)
 {
     QString out;
@@ -73,8 +70,7 @@ constexpr int FLAGS_ROW_SPACING_PX = 16;
             out.append(ch);
         }
     }
-    // Trim trailing dots / spaces (the registry rejects those
-    // too) so names like "MyTemplate. " round-trip cleanly.
+    // The registry does not take a name that ends in a dot or a space.
     while (!out.isEmpty() && (out.endsWith(QLatin1Char('.')) || out.endsWith(QLatin1Char(' '))))
     {
         out.chop(1);
@@ -88,13 +84,51 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
 {
     setWindowFlags(Qt::Window);
     setWindowTitle(tr("Regex Templates"));
-    logapp::CloseOnEscape(this);
+    CloseOnEscape(this);
 
-    // ------------------------------------------------------------
-    // Toolbar (top row): list-side actions on the left, folder /
-    // reload on the right, keeping the CRUD verbs next to the
-    // list they operate on.
-    // ------------------------------------------------------------
+    // The parts are created in the order that the Tab key follows.
+    QHBoxLayout *const topBar = CreateTopBar();
+
+    // A splitter, so that the user can give the patterns more room.
+    auto *splitter = new QSplitter(Qt::Horizontal, this);
+    splitter->setChildrenCollapsible(false);
+    CreateList(splitter);
+    QWidget *const formPane = CreateFormPane(splitter);
+    splitter->addWidget(mListWidget);
+    splitter->addWidget(formPane);
+    splitter->setStretchFactor(0, 0);
+    splitter->setStretchFactor(1, 1);
+
+    QHBoxLayout *const bottomBar = CreateStatusBar();
+
+    auto *layout = new QVBoxLayout(this);
+    layout->addLayout(topBar);
+    auto *divider = new QFrame(this);
+    divider->setFrameShape(QFrame::HLine);
+    divider->setFrameShadow(QFrame::Sunken);
+    layout->addWidget(divider);
+    layout->addWidget(splitter, 1);
+    layout->addLayout(bottomBar);
+
+    ConnectSignals();
+
+    // Fill the list again when the templates change.
+    connect(mRegistry, &RegexTemplateRegistry::templatesChanged, this, &RegexTemplatesEditor::RefreshList);
+
+    RefreshList();
+    // Select the first entry, so that the form is not blank. Without any template, start a new one.
+    if (mListWidget->count() > 0 && mListWidget->currentItem() == nullptr)
+    {
+        mListWidget->setCurrentRow(0);
+    }
+    else if (mListWidget->count() == 0)
+    {
+        OnNewClicked();
+    }
+}
+
+QHBoxLayout *RegexTemplatesEditor::CreateTopBar()
+{
     auto *topBar = new QHBoxLayout();
     mNewButton = new QPushButton(tr("&New\u2026"), this);
     mNewButton->setObjectName(QStringLiteral("regexTemplateNewButton"));
@@ -128,16 +162,12 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     topBar->addStretch(1);
     topBar->addWidget(mOpenFolderButton);
     topBar->addWidget(mReloadButton);
+    return topBar;
+}
 
-    // ------------------------------------------------------------
-    // Main split: list on the left, form on the right. Uses
-    // `QSplitter` so the user can resize per screen / pattern
-    // length.
-    // ------------------------------------------------------------
-    auto *splitter = new QSplitter(Qt::Horizontal, this);
-    splitter->setChildrenCollapsible(false);
-
-    mListWidget = new QListWidget(splitter);
+void RegexTemplatesEditor::CreateList(QWidget *parent)
+{
+    mListWidget = new QListWidget(parent);
     mListWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     mListWidget->setUniformItemSizes(true);
     mListWidget->setAccessibleName(tr("Templates"));
@@ -146,17 +176,54 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
            "from your templates folder). The (user) badge marks files you can edit "
            "in place; built-ins are read-only and must be duplicated to customise.")
     );
+}
 
-    // Right-pane form. `QFormLayout` keeps the label column tight;
-    // multi-line fields use `QPlainTextEdit` so they scroll on
-    // tall patterns. SetLogFont sets the font of regex / samples.
-    auto *formPane = new QWidget(splitter);
+QWidget *RegexTemplatesEditor::CreateFormPane(QWidget *parent)
+{
+    auto *formPane = new QWidget(parent);
     auto *formArea = new logapp::ContentScrollArea(formPane);
     formArea->setObjectName(QStringLiteral("regexTemplateFormArea"));
     formArea->setFrameShape(QFrame::NoFrame);
     auto *formContainer = new QWidget(formArea);
+    // A form layout keeps the column of the labels narrow.
     auto *formLayout = new QFormLayout(formContainer);
+    AddIdentityRows(formLayout);
+    AddPatternRows(formLayout);
+    AddContinuationRows(formLayout);
+    AddDescriptionRow(formLayout);
 
+    auto *formButtonsRow = new QHBoxLayout();
+    mValidateButton = new QPushButton(tr("Va&lidate"), formPane);
+    mValidateButton->setObjectName(QStringLiteral("regexTemplateValidateButton"));
+    mValidateButton->setToolTip(
+        tr("Compile the pattern and check every sample line matches. Reports first failure. "
+           "Does not write to disk.")
+    );
+    mSaveButton = new QPushButton(tr("&Save"), formPane);
+    mSaveButton->setObjectName(QStringLiteral("regexTemplateSaveButton"));
+    mSaveButton->setToolTip(
+        tr("Save the template as a file in your templates folder. Files you open from now on can use it.")
+    );
+    mRevertButton = new QPushButton(tr("Re&vert"), formPane);
+    mRevertButton->setObjectName(QStringLiteral("regexTemplateRevertButton"));
+    mRevertButton->setToolTip(tr("Discard unsaved edits and reload the form from the registry."));
+    formButtonsRow->addStretch(1);
+    formButtonsRow->addWidget(mValidateButton);
+    formButtonsRow->addWidget(mRevertButton);
+    formButtonsRow->addWidget(mSaveButton);
+    formArea->setWidget(formContainer);
+
+    // The buttons stay outside the scroll area, so they are always visible.
+    auto *formPaneLayout = new QVBoxLayout(formPane);
+    formPaneLayout->setContentsMargins(0, 0, 0, 0);
+    formPaneLayout->addWidget(formArea, 1);
+    formPaneLayout->addLayout(formButtonsRow);
+    return formPane;
+}
+
+void RegexTemplatesEditor::AddIdentityRows(QFormLayout *formLayout)
+{
+    QWidget *const formContainer = formLayout->parentWidget();
     mNameEdit = new QLineEdit(formContainer);
     mNameEdit->setPlaceholderText(tr("Template name (filename basename + picker label)"));
     mNameEdit->setToolTip(
@@ -170,7 +237,11 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     mSourceLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     mSourceLabel->setWordWrap(true);
     formLayout->addRow(tr("Source:"), mSourceLabel);
+}
 
+void RegexTemplatesEditor::AddPatternRows(QFormLayout *formLayout)
+{
+    QWidget *const formContainer = formLayout->parentWidget();
     mPatternEdit = new QPlainTextEdit(formContainer);
     mPatternEdit->setObjectName(QStringLiteral("regexTemplatePatternEdit"));
     mPatternEdit->setPlaceholderText(
@@ -218,7 +289,11 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     flagsRow->addWidget(mPrioritySpin);
     flagsRow->addStretch(1);
     formLayout->addRow(QString{}, flagsRow);
+}
 
+void RegexTemplatesEditor::AddContinuationRows(QFormLayout *formLayout)
+{
+    QWidget *const formContainer = formLayout->parentWidget();
     mContinuationModeCombo = new QComboBox(formContainer);
     mContinuationModeCombo->addItem(tr("None (single-line)"), static_cast<int>(loglib::ContinuationMode::None));
     mContinuationModeCombo->addItem(tr("Indented"), static_cast<int>(loglib::ContinuationMode::Indented));
@@ -245,7 +320,11 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
            "the main pattern via PCRE2's ANCHORED | PARTIAL_HARD match.")
     );
     formLayout->addRow(tr("Record starts wit&h:"), mHeaderAnchorEdit); // codespell:ignore
+}
 
+void RegexTemplatesEditor::AddDescriptionRow(QFormLayout *formLayout)
+{
+    QWidget *const formContainer = formLayout->parentWidget();
     mDescriptionEdit = new QPlainTextEdit(formContainer);
     mDescriptionEdit->setPlaceholderText(
         tr("Optional. Describe the format the template parses: what software emits "
@@ -259,61 +338,20 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
            "generator scans this field for recognisable licence citations.")
     );
     mDescriptionEdit->setTabChangesFocus(true);
-    // Word-wrap so long descriptions stay readable without
-    // making the user break lines manually.
+    // Wrap long descriptions.
     mDescriptionEdit->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     {
-        // Shipped descriptions for upstream ports (AWS Classic ELB,
-        // Cisco ASA, ...) run 4-6 wrapped lines, so floor at ~6
-        // rows to fit without scrolling on first load. The default
-        // Expanding vertical policy still shares extra space with
-        // the Pattern and Sample fields.
+        // Room for the descriptions of the program's templates without scrolling.
         const QFontMetrics fm(mDescriptionEdit->font());
         constexpr int DESCRIPTION_MIN_ROWS = 6;
         const int frameHeight = mDescriptionEdit->frameWidth() * 2;
         mDescriptionEdit->setMinimumHeight((fm.height() * DESCRIPTION_MIN_ROWS) + frameHeight);
     }
     formLayout->addRow(tr("Descripti&on:"), mDescriptionEdit);
+}
 
-    // ------------------------------------------------------------
-    // Per-form action row (Validate / Save / Revert), right-aligned
-    // so Save+Revert sit next to the fields their state applies to.
-    // ------------------------------------------------------------
-    auto *formButtonsRow = new QHBoxLayout();
-    mValidateButton = new QPushButton(tr("Va&lidate"), formPane);
-    mValidateButton->setObjectName(QStringLiteral("regexTemplateValidateButton"));
-    mValidateButton->setToolTip(
-        tr("Compile the pattern and check every sample line matches. Reports first failure. "
-           "Does not write to disk.")
-    );
-    mSaveButton = new QPushButton(tr("&Save"), formPane);
-    mSaveButton->setObjectName(QStringLiteral("regexTemplateSaveButton"));
-    mSaveButton->setToolTip(
-        tr("Save the template as a file in your templates folder. Files you open from now on can use it.")
-    );
-    mRevertButton = new QPushButton(tr("Re&vert"), formPane);
-    mRevertButton->setObjectName(QStringLiteral("regexTemplateRevertButton"));
-    mRevertButton->setToolTip(tr("Discard unsaved edits and reload the form from the registry."));
-    formButtonsRow->addStretch(1);
-    formButtonsRow->addWidget(mValidateButton);
-    formButtonsRow->addWidget(mRevertButton);
-    formButtonsRow->addWidget(mSaveButton);
-    formArea->setWidget(formContainer);
-
-    // The buttons stay outside the scroll area, so they are always visible.
-    auto *formPaneLayout = new QVBoxLayout(formPane);
-    formPaneLayout->setContentsMargins(0, 0, 0, 0);
-    formPaneLayout->addWidget(formArea, 1);
-    formPaneLayout->addLayout(formButtonsRow);
-
-    splitter->addWidget(mListWidget);
-    splitter->addWidget(formPane);
-    splitter->setStretchFactor(0, 0);
-    splitter->setStretchFactor(1, 1);
-
-    // ------------------------------------------------------------
-    // Status / close row (bottom).
-    // ------------------------------------------------------------
+QHBoxLayout *RegexTemplatesEditor::CreateStatusBar()
+{
     mStatusLabel = new QLabel(this);
     mStatusLabel->setObjectName(QStringLiteral("regexTemplateStatusLabel"));
     mStatusLabel->setWordWrap(true);
@@ -327,19 +365,12 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     auto *closeButton = new QPushButton(tr("Close"), this);
     closeButton->setToolTip(tr("Close the editor. Prompts to confirm if there are unsaved edits."));
     bottomBar->addWidget(closeButton);
+    connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
+    return bottomBar;
+}
 
-    auto *layout = new QVBoxLayout(this);
-    layout->addLayout(topBar);
-    auto *divider = new QFrame(this);
-    divider->setFrameShape(QFrame::HLine);
-    divider->setFrameShadow(QFrame::Sunken);
-    layout->addWidget(divider);
-    layout->addWidget(splitter, 1);
-    layout->addLayout(bottomBar);
-
-    // ------------------------------------------------------------
-    // Signal wiring.
-    // ------------------------------------------------------------
+void RegexTemplatesEditor::ConnectSignals()
+{
     connect(mListWidget, &QListWidget::currentItemChanged, this, &RegexTemplatesEditor::OnSelectionChanged);
     connect(mNewButton, &QPushButton::clicked, this, &RegexTemplatesEditor::OnNewClicked);
     connect(mDuplicateButton, &QPushButton::clicked, this, &RegexTemplatesEditor::OnDuplicateClicked);
@@ -349,11 +380,8 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     connect(mValidateButton, &QPushButton::clicked, this, &RegexTemplatesEditor::OnValidateClicked);
     connect(mOpenFolderButton, &QPushButton::clicked, this, &RegexTemplatesEditor::OnOpenFolderClicked);
     connect(mReloadButton, &QPushButton::clicked, this, &RegexTemplatesEditor::OnReloadClicked);
-    connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
 
-    // Field-edit -> dirty bridge. `MarkDirty` is idempotent and
-    // cheap; programmatic form fills are gated through
-    // `mSuppressDirtySignals` (set by `LoadIntoForm`).
+    // A change of a field marks the form as changed. Changes that the editor makes itself are ignored.
     connect(mNameEdit, &QLineEdit::textEdited, this, &RegexTemplatesEditor::OnFieldEdited);
     connect(mPatternEdit, &QPlainTextEdit::textChanged, this, &RegexTemplatesEditor::OnFieldEdited);
     connect(mSampleLinesEdit, &QPlainTextEdit::textChanged, this, &RegexTemplatesEditor::OnFieldEdited);
@@ -370,26 +398,6 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry &templates, Use
     });
     connect(mHeaderAnchorEdit, &QLineEdit::textEdited, this, &RegexTemplatesEditor::OnFieldEdited);
     connect(mDescriptionEdit, &QPlainTextEdit::textChanged, this, &RegexTemplatesEditor::OnFieldEdited);
-
-    // External registry changes (Reload from disk, a save from
-    // another widget, ...) repopulate the list. Selection is
-    // preserved by name when possible.
-    connect(mRegistry, &RegexTemplateRegistry::templatesChanged, this, &RegexTemplatesEditor::RefreshList);
-
-    RefreshList();
-    // Default to selecting the first entry so the form isn't
-    // blank on open. `RefreshList` already restored a prior
-    // selection if one existed. If the list is empty (very
-    // unusual — would need every built-in stripped) fall back to
-    // "New draft" mode so the form has something to show.
-    if (mListWidget->count() > 0 && mListWidget->currentItem() == nullptr)
-    {
-        mListWidget->setCurrentRow(0);
-    }
-    else if (mListWidget->count() == 0)
-    {
-        OnNewClicked();
-    }
 }
 
 void RegexTemplatesEditor::FitListWidth()
@@ -423,7 +431,7 @@ void RegexTemplatesEditor::showEvent(QShowEvent *event)
     if (!mSizedToContent)
     {
         mSizedToContent = true;
-        logapp::FitToContent(*this, {fontMetrics().averageCharWidth() * COMFORTABLE_WIDTH_CHARS, 0});
+        FitToContent(*this, {fontMetrics().averageCharWidth() * COMFORTABLE_WIDTH_CHARS, 0});
         FitListWidth();
     }
 }
@@ -438,15 +446,10 @@ void RegexTemplatesEditor::SetLogFont(const QFont &font)
 void RegexTemplatesEditor::RefreshList()
 {
     const QString preserveName = mCurrentName;
-    // Preserve any in-flight draft so a refresh that misses the
-    // current row doesn't silently throw the user's typing away.
-    // (The confirmation prompt only fires on user-driven actions;
-    // an external `templatesChanged()` must not surprise us.)
+    // A new list must not throw away what the user is typing.
     if (mDirty && !mIsNewDraft)
     {
-        // A user file appearing on disk could flip built-in/user
-        // for the row we're editing. Leave the form alone; the
-        // next user click will trigger `ConfirmDiscardEdits`.
+        // The file of this template may have changed. The form is left alone.
     }
 
     {
@@ -457,8 +460,7 @@ void RegexTemplatesEditor::RefreshList()
         {
             auto *item = new QListWidgetItem(FormatListLabel(row.name, row.fromUser, row.autoDetect), mListWidget);
             item->setData(Qt::UserRole, row.name);
-            // Tooltip echoes the badge plus priority / source so
-            // users can inspect a row without opening the form.
+            // The tooltip tells more about an entry than its text.
             item->setToolTip(tr("%1\nSource: %2\nPriority: %3\nAuto-detect: %4")
                                  .arg(row.name, row.fromUser ? tr("user (editable)") : tr("built-in (read-only)"))
                                  .arg(row.priority)
@@ -466,9 +468,7 @@ void RegexTemplatesEditor::RefreshList()
         }
     }
 
-    // Restore selection by name if the entry still exists. If it
-    // vanished (deleted, etc.), fall back to the first row —
-    // which clears any unsaved-draft state via `OnSelectionChanged`.
+    // Select the same name again, or the first entry if it is gone.
     if (!preserveName.isEmpty())
     {
         for (int i = 0; i < mListWidget->count(); ++i)
@@ -482,8 +482,7 @@ void RegexTemplatesEditor::RefreshList()
     }
     if (mIsNewDraft)
     {
-        // Preserve the draft across an external refresh; nothing
-        // in the list is selected while it's live.
+        // A new template has no entry, so nothing is selected.
         mListWidget->clearSelection();
     }
 }
@@ -493,8 +492,7 @@ void RegexTemplatesEditor::OnSelectionChanged()
     const QListWidgetItem *item = mListWidget->currentItem();
     const QString name = (item == nullptr) ? QString{} : item->data(Qt::UserRole).toString();
 
-    // No-op when the selection didn't change (Qt also fires
-    // `currentItemChanged` on programmatic list rebuilds).
+    // Qt also reports the current item when the list is filled, without a change of the selection.
     if (name == mCurrentName && !mIsNewDraft)
     {
         return;
@@ -502,7 +500,7 @@ void RegexTemplatesEditor::OnSelectionChanged()
 
     if (!ConfirmDiscardEdits())
     {
-        // Revert the selection without re-entering this slot.
+        // Select the previous entry again without coming back here.
         const QSignalBlocker blocker(mListWidget);
         if (mCurrentName.isEmpty())
         {
@@ -550,8 +548,7 @@ void RegexTemplatesEditor::OnNewClicked()
     mCurrentName.clear();
     mIsNewDraft = true;
 
-    // Seed the form with sensible defaults so the user only has
-    // to fill name + pattern.
+    // A new template starts with usual values, so that only a name and a pattern are missing.
     mSuppressDirtySignals = true;
     mNameEdit->clear();
     mPatternEdit->clear();
@@ -576,8 +573,7 @@ void RegexTemplatesEditor::OnNewClicked()
     mDuplicateButton->setEnabled(false);
     SyncHeaderAnchorEnabled();
 
-    // Blank drafts start "dirty" so Save enables immediately.
-    // A missing name / pattern is caught in `OnSaveClicked`.
+    // A new template counts as changed, so that it can be saved. OnSaveClicked checks the name and the pattern.
     MarkDirty();
 
     mNameEdit->setFocus();
@@ -595,8 +591,7 @@ void RegexTemplatesEditor::OnDuplicateClicked()
         return;
     }
 
-    // Snapshot the form (not the registry) so half-typed edits on
-    // a user template can still seed the duplicate.
+    // From the fields and not from the saved template, so that unsaved changes are copied too.
     QString sourceName;
     loglib::RegexTemplate base;
     try
@@ -606,7 +601,7 @@ void RegexTemplatesEditor::OnDuplicateClicked()
     }
     catch (const std::exception &)
     {
-        // Form was malformed; fall back to the registry version.
+        // The fields do not describe a template, so copy the saved one.
         if (!mCurrentName.isEmpty())
         {
             const auto loaded = mRegistry->Load(mCurrentName);
@@ -618,11 +613,7 @@ void RegexTemplatesEditor::OnDuplicateClicked()
         }
     }
 
-    // Find a unique "<name>-copy[ N]" so repeated clicks don't
-    // collide. Same convention as the themes editor. Base name
-    // runs through `MakeFilenameSafe` so a built-in like "Apache
-    // / nginx Combined Log Format" becomes "Apache _ nginx ...
-    // -copy" — a name Save can accept without throwing.
+    // A name that is not taken yet and that can be used as a file name.
     const QString safeSource = MakeFilenameSafe(sourceName);
     const QString seed = safeSource.isEmpty() ? tr("Untitled") : safeSource;
     QString candidate = seed + tr("-copy");
@@ -634,14 +625,10 @@ void RegexTemplatesEditor::OnDuplicateClicked()
     }
 
     base.name = candidate.toStdString();
-    // Duplicates always become user templates. Default to
-    // participating in auto-detect at the user-bucket priority;
-    // the user can flip either for a manual-only override.
+    // A copy is a template of the user. It takes part in auto-detection until the user turns that off.
     base.autoDetect = true;
     base.priority = loglib::USER_TEMPLATE_DEFAULT_PRIORITY;
-    // Leave `description` alone: an inherited attribution line
-    // gives the user something to build on, and an empty one
-    // stays empty so they can write their own.
+    // The description is kept, so that a note on where the pattern comes from stays.
 
     {
         const QSignalBlocker blocker(mListWidget);
@@ -652,38 +639,11 @@ void RegexTemplatesEditor::OnDuplicateClicked()
 
     mSuppressDirtySignals = true;
     mNameEdit->setText(candidate);
-    mPatternEdit->setPlainText(QString::fromStdString(base.regex.pattern));
-    {
-        QString samples;
-        for (const std::string &line : base.sampleLines)
-        {
-            if (!samples.isEmpty())
-            {
-                samples += QLatin1Char('\n');
-            }
-            samples += QString::fromStdString(line);
-        }
-        mSampleLinesEdit->setPlainText(samples);
-    }
-    mAutoDetectCheck->setChecked(base.autoDetect);
-    mPrioritySpin->setValue(base.priority);
-    {
-        const int modeIdx = mContinuationModeCombo->findData(static_cast<int>(base.continuation));
-        mContinuationModeCombo->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
-    }
-    mHeaderAnchorEdit->setText(QString::fromStdString(base.regex.headerAnchor));
-    mDescriptionEdit->setPlainText(QString::fromStdString(base.description));
+    FillFields(base);
     mSourceLabel->setText(tr("Duplicating \"%1\" -- pick a name and Save").arg(sourceName));
     mSuppressDirtySignals = false;
 
-    mNameEdit->setReadOnly(false);
-    mPatternEdit->setReadOnly(false);
-    mSampleLinesEdit->setReadOnly(false);
-    mAutoDetectCheck->setEnabled(true);
-    mPrioritySpin->setEnabled(true);
-    mContinuationModeCombo->setEnabled(true);
-    mHeaderAnchorEdit->setReadOnly(false);
-    mDescriptionEdit->setReadOnly(false);
+    SetFieldsEditable(true);
     mDeleteButton->setEnabled(false);
     mDuplicateButton->setEnabled(false);
     SyncHeaderAnchorEnabled();
@@ -707,10 +667,7 @@ void RegexTemplatesEditor::OnSaveClicked()
         return;
     }
 
-    // Compile-check before writing so the saved file is always
-    // valid PCRE2. Front-loaded here (not only in Validate) so a
-    // Save without a prior Validate can't put a broken pattern
-    // on disk.
+    // A pattern that does not compile is never saved, also if the user did not press Validate.
     if (const auto checked = loglib::ValidateRegexPattern(tmpl.regex.pattern); !checked)
     {
         ShowStatus(
@@ -729,19 +686,14 @@ void RegexTemplatesEditor::OnSaveClicked()
     const QString name = QString::fromStdString(tmpl.name);
     if (name.isEmpty())
     {
-        // Save is the only consumer that requires a name (as the
-        // file basename); Validate and Duplicate don't, so the
-        // check lives here rather than in `GatherForm`.
+        // Only saving needs a name, which becomes the file name.
         ShowStatus(tr("Template name must not be empty."), /*isError=*/true);
         mNameEdit->setFocus();
         return;
     }
 
-    // Collision check for new drafts and renames: refuse to silently
-    // overwrite another user template, or a file the registry skipped
-    // because it is broken. Saving a template under its own name is
-    // fine (that's the edit flow), and overwriting a built-in name
-    // intentionally shadows it.
+    // A new or renamed template must not replace another template of the user, or a file that could not be read.
+    // Replacing one of the program is allowed.
     if ((mIsNewDraft || name != mCurrentName) && mRegistry->WouldReplaceUserTemplate(name))
     {
         const UserPrompts::Answer answer = mPrompts.Ask(
@@ -758,12 +710,7 @@ void RegexTemplatesEditor::OnSaveClicked()
         }
     }
 
-    // Transition out of draft mode *before* the save so
-    // `RefreshList` (fired synchronously from `SaveUserTemplate`'s
-    // `templatesChanged()`) sees the just-saved name in
-    // `mCurrentName` and restores selection. Doing it after would
-    // leave `mCurrentName` empty during the refresh and the new
-    // row would land unselected.
+    // Saving fills the list again at once, which selects the entry of mCurrentName. So set it first.
     const bool wasNewDraft = mIsNewDraft;
     const QString previousName = mCurrentName;
     mIsNewDraft = false;
@@ -774,17 +721,14 @@ void RegexTemplatesEditor::OnSaveClicked()
     }
     catch (const std::exception &ex)
     {
-        // Roll back so a failed save doesn't leave the editor
-        // pretending the draft was committed. Form contents are
-        // untouched so the user's typing stays intact.
+        // A failed save leaves a new template new. The fields stay as they are.
         mIsNewDraft = wasNewDraft;
         mCurrentName = previousName;
         ShowStatus(QString::fromUtf8(ex.what()), /*isError=*/true);
         return;
     }
 
-    // Show the saved template instead of the draft, so the source label
-    // and the Duplicate and Delete buttons match it.
+    // Show the saved template instead of the draft, so the source label and the Duplicate and Delete buttons match it.
     LoadIntoForm(name);
     ShowStatus(tr("Saved \"%1\".").arg(name));
 }
@@ -796,8 +740,7 @@ void RegexTemplatesEditor::OnRevertClicked()
         mIsNewDraft = false;
         mCurrentName.clear();
         LoadIntoForm(QString{});
-        // Re-select the first row so the user has somewhere to
-        // pick up from after discarding the draft.
+        // Go on from the first entry after the new template is gone.
         if (mListWidget->count() > 0)
         {
             mListWidget->setCurrentRow(0);
@@ -843,8 +786,7 @@ void RegexTemplatesEditor::OnDeleteClicked()
     ShowStatus(tr("Deleted \"%1\".").arg(mCurrentName));
     mDirty = false;
     mCurrentName.clear();
-    // `templatesChanged()` re-runs RefreshList; we just clear the
-    // form here.
+    // The list fills itself again. Only the fields have to be emptied.
     LoadIntoForm(QString{});
     if (mListWidget->count() > 0)
     {
@@ -886,8 +828,7 @@ void RegexTemplatesEditor::OnValidateClicked()
         return;
     }
 
-    // Walk the samples through the compiled template via the
-    // library helper. We only need pass/fail, not the groups.
+    // Only whether a sample line matches counts.
     std::size_t passed = 0;
     std::size_t failedIndex = 0;
     bool sawFailure = false;
@@ -937,8 +878,7 @@ void RegexTemplatesEditor::OnReloadClicked()
         return;
     }
     mRegistry->Reload();
-    // `templatesChanged()` already fired RefreshList from inside
-    // `Reload` — just acknowledge.
+    // Reload has filled the list already.
     ShowStatus(tr("Reloaded regex templates from disk."));
 }
 
@@ -961,93 +901,75 @@ void RegexTemplatesEditor::LoadIntoForm(const QString &name)
     mCurrentName = name;
     mSuppressDirtySignals = true;
 
-    if (name.isEmpty())
+    std::optional<loglib::RegexTemplate> loaded;
+    if (!name.isEmpty())
     {
-        mNameEdit->clear();
-        mPatternEdit->clear();
-        mSampleLinesEdit->clear();
-        mAutoDetectCheck->setChecked(true);
-        mPrioritySpin->setValue(loglib::USER_TEMPLATE_DEFAULT_PRIORITY);
-        mContinuationModeCombo->setCurrentIndex(0);
-        mHeaderAnchorEdit->clear();
-        mDescriptionEdit->clear();
-        mSourceLabel->clear();
-
-        mNameEdit->setReadOnly(true);
-        mPatternEdit->setReadOnly(true);
-        mSampleLinesEdit->setReadOnly(true);
-        mAutoDetectCheck->setEnabled(false);
-        mPrioritySpin->setEnabled(false);
-        mContinuationModeCombo->setEnabled(false);
-        mHeaderAnchorEdit->setReadOnly(true);
-        mDescriptionEdit->setReadOnly(true);
-        mDeleteButton->setEnabled(false);
-        mDuplicateButton->setEnabled(false);
-        SyncHeaderAnchorEnabled();
-        MarkClean();
-        mSuppressDirtySignals = false;
-        return;
+        loaded = mRegistry->Load(name);
     }
-
-    const auto loaded = mRegistry->Load(name);
-    const bool isUser = mRegistry->IsUserTemplate(name);
 
     if (!loaded.has_value())
     {
-        // The list claimed this template exists but the load
-        // failed (file gone between scans, malformed JSON, ...).
-        // Clear the form and let the status line report it.
         mNameEdit->clear();
         mPatternEdit->clear();
         mSampleLinesEdit->clear();
         mHeaderAnchorEdit->clear();
         mDescriptionEdit->clear();
-        mSourceLabel->setText(tr("Could not load \"%1\" (try Reload from Disk)").arg(name));
-        mNameEdit->setReadOnly(true);
-        mPatternEdit->setReadOnly(true);
-        mSampleLinesEdit->setReadOnly(true);
-        mAutoDetectCheck->setEnabled(false);
-        mPrioritySpin->setEnabled(false);
-        mContinuationModeCombo->setEnabled(false);
-        mHeaderAnchorEdit->setReadOnly(true);
-        mDescriptionEdit->setReadOnly(true);
+        if (name.isEmpty())
+        {
+            mAutoDetectCheck->setChecked(true);
+            mPrioritySpin->setValue(loglib::USER_TEMPLATE_DEFAULT_PRIORITY);
+            mContinuationModeCombo->setCurrentIndex(0);
+            mSourceLabel->clear();
+        }
+        else
+        {
+            // The list has it, but the file is gone or cannot be read.
+            mSourceLabel->setText(tr("Could not load \"%1\" (try Reload from Disk)").arg(name));
+        }
+        SetFieldsEditable(false);
         mDeleteButton->setEnabled(false);
         mDuplicateButton->setEnabled(false);
-        SyncHeaderAnchorEnabled();
-        MarkClean();
-        mSuppressDirtySignals = false;
-        return;
     }
-
-    const loglib::RegexTemplate &t = *loaded;
-    mNameEdit->setText(QString::fromStdString(t.name));
-    mPatternEdit->setPlainText(QString::fromStdString(t.regex.pattern));
+    else
     {
-        QString samples;
-        for (const std::string &line : t.sampleLines)
+        const bool isUser = mRegistry->IsUserTemplate(name);
+        mNameEdit->setText(QString::fromStdString(loaded->name));
+        FillFields(*loaded);
+        mSourceLabel->setText(isUser ? tr("User template (editable in place)") : tr("Built-in template (read-only)"));
+        // Built-in templates are part of the program. Duplicate is the way to change one.
+        SetFieldsEditable(isUser);
+        mDeleteButton->setEnabled(isUser);
+        mDuplicateButton->setEnabled(true);
+    }
+    SyncHeaderAnchorEnabled();
+
+    MarkClean();
+    mSuppressDirtySignals = false;
+}
+
+void RegexTemplatesEditor::FillFields(const loglib::RegexTemplate &shown)
+{
+    mPatternEdit->setPlainText(QString::fromStdString(shown.regex.pattern));
+    QString samples;
+    for (const std::string &line : shown.sampleLines)
+    {
+        if (!samples.isEmpty())
         {
-            if (!samples.isEmpty())
-            {
-                samples += QLatin1Char('\n');
-            }
-            samples += QString::fromStdString(line);
+            samples += QLatin1Char('\n');
         }
-        mSampleLinesEdit->setPlainText(samples);
+        samples += QString::fromStdString(line);
     }
-    mAutoDetectCheck->setChecked(t.autoDetect);
-    mPrioritySpin->setValue(t.priority);
-    {
-        const int modeIdx = mContinuationModeCombo->findData(static_cast<int>(t.continuation));
-        mContinuationModeCombo->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
-    }
-    mHeaderAnchorEdit->setText(QString::fromStdString(t.regex.headerAnchor));
-    mDescriptionEdit->setPlainText(QString::fromStdString(t.description));
-    mSourceLabel->setText(isUser ? tr("User template (editable in place)") : tr("Built-in template (read-only)"));
+    mSampleLinesEdit->setPlainText(samples);
+    mAutoDetectCheck->setChecked(shown.autoDetect);
+    mPrioritySpin->setValue(shown.priority);
+    const int mode = mContinuationModeCombo->findData(static_cast<int>(shown.continuation));
+    mContinuationModeCombo->setCurrentIndex(mode >= 0 ? mode : 0);
+    mHeaderAnchorEdit->setText(QString::fromStdString(shown.regex.headerAnchor));
+    mDescriptionEdit->setPlainText(QString::fromStdString(shown.description));
+}
 
-    // Built-ins are read-only — the bytes live in the binary, so
-    // editing here would be misleading. Duplicate is the path to
-    // customise.
-    const bool editable = isUser;
+void RegexTemplatesEditor::SetFieldsEditable(bool editable)
+{
     mNameEdit->setReadOnly(!editable);
     mPatternEdit->setReadOnly(!editable);
     mSampleLinesEdit->setReadOnly(!editable);
@@ -1056,33 +978,14 @@ void RegexTemplatesEditor::LoadIntoForm(const QString &name)
     mContinuationModeCombo->setEnabled(editable);
     mHeaderAnchorEdit->setReadOnly(!editable);
     mDescriptionEdit->setReadOnly(!editable);
-    mDeleteButton->setEnabled(editable);
-    mDuplicateButton->setEnabled(true);
-    SyncHeaderAnchorEnabled();
-
-    MarkClean();
-    mSuppressDirtySignals = false;
 }
 
 loglib::RegexTemplate RegexTemplatesEditor::GatherForm() const
 {
     loglib::RegexTemplate t;
-    // Name is collected as-is; filename safety (slashes, reserved
-    // Win32 device names, etc.) is enforced by `SaveUserTemplate`
-    // because it only matters when the name is about to become a
-    // file. Validate / Duplicate don't care — "Apache / nginx ..."
-    // is a valid name to compile-check, and Duplicate overwrites
-    // it anyway. Pattern emptiness *is* checked here because every
-    // consumer needs a pattern to do anything useful.
+    // The name is only checked when it becomes a file name, which is when the template is saved.
     const QString name = mNameEdit->text().trimmed();
-    // Trim the pattern (matches `NetworkStreamDialog::Accepted`).
-    // `QPlainTextEdit` accumulates stray trailing whitespace from
-    // paste, and persisting that would cause a pointless diff on
-    // every save round-trip and a mismatch with the same pattern
-    // typed into the network-stream dialog (which trims). No
-    // shipped pattern relies on leading or trailing literal
-    // whitespace — anchors are `^...$`, real whitespace lives
-    // inside `\s+` / `\s*` — so trimming is safe.
+    // Trimmed as in the network stream dialog, because pasted text often ends in spaces.
     const QString pattern = mPatternEdit->toPlainText().trimmed();
     if (pattern.isEmpty())
     {
@@ -1096,8 +999,7 @@ loglib::RegexTemplate RegexTemplatesEditor::GatherForm() const
     t.sampleLines.reserve(static_cast<std::size_t>(lines.size()));
     for (const QString &line : lines)
     {
-        // Skip empty rows — trailing newlines would otherwise
-        // produce phantom samples that Validate always fails.
+        // An empty line, such as the one after the last newline, is no sample.
         if (line.isEmpty())
         {
             continue;
@@ -1108,7 +1010,7 @@ loglib::RegexTemplate RegexTemplatesEditor::GatherForm() const
     t.autoDetect = mAutoDetectCheck->isChecked();
     t.priority = mPrioritySpin->value();
     t.continuation = static_cast<loglib::ContinuationMode>(mContinuationModeCombo->currentData().toInt());
-    // Do not persist anchors ignored by the current mode.
+    // The pattern for the first line is only saved for the mode that uses it.
     if (t.continuation == loglib::ContinuationMode::UntilNextHeader)
     {
         t.regex.headerAnchor = mHeaderAnchorEdit->text().trimmed().toStdString();
@@ -1146,7 +1048,7 @@ bool RegexTemplatesEditor::IsCurrentEditable() const
 
 void RegexTemplatesEditor::SyncHeaderAnchorEnabled()
 {
-    // Keep built-in anchors visible but read-only.
+    // A template of the program keeps showing its pattern for the first line.
     const auto mode = static_cast<loglib::ContinuationMode>(mContinuationModeCombo->currentData().toInt());
     const bool modeAllows = (mode == loglib::ContinuationMode::UntilNextHeader);
     const bool editable = IsCurrentEditable();
@@ -1157,12 +1059,9 @@ void RegexTemplatesEditor::SyncHeaderAnchorEnabled()
 void RegexTemplatesEditor::ShowStatus(const QString &message, bool isError)
 {
     mStatusLabel->setText(message);
-    // Subtle visual differentiation: errors in a warning hue,
-    // info in the regular palette. Only sets foreground so the
-    // stylesheet stays theme-respecting.
+    // Errors are red. The other messages have the usual color.
     mStatusLabel->setStyleSheet(
-        isError ? QStringLiteral("color: %1;").arg(logapp::ErrorTextColorHex(palette().color(QPalette::Window)))
-                : QString{}
+        isError ? QStringLiteral("color: %1;").arg(ErrorTextColorHex(palette().color(QPalette::Window))) : QString{}
     );
     // An error stays, so that it can be read while the template is being fixed. The next status replaces it.
     if (message.isEmpty() || isError)
@@ -1205,3 +1104,5 @@ void RegexTemplatesEditor::closeEvent(QCloseEvent *event)
     }
     QWidget::closeEvent(event);
 }
+
+} // namespace logapp

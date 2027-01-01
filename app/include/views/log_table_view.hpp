@@ -1,3 +1,10 @@
+/**
+ * @brief The table of a log.
+ *
+ * It is a QTableView on the filter proxy of a session that adds what a log needs: it keeps the place of the reader
+ * while rows arrive, says when the user scrolls away from the newest rows, counts the new ones on a button, has room
+ * for the overview rail, and frames the current row. LogSessionView owns it.
+ */
 #pragma once
 
 #include "models/anchor_manager.hpp"
@@ -23,72 +30,17 @@
 #include <optional>
 #include <vector>
 
-class LogCellDelegate;
-
-/**
- * @brief The column headers of the log table.
- *
- * A text that does not fit ends with an ellipsis, and the icon stays. An icon without any text is in the center, like
- * the level icons below it. The level column has an icon of its own, so its funnel is drawn after the text. It also
- * tells which widths the user chose, which the signals of QHeaderView do not say.
- */
-class LogHeaderView : public QHeaderView
+namespace logapp
 {
-    Q_OBJECT
 
-public:
-    explicit LogHeaderView(Qt::Orientation orientation, QWidget *parent = nullptr);
-
-    /** @brief Centers the icon if there is no text. By default it would be at the edge of the section. */
-    static void CenterIconAlignmentForIconOnlySection(QStyleOptionHeader *option);
-
-signals:
-    /** @brief The user gave a column another width, by dragging its border or with a double-click on it. */
-    void widthChosen(int column);
-
-protected:
-    void mousePressEvent(QMouseEvent *event) override;
-    void mouseReleaseEvent(QMouseEvent *event) override;
-    void mouseDoubleClickEvent(QMouseEvent *event) override;
-    void initStyleOptionForIndex(QStyleOptionHeader *option, int logicalIndex) const override;
-    void paintSection(QPainter *painter, const QRect &rect, int logicalIndex) const override;
-    [[nodiscard]] QSize sectionSizeFromContents(int logicalIndex) const override;
-
-private:
-    /** @brief The funnel to draw after the text. It is null for most columns. */
-    [[nodiscard]] QIcon FunnelOf(int logicalIndex) const;
-
-    /** @brief Where the icon and the text of a section are. The arrow of a sorted column is outside. */
-    [[nodiscard]] QRect LabelArea(QStyleOptionHeader option, const QRect &section) const;
-
-    /** @brief Whether the label has room for the usual icon and the funnel. */
-    [[nodiscard]] bool HasRoomForFunnel(const QRect &label) const;
-
-    [[nodiscard]] int IconSize() const;
-    [[nodiscard]] int Margin() const;
-
-    /** @brief The widths of all columns, as they are now. */
-    [[nodiscard]] std::vector<int> Widths() const;
-
-    /**
-     * @brief Reports the columns whose width differs from the given one.
-     *
-     * The last shown column is left out, because it follows the others.
-     */
-    void ReportChangedWidths(const std::vector<int> &before);
-
-    /** @brief The widths at the last press of a mouse button. Empty if the press moved a column. */
-    std::vector<int> mWidthsAtPress;
-};
+class LogCellDelegate;
 
 class LogTableView : public QTableView
 {
     Q_OBJECT
 
 public:
-    /// Which scrollbar edge represents the "tail" (newest line). `Bottom`
-    /// is the default append-at-bottom orientation; `Top` mirrors the
-    /// layout when **Show newest lines first** is enabled.
+    /** @brief The end of the table where the newest rows are. It is the top if the newest rows are shown first. */
     enum class TailEdge
     {
         Bottom,
@@ -107,16 +59,13 @@ public:
      */
     void ShowMatch(const QModelIndex &cell, const FindMatcher &matcher);
 
-    /// Override so the view can wire its own structural-change hooks
-    /// onto whichever model is attached (used by the reading-position
-    /// preservation path -- see `userScrolledAwayFromTail`).
+    /** @brief Also follows changes of the rows of the new model, to keep the place of the reader. */
     void setModel(QAbstractItemModel *model) override;
 
-    /// Switch which scrollbar edge is treated as the tail. Always
-    /// re-evaluates `mAtTailEdge` against the current scrollbar
-    /// position, even when `edge == mTailEdge`: callers rely on the
-    /// re-seed to recover from preceding programmatic scrollbar
-    /// mutations that the `valueChanged` state machine ignored.
+    /**
+     * @brief Sets the end where the newest rows are. It looks at the scroll position again even for the same end,
+     * which also takes over a scroll by the program.
+     */
     void SetTailEdge(TailEdge edge);
 
     [[nodiscard]] TailEdge GetTailEdge() const noexcept;
@@ -169,21 +118,16 @@ public:
      */
     [[nodiscard]] bool ShowsStartPage() const;
 
-    /// Non-owning. Required for the anchor slots and helpers to do
-    /// anything; without it they're inert (keeps legacy two-arg test
-    /// fixtures working).
+    /** @brief Sets the anchors that the view reads and changes. Without them it has no anchors. They are not owned. */
     void SetAnchorManager(AnchorManager *anchors) noexcept;
 
-    /// `(locator, lineId)` for every selected row. Walks the proxy
-    /// chain down to `LogModel`; empty when no `LogModel` is reachable.
+    /** @brief Returns the keys of the anchors of all selected rows. Empty without a LogModel under the proxies. */
     [[nodiscard]] std::vector<AnchorManager::Key> AnchorKeysForSelection() const;
 
-    /// Suppress pending-new-rows counting. `MainWindow` mirrors
-    /// `actionFollowTail` into this flag so the pill never flashes
-    /// during the at-tail-with-Follow-engaged steady state, where
-    /// Qt's signal ordering can briefly drop `mAtTailEdge` between
-    /// the row insert and the follow-up scroll-back. Engaging
-    /// suppression also clears any pending tally.
+    /**
+     * @brief Stops or resumes counting new rows. The window stops it while it follows the newest rows. Stopping also
+     * drops the count.
+     */
     void SetPendingNewRowsSuppressed(bool suppressed);
 
     [[nodiscard]] bool PendingNewRowsSuppressed() const noexcept
@@ -191,94 +135,63 @@ public:
         return mPendingNewRowsSuppressed;
     }
 
-    /// Zero the running counter and fade the pill out. Called from
-    /// the pill-click handler so the announcement clears even when
-    /// the resulting scroll lands short of the visual tail (custom
-    /// sort placing source-newest in the middle of the proxy, or
-    /// the filtered fallback snapping to the proxy tail without
-    /// crossing `maximum`).
+    /** @brief Drops the count of new rows and hides the button, also if the view could not scroll to the newest row. */
     void AcknowledgePendingNewRows();
 
-    /// Reserve the right viewport margin for an overview rail
-    /// widget. Passing nullptr detaches the current rail and
-    /// reclaims the strip. When @p rail is non-null it is
-    /// reparented to `this` and positioned in the reserved margin;
-    /// ownership stays with the caller (detached rails are hidden,
-    /// not deleted).
-    ///
-    /// `QTableView::updateGeometries()` unconditionally resets the
-    /// right margin to zero on every layout pass. `updateGeometries`
-    /// is overridden here to re-apply `mReservedRightMargin` after
-    /// the base call, so the rail's slot survives every implicit
-    /// re-layout (row insert, column change, viewport show).
+    /**
+     * @brief Puts the overview rail in a margin at the right of the table, or takes it away for null.
+     *
+     * The rail becomes a child of the table. A rail that is taken away is hidden and not deleted.
+     */
     void AttachOverviewRail(QWidget *rail);
 
-    /// Currently-attached overview rail (nullptr when detached).
-    /// Non-owning.
+    /** @brief Returns the overview rail on the table, or null. */
     [[nodiscard]] QWidget *OverviewRail() const noexcept
     {
         return mOverviewRail.data();
     }
 
-    /// Current reserved right-margin width in device-independent
-    /// px (0 when no rail is attached). Exposed for tests.
+    /** @brief Returns the width of the margin for the rail, which is 0 without one. */
     [[nodiscard]] int ReservedRightMargin() const noexcept
     {
         return mReservedRightMargin;
     }
 
-    /// Mark the next scrollbar `valueChanged` as user-initiated so
-    /// `userScrolled{To,AwayFrom}Tail` can fire. Used by
-    /// `OverviewRailWidget::wheelEvent`, which forwards the wheel
-    /// directly to the scrollbar and bypasses the usual
-    /// `LogTableView::wheelEvent` attribution path.
+    /**
+     * @brief Counts the next change of the scroll position as one by the user. The rail calls it before it scrolls the
+     * table for the mouse wheel.
+     */
     void AttributeNextScrollToUser() noexcept
     {
         mNextValueChangeIsUser = true;
     }
 
-    /// Clear the user-attribution flag when the caller can confirm
-    /// no `valueChanged` will follow (e.g. scrollbar pinned at the
-    /// edge). Without this, the flag would linger and misattribute
-    /// the next — possibly programmatic — value change, spuriously
-    /// disengaging Follow newest.
+    /** @brief Takes that back, if no change of the position follows. */
     void ClearNextScrollUserAttribution() noexcept
     {
         mNextValueChangeIsUser = false;
     }
 
-    /// Re-read the attached rail's `sizeHint().width()` into
-    /// `mReservedRightMargin` and re-run geometry. Call after
-    /// `OverviewRailWidget::SetWidthMode` so the viewport margin
-    /// tracks the new preset. No-op when no rail is attached.
+    /** @brief Takes over a new width of the rail. Call it after the rail changed its width. */
     void RefreshOverviewRailMargin();
 
 public slots:
     void CopySelectedRowsToClipboard();
 
-    /// Anchor every selected row at slot @p colorIndex (adds or
-    /// recolours). No-op when nothing is wired or selected.
+    /** @brief Anchors all selected rows with a color, or changes the color of their anchors. */
     void AnchorSelection(int colorIndex);
 
 signals:
-    /// User manually scrolled away from the configured tail edge.
-    /// Wired to `MainWindow` to auto-disengage Follow newest.
-    /// Programmatic value changes (`scrollTo`, `endInsertRows`
-    /// clamping, our own anchor restore) are filtered out so they
-    /// cannot disengage Follow newest on their own.
+    /** @brief Emitted when the user scrolls away from the newest rows. A scroll by the program does not count. */
     void userScrolledAwayFromTail();
 
-    /// User manually scrolled back to the tail edge. Wired to
-    /// `MainWindow` to auto-re-engage Follow newest. Same user-input
-    /// filter as `userScrolledAwayFromTail`.
+    /** @brief Emitted when the user scrolls back to the newest rows. */
     void userScrolledToTail();
 
     /** @brief The user pressed Enter to see all fields of the current row. */
     void detailsRequested(const QModelIndex &row);
 
-    /// User clicked the floating "jump to newest" pill. Forwarded
-    /// to `MainWindow`, which owns the proxy-aware scroll and the
-    /// Follow re-engage; the view stays ignorant of both.
+    /** @brief Emitted when the user clicks the button with the count of new rows. */
     void jumpToTailRequested();
 
 protected:
@@ -288,37 +201,28 @@ protected:
     /** @brief Also paints the whole rows again, because the frame goes around them. */
     void currentChanged(const QModelIndex &current, const QModelIndex &previous) override;
 
-    /// Mark the next `valueChanged` as user-initiated.
+    /** @brief Counts a scroll with the wheel as one by the user. */
     void wheelEvent(QWheelEvent *event) override;
 
-    /// Repositions the overview rail (if attached) and forwards
-    /// to the base class for the standard scroll-area layout.
+    /** @brief Also places the overview rail again. */
     void resizeEvent(QResizeEvent *event) override;
 
     /** @brief Gives the delegates the font of the cells. */
     void initViewItemOption(QStyleOptionViewItem *option) const override;
 
-    /// Refreshes the reserved right margin on style / screen /
-    /// font changes so a DPI-fluent rail resizes with the
-    /// platform's scrollbar extent. The height of the rows also
-    /// depends on the style.
+    /**
+     * @brief Takes over the width of the rail and the height of the rows after a change of the style, the screen or
+     * the font.
+     */
     void changeEvent(QEvent *event) override;
 
-    /// Re-applies our reserved right margin after the base's
-    /// `updateGeometries()` resets it to zero. Without this the
-    /// rail's slot would be wiped on every row insert or column
-    /// change.
+    /** @brief Reserves the margin of the rail again, which the base class removes each time. */
     void updateGeometries() override;
 
-    /// Suppresses the viewport `Resize` event our own
-    /// `setViewportMargins()` call triggers during rail-margin
-    /// re-application. Breaks the recursion that would otherwise
-    /// wipe the margin back to zero.
+    /** @brief Ignores the resize of the viewport that reserving the margin causes, which would remove it again. */
     bool viewportEvent(QEvent *event) override;
 
-    /// Watches the viewport for resize events so the floating pill
-    /// stays glued to the tail-side edge without subclassing the
-    /// viewport.
+    /** @brief Places the button again when the viewport changes its size. */
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
@@ -328,15 +232,10 @@ private:
      */
     void PaintCurrentRowFrame();
 
-    /// Refresh the reserved right margin from the currently
-    /// attached rail's `sizeHint().width()` and reposition it to
-    /// span the viewport height. No-op when no rail is attached.
+    /** @brief Takes over the width of the rail and gives it the height of the viewport. */
     void UpdateOverviewRailGeometry();
 
-    /// Resolve the rail's effective width for margin reservation,
-    /// preferring `sizeHint` and falling back to `minimumSizeHint`
-    /// / `width` so callers that ship a fixed-width rail (via
-    /// `setFixedWidth`) still get a positive reservation.
+    /** @brief Returns the width that a rail wants, also for one with a fixed width. */
     [[nodiscard]] static int ResolvedRailWidth(const QWidget *rail);
 
     /**
@@ -350,20 +249,14 @@ private:
 
     void OnVerticalScrollValueChanged(int value);
 
-    /// Refresh `mAtTailEdge` when the scrollbar range changes
-    /// (typically a row insert growing `maximum` without moving
-    /// `value`). Without this, a user at the previous tail would
-    /// silently drift below it and the pill counter would never
-    /// arm. Flag-only: a range change is not a user scroll, so the
-    /// `userScrolled*` signals must stay silent.
+    /**
+     * @brief Sees whether the view is still at the newest rows after the range of the scroll bar changed. It emits
+     * nothing, because the user did not scroll.
+     */
     void OnVerticalScrollRangeChanged(int min, int max);
 
-    /// Reading-position preservation hooks (chat-app pattern). Around
-    /// each structural change we snapshot the topmost visible row and
-    /// restore its pixel offset afterwards, so the user's view stays
-    /// stable while new rows arrive at the top in newest-first mode.
-    /// No-ops when the user is at the tail edge or when the
-    /// orientation is the default `TailEdge::Bottom`.
+    /** @brief Keep the place of the reader while rows are added above, which happens only if the newest rows are first.
+     */
     void OnRowsAboutToBeInserted(const QModelIndex &parent, int first, int last);
     void OnRowsInserted(const QModelIndex &parent, int first, int last);
     void OnLayoutAboutToBeChanged();
@@ -374,45 +267,33 @@ private:
     void SaveAnchorIfShouldPreserve();
     void RestoreAnchorIfSaved();
 
-    /// Re-place `mTailPill` against the tail-side viewport edge,
-    /// centred horizontally. No-op when the pill is absent.
+    /** @brief Puts the button in the middle of the edge where the new rows arrive. */
     void PositionTailPill();
 
-    /// Zero the pending-new-rows counter and fade the pill out.
-    /// Called on tail-edge landings, `setModel`, `modelReset`, and
-    /// suppression engagement.
+    /** @brief Drops the count of new rows and hides the button. */
     void ResetPendingNewRows();
 
     TailEdge mTailEdge = TailEdge::Bottom;
 
-    /// True while the scrollbar is at the configured tail edge; lets
-    /// `OnVerticalScrollValueChanged` emit edge-triggered signals.
+    /** @brief Whether the view is scrolled to the newest rows. */
     bool mAtTailEdge = true;
 
-    /// Set by user-input paths (wheel, key press, scrollbar action)
-    /// and consumed by `OnVerticalScrollValueChanged`. Programmatic
-    /// value changes (this flag still false) are silent.
+    /** @brief Set before a scroll by the user and used up by the next change of the position. */
     bool mNextValueChangeIsUser = false;
 
-    /// Topmost visible row captured before a pending structural change.
-    /// Qt updates the persistent index across the layout / insertion,
-    /// so we can read its new pixel position on the way out.
+    /** @brief The row at the top before rows are added. Qt keeps it pointing at the same record. */
     QPersistentModelIndex mPreservedAnchor;
 
-    /// Pixel offset of the anchor row's top from the viewport top at
-    /// save time. Typically <= 0.
+    /** @brief How far the top of that row was from the top of the viewport, in pixels. */
     int mPreservedAnchorOffsetPx = 0;
 
-    /// True iff `SaveAnchorIfShouldPreserve` captured an anchor; the
-    /// matching `RestoreAnchorIfSaved` runs only then.
+    /** @brief Whether such a row was saved. */
     bool mAnchorIsSaved = false;
 
-    /// Connections to the currently-attached model; dropped on
-    /// `setModel` before re-wiring.
+    /** @brief The connections to the current model. */
     QList<QMetaObject::Connection> mModelConnections;
 
-    /// Non-owning. Wired by `MainWindow`; null on standalone test
-    /// fixtures. Anchor slots null-check before dereferencing.
+    /** @brief The anchors, or null. Not owned. */
     AnchorManager *mAnchors = nullptr;
 
     /**
@@ -420,9 +301,7 @@ private:
      */
     std::function<bool()> mStartPageCondition;
 
-    /// Floating "N new lines" pill parented to the viewport.
-    /// `QPointer` so a viewport teardown zeroes the pointer before
-    /// our destructor runs.
+    /** @brief The button with the count of new rows, on the viewport. */
     QPointer<JumpToTailPill> mTailPill;
 
     /** @brief Paints the cells, except for those of a level column with icons. */
@@ -437,37 +316,20 @@ private:
 
     ColumnWidthScaler mColumnWidths{this};
 
-    /// Running count of *visible* (post-filter) rows that arrived
-    /// while the user was scrolled away from the tail. Reset on
-    /// any tail-edge landing, on model swap, or when suppression
-    /// engages.
+    /** @brief How many rows that the filter shows have arrived while the user was looking elsewhere. */
     int mPendingNewRows = 0;
 
-    /// Mirror of `actionFollowTail`. While set, `OnRowsInserted`
-    /// short-circuits even if `mAtTailEdge` momentarily drops to
-    /// false between an insert's geometry pass and the follow-up
-    /// scroll-back. Kept separate from `mAtTailEdge` because that
-    /// flag also feeds the anchor / signal state machines.
+    /** @brief Set while the window follows the newest rows, so that rows that arrive are not counted. */
     bool mPendingNewRowsSuppressed = false;
 
-    /// Non-owning. `QPointer` so a rail widget destroyed by its
-    /// original owner zeroes here before our next geometry pass.
+    /** @brief The overview rail on the table, or null. */
     QPointer<QWidget> mOverviewRail;
 
-    /// Reserved right-margin width in device-independent px (the
-    /// rail's `sizeHint().width()`; zero when no rail is attached).
-    /// Cached so `updateGeometries` doesn't re-query `sizeHint` on
-    /// every model / column / header change.
-    ///
-    /// `QAbstractScrollArea` reserves `PM_ScrollBarExtent` for the
-    /// vertical scrollbar independently of viewport margins, so
-    /// this margin is *just* the rail width — the scrollbar sits
-    /// past the rail.
+    /** @brief The width of the margin for the rail. The scroll bar has its own room, beside it. */
     int mReservedRightMargin = 0;
 
-    /// True while `updateGeometries()` is inside the rail-margin
-    /// `setViewportMargins()` call. `viewportEvent()` reads this to
-    /// swallow the viewport `Resize` event that would otherwise
-    /// re-enter `updateGeometries` and wipe the margin.
+    /** @brief Set while the margin is reserved, see viewportEvent. */
     bool mApplyingRailMargin = false;
 };
+
+} // namespace logapp

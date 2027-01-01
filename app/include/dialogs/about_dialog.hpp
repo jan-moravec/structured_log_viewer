@@ -12,6 +12,9 @@
 class QEvent;
 class QLabel;
 
+namespace logapp
+{
+
 /** @brief The name, version and license of the program, with a button that copies them. */
 class AboutDialog : public QDialog
 {
@@ -31,3 +34,5 @@ private:
 
     QLabel *mIcon;
 };
+
+} // namespace logapp

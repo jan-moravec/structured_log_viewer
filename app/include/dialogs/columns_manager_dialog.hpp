@@ -1,7 +1,7 @@
 /**
  * @brief The dialog behind View, Manage columns.
  *
- * It lists every column of one LogModel. MainWindow creates it and closes it when another tab becomes active, so the
+ * It lists every column of one LogModel. ColumnMenus creates it and closes it when another tab becomes active, so the
  * dialog always works on the model it was created with. It moves columns in the model itself. Hiding and editing also
  * change the header, the menus and the status bar, so it asks the window to do them.
  */
@@ -10,11 +10,17 @@
 #include <QDialog>
 #include <QPointer>
 
-class LogModel;
 class QLabel;
+class QLayout;
+class QVBoxLayout;
 class QPushButton;
 class QTableWidget;
 class QTableWidgetItem;
+
+namespace logapp
+{
+
+class LogModel;
 
 /**
  * @brief Lists the columns, with buttons to move and edit them and a checkbox to show or hide each one.
@@ -60,6 +66,18 @@ private slots:
     void OnItemChanged(QTableWidgetItem *item);
 
 private:
+    /** @brief Creates the list of columns, empty. */
+    void CreateTable();
+
+    /** @brief Creates the buttons beside the list, which act on the selected column. */
+    [[nodiscard]] QLayout *CreateSideButtons();
+
+    /** @brief Adds the line and the Close button below everything. */
+    void CreateFooter(QVBoxLayout *layout);
+
+    /** @brief Connects the buttons, the list and the model. */
+    void ConnectSignals();
+
     void RebuildRow(int row);
     [[nodiscard]] int CurrentRow() const;
 
@@ -74,3 +92,5 @@ private:
     /** @brief Set while the list is filled, so that OnItemChanged ignores the checkboxes. */
     bool mUpdatingProgrammatically = false;
 };
+
+} // namespace logapp

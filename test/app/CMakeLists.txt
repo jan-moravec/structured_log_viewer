@@ -29,30 +29,56 @@ target_link_libraries(
     PUBLIC Qt6::Test Qt6::Widgets logapp test_common ZLIB::ZLIB
 )
 
-# The MainWindow tests are split into one QtTest executable per area, so each stays quick and can be rerun on its own.
-# The helper classes live in apptest_support. The tests only read the embedded fixtures, so every executable gets the
-# resource file. WORKING_DIRECTORY is pinned to the binary directory so `MainWindow::InitializeTimezoneDatabase`
-# (called from the QtTest `initTestCase` slot) resolves the staged `tzdata/` against the binary's directory.
+# The tests that drive a whole MainWindow. Each is named after the class that it tests, and the name of its program ends
+# in _window. They read the embedded fixtures, so each gets the resource file. WORKING_DIRECTORY is pinned to the binary
+# directory, so the staged tzdata/ is found there.
 foreach(
     AREA
-    streaming
-    files
-    columns
-    filters
-    sessions
-    recents
-    main_window
+    anchors_dock
+    column_editor
+    column_menus
+    filter_controller
+    filter_editor
+    find_record_widget
+    goto_navigator
+    log_filter_model
+    log_model
+    log_table_view
+    main
+    network_stream_dialog
+    preferences_editor
+    qt_streaming_log_sink
+    record_details
+    rotation_actions
+    row_actions
+    session_archive
+    session_exporter
+    session_loader
+    session_opener
+    session_store
+    session_tabs
+    single_instance_guard
 )
-    set(TARGET_NAME apptest_${AREA})
-    qt_add_executable(${TARGET_NAME} src/${TARGET_NAME}_test.cpp ${RESOURCES})
+    set(TARGET_NAME apptest_${AREA}_window)
+    if(AREA STREQUAL "main")
+        set(SOURCE_NAME main_window_test.cpp)
+    else()
+        set(SOURCE_NAME ${AREA}_window_test.cpp)
+    endif()
+    qt_add_executable(${TARGET_NAME} src/${SOURCE_NAME} ${RESOURCES})
     # The test translation units are large; MSVC's COFF object files hit the 65536-section limit without `/bigobj`.
     # GCC / clang cost nothing here.
     if(MSVC)
         target_compile_options(${TARGET_NAME} PRIVATE /bigobj)
     endif()
     target_link_libraries(${TARGET_NAME} PRIVATE apptest_support)
+    target_include_directories(${TARGET_NAME} PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
     add_test(NAME ${TARGET_NAME} COMMAND ${TARGET_NAME} WORKING_DIRECTORY $<TARGET_FILE_DIR:${TARGET_NAME}>)
 endforeach()
+
+qt_add_executable(apptest_recents src/apptest_recents_test.cpp ${RESOURCES})
+target_link_libraries(apptest_recents PRIVATE apptest_support)
+add_test(NAME apptest_recents COMMAND apptest_recents WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_recents>)
 
 # Separate executable for the GUI-path throughput benchmark. Kept out of
 # the default ctest run via the `benchmark` label (mirrors the lib test
@@ -177,27 +203,15 @@ target_include_directories(apptest_histogram PRIVATE ${CMAKE_SOURCE_DIR}/lib/inc
 
 add_test(NAME apptest_histogram COMMAND apptest_histogram WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_histogram>)
 
-# Unit tests for the match overview rail (ROADMAP item 13). Same
-# concern-per-binary pattern as `apptest_histogram`: keeps the
-# other GUI test executables lean and lets `ctest -R apptest_overview_rail`
-# rerun just this concern.
-#
-# Links the built-in theme JSONs from `resources.qrc` so the paint
-# tests can load the real Dark / Light themes via
-# `ThemeControl::SetActiveSelection` and assert contrast against a
-# realistic palette (not the offscreen QPA's blank fallback).
+# The buckets of the overview rail and the widget that paints them. Both link the built-in theme JSONs from resources.qrc,
+# so that the paint tests can load the real Dark and Light themes and check contrast against a realistic palette.
 qt_add_resources(RAIL_TEST_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
-qt_add_executable(apptest_overview_rail src/test_overview_rail.cpp ${RAIL_TEST_RESOURCES})
-
-target_link_libraries(apptest_overview_rail PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
-
-target_include_directories(apptest_overview_rail PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
-
-add_test(
-    NAME apptest_overview_rail
-    COMMAND apptest_overview_rail
-    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_overview_rail>
-)
+foreach(part overview_rail_model overview_rail_widget)
+    qt_add_executable(apptest_${part} src/${part}_test.cpp ${RAIL_TEST_RESOURCES})
+    target_link_libraries(apptest_${part} PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+    target_include_directories(apptest_${part} PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+    add_test(NAME apptest_${part} COMMAND apptest_${part} WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_${part}>)
+endforeach()
 
 # Focused tests for `HighlightRuleSet` (ROADMAP item 3). Kept out
 # of the other GUI test executables so `ctest -R apptest_highlight_rules`
@@ -215,7 +229,7 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_highlight_rules>
 )
 
-# ScopedConnections RAII helper (task 1.4). Pure QObject / signal
+# ScopedConnections RAII helper. Pure QObject / signal
 # plumbing so no widgets, tzdata, or resources are required.
 qt_add_executable(apptest_scoped_connections src/test_scoped_connections.cpp)
 
@@ -229,13 +243,7 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_scoped_connections>
 )
 
-# Focused characterization + direct `LogSession` / `LogSessionView`
-# / `SessionBindContext` / tab test targets
-# for the MainWindow-architecture / multi-source-tabs feature (see
-# `tasks/tasks-main-window-session-tabs.md` §1.9). Phase 1 seeds a
-# minimal test per binary; later phases grow each file into the
-# authoritative coverage venue for its concern instead of extending
-# the `apptest_*` executables.
+# A session, its view and the panels, without a MainWindow where possible.
 qt_add_executable(apptest_log_session_lifecycle src/log_session_lifecycle_test.cpp)
 target_link_libraries(apptest_log_session_lifecycle PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_log_session_lifecycle PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
@@ -283,6 +291,38 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_session_view>
 )
 
+qt_add_executable(apptest_goto_navigator src/goto_navigator_test.cpp)
+target_link_libraries(apptest_goto_navigator PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_goto_navigator PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_goto_navigator
+    COMMAND apptest_goto_navigator
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_goto_navigator>
+)
+
+qt_add_executable(apptest_column_view src/column_view_test.cpp)
+target_link_libraries(apptest_column_view PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_column_view PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(NAME apptest_column_view COMMAND apptest_column_view WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_column_view>)
+
+qt_add_executable(apptest_tab_notice_area src/tab_notice_area_test.cpp)
+target_link_libraries(apptest_tab_notice_area PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_tab_notice_area PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_tab_notice_area
+    COMMAND apptest_tab_notice_area
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_tab_notice_area>
+)
+
+qt_add_executable(apptest_condition_form src/condition_form_test.cpp)
+target_link_libraries(apptest_condition_form PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_condition_form PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_condition_form
+    COMMAND apptest_condition_form
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_condition_form>
+)
+
 qt_add_executable(apptest_app_settings src/app_settings_test.cpp)
 target_link_libraries(apptest_app_settings PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_app_settings PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
@@ -317,7 +357,7 @@ set(WINDOW_PARTS
     filter_controller
     find_controller
     find_matcher
-    highlight_rules_dialog
+    highlight_rules_controller
     live_sessions
     recent_sessions_menu
     removed_anchors
@@ -335,6 +375,28 @@ foreach(part IN LISTS WINDOW_PARTS)
     target_include_directories(apptest_${part} PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
     add_test(NAME apptest_${part} COMMAND apptest_${part} WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_${part}>)
 endforeach()
+
+# The translations of a file that is made for the test.
+qt_add_executable(apptest_translations src/translations_test.cpp)
+target_link_libraries(apptest_translations PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_translations PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+qt_add_lrelease(
+    TS_FILES translations/test_contexts.ts
+    LRELEASE_TARGET apptest_translations_lrelease
+    QM_FILES_OUTPUT_VARIABLE TEST_QM_FILES
+)
+qt_add_resources(
+    apptest_translations
+    test_translations
+    PREFIX /test_translations
+    BASE ${CMAKE_CURRENT_BINARY_DIR}
+    FILES ${TEST_QM_FILES}
+)
+add_test(
+    NAME apptest_translations
+    COMMAND apptest_translations
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_translations>
+)
 
 # The icons and the built-in themes, for the tests that look at them.
 qt_add_resources(ICON_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
@@ -365,18 +427,6 @@ add_test(
     NAME apptest_dock_binding
     COMMAND apptest_dock_binding
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_dock_binding>
-)
-
-qt_add_executable(apptest_session_tabs src/session_tabs_test.cpp ${ICON_RESOURCES})
-target_link_libraries(
-    apptest_session_tabs
-    PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support ZLIB::ZLIB
-)
-target_include_directories(apptest_session_tabs PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
-add_test(
-    NAME apptest_session_tabs
-    COMMAND apptest_session_tabs
-    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_session_tabs>
 )
 
 qt_add_executable(apptest_histogram_filter src/histogram_filter_test.cpp)

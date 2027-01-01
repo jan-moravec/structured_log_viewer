@@ -5,7 +5,7 @@
  * windows in one program. Each instance that runs beside the first one, for example because of the option
  * --new-instance, leaves the socket alone.
  *
- * The main function asks it before it creates Application, and passes the files from later launches on.
+ * main.cpp asks it before it creates Application, and passes the files from later launches on.
  */
 #pragma once
 
@@ -20,6 +20,9 @@
 
 class QLocalSocket;
 class QTimer;
+
+namespace logapp
+{
 
 /** @brief Decides whether this program goes on or leaves its files to another one. */
 class SingleInstanceGuard : public QObject
@@ -82,6 +85,9 @@ private:
 
     void HandleNewConnection();
 
+    /** @brief Reads what a launch sent so far, and asks for a window once the message is complete. */
+    void ReadMessage(QLocalSocket *socket);
+
     /** @brief What is known about a launch that is sending its files. */
     struct ConnState
     {
@@ -101,5 +107,7 @@ private:
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(SingleInstanceGuard::LaunchFlagsBitmask)
 
+} // namespace logapp
+
 // Makes the type usable in a QVariant, for example in tests that watch the signal.
-Q_DECLARE_METATYPE(SingleInstanceGuard::LaunchFlagsBitmask)
+Q_DECLARE_METATYPE(logapp::SingleInstanceGuard::LaunchFlagsBitmask)

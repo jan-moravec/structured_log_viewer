@@ -22,6 +22,9 @@
 #include <unordered_map>
 #include <vector>
 
+namespace logapp
+{
+
 /**
  * @brief Maps a line of a file to a color and a note.
  *
@@ -227,5 +230,7 @@ private:
     std::unordered_map<Key, Value, KeyHash, KeyEqual> mAnchors;
 };
 
+} // namespace logapp
+
 // Lets queued connections copy the key.
-Q_DECLARE_METATYPE(AnchorManager::Key)
+Q_DECLARE_METATYPE(logapp::AnchorManager::Key)

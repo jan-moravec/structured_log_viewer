@@ -29,9 +29,13 @@
 #include <span>
 #include <vector>
 
+class QTimer;
+
+namespace logapp
+{
+
 class LogFilterModel;
 class LogModel;
-class QTimer;
 
 /**
  * @brief Keeps a time histogram of a LogModel.
@@ -243,7 +247,8 @@ private:
 
     [[nodiscard]] int ComputeTimeColumnIndex() const;
 
-    [[nodiscard]] int ComputeLevelColumnIndex() const;
+    /** @brief The level column that the log has now, or -1. */
+    [[nodiscard]] int LevelColumnOfLog() const;
 
     /** @brief The timestamp of a row, or nullopt if it has none. */
     [[nodiscard]] std::optional<loglib::TimeStamp> TimeStampForRow(int row) const;
@@ -325,3 +330,5 @@ private:
     /** @brief Installs subscriptions for the current source aliases. */
     void InstallSourceSubscriptions();
 };
+
+} // namespace logapp

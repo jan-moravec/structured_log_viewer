@@ -13,8 +13,8 @@
 #include "session/log_session.hpp"
 #include "support/qstring_path.hpp"
 #include "support/time_zones.hpp"
+#include "tabs/session_opener.hpp"
 #include "window/main_window.hpp"
-#include "window/session_opener.hpp"
 
 #include <test_common/service_log.hpp>
 
@@ -32,6 +32,8 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
@@ -160,7 +162,7 @@ private slots:
             window.resize(1600, 900);
             window.show();
             QTRY_VERIFY(window.isVisible());
-            LogModel *model = window.activeSession() != nullptr ? window.activeSession()->Model() : nullptr;
+            LogModel *model = window.ActiveSession() != nullptr ? window.ActiveSession()->Model() : nullptr;
             QVERIFY(model != nullptr);
 
             Clock::time_point finished;

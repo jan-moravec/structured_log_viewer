@@ -7,7 +7,11 @@
 
 #include <QAbstractProxyModel>
 #include <QList>
-#include <QMetaObject>
+
+namespace logapp
+{
+
+class LogModel;
 
 /**
  * @brief Passes the rows on in their order, or in reverse.
@@ -21,9 +25,14 @@ class RowOrderProxyModel : public QAbstractProxyModel
     Q_OBJECT
 
 public:
-    explicit RowOrderProxyModel(QObject *parent = nullptr);
+    /** @brief Shows the rows of a log. The log must outlive this proxy. */
+    explicit RowOrderProxyModel(LogModel &log, QObject *parent = nullptr);
 
-    void setSourceModel(QAbstractItemModel *sourceModel) override;
+    /** @brief The log whose rows this proxy shows. It is the source model. */
+    [[nodiscard]] LogModel &Log() const noexcept
+    {
+        return mLog;
+    }
 
     [[nodiscard]] QModelIndex index(int row, int column, const QModelIndex &parent = QModelIndex()) const override;
     [[nodiscard]] QModelIndex parent(const QModelIndex &child) const override;
@@ -45,32 +54,23 @@ public:
     [[nodiscard]] bool IsReversed() const noexcept;
 
 private:
+    /** @brief Does nothing. The constructor sets the only source. */
+    // NOLINTNEXTLINE(misc-override-with-different-visibility): private, so that no caller can change the source.
+    void setSourceModel(QAbstractItemModel *sourceModel) final;
+
     /** @brief Passes changed cells on. In reversed order the first and the last row trade places. */
     void HandleSourceDataChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &roles);
 
-    /** @brief Ends the connections to the source that this class made. The base class has its own. */
-    void DisconnectSourceConnections();
+    /** @brief Passes on every signal of the log, with converted positions. */
+    void ConnectRows();
+    void ConnectColumns();
 
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
+    LogModel &mLog;
     bool mReversed = false;
 
     /** @brief Set while this proxy passes on a column move that it could begin, so that only such a move is ended. */
     bool mInSourceColumnMove = false;
-
-    /** @brief The connections to the source that this class made. */
-    QMetaObject::Connection mRowsAboutToBeInsertedConn;
-    QMetaObject::Connection mRowsInsertedConn;
-    QMetaObject::Connection mRowsAboutToBeRemovedConn;
-    QMetaObject::Connection mRowsRemovedConn;
-    QMetaObject::Connection mColumnsAboutToBeInsertedConn;
-    QMetaObject::Connection mColumnsInsertedConn;
-    QMetaObject::Connection mColumnsAboutToBeRemovedConn;
-    QMetaObject::Connection mColumnsRemovedConn;
-    QMetaObject::Connection mColumnsAboutToBeMovedConn;
-    QMetaObject::Connection mColumnsMovedConn;
-    QMetaObject::Connection mDataChangedConn;
-    QMetaObject::Connection mHeaderDataChangedConn;
-    QMetaObject::Connection mModelAboutToBeResetConn;
-    QMetaObject::Connection mModelResetConn;
-    QMetaObject::Connection mLayoutAboutToBeChangedConn;
-    QMetaObject::Connection mLayoutChangedConn;
 };
+
+} // namespace logapp

@@ -1,13 +1,13 @@
 /** Tests for the row menu and the anchor shortcuts of the selected tab. */
 
+#include "commands/filter_controller.hpp"
+#include "commands/row_actions.hpp"
 #include "docks/anchors_dock.hpp"
 #include "models/anchor_manager.hpp"
 #include "session/log_session.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
 #include "theme/theme_control.hpp"
-#include "window/filter_controller.hpp"
-#include "window/row_actions.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -24,6 +24,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+
+using namespace logapp;
 
 using namespace apptest_support;
 
