@@ -1,8 +1,8 @@
 #include "window/pane_navigator.hpp"
 
+#include "tabs/session_tabs.hpp"
 #include "views/find_bar.hpp"
 #include "views/log_session_view.hpp"
-#include "window/session_tabs.hpp"
 
 #include <QAction>
 #include <QApplication>

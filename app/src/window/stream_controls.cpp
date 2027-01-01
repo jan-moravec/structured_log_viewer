@@ -6,11 +6,11 @@
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
+#include "support/disabled_reason.hpp"
+#include "theme/themed_icons.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "window/disabled_reason.hpp"
 #include "window/main_toolbar.hpp"
-#include "window/themed_icons.hpp"
 
 #include <QAction>
 #include <QMainWindow>

@@ -12,9 +12,9 @@
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "settings/remembered_state.hpp"
+#include "tabs/window_services.hpp"
 #include "test_color_scheme.hpp"
 #include "theme/theme_control.hpp"
-#include "window/window_services.hpp"
 
 #include <QSettings>
 #include <QTemporaryDir>

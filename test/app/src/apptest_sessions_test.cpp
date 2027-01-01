@@ -29,6 +29,7 @@
 #include "session/session_store.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
+#include "tabs/session_opener.hpp"
 #include "theme/theme_control.hpp"
 #include "views/column_view.hpp"
 #include "views/find_record_widget.hpp"
@@ -38,7 +39,6 @@
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
 #include "window/main_window.hpp"
-#include "window/session_opener.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>

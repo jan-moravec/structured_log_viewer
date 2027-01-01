@@ -1,5 +1,6 @@
-#include "window/column_menus.hpp"
+#include "commands/column_menus.hpp"
 
+#include "commands/filter_controller.hpp"
 #include "dialogs/column_editor.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/configuration_diagnostics_dialog.hpp"
@@ -9,13 +10,12 @@
 #include "session/session_exporter.hpp"
 #include "support/column_labels.hpp"
 #include "support/column_type_mismatch.hpp"
+#include "support/disabled_reason.hpp"
 #include "support/menu_text.hpp"
 #include "theme/theme_control.hpp"
 #include "views/column_view.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "window/disabled_reason.hpp"
-#include "window/filter_controller.hpp"
 
 #include <loglib/config/column_layout.hpp>
 

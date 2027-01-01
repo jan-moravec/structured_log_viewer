@@ -1,10 +1,10 @@
-#include "window/rotation_actions.hpp"
+#include "commands/rotation_actions.hpp"
 
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
-#include "window/disabled_reason.hpp"
-#include "window/session_archive.hpp"
+#include "support/disabled_reason.hpp"
+#include "tabs/session_archive.hpp"
 
 #include <QAction>
 

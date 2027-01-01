@@ -4,11 +4,11 @@
 #include "models/log_model.hpp"
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
+#include "tabs/session_opener.hpp"
 #include "test_services.hpp"
 #include "test_session_tabs.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "window/session_opener.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/error.hpp>

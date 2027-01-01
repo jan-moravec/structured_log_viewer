@@ -4,10 +4,10 @@
 #include "session/log_session.hpp"
 #include "support/log_warning.hpp"
 #include "support/user_prompts.hpp"
-#include "window/session_archive.hpp"
-#include "window/session_opener.hpp"
-#include "window/session_tabs.hpp"
-#include "window/window_services.hpp"
+#include "tabs/session_archive.hpp"
+#include "tabs/session_opener.hpp"
+#include "tabs/session_tabs.hpp"
+#include "tabs/window_services.hpp"
 
 #include <QApplication>
 #include <QCoreApplication>

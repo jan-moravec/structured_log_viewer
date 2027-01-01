@@ -1,4 +1,4 @@
-#include "window/find_controller.hpp"
+#include "commands/find_controller.hpp"
 
 #include "models/find_matcher.hpp"
 #include "models/log_filter_model.hpp"

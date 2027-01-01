@@ -8,8 +8,8 @@
 #pragma once
 
 #include "session/log_session_presentation.hpp"
-#include "window/tab_notices.hpp"
-#include "window/window_services.hpp"
+#include "tabs/tab_notices.hpp"
+#include "tabs/window_services.hpp"
 
 #include <QPointer>
 #include <QString>

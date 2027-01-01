@@ -1,6 +1,9 @@
 #include "application/cli_parser.hpp"
 #include "application/single_instance_guard.hpp"
 #include "apptest_support.hpp"
+#include "commands/column_menus.hpp"
+#include "commands/filter_controller.hpp"
+#include "commands/row_actions.hpp"
 #include "condition_fields.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/column_editor.hpp"
@@ -29,6 +32,8 @@
 #include "session/session_store.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
+#include "tabs/session_opener.hpp"
+#include "tabs/session_tabs.hpp"
 #include "test_appearance.hpp"
 #include "test_services.hpp"
 #include "theme/theme_control.hpp"
@@ -41,12 +46,7 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
-#include "window/column_menus.hpp"
-#include "window/filter_controller.hpp"
 #include "window/main_window.hpp"
-#include "window/row_actions.hpp"
-#include "window/session_opener.hpp"
-#include "window/session_tabs.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/filter_expression.hpp>

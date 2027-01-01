@@ -1,16 +1,16 @@
-#include "window/row_actions.hpp"
+#include "commands/row_actions.hpp"
 
+#include "commands/filter_controller.hpp"
 #include "docks/anchors_dock.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
+#include "support/disabled_reason.hpp"
 #include "theme/anchor_colors.hpp"
 #include "theme/theme_control.hpp"
 #include "views/goto_navigator.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
-#include "window/disabled_reason.hpp"
-#include "window/filter_controller.hpp"
 
 #include <QAbstractSpinBox>
 #include <QAction>

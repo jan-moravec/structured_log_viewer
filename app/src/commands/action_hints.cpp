@@ -1,6 +1,6 @@
-#include "window/action_hints.hpp"
+#include "commands/action_hints.hpp"
 
-#include "window/disabled_reason.hpp"
+#include "support/disabled_reason.hpp"
 
 #include <QAction>
 #include <QKeySequence>

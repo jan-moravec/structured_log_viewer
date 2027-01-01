@@ -1,4 +1,4 @@
-#include "window/session_archive.hpp"
+#include "tabs/session_archive.hpp"
 
 #include "models/anchor_manager.hpp"
 #include "session/log_session.hpp"
@@ -10,7 +10,7 @@
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
 #include "support/user_prompts.hpp"
-#include "window/session_tabs.hpp"
+#include "tabs/session_tabs.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 

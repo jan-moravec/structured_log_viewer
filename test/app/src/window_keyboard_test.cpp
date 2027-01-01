@@ -7,6 +7,7 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
+#include "tabs/session_tabs.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 #include "views/find_bar.hpp"
@@ -14,7 +15,6 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "window/main_toolbar.hpp"
-#include "window/session_tabs.hpp"
 #include "window/window_docks.hpp"
 
 #include <QAction>

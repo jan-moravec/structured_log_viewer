@@ -1,5 +1,8 @@
 // Multi-source tab lifecycle and shell-routing tests.
 
+#include "commands/column_menus.hpp"
+#include "commands/filter_controller.hpp"
+#include "commands/highlight_rules_dialog.hpp"
 #include "dialogs/column_editor.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/configuration_diagnostics_dialog.hpp"
@@ -33,6 +36,9 @@
 #include "settings/shortcut_catalog.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
+#include "tabs/session_archive.hpp"
+#include "tabs/session_opener.hpp"
+#include "tabs/session_tabs.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
@@ -44,13 +50,7 @@
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
 #include "views/progress_strip.hpp"
-#include "window/column_menus.hpp"
-#include "window/filter_controller.hpp"
-#include "window/highlight_rules_dialog.hpp"
 #include "window/main_window.hpp"
-#include "window/session_archive.hpp"
-#include "window/session_opener.hpp"
-#include "window/session_tabs.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>

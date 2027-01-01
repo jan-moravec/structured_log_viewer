@@ -1,5 +1,6 @@
 /** Tests for the menus and dialogs that change the filters of the selected tab. */
 
+#include "commands/filter_controller.hpp"
 #include "condition_fields.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/filter_editor.hpp"
@@ -10,7 +11,6 @@
 #include "session_edits.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
-#include "window/filter_controller.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>

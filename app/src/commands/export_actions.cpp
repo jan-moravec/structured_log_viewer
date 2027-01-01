@@ -1,4 +1,4 @@
-#include "window/export_actions.hpp"
+#include "commands/export_actions.hpp"
 
 #include "dialogs/export_dialog.hpp"
 #include "dialogs/session_bundle_dialog.hpp"

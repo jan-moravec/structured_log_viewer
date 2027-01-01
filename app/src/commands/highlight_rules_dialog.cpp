@@ -1,4 +1,4 @@
-#include "window/highlight_rules_dialog.hpp"
+#include "commands/highlight_rules_dialog.hpp"
 
 #include "dialogs/highlight_rules_editor.hpp"
 #include "models/log_model.hpp"

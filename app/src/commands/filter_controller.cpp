@@ -1,4 +1,4 @@
-#include "window/filter_controller.hpp"
+#include "commands/filter_controller.hpp"
 
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/filter_editor.hpp"
@@ -10,9 +10,9 @@
 #include "session/session_description.hpp"
 #include "session/session_filters.hpp"
 #include "support/column_labels.hpp"
+#include "support/disabled_reason.hpp"
 #include "support/menu_text.hpp"
 #include "theme/theme_control.hpp"
-#include "window/disabled_reason.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>

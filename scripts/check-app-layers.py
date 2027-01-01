@@ -30,6 +30,8 @@ APP_FOLDERS = (
     "views",
     "docks",
     "dialogs",
+    "tabs",
+    "commands",
     "window",
     "application",
 )

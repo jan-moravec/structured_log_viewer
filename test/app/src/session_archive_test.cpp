@@ -5,9 +5,9 @@
 #include "session/session_filters.hpp"
 #include "session/session_loader.hpp"
 #include "session_edits.hpp"
+#include "tabs/session_archive.hpp"
 #include "test_services.hpp"
 #include "test_session_tabs.hpp"
-#include "window/session_archive.hpp"
 
 #include <QFileInfo>
 #include <QTest>

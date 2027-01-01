@@ -1,11 +1,11 @@
 /** Tests for the menu of recent sessions. */
 
 #include "apptest_support.hpp"
+#include "commands/recent_sessions_menu.hpp"
 #include "session/session_database.hpp"
 #include "session/session_store.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
-#include "window/recent_sessions_menu.hpp"
 
 #include <QAction>
 #include <QDateTime>

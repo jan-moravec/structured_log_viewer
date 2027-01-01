@@ -1,5 +1,7 @@
 /** Tests for the docks of a window and the actions that show and hide them. */
 
+#include "commands/filter_controller.hpp"
+#include "commands/record_details.hpp"
 #include "dialogs/record_detail_window.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
@@ -9,8 +11,6 @@
 #include "session/session_filters.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
-#include "window/filter_controller.hpp"
-#include "window/record_details.hpp"
 #include "window/window_docks.hpp"
 
 #include <loglib/core/row_batch.hpp>

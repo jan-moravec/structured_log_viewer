@@ -1,4 +1,4 @@
-#include "window/drop_areas.hpp"
+#include "tabs/drop_areas.hpp"
 
 #include "session/input_files.hpp"
 

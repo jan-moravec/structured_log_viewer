@@ -1,5 +1,7 @@
 #include "window/window_docks.hpp"
 
+#include "commands/filter_controller.hpp"
+#include "commands/record_details.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
@@ -11,9 +13,7 @@
 #include "settings/remembered_state.hpp"
 #include "views/goto_navigator.hpp"
 #include "views/log_session_view.hpp"
-#include "window/filter_controller.hpp"
 #include "window/pane_navigator.hpp"
-#include "window/record_details.hpp"
 
 #include <QAction>
 #include <QApplication>

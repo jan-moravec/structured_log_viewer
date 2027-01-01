@@ -13,8 +13,8 @@
 #include "session/log_session.hpp"
 #include "support/qstring_path.hpp"
 #include "support/time_zones.hpp"
+#include "tabs/session_opener.hpp"
 #include "window/main_window.hpp"
-#include "window/session_opener.hpp"
 
 #include <test_common/service_log.hpp>
 

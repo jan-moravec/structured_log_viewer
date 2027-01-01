@@ -1,4 +1,4 @@
-#include "window/session_tabs.hpp"
+#include "tabs/session_tabs.hpp"
 
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"

@@ -1,5 +1,6 @@
 /** Tests for what the export commands check and ask before an export starts. */
 
+#include "commands/export_actions.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "dialogs/session_bundle_dialog.hpp"
 #include "filter_conditions.hpp"
@@ -11,7 +12,6 @@
 #include "settings/app_settings.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
-#include "window/export_actions.hpp"
 
 #include <loglib/core/stream_line_source.hpp>
 

@@ -1,4 +1,4 @@
-#include "window/themed_icons.hpp"
+#include "theme/themed_icons.hpp"
 
 #include "theme/icon_loader.hpp"
 

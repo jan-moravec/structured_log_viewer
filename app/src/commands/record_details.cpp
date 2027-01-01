@@ -1,5 +1,6 @@
-#include "window/record_details.hpp"
+#include "commands/record_details.hpp"
 
+#include "commands/filter_controller.hpp"
 #include "dialogs/record_detail_window.hpp"
 #include "docks/record_detail_dock.hpp"
 #include "models/log_model.hpp"
@@ -8,7 +9,6 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
-#include "window/filter_controller.hpp"
 
 #include <QAbstractItemView>
 #include <QItemSelectionModel>

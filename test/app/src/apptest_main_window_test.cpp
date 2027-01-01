@@ -1,6 +1,9 @@
 #include "application/cli_parser.hpp"
 #include "application/single_instance_guard.hpp"
 #include "apptest_support.hpp"
+#include "commands/column_menus.hpp"
+#include "commands/record_details.hpp"
+#include "commands/row_actions.hpp"
 #include "condition_fields.hpp"
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/column_editor.hpp"
@@ -43,10 +46,7 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
-#include "window/column_menus.hpp"
 #include "window/main_window.hpp"
-#include "window/record_details.hpp"
-#include "window/row_actions.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/filter_expression.hpp>

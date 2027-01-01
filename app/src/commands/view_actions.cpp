@@ -1,7 +1,7 @@
-#include "window/view_actions.hpp"
+#include "commands/view_actions.hpp"
 
 #include "settings/app_settings.hpp"
-#include "window/disabled_reason.hpp"
+#include "support/disabled_reason.hpp"
 
 #include <QAction>
 #include <QEvent>

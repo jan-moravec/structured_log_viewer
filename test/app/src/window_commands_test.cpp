@@ -1,5 +1,6 @@
 /** Tests for the commands of a main window: where they are, how they are named, and which keys they have. */
 
+#include "commands/row_actions.hpp"
 #include "dialogs/about_dialog.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/export_dialog.hpp"
@@ -16,7 +17,10 @@
 #include "session/session_loader.hpp"
 #include "session_edits.hpp"
 #include "settings/app_settings.hpp"
+#include "support/disabled_reason.hpp"
 #include "support/qstring_path.hpp"
+#include "tabs/session_tabs.hpp"
+#include "tabs/tab_menus.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/anchor_colors.hpp"
@@ -27,10 +31,6 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
-#include "window/disabled_reason.hpp"
-#include "window/row_actions.hpp"
-#include "window/session_tabs.hpp"
-#include "window/tab_menus.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>

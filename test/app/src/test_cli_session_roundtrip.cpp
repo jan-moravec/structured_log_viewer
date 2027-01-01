@@ -6,11 +6,11 @@
 #include "session_edits.hpp"
 #include "support/time_zones.hpp"
 #include "support/uuid_utils.hpp"
+#include "tabs/session_opener.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 #include "views/log_table_view.hpp"
 #include "window/main_window.hpp"
-#include "window/session_opener.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/highlight_rule.hpp>

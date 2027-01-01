@@ -13,13 +13,13 @@
 #include "session/log_session.hpp"
 #include "session/session_filters.hpp"
 #include "support/time_zones.hpp"
+#include "tabs/session_opener.hpp"
 #include "test_appearance.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/histogram_widget.hpp"
 #include "window/main_window.hpp"
-#include "window/session_opener.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/file_line_source.hpp>

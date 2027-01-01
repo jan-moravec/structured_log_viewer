@@ -1,6 +1,7 @@
 /** Tests for how the window with the highlight rules works on the rules of the selected tab. */
 
 #include "apptest_wait.hpp"
+#include "commands/highlight_rules_dialog.hpp"
 #include "dialogs/highlight_rules_editor.hpp"
 #include "filter_conditions.hpp"
 #include "models/highlight_rule_set.hpp"
@@ -11,7 +12,6 @@
 #include "session_edits.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
-#include "window/highlight_rules_dialog.hpp"
 
 #include <loglib/config/highlight_rule.hpp>
 

@@ -20,6 +20,7 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "support/time_zones.hpp"
+#include "tabs/session_tabs.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
@@ -30,7 +31,6 @@
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
 #include "window/main_window.hpp"
-#include "window/session_tabs.hpp"
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/log_level.hpp>

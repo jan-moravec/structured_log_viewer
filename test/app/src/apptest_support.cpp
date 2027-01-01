@@ -12,10 +12,10 @@
 #include "support/time_zones.hpp"
 #include "support/translations.hpp"
 #include "support/uuid_utils.hpp"
+#include "tabs/drop_areas.hpp"
+#include "tabs/session_tabs.hpp"
 #include "test_services.hpp"
 #include "views/record_detail_widget.hpp"
-#include "window/drop_areas.hpp"
-#include "window/session_tabs.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/file_line_source.hpp>

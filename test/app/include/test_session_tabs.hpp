@@ -11,11 +11,11 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
+#include "tabs/session_archive.hpp"
+#include "tabs/session_tabs.hpp"
+#include "tabs/window_services.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
-#include "window/session_archive.hpp"
-#include "window/session_tabs.hpp"
-#include "window/window_services.hpp"
 
 #include <QByteArray>
 #include <QDir>

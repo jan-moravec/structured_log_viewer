@@ -12,7 +12,7 @@
 #include "session/open_failure.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
-#include "window/window_services.hpp"
+#include "tabs/window_services.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 

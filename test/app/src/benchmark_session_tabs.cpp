@@ -19,10 +19,10 @@
 #include "session/log_session.hpp"
 #include "support/qstring_path.hpp"
 #include "support/time_zones.hpp"
+#include "tabs/session_opener.hpp"
+#include "tabs/session_tabs.hpp"
 #include "views/find_bar.hpp"
 #include "window/main_window.hpp"
-#include "window/session_opener.hpp"
-#include "window/session_tabs.hpp"
 
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>

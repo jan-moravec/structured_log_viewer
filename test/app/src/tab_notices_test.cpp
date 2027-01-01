@@ -1,6 +1,6 @@
 /** Tests for the messages that wait for tabs which are not selected. */
 
-#include "window/tab_notices.hpp"
+#include "tabs/tab_notices.hpp"
 
 #include <QSignalSpy>
 #include <QString>

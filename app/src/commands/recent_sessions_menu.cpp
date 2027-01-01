@@ -1,4 +1,4 @@
-#include "window/recent_sessions_menu.hpp"
+#include "commands/recent_sessions_menu.hpp"
 
 #include "session/recent_session_list.hpp"
 #include "session/session_store.hpp"

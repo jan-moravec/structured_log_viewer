@@ -12,8 +12,8 @@
 
 #include "session/saved_window.hpp"
 #include "session/session_store.hpp"
+#include "tabs/window_services.hpp"
 #include "views/tab_commands.hpp"
-#include "window/window_services.hpp"
 
 #include <QByteArray>
 #include <QList>

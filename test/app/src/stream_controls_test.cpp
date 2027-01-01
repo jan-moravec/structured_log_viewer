@@ -2,11 +2,11 @@
 
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/session_exporter.hpp"
+#include "support/disabled_reason.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
-#include "window/disabled_reason.hpp"
+#include "theme/themed_icons.hpp"
 #include "window/stream_controls.hpp"
-#include "window/themed_icons.hpp"
 
 #include <QAction>
 #include <QMainWindow>

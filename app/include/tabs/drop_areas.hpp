@@ -7,7 +7,7 @@
  */
 #pragma once
 
-#include "window/session_opener.hpp"
+#include "tabs/session_opener.hpp"
 
 #include <QString>
 #include <QStringList>

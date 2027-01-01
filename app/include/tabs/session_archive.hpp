@@ -7,7 +7,7 @@
 #pragma once
 
 #include "session/saved_window.hpp"
-#include "window/window_services.hpp"
+#include "tabs/window_services.hpp"
 
 #include <QObject>
 #include <QString>

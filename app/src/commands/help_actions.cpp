@@ -1,4 +1,4 @@
-#include "window/help_actions.hpp"
+#include "commands/help_actions.hpp"
 
 #include "dialogs/about_dialog.hpp"
 

@@ -1,6 +1,6 @@
 #include "window/main_toolbar.hpp"
 
-#include "window/themed_icons.hpp"
+#include "theme/themed_icons.hpp"
 
 #include <QAction>
 #include <QMenu>

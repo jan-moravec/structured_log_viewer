@@ -1,4 +1,4 @@
-#include "window/session_opener.hpp"
+#include "tabs/session_opener.hpp"
 
 #include "models/log_model.hpp"
 #include "session/input_files.hpp"
@@ -9,8 +9,8 @@
 #include "support/log_warning.hpp"
 #include "support/qstring_path.hpp"
 #include "support/user_prompts.hpp"
-#include "window/session_archive.hpp"
-#include "window/session_tabs.hpp"
+#include "tabs/session_archive.hpp"
+#include "tabs/session_tabs.hpp"
 
 #include <loglib/core/diagnostic_fields.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>

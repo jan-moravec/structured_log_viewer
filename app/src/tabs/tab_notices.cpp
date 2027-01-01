@@ -1,4 +1,4 @@
-#include "window/tab_notices.hpp"
+#include "tabs/tab_notices.hpp"
 
 #include <utility>
 

@@ -1,4 +1,4 @@
-#include "window/disabled_reason.hpp"
+#include "support/disabled_reason.hpp"
 
 #include <QAction>
 #include <QLatin1Char>

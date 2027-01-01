@@ -1,9 +1,9 @@
-#include "window/tab_menus.hpp"
+#include "tabs/tab_menus.hpp"
 
 #include "session/log_session.hpp"
+#include "support/disabled_reason.hpp"
 #include "support/keyboard_menu.hpp"
-#include "window/disabled_reason.hpp"
-#include "window/session_tabs.hpp"
+#include "tabs/session_tabs.hpp"
 
 #include <loglib/config/source_descriptor.hpp>
 

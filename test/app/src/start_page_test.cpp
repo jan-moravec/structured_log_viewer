@@ -5,6 +5,7 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "session/session_store.hpp"
+#include "tabs/session_tabs.hpp"
 #include "test_appearance.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
@@ -12,7 +13,6 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/start_page.hpp"
-#include "window/session_tabs.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 
