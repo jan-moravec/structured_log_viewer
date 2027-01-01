@@ -6,6 +6,7 @@
 #include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
+#include "session/session_source.hpp"
 #include "session/source_label.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -210,8 +211,11 @@ SessionDescription DescribeSession(const LogSession &session, bool hasFailureNot
     SessionDescription description;
     description.hasParseErrors = errorCount > 0;
     description.title = name;
+    // An empty tab stays ready for another log, and a log that is open works without the files that are missing.
+    const bool hasFailed = hasFailureNotice || (session.Source().State() == SourceState::Named &&
+                                                !session.Loader()->OpenFailures().empty());
     description.state = Tr(QT_TRANSLATE_NOOP("SessionDescription", "Idle"));
-    if (const ActivityMark *const mark = MarkOf(ActivityOf(session, hasFailureNotice)); mark != nullptr)
+    if (const ActivityMark *const mark = MarkOf(ActivityOf(session, hasFailed)); mark != nullptr)
     {
         description.state = Tr(mark->word);
         description.title =

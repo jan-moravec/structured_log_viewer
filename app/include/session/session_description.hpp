@@ -71,7 +71,14 @@ struct SessionDescription
 /** @brief The name of a session, or a word for one that has none. */
 [[nodiscard]] QString NameOf(const LogSession &session);
 
-/** @brief Title, tooltip and activity of a session. See ActivityOf for hasFailureNotice. */
+/**
+ * @brief Title, tooltip and activity of a session.
+ *
+ * A session also counts as failed if it names a source that could not be opened, until the user closes the message.
+ *
+ * @param session The session to describe.
+ * @param hasFailureNotice See ActivityOf.
+ */
 [[nodiscard]] SessionDescription DescribeSession(const LogSession &session, bool hasFailureNotice = false);
 
 /** @brief Tells the user why a network stream has lost bytes. */

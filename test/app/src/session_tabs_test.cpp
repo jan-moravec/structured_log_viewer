@@ -32,6 +32,7 @@
 #include "settings/remembered_state.hpp"
 #include "settings/shortcut_catalog.hpp"
 #include "support/qstring_path.hpp"
+#include "support/uuid_utils.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
@@ -2710,6 +2711,30 @@ private slots:
         QVERIFY(sessionB->Loader()->OpenFailures().empty());
         QCOMPARE(sessionB->ParseErrors()->rowCount(), 0);
         QVERIFY(window.Tabs()->Notices().Of(sessionB->InstanceId()).IsEmpty());
+    }
+
+    /** The message above the table is not visible in a tab that is not selected, so the tab itself has to say it. */
+    static void TestARestoredTabSaysThatItsLogCannotBeOpened()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("missing.jsonl"));
+        loglib::LogConfiguration saved;
+        saved.source = loglib::SourceDescriptor{
+            .kind = loglib::SourceDescriptor::Kind::File,
+            .locators = {{.path = path.toStdString(), .key = logapp::PathKeyOf(path)}},
+        };
+
+        TestWindow window;
+        SessionTabs *const tabs = window.Tabs();
+        tabs->AddTab();
+        LogSession *const session = tabs->SessionAt(0);
+        session->Loader()->OpenSession(saved, {});
+        QTRY_VERIFY2_WITH_TIMEOUT(
+            tabs->tabText(0).contains(QStringLiteral("Failed")), qPrintable(tabs->tabText(0)), 60000
+        );
+        session->Loader()->ClearOpenFailures();
+        QCOMPARE(tabs->tabText(0), QStringLiteral("missing.jsonl"));
     }
 
     static void TestAFailureWaitsForItsTabAndMarksIt()

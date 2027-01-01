@@ -900,7 +900,7 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 ### Tab labels and indicators
 
 - While a source is bound, the tab uses the same automatic name as **File → Recent Sessions**: a file basename, `name + N more` for multi-file opens, or the stdin / network locator. Empty tabs with no saved name read `Untitled`. A restored tab of standard input keeps the name it had. Right-click a tab and choose **Rename Tab**, use **File → Rename Tab**, or press `F2` to assign a custom title. Clear the name to restore automatic naming. Accepting the name unchanged changes nothing. Custom titles are saved with the window. Long labels may elide visually; the tooltip keeps the full source, operation, unsaved-change, and parse-error text.
-- Each tab includes a localized operation word so status is not colour-only: Idle, Live, Decompressing, Exporting, Parsing, Waiting, Paused, Listening, Disconnected, or Failed. A glyph may prefix the label (`▶`, `↻`, `⇧`, `…`, `⧖`, `⏸`, `○`, `∅`, `⚠`) but is never the only representation.
+- Each tab includes a localized operation word so status is not colour-only: Idle, Live, Decompressing, Exporting, Parsing, Waiting, Paused, Listening, Disconnected, or Failed. A glyph may prefix the label (`▶`, `↻`, `⇧`, `…`, `⧖`, `⏸`, `○`, `∅`, `⚠`) but is never the only representation. A saved or restored tab says Failed if its log could not be opened. Close the message above the table to clear it.
 - The label ends with `●` for unsaved session changes. A tab with parse errors has a warning icon.
 
 ### Closing tabs safely
