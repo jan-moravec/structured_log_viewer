@@ -140,6 +140,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class MainWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -735,7 +736,10 @@ private slots:
         // Build the selection outside `Q_ARG`: brace-initializer commas
         // are not protected from the macro's argument splitter.
         const QStringList allCategories{
-            QStringLiteral("info"), QStringLiteral("warn"), QStringLiteral("error"), QStringLiteral("debug")
+            QStringLiteral("info"),
+            QStringLiteral("warn"),
+            QStringLiteral("error"),
+            QStringLiteral("debug"),
         };
         SetFilter(mWindow->ActiveSession(), hideFilterId, categoryCol, Values(allCategories));
         QCoreApplication::processEvents();

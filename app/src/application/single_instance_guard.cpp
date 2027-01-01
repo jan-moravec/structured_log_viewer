@@ -383,7 +383,7 @@ void SingleInstanceGuard::HandleNewConnection()
             socket->deleteLater();
         });
 
-        connect(socket, &QLocalSocket::readyRead, this, [this, socket]() { ReadMessage(socket); });
+        connect(socket, &QLocalSocket::readyRead, this, [this, socket] { ReadMessage(socket); });
 
         // On Windows, data may have arrived before the signal was connected. Waiting for more would block the windows.
         if (socket->bytesAvailable() > 0)
@@ -395,7 +395,7 @@ void SingleInstanceGuard::HandleNewConnection()
 
 void SingleInstanceGuard::ReadMessage(QLocalSocket *socket)
 {
-    auto it = mConnections.find(socket);
+    const auto it = mConnections.find(socket);
     if (it == mConnections.end())
     {
         return; // Disconnected in the meantime.

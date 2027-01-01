@@ -138,6 +138,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class LogModelWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -593,12 +594,12 @@ private slots:
                 sinkBeforeBegin->OnFinished(true);
 
                 std::unique_lock lock(releaseMutex);
-                releaseCv.wait(lock, [&]() { return released; });
+                releaseCv.wait(lock, [&] { return released; });
             }
         );
         static_cast<void>(stop);
 
-        std::thread releaser([&]() {
+        std::thread releaser([&] {
             // Lets `Reset()` block on the worker first, so the test covers the blocked path. It passes when the
             // release comes before `Reset()` blocks, so this only picks the path under test and is not a
             // correctness wait; nothing observable shows that `Reset()` is blocked.
@@ -648,7 +649,7 @@ private slots:
         QVERIFY(rowsRemovedSpy.isValid());
 
         loglib::KeyIndex &keys = model.Sink()->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         const size_t batchSize = 50;
         const size_t totalLines = 500;
@@ -690,7 +691,7 @@ private slots:
         model.SetRetentionCap(1000);
 
         loglib::KeyIndex &keys = model.Sink()->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         // Build the giant 2000-line batch. The model's giant-batch
         // collapse drops the head of `batch.lines` before forwarding
@@ -730,7 +731,7 @@ private slots:
         // Feed one batch of synthetic stream rows so `StopAndKeepRows` has
         // something to preserve.
         loglib::KeyIndex &keys = model.Sink()->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         const int batchSize = 7;
         model.AppendBatch(MakeSyntheticBatch(
@@ -798,7 +799,7 @@ private slots:
         QVERIFY(sink != nullptr);
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->Pause();
         QVERIFY(sink->IsPaused());
@@ -1168,7 +1169,10 @@ private slots:
     {
         // 4 levels across 320 rows; well past the promotion threshold.
         const QStringList levels{
-            QStringLiteral("info"), QStringLiteral("warn"), QStringLiteral("error"), QStringLiteral("debug")
+            QStringLiteral("info"),
+            QStringLiteral("warn"),
+            QStringLiteral("error"),
+            QStringLiteral("debug"),
         };
         QStringList lines;
         lines.reserve(320);

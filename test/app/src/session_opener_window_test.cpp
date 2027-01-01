@@ -121,6 +121,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class SessionOpenerWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -753,7 +754,7 @@ private slots:
         // fixtureB never streamed (discarded before the live-tail
         // took over). We only check the queue drop, not the
         // live-tail row count.
-        const bool seesFixtureB = [&]() {
+        const bool seesFixtureB = [&] {
             const int rows = model->rowCount();
             for (int r = 0; r < rows; ++r)
             {

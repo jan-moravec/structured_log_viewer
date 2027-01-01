@@ -47,7 +47,7 @@ namespace
 /** 2026-03-01T00:00:00 UTC, the time of the first row. */
 constexpr std::int64_t FIRST_TIME = 1'772'323'200'000'000;
 constexpr int ROWS = 40;
-constexpr std::int64_t LAST_TIME = FIRST_TIME + (ROWS - 1) * std::int64_t{1'000'000};
+constexpr std::int64_t LAST_TIME = FIRST_TIME + ((ROWS - 1) * std::int64_t{1'000'000});
 
 /** Rows with a column of every type that a log can have. */
 QByteArray TypedLines()

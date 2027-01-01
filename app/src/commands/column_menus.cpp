@@ -228,7 +228,7 @@ void ColumnMenus::ShowManager()
     {
         mManager = new ColumnsManagerDialog(mSession->Model(), mWindow);
         const ColumnsManagerDialog *const manager = mManager;
-        ColumnView *const columns = &mView->Columns();
+        const ColumnView *const columns = &mView->Columns();
         connect(manager, &ColumnsManagerDialog::columnVisibilityChangeRequested, columns, &ColumnView::SetVisible);
         connect(manager, &ColumnsManagerDialog::columnEditRequested, this, &ColumnMenus::EditColumn);
         connect(mTheme, &ThemeControl::themeChanged, manager, &ColumnsManagerDialog::RefreshPalette);

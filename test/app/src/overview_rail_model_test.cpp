@@ -681,7 +681,7 @@ private slots:
         // prove the mismatched call didn't overwrite them.
         rail.SetMatchProxyRows({5, 10, 15});
         QVERIFY(rail.HasMatchTicks());
-        const uint32_t baselineTotal = [&]() {
+        const uint32_t baselineTotal = [&] {
             uint32_t sum = 0;
             for (const auto &bucket : rail.Buckets())
             {

@@ -116,6 +116,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class QtStreamingLogSinkWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -165,10 +166,10 @@ private slots:
         QCOMPARE(sink->PendingCapacity(), CAPACITY);
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         std::atomic<int> enqueuedCount{0};
-        std::thread worker([&]() {
+        std::thread worker([&] {
             for (int i = 0; i < TOTAL_BATCHES; ++i)
             {
                 sink->OnBatch(
@@ -219,14 +220,14 @@ private slots:
         QVERIFY(sink != nullptr);
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         // Pre-fill the queue so the next enqueue blocks.
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 1, /*declareNewKey=*/true));
 
         std::atomic<bool> entered{false};
         std::atomic<bool> finished{false};
-        std::thread worker([&]() {
+        std::thread worker([&] {
             entered.store(true, std::memory_order_release);
             sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 2, 1, /*declareNewKey=*/false));
             finished.store(true, std::memory_order_release);
@@ -271,10 +272,10 @@ private slots:
         QVERIFY(sink != nullptr);
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         std::atomic<bool> producerDone{false};
-        std::thread worker([&]() {
+        std::thread worker([&] {
             for (int i = 0; i < TOTAL_BATCHES; ++i)
             {
                 sink->OnBatch(
@@ -377,14 +378,14 @@ private slots:
                 sinkBeforeBegin->OnFinished(true);
 
                 std::unique_lock lock(releaseMutex);
-                releaseCv.wait(lock, [&]() { return released; });
+                releaseCv.wait(lock, [&] { return released; });
             }
         );
         static_cast<void>(stop);
 
         // `Reset()` blocks on `waitForFinished()`; release the worker from a
         // separate thread so `Reset()` can return.
-        std::thread releaser([&]() {
+        std::thread releaser([&] {
             // Lets `Reset()` block on the worker first, so the test covers the blocked path. It passes when the
             // release comes before `Reset()` blocks, so this only picks the path under test and is not a
             // correctness wait; nothing observable shows that `Reset()` is blocked.
@@ -548,7 +549,7 @@ private slots:
         QVERIFY(sink->IsActive());
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->Pause();
         QVERIFY(sink->IsPaused());
@@ -660,7 +661,7 @@ private slots:
         QVERIFY(sink->IsActive());
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId keyId = keys.GetOrInsert(std::string("a"));
+        const loglib::KeyId keyId = keys.GetOrInsert("a");
 
         sink->Pause();
         QVERIFY(sink->IsPaused());
@@ -716,7 +717,7 @@ private slots:
         QtStreamingLogSink *sink = model.Sink();
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         model.SetRetentionCap(1000);
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 100, /*declareNewKey=*/true));
@@ -762,7 +763,7 @@ private slots:
         QCOMPARE(static_cast<qulonglong>(sink->PausedDropCount()), qulonglong(0));
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->Pause();
         QVERIFY(sink->IsPaused());
@@ -832,7 +833,7 @@ private slots:
         QCOMPARE(static_cast<qulonglong>(sink->PausedDropCount()), qulonglong(0));
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->Pause();
         QVERIFY(sink->IsPaused());
@@ -906,7 +907,7 @@ private slots:
         QCOMPARE(static_cast<qulonglong>(sink->PausedDropCount()), qulonglong(0));
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->Pause();
         QVERIFY(sink->IsPaused());

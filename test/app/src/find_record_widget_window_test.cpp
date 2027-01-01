@@ -127,6 +127,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class FindRecordWidgetWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -275,7 +276,10 @@ private slots:
     void TestFindUsesFormattedValueFastPath()
     {
         const QStringList levels{
-            QStringLiteral("info"), QStringLiteral("warn"), QStringLiteral("error"), QStringLiteral("debug")
+            QStringLiteral("info"),
+            QStringLiteral("warn"),
+            QStringLiteral("error"),
+            QStringLiteral("debug"),
         };
         QStringList lines;
         lines.reserve(40);

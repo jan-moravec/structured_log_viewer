@@ -129,6 +129,7 @@ signals:
 
 private:
     /** @brief Does nothing. The constructor sets the only source. */
+    // NOLINTNEXTLINE(misc-override-with-different-visibility): private, so that no caller can change the source.
     void setSourceModel(QAbstractItemModel *sourceModel) final;
 
     /**

@@ -115,6 +115,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class ColumnEditorWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -329,7 +330,7 @@ private slots:
         auto *table = dialog.findChild<QTableWidget *>();
         QVERIFY2(table != nullptr, "Dialog must own a diagnosticsTable widget");
 
-        auto findMsgRow = [table]() {
+        const auto findMsgRow = [table] {
             // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
             for (int row = 0; row < table->rowCount(); ++row)
             {

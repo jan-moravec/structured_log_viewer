@@ -159,6 +159,7 @@ void SubmitEnumFilter(MainWindow *window, int column, const QStringList &values)
 
 } // namespace
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class LogFilterModelWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -802,7 +803,10 @@ private slots:
         // Two-column fixture where "category" promotes to enum (one
         // batch -- 200 lines is below the streaming threshold).
         const QStringList levels{
-            QStringLiteral("info"), QStringLiteral("warn"), QStringLiteral("error"), QStringLiteral("debug")
+            QStringLiteral("info"),
+            QStringLiteral("warn"),
+            QStringLiteral("error"),
+            QStringLiteral("debug"),
         };
         QStringList lines;
         lines.reserve(200);

@@ -156,6 +156,7 @@ loglib::TimeCondition SubmittedTimes(const QSignalSpy &spy)
 
 } // namespace
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class FilterEditorWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -178,7 +179,7 @@ private slots:
         // row menu's "older" action.
         QMenu *rowMenu = mWindow->findChild<RowActions *>()->CreateRowMenu(2);
         QVERIFY2(rowMenu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
-        const QScopeGuard rowMenuDeleter([&rowMenu]() { rowMenu->deleteLater(); });
+        const QScopeGuard rowMenuDeleter([&rowMenu] { rowMenu->deleteLater(); });
         QAction *olderAction = FindMenuActionByText(rowMenu, MainWindow::tr("Show Only Older"));
         QVERIFY2(olderAction != nullptr, "row menu must carry the older-logs action");
         olderAction->trigger();
@@ -775,7 +776,7 @@ private slots:
         // row menu.
         QMenu *rowMenu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(rowMenu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
-        const QScopeGuard rowMenuDeleter([&rowMenu]() { rowMenu->deleteLater(); });
+        const QScopeGuard rowMenuDeleter([&rowMenu] { rowMenu->deleteLater(); });
         QAction *newerAction = FindMenuActionByText(rowMenu, MainWindow::tr("Show Only Newer"));
         QVERIFY2(newerAction != nullptr, "row menu must carry the newer-logs action");
         newerAction->trigger();

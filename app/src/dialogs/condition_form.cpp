@@ -411,7 +411,11 @@ void ConditionForm::ShowKinds()
     }
     const auto add = [this](std::size_t entry) {
         const std::array<QString, std::variant_size_v<Test>> names = {
-            tr("Text"), tr("Time"), tr("Number"), tr("Values"), tr("True or False")
+            tr("Text"),
+            tr("Time"),
+            tr("Number"),
+            tr("Values"),
+            tr("True or False"),
         };
         if (mKinds->findData(static_cast<int>(entry)) < 0)
         {
@@ -606,12 +610,12 @@ QString ConditionForm::ProblemOf(const FilterCondition &condition, const LogTabl
             return tr("Tick at least one value.");
         }
     }
-    else if (const auto *const boolean = std::get_if<BooleanCondition>(&condition.test))
+    else if (
+        const auto *const boolean = std::get_if<BooleanCondition>(&condition.test);
+        boolean != nullptr && !boolean->includeTrue && !boolean->includeFalse
+    )
     {
-        if (!boolean->includeTrue && !boolean->includeFalse)
-        {
-            return tr("Tick at least one of true / false.");
-        }
+        return tr("Tick at least one of true / false.");
     }
     return {};
 }

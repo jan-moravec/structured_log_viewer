@@ -49,7 +49,7 @@ signals:
 
 private:
     /** @brief Fills the row of a column, and says whether its values do not match the chosen type. */
-    bool FillRow(int column);
+    bool FillRow(int i);
 
     QPointer<LogModel> mModel;
     QLabel *mSummaryLabel = nullptr;

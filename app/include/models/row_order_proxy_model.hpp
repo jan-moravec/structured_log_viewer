@@ -55,6 +55,7 @@ public:
 
 private:
     /** @brief Does nothing. The constructor sets the only source. */
+    // NOLINTNEXTLINE(misc-override-with-different-visibility): private, so that no caller can change the source.
     void setSourceModel(QAbstractItemModel *sourceModel) final;
 
     /** @brief Passes changed cells on. In reversed order the first and the last row trade places. */

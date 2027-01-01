@@ -906,9 +906,11 @@ namespace
 /** What FindRowAtOrAfter searches, with the ways to get from a row of the screen to one of the log and back. */
 struct TimeSearch
 {
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
     const LogFilterModel &proxy;
     const RowOrderProxyModel &rowOrder;
     const LogModel &model;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
     int column;
     std::int64_t time;
 

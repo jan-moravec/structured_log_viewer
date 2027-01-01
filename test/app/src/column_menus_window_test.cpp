@@ -133,6 +133,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class ColumnMenusWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -182,7 +183,7 @@ private slots:
             }
         }
         QVERIFY2(editor != nullptr, "Edit must open a FilterEditor");
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage,clang-analyzer-core.NonNullParamChecker): false positive.
         QCOMPARE(PickedColumn(*editor), levelCol);
         QVERIFY2(
             mWindow->ActiveSession()->Filters().ById().contains(filterId.toStdString()),
@@ -371,7 +372,7 @@ private slots:
             }
         }
         QVERIFY2(editor != nullptr, "Add filter must spawn a FilterEditor");
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage,clang-analyzer-core.NonNullParamChecker): false positive.
         QCOMPARE(PickedColumn(*editor), levelCol);
 
         editor->close();
@@ -493,7 +494,7 @@ private slots:
         // The editor's row must reflect the post-reorder index,
         // proving the lambda re-resolved by keys rather than
         // freezing on the build-time index.
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage,clang-analyzer-core.NonNullParamChecker): false positive.
         QCOMPARE(PickedColumn(*editor), dest);
 
         editor->close();
@@ -1548,7 +1549,7 @@ private slots:
         // restore the app palette ourselves.
         const QPalette savedAppPalette = QApplication::palette();
         const QPalette savedWindowPalette = mWindow->palette();
-        const auto paletteGuard = qScopeGuard([&]() {
+        const auto paletteGuard = qScopeGuard([&] {
             QApplication::setPalette(savedAppPalette);
             mWindow->setPalette(savedWindowPalette);
             QCoreApplication::processEvents();

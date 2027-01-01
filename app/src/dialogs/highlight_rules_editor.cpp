@@ -296,7 +296,13 @@ void HighlightRulesEditor::SetModel(const LogModel *model)
     mForm->show();
     // The form is new, so it is last in the order of the Tab key. Move it after the box for Enabled.
     const std::array<QWidget *, 7> after = {
-        mForm->LastField(), mBackgroundButton, mForegroundButton, mBoldCheck, mItalicCheck, mUndoButton, mCloseButton
+        mForm->LastField(),
+        mBackgroundButton,
+        mForegroundButton,
+        mBoldCheck,
+        mItalicCheck,
+        mUndoButton,
+        mCloseButton,
     };
     for (std::size_t i = 1; i < after.size(); ++i)
     {
@@ -484,14 +490,15 @@ void HighlightRulesEditor::ShowStyle()
 void HighlightRulesEditor::UpdateFormEnabled()
 {
     const bool haveSelection = HasSelection();
-    for (QWidget *w :
-         {static_cast<QWidget *>(mNameEdit),
-          static_cast<QWidget *>(mEnabledCheck),
-          static_cast<QWidget *>(mForm),
-          static_cast<QWidget *>(mForegroundButton),
-          static_cast<QWidget *>(mBackgroundButton),
-          static_cast<QWidget *>(mBoldCheck),
-          static_cast<QWidget *>(mItalicCheck)})
+    for (QWidget *w : {
+             static_cast<QWidget *>(mNameEdit),
+             static_cast<QWidget *>(mEnabledCheck),
+             static_cast<QWidget *>(mForm),
+             static_cast<QWidget *>(mForegroundButton),
+             static_cast<QWidget *>(mBackgroundButton),
+             static_cast<QWidget *>(mBoldCheck),
+             static_cast<QWidget *>(mItalicCheck),
+         })
     {
         if (w != nullptr)
         {

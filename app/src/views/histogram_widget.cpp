@@ -252,9 +252,11 @@ struct VisualLayout
 /** What the parts of the histogram draw with. */
 struct HistogramPaint
 {
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
     QPainter &painter;
     const QPalette &palette;
     const ThemeControl &theme;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
     // Where the bars are.
     QRect plot;

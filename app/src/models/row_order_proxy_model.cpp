@@ -23,8 +23,8 @@ RowOrderProxyModel::RowOrderProxyModel(LogModel &log, QObject *parent)
     );
 
     // LogModel does not change its layout while rows arrive, so pass the signals on as they are.
-    connect(&mLog, &QAbstractItemModel::modelAboutToBeReset, this, [this]() { beginResetModel(); });
-    connect(&mLog, &QAbstractItemModel::modelReset, this, [this]() { endResetModel(); });
+    connect(&mLog, &QAbstractItemModel::modelAboutToBeReset, this, [this] { beginResetModel(); });
+    connect(&mLog, &QAbstractItemModel::modelReset, this, [this] { endResetModel(); });
 
     connect(
         &mLog,

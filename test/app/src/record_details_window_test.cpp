@@ -131,6 +131,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class RecordDetailsWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -150,7 +151,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 2, true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 2);
@@ -252,7 +253,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 2, true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 2);
@@ -960,7 +961,7 @@ private slots:
         // end-marker at the closing brace.
         // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
         QPointer<RecordDetailsWindow> window = new RecordDetailsWindow(snapshot, TestRemembered());
-        const QScopeGuard cleanup([&]() {
+        const QScopeGuard cleanup([&] {
             if (!window.isNull())
             {
                 delete window.data();
@@ -1188,7 +1189,7 @@ private slots:
         model.SetRetentionCap(100);
 
         loglib::KeyIndex &keys = model.Sink()->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         // Seed exactly the cap (no eviction yet) and pin row 50.
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 100, /*declareNewKey=*/true));
@@ -1255,7 +1256,7 @@ private slots:
         model.SetRetentionCap(50);
 
         loglib::KeyIndex &keys = model.Sink()->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 50, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 50);
 

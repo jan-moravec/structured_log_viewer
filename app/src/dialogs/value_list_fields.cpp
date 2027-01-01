@@ -110,13 +110,16 @@ void ValueListFields::SetValues(std::optional<std::size_t> column, const Enumera
 
     const Column *const target = column.has_value() ? &mModel.Layout().Columns()[*column] : nullptr;
     const bool isLevel = target != nullptr && target->type == ColumnType::Level;
-    if (isLevel)
+    if (column.has_value())
     {
-        AddLevels(*column);
-    }
-    else if (target != nullptr && target->type == ColumnType::Enumeration)
-    {
-        AddDictionary(*column);
+        if (isLevel)
+        {
+            AddLevels(*column);
+        }
+        else if (target->type == ColumnType::Enumeration)
+        {
+            AddDictionary(*column);
+        }
     }
 
     // Level names and raw values of a level, such as Info, INFO and the aliases of the column, stand for the same
@@ -198,7 +201,12 @@ void ValueListFields::AddLevels(std::size_t column)
     // Without ranks no row has been looked at yet, so every level counts as seen.
     const std::vector<LogLevel> *const ranks = mModel.Table().LevelRankCache(column);
     constexpr std::array<LogLevel, CANONICAL_LEVEL_COUNT> LEVELS = {
-        LogLevel::Trace, LogLevel::Debug, LogLevel::Info, LogLevel::Warn, LogLevel::Error, LogLevel::Fatal
+        LogLevel::Trace,
+        LogLevel::Debug,
+        LogLevel::Info,
+        LogLevel::Warn,
+        LogLevel::Error,
+        LogLevel::Fatal,
     };
     for (const LogLevel level : LEVELS)
     {

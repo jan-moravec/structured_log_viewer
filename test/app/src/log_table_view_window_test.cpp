@@ -128,6 +128,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class LogTableViewWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -152,7 +153,7 @@ private slots:
         QVERIFY(sink != nullptr);
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 5, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 5);
@@ -203,7 +204,7 @@ private slots:
         QVERIFY(sink != nullptr);
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 5, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 5);
@@ -248,7 +249,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 5, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
         QCOMPARE(tableView->model()->rowCount(), 5);
@@ -288,7 +289,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 5, true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 5);
@@ -502,7 +503,7 @@ private slots:
         QVERIFY(sink != nullptr);
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 5, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 5);
@@ -643,7 +644,7 @@ private slots:
         QVERIFY(sink != nullptr);
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 3, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 3);
@@ -714,7 +715,7 @@ private slots:
         QVERIFY(rowOrderProxy->IsReversed());
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 3, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
@@ -766,7 +767,7 @@ private slots:
 
         constexpr int K_ROWS = 10'000;
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, K_ROWS, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), K_ROWS);
@@ -846,7 +847,7 @@ private slots:
 
         constexpr int K_ROWS = 16;
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, K_ROWS, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), K_ROWS);
@@ -1054,7 +1055,7 @@ private slots:
         QVERIFY(sink != nullptr);
 
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         // Seed the model with enough rows that the viewport is
         // genuinely scrollable.
@@ -1158,7 +1159,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         // Default `TailEdge::Bottom` + empty scrollbar starts us
         // at the tail edge.
@@ -1192,7 +1193,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         // Seed scrollable rows, then simulate a user Home press
         // to scroll away from the bottom tail.
@@ -1234,7 +1235,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         // More rows than the view can show, or there is nothing to scroll away from.
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 100, /*declareNewKey=*/true));
@@ -1273,7 +1274,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 25, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
@@ -1323,7 +1324,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 40, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
@@ -1447,7 +1448,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 30, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
@@ -1506,7 +1507,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 30, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
@@ -1630,7 +1631,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         // Engage Follow newest and verify the suppression flag
         // followed. Suppression must be active *before* the
@@ -1680,7 +1681,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         // Start with Follow off so the scroll-away + batch path
         // accumulates a tally (same path as
@@ -1744,7 +1745,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 30, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
@@ -1812,7 +1813,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 30, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
@@ -1862,7 +1863,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 30, /*declareNewKey=*/true));
         QCoreApplication::processEvents();
@@ -1918,7 +1919,7 @@ private slots:
         QVERIFY(model != nullptr);
 
         const bool originalNewestFirst = TestSettings().StreamNewestFirst();
-        auto restoreNewestFirst = qScopeGuard([this, originalNewestFirst]() {
+        const auto restoreNewestFirst = qScopeGuard([this, originalNewestFirst] {
             TestSettings().SetStreamNewestFirst(originalNewestFirst);
             FakeSource(*mWindow->ActiveSession()).Finish();
         });
@@ -1964,7 +1965,7 @@ private slots:
 
         const bool originalStream = TestSettings().StreamNewestFirst();
         const bool originalStatic = TestSettings().FileNewestFirst();
-        auto restore = qScopeGuard([this, originalStream, originalStatic]() {
+        const auto restore = qScopeGuard([this, originalStream, originalStatic] {
             TestSettings().SetStreamNewestFirst(originalStream);
             TestSettings().SetFileNewestFirst(originalStatic);
             FakeSource(*mWindow->ActiveSession()).Finish();
@@ -2034,7 +2035,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
 
         // Force a known viewport size so the seeded rows actually
         // produce a scrollable range.
@@ -2156,7 +2157,7 @@ private slots:
 
         const bool originalStream = TestSettings().StreamNewestFirst();
         const bool originalStatic = TestSettings().FileNewestFirst();
-        auto restore = qScopeGuard([this, originalStream, originalStatic]() {
+        const auto restore = qScopeGuard([this, originalStream, originalStatic] {
             TestSettings().SetStreamNewestFirst(originalStream);
             TestSettings().SetFileNewestFirst(originalStatic);
             FakeSource(*mWindow->ActiveSession()).Finish();

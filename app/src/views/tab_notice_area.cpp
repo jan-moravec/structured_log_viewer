@@ -73,7 +73,7 @@ void TabNoticeArea::Update()
 
 void TabNoticeArea::ShowFailures()
 {
-    SessionLoader *const loader = mSession.Loader();
+    const SessionLoader *const loader = mSession.Loader();
     if (mFailureStrip == nullptr)
     {
         if (loader->OpenFailures().empty())
@@ -81,9 +81,11 @@ void TabNoticeArea::ShowFailures()
             return;
         }
         mFailureStrip = new OpenFailureStrip(
-            {.open = mCommands.open,
-             .regexTemplates = mCommands.regexTemplates,
-             .changeAddress = mCommands.changeFailedAddress},
+            {
+                .open = mCommands.open,
+                .regexTemplates = mCommands.regexTemplates,
+                .changeAddress = mCommands.changeFailedAddress,
+            },
             this
         );
         connect(mFailureStrip, &OpenFailureStrip::closeRequested, loader, &SessionLoader::ClearOpenFailures);

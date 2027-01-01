@@ -274,7 +274,7 @@ void LogSessionView::UpdateOverviewRail()
 void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
 {
     // Stop following first.
-    auto *filterProxy = mSession.FilterProxy();
+    const auto *filterProxy = mSession.FilterProxy();
     if (proxyRow < 0 || proxyRow >= filterProxy->rowCount())
     {
         // A row can be gone for a moment while rows are added or filtered, which must not interrupt dragging on the
@@ -399,9 +399,9 @@ void LogSessionView::UpdateLevelColumn()
 
 void LogSessionView::JumpToNewestRow()
 {
-    auto *model = mSession.Model();
-    auto *rowOrder = mSession.RowOrderProxy();
-    auto *filterProxy = mSession.FilterProxy();
+    const auto *model = mSession.Model();
+    const auto *rowOrder = mSession.RowOrderProxy();
+    const auto *filterProxy = mSession.FilterProxy();
     const int sourceRowCount = model->rowCount();
     if (sourceRowCount <= 0)
     {

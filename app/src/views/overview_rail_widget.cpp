@@ -230,9 +230,11 @@ SegmentWidths SplitBar(const loglib::LevelBucket &levels, int barWidth)
 /** What the passes of the rail draw with. */
 struct RailPaint
 {
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
     QPainter &painter;
     const QPalette &palette;
     const ThemeControl &theme;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
     std::span<const OverviewRailModel::Bucket> buckets;
 

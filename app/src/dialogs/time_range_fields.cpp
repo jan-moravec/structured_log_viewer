@@ -76,15 +76,15 @@ TimeRangeFields::TimeRangeFields(const LogModel &model, QWidget *parent)
     grid->setColumnStretch(3, 1);
     grid->setRowStretch(2, 1);
 
-    for (QDateEdit *const date : {mBeginDate, mEndDate})
+    for (const QDateEdit *const date : {mBeginDate, mEndDate})
     {
         connect(date, &QDateEdit::dateChanged, this, &TimeRangeFields::OnFieldChanged);
     }
-    for (QTimeEdit *const time : {mBeginTime, mEndTime})
+    for (const QTimeEdit *const time : {mBeginTime, mEndTime})
     {
         connect(time, &QTimeEdit::timeChanged, this, &TimeRangeFields::OnFieldChanged);
     }
-    for (QCheckBox *const box : {mBeginUnbounded, mEndUnbounded})
+    for (const QCheckBox *const box : {mBeginUnbounded, mEndUnbounded})
     {
         connect(box, &QCheckBox::toggled, this, &TimeRangeFields::OnFieldChanged);
     }

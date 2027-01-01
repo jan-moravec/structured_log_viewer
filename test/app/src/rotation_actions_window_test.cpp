@@ -112,6 +112,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class RotationActionsWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -1332,7 +1333,7 @@ private slots:
         model.BeginStreaming(
             std::make_shared<loglib::StdinBytesProducer>(loglib::StdinBytesProducer::Options{}),
             std::make_unique<loglib::StreamLineSource>("<stdin>"),
-            loglib::ParserOptions{},
+            loglib::ParserOptions(),
             std::nullopt
         );
 

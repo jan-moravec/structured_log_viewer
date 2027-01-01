@@ -150,6 +150,7 @@ QModelIndex RowContaining(const ParseErrorModel &errors, const QString &part)
 
 } // namespace
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class GotoNavigatorWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -235,7 +236,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         // Synthetic rows carry only a `value` key -- no time col.
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 3, true));
         QCoreApplication::processEvents();
@@ -270,7 +271,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 20, true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 20);
@@ -301,7 +302,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 10, true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 10);

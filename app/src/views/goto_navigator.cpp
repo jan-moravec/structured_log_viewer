@@ -212,7 +212,7 @@ void GotoNavigator::PromptGotoTimestamp()
 
 void GotoNavigator::ExecuteGotoTimestamp(const QString &input, std::chrono::system_clock::time_point now)
 {
-    LogModel *const model = mSession.Model();
+    const LogModel *const model = mSession.Model();
     if (model->rowCount() == 0)
     {
         emit statusMessageRequested(tr("No log loaded."));

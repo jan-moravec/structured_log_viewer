@@ -113,6 +113,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class PreferencesEditorWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -288,7 +289,7 @@ private slots:
             QPoint(option.rect.left() + PILL_PROBE_INSET, sampleCentre.y()),
             QPoint(option.rect.right() - PILL_PROBE_INSET, sampleCentre.y()),
             QPoint(sampleCentre.x(), option.rect.top() + PILL_PROBE_INSET),
-            QPoint(sampleCentre.x(), option.rect.bottom() - PILL_PROBE_INSET)
+            QPoint(sampleCentre.x(), option.rect.bottom() - PILL_PROBE_INSET),
         };
         const auto colorsMatch = [](QRgb actual, const QColor &expected) {
             // Per-channel tolerance covers AA edges + a swapped

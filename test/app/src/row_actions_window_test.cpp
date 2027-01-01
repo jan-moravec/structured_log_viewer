@@ -123,6 +123,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class RowActionsWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -143,7 +144,7 @@ private slots:
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
         loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = keys.GetOrInsert("value");
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 5, true));
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 5);
@@ -204,7 +205,7 @@ private slots:
 
         QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
-        const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
+        const QScopeGuard menuDeleter([&menu] { menu->deleteLater(); });
 
         // Build labels via `tr` so the test survives a future
         // `QTranslator` install.
@@ -241,7 +242,7 @@ private slots:
 
         QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
-        const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
+        const QScopeGuard menuDeleter([&menu] { menu->deleteLater(); });
 
         QAction *newerAction = FindMenuActionByText(menu, MainWindow::tr("Show Only Newer"));
         QVERIFY2(newerAction != nullptr, "menu must carry the newer-logs action");
@@ -276,7 +277,7 @@ private slots:
 
         QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
         QVERIFY2(menu != nullptr, "CreateRowMenu must return the anchor-only menu when no time column exists");
-        const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
+        const QScopeGuard menuDeleter([&menu] { menu->deleteLater(); });
 
         QVERIFY2(
             FindMenuActionByText(menu, MainWindow::tr("Anchor")) != nullptr,
@@ -305,7 +306,7 @@ private slots:
 
         QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
-        const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
+        const QScopeGuard menuDeleter([&menu] { menu->deleteLater(); });
 
         // Move the time column after building the menu, before
         // triggering. The captured keys must re-resolve to the new
@@ -369,7 +370,7 @@ private slots:
 
         QMenu *first = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
         QVERIFY2(first != nullptr, "row 0 has a timestamp slot, menu must be offered");
-        const QScopeGuard firstDeleter([&first]() { first->deleteLater(); });
+        const QScopeGuard firstDeleter([&first] { first->deleteLater(); });
         QVERIFY2(
             FindMenuActionByText(first, MainWindow::tr("Show Only Newer")) != nullptr,
             "row 0's populated time slot must keep the time-range action"
@@ -377,7 +378,7 @@ private slots:
 
         QMenu *middle = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(middle != nullptr, "row 1's anchor sub-menu must keep the row menu alive");
-        const QScopeGuard middleDeleter([&middle]() { middle->deleteLater(); });
+        const QScopeGuard middleDeleter([&middle] { middle->deleteLater(); });
         QVERIFY2(
             FindMenuActionByText(middle, MainWindow::tr("Anchor")) != nullptr,
             "row 1's anchor sub-menu must still be present"
@@ -406,7 +407,7 @@ private slots:
 
         QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
-        const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
+        const QScopeGuard menuDeleter([&menu] { menu->deleteLater(); });
 
         QAction *newerAction = FindMenuActionByText(menu, MainWindow::tr("Show Only Newer"));
         QVERIFY2(newerAction != nullptr, "menu must carry the newer-logs action");
@@ -441,7 +442,7 @@ private slots:
 
         QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(2);
         QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
-        const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
+        const QScopeGuard menuDeleter([&menu] { menu->deleteLater(); });
 
         QAction *olderAction = FindMenuActionByText(menu, MainWindow::tr("Show Only Older"));
         QVERIFY2(olderAction != nullptr, "menu must carry the older-logs action");

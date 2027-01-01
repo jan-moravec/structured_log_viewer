@@ -44,7 +44,7 @@ struct TabCommands
 };
 
 /** @brief Makes a button trigger a command, if there is one. */
-inline void TriggerOnClick(const QAbstractButton *button, QAction *command)
+inline void TriggerOnClick(const QAbstractButton *button, const QAction *command)
 {
     if (command != nullptr)
     {

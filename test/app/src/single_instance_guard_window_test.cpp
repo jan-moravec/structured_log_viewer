@@ -70,6 +70,7 @@
 using namespace logapp;
 using namespace apptest_support;
 
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class SingleInstanceGuardWindowTest : public apptest_support::AppTestBase
 {
     Q_OBJECT
@@ -382,7 +383,7 @@ private slots:
             out << files;
             out << static_cast<quint32>(0);
             // Set only the rotation-history-disable bit.
-            out << static_cast<quint32>(1u << 0);
+            out << static_cast<quint32>(1U << 0U);
         }
         const qint64 written = peer.write(payload);
         QCOMPARE(written, payload.size());
