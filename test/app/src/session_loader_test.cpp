@@ -646,6 +646,26 @@ private slots:
         QCOMPARE(sorted.count(), 1);
     }
 
+    void TestASavedSessionRemembersThatRotatedFilesAreLeftOut()
+    {
+        const QString log = Write(QStringLiteral("app.log"), Lines(0, 2));
+        loglib::LogConfiguration saved;
+        {
+            LogSession session(Services().Session());
+            session.Loader()->OpenFiles({log}, SessionLoader::RotatedHistory::Off);
+            QTRY_VERIFY_WITH_TIMEOUT(IsDone(session), TIMEOUT_MS);
+            saved = SavedConfigurationOf(session);
+        }
+        QVERIFY(saved.source.has_value());
+        QVERIFY(!saved.source->followRotationSiblings);
+
+        LogSession session(Services().Session());
+        session.Loader()->OpenSession(saved, QStringLiteral("saved.json"));
+        QTRY_VERIFY_WITH_TIMEOUT(IsDone(session), TIMEOUT_MS);
+        QCOMPARE(session.Model()->rowCount(), 2);
+        QVERIFY(!session.Loader()->FollowsRotatedFiles());
+    }
+
     void TestAConfigurationKeepsTheOpenRows()
     {
         LogSession session(Services().Session());

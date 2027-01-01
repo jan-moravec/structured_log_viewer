@@ -144,11 +144,12 @@ loglib::SourceDescriptor SessionLoader::FileSource(loglib::FormatSpec format, st
         .format = std::move(format),
         .locators = {{.path = std::move(path), .key = std::move(key)}},
     };
+    source.followRotationSiblings = RemembersRotatedFiles();
     if (isNamed)
     {
         source.locators = old->locators;
+        source.followRotationSiblings = source.followRotationSiblings && old->followRotationSiblings;
     }
-    source.followRotationSiblings = RemembersRotatedFiles();
     return source;
 }
 
