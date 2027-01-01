@@ -31,8 +31,10 @@
 #include "test_appearance.hpp"
 #include "test_services.hpp"
 #include "theme/theme_control.hpp"
+#include "views/column_view.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
+#include "views/goto_navigator.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
 #include "views/log_session_view.hpp"
@@ -441,18 +443,18 @@ private slots:
         // "%Y-%m-%d %H:%M:%S".
         const std::vector<std::string> columnFormats{"%Y/%m/%d %H:%M:%S"};
         const auto parsed =
-            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024/04/28 12:34:56"), columnFormats, kNow);
+            GotoNavigator::ParseGotoTimestampInput(QStringLiteral("2024/04/28 12:34:56"), columnFormats, kNow);
         QVERIFY(parsed.has_value());
         QVERIFY(parsed->micros > 0);
         QVERIFY2(parsed->isNaive, "column format has no %z, result must be flagged naive");
 
         // ISO fallback works even with no column formats.
-        const auto isoT = LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56"), {}, kNow);
+        const auto isoT = GotoNavigator::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56"), {}, kNow);
         QVERIFY(isoT.has_value());
         QVERIFY(isoT->micros > 0);
         QVERIFY2(isoT->isNaive, "ISO fallback lacks %z, result must be flagged naive");
 
-        const auto isoSpace = LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28 12:34:56"), {}, kNow);
+        const auto isoSpace = GotoNavigator::ParseGotoTimestampInput(QStringLiteral("2024-04-28 12:34:56"), {}, kNow);
         QVERIFY(isoSpace.has_value());
         QCOMPARE(isoT->micros, isoSpace->micros);
 
@@ -460,7 +462,7 @@ private slots:
         // slot must not double-shift.
         const std::vector<std::string> zonedFormats{"%FT%T%Ez"};
         const auto zoned =
-            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56+02:00"), zonedFormats, kNow);
+            GotoNavigator::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56+02:00"), zonedFormats, kNow);
         QVERIFY(zoned.has_value());
         QVERIFY2(!zoned->isNaive, "format contains %Ez, result must NOT be flagged naive");
     }
@@ -483,7 +485,7 @@ private slots:
         QVERIFY(!loglib::FirstTimeColumnIndex(model->Layout()).has_value());
 
         mWindow->statusBar()->clearMessage();
-        mWindow->activeSessionView()->ExecuteGotoTimestamp(
+        mWindow->activeSessionView()->Navigator().ExecuteGotoTimestamp(
             QStringLiteral("2024-04-28T10:00:02+00:00"), std::chrono::system_clock::now()
         );
         QCoreApplication::processEvents();
@@ -2098,7 +2100,7 @@ private slots:
             "column must default to visible before hide"
         );
 
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
 
         QVERIFY2(
             !model->Layout().Columns()[static_cast<size_t>(levelCol)].visible, "Column::visible must flip to false"
@@ -2125,7 +2127,7 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
@@ -2159,7 +2161,7 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
 
         QMenu *const built = mWindow->findChild<ColumnMenus *>()->CreateHeaderMenu(levelCol);
         QVERIFY2(built != nullptr, "CreateHeaderMenu must return a menu");
@@ -2416,7 +2418,7 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
         auto *model = mWindow->activeSession()->Model();
 
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
         const QTemporaryDir savedDir;
@@ -2429,7 +2431,7 @@ private slots:
         // the loaded flags onto the header.
         model->Reset();
         LoadLayoutForTest(*model, savedPath.toStdString());
-        mWindow->activeSessionView()->ApplyColumnVisibility();
+        mWindow->activeSessionView()->Columns().ApplyVisibility();
         QCoreApplication::processEvents();
 
         const auto &reloadedColumns = model->Layout().Columns();
@@ -2647,7 +2649,7 @@ private slots:
 
         // Hide `level`; after the move it lands at `dest` and the
         // matching header section should still report hidden.
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
         const QHeaderView *header = mWindow->findChild<LogTableView *>()->horizontalHeader();
         QVERIFY2(header != nullptr, "view must own a horizontal header");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
@@ -2690,7 +2692,7 @@ private slots:
         const int levelCol = StreamFixtureForColumnTests();
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
         auto *model = mWindow->activeSession()->Model();
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
 
         const QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
@@ -2715,7 +2717,7 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
         auto *model = mWindow->activeSession()->Model();
 
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
         const QHeaderView *header = mWindow->findChild<LogTableView *>()->horizontalHeader();
         QVERIFY2(header != nullptr, "view must own a horizontal header");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
@@ -3121,12 +3123,12 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(HeaderShowsFilter(*model, msgCol), "precondition: filter installed on msg column");
 
-        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
         QCoreApplication::processEvents();
         // Hiding is a header-view concern; the filter cache stays.
         QVERIFY2(HeaderShowsFilter(*model, msgCol), "hiding a column must not drop the per-column filter cache entry");
 
-        mWindow->activeSessionView()->SetColumnVisible(msgCol, true);
+        mWindow->activeSessionView()->Columns().SetVisible(msgCol, true);
         QCoreApplication::processEvents();
         QVERIFY2(HeaderShowsFilter(*model, msgCol), "re-showing the column must surface the same cache entry");
 
@@ -4359,7 +4361,7 @@ private slots:
         QVERIFY2(!beforeHide.isEmpty(), "precondition: 'info' must match while level is visible");
         QCOMPARE(beforeHide.front().column(), levelCol);
 
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
         const QModelIndexList afterHide = proxy->MatchRow(start, matcher);
@@ -4388,7 +4390,7 @@ private slots:
         QVERIFY2(header->isSortIndicatorShown(), "precondition: sort indicator must be shown after sortByColumn");
         QCOMPARE(header->sortIndicatorSection(), levelCol);
 
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
 
         QVERIFY2(
             !header->isSortIndicatorShown() || header->sortIndicatorSection() != levelCol,
@@ -4414,7 +4416,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(header->sortIndicatorSection(), levelCol);
 
-        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
 
         QVERIFY2(
             header->isSortIndicatorShown() && header->sortIndicatorSection() == levelCol,
@@ -4601,7 +4603,7 @@ private slots:
         );
         spy.clear();
 
-        mWindow->activeSessionView()->SetColumnVisible(categoryCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(categoryCol, false);
         QVERIFY2(
             spy.count() > 0 || spy.wait(60000),
             "Hiding a column must invalidate the find cache and trigger a fresh MatchCountRequested"
@@ -4757,7 +4759,7 @@ private slots:
         auto *model = mWindow->activeSession()->Model();
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
-        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
         emit menu->aboutToShow();
 
         for (const QAction *act : menu->actions())
@@ -4840,7 +4842,7 @@ private slots:
 
         const int msgCol = ColumnByHeader(*mWindow->activeSession()->Model(), QStringLiteral("msg"));
         QVERIFY(msgCol >= 0);
-        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
         QVERIFY(!columns("sortAscendingMenu").contains(QStringLiteral("msg")));
         QVERIFY(!columns("sortDescendingMenu").contains(QStringLiteral("msg")));
     }
@@ -4889,8 +4891,8 @@ private slots:
 
         // Hide every visible column. `SetColumnVisible`
         // clears the sort if the sorted column gets hidden.
-        mWindow->activeSessionView()->SetColumnVisible(categoryCol, false);
-        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(categoryCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
         QCoreApplication::processEvents();
 
         // Toolbar dropdown: a single placeholder, disabled.

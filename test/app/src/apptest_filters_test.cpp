@@ -32,8 +32,10 @@
 #include "support/uuid_utils.hpp"
 #include "test_services.hpp"
 #include "theme/theme_control.hpp"
+#include "views/column_view.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
+#include "views/goto_navigator.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
 #include "views/log_session_view.hpp"
@@ -391,7 +393,7 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
 
-        mWindow->activeSessionView()->ExecuteGotoLine(QStringLiteral("12"));
+        mWindow->activeSessionView()->Navigator().ExecuteGotoLine(QStringLiteral("12"));
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 11);
         QCOMPARE(view->selectionModel()->selectedRows().count(), 1);
@@ -426,7 +428,7 @@ private slots:
         // Line 999 is well past the current 10-row model. The seam
         // must reject with a specific "out of range (1 - 10)" hint,
         // NOT jump the view.
-        mWindow->activeSessionView()->ExecuteGotoLine(QStringLiteral("999"));
+        mWindow->activeSessionView()->Navigator().ExecuteGotoLine(QStringLiteral("999"));
         QCoreApplication::processEvents();
 
         const QString message = mWindow->statusBar()->currentMessage();
@@ -882,7 +884,7 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
         mWindow->statusBar()->clearMessage();
-        mWindow->activeSessionView()->ExecuteGotoLine(QStringLiteral("1"));
+        mWindow->activeSessionView()->Navigator().ExecuteGotoLine(QStringLiteral("1"));
         QCoreApplication::processEvents();
 
         const QString hiddenMessage = mWindow->statusBar()->currentMessage();
@@ -900,7 +902,7 @@ private slots:
         // hint is NOT re-printed. Under the single-row visible
         // filter, source row 2 maps to proxy row 0.
         mWindow->statusBar()->clearMessage();
-        mWindow->activeSessionView()->ExecuteGotoLine(QStringLiteral("3"));
+        mWindow->activeSessionView()->Navigator().ExecuteGotoLine(QStringLiteral("3"));
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 0);
         QCOMPARE(view->selectionModel()->selectedRows().count(), 1);
@@ -920,7 +922,7 @@ private slots:
         QCOMPARE(model->rowCount(), 0);
 
         mWindow->statusBar()->clearMessage();
-        mWindow->activeSessionView()->ExecuteGotoLine(QStringLiteral("1"));
+        mWindow->activeSessionView()->Navigator().ExecuteGotoLine(QStringLiteral("1"));
         QCoreApplication::processEvents();
 
         const QString message = mWindow->statusBar()->currentMessage();
@@ -941,28 +943,28 @@ private slots:
 
         const std::vector<std::string> noFormats;
 
-        const auto oneHourAgo = LogSessionView::ParseGotoTimestampInput(QStringLiteral("-1h"), noFormats, kNow);
+        const auto oneHourAgo = GotoNavigator::ParseGotoTimestampInput(QStringLiteral("-1h"), noFormats, kNow);
         QVERIFY(oneHourAgo.has_value());
         QCOMPARE(oneHourAgo->micros, kNowMicros - (3600LL * 1'000'000LL));
         QVERIFY(!oneHourAgo->isNaive);
 
-        const auto thirtyMinAgo = LogSessionView::ParseGotoTimestampInput(QStringLiteral("-30m"), noFormats, kNow);
+        const auto thirtyMinAgo = GotoNavigator::ParseGotoTimestampInput(QStringLiteral("-30m"), noFormats, kNow);
         QVERIFY(thirtyMinAgo.has_value());
         QCOMPARE(thirtyMinAgo->micros, kNowMicros - (30LL * 60LL * 1'000'000LL));
         QVERIFY(!thirtyMinAgo->isNaive);
 
         // Case-insensitive, tolerant of internal whitespace.
-        const auto capitalH = LogSessionView::ParseGotoTimestampInput(QStringLiteral("- 2 H"), noFormats, kNow);
+        const auto capitalH = GotoNavigator::ParseGotoTimestampInput(QStringLiteral("- 2 H"), noFormats, kNow);
         QVERIFY(capitalH.has_value());
         QCOMPARE(capitalH->micros, kNowMicros - (2LL * 3600LL * 1'000'000LL));
 
         // `+N` and bare `N` also mean "N units ago" (parity with
         // lnav / less; "future" is meaningless in a log viewer).
-        const auto plusOneHour = LogSessionView::ParseGotoTimestampInput(QStringLiteral("+1h"), noFormats, kNow);
+        const auto plusOneHour = GotoNavigator::ParseGotoTimestampInput(QStringLiteral("+1h"), noFormats, kNow);
         QVERIFY(plusOneHour.has_value());
         QCOMPARE(plusOneHour->micros, kNowMicros - (3600LL * 1'000'000LL));
 
-        const auto bareOneHour = LogSessionView::ParseGotoTimestampInput(QStringLiteral("1h"), noFormats, kNow);
+        const auto bareOneHour = GotoNavigator::ParseGotoTimestampInput(QStringLiteral("1h"), noFormats, kNow);
         QVERIFY(bareOneHour.has_value());
         QCOMPARE(bareOneHour->micros, kNowMicros - (3600LL * 1'000'000LL));
     }
@@ -977,31 +979,30 @@ private slots:
         const std::vector<std::string> noFormats;
 
         // 10^19 hours -- above both the int64 hour cap and 2^63.
-        QVERIFY(!LogSessionView::ParseGotoTimestampInput(QStringLiteral("-10000000000000000000h"), noFormats, kNow)
+        QVERIFY(!GotoNavigator::ParseGotoTimestampInput(QStringLiteral("-10000000000000000000h"), noFormats, kNow)
                      .has_value());
 
         // Hour boundary: cap itself parses, cap+1 rejects.
         const auto hourCap = static_cast<qulonglong>(std::numeric_limits<int64_t>::max() / (3600LL * 1'000'000LL));
-        const auto overHourCap = LogSessionView::ParseGotoTimestampInput(
-            QString::number(hourCap + 1) + QStringLiteral("h"), noFormats, kNow
-        );
+        const auto overHourCap =
+            GotoNavigator::ParseGotoTimestampInput(QString::number(hourCap + 1) + QStringLiteral("h"), noFormats, kNow);
         QVERIFY(!overHourCap.has_value());
 
         const auto atHourCap =
-            LogSessionView::ParseGotoTimestampInput(QString::number(hourCap) + QStringLiteral("h"), noFormats, kNow);
+            GotoNavigator::ParseGotoTimestampInput(QString::number(hourCap) + QStringLiteral("h"), noFormats, kNow);
         QVERIFY(atHourCap.has_value());
 
         // Minute boundary: distinct code path (different
         // `microsPerUnit`), so a branch-swap regression would
         // pass the hour test above and fail here.
         const auto minuteCap = static_cast<qulonglong>(std::numeric_limits<int64_t>::max() / (60LL * 1'000'000LL));
-        const auto overMinuteCap = LogSessionView::ParseGotoTimestampInput(
+        const auto overMinuteCap = GotoNavigator::ParseGotoTimestampInput(
             QString::number(minuteCap + 1) + QStringLiteral("m"), noFormats, kNow
         );
         QVERIFY(!overMinuteCap.has_value());
 
         const auto atMinuteCap =
-            LogSessionView::ParseGotoTimestampInput(QString::number(minuteCap) + QStringLiteral("m"), noFormats, kNow);
+            GotoNavigator::ParseGotoTimestampInput(QString::number(minuteCap) + QStringLiteral("m"), noFormats, kNow);
         QVERIFY(atMinuteCap.has_value());
     }
 
@@ -1010,12 +1011,12 @@ private slots:
     {
         const std::chrono::system_clock::time_point kNow = std::chrono::system_clock::now();
 
-        QVERIFY(!LogSessionView::ParseGotoTimestampInput(QString{}, {}, kNow).has_value());
-        QVERIFY(!LogSessionView::ParseGotoTimestampInput(QStringLiteral("   "), {}, kNow).has_value());
-        QVERIFY(!LogSessionView::ParseGotoTimestampInput(QStringLiteral("not a timestamp"), {}, kNow).has_value());
+        QVERIFY(!GotoNavigator::ParseGotoTimestampInput(QString{}, {}, kNow).has_value());
+        QVERIFY(!GotoNavigator::ParseGotoTimestampInput(QStringLiteral("   "), {}, kNow).has_value());
+        QVERIFY(!GotoNavigator::ParseGotoTimestampInput(QStringLiteral("not a timestamp"), {}, kNow).has_value());
         // Mixed sign / letters in the relative shortcut still fail.
-        QVERIFY(!LogSessionView::ParseGotoTimestampInput(QStringLiteral("-1x"), {}, kNow).has_value());
-        QVERIFY(!LogSessionView::ParseGotoTimestampInput(QStringLiteral("--1h"), {}, kNow).has_value());
+        QVERIFY(!GotoNavigator::ParseGotoTimestampInput(QStringLiteral("-1x"), {}, kNow).has_value());
+        QVERIFY(!GotoNavigator::ParseGotoTimestampInput(QStringLiteral("--1h"), {}, kNow).has_value());
     }
 
     // Goto Timestamp binary search: no user sort active. The
@@ -1206,20 +1207,25 @@ private slots:
         // Zoned ISO input matching the fixture's middle row. The
         // zoned parse skips the naive -> UTC shift (double-shift
         // regression pin) so the row lands regardless of host TZ.
-        mWindow->activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("2024-04-28T10:00:02+00:00"), kNow);
+        mWindow->activeSessionView()->Navigator().ExecuteGotoTimestamp(
+            QStringLiteral("2024-04-28T10:00:02+00:00"), kNow
+        );
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 1);
 
         // Sticky mirror keeps the raw string, not a canonicalised
         // form.
-        QCOMPARE(mWindow->activeSessionView()->LastGotoTimestampInput(), QStringLiteral("2024-04-28T10:00:02+00:00"));
+        QCOMPARE(
+            mWindow->activeSessionView()->Navigator().LastGotoTimestampInput(),
+            QStringLiteral("2024-04-28T10:00:02+00:00")
+        );
 
         // Garbage input: parse fails, sticky mirror still updates
         // so the user can correct without retyping the whole
         // string.
-        mWindow->activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("not a timestamp"), kNow);
+        mWindow->activeSessionView()->Navigator().ExecuteGotoTimestamp(QStringLiteral("not a timestamp"), kNow);
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSessionView()->LastGotoTimestampInput(), QStringLiteral("not a timestamp"));
+        QCOMPARE(mWindow->activeSessionView()->Navigator().LastGotoTimestampInput(), QStringLiteral("not a timestamp"));
         const QString hint = mWindow->statusBar()->currentMessage();
         QVERIFY2(
             hint.contains(QStringLiteral("Could not parse"), Qt::CaseInsensitive),
@@ -1244,7 +1250,9 @@ private slots:
         mWindow->statusBar()->clearMessage();
 
         // 2099 is well past the fixture's 2024 rows.
-        mWindow->activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("2099-01-01T00:00:00+00:00"), kNow);
+        mWindow->activeSessionView()->Navigator().ExecuteGotoTimestamp(
+            QStringLiteral("2099-01-01T00:00:00+00:00"), kNow
+        );
         QCoreApplication::processEvents();
 
         const QString hint = mWindow->statusBar()->currentMessage();
@@ -1265,9 +1273,14 @@ private slots:
         const std::chrono::system_clock::time_point kNow =
             std::chrono::system_clock::time_point{std::chrono::microseconds{1'700'000'000'000'000LL}};
 
-        mWindow->activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("2024-04-28T10:00:02+00:00"), kNow);
+        mWindow->activeSessionView()->Navigator().ExecuteGotoTimestamp(
+            QStringLiteral("2024-04-28T10:00:02+00:00"), kNow
+        );
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSessionView()->LastGotoTimestampInput(), QStringLiteral("2024-04-28T10:00:02+00:00"));
+        QCOMPARE(
+            mWindow->activeSessionView()->Navigator().LastGotoTimestampInput(),
+            QStringLiteral("2024-04-28T10:00:02+00:00")
+        );
 
         // Trigger via the wired action so the private slot is
         // reached the same way `Ctrl+N` reaches it in the app.
@@ -1275,7 +1288,7 @@ private slots:
         QVERIFY2(action != nullptr, "actionNewSession must be reachable via objectName");
         action->trigger();
         QCoreApplication::processEvents();
-        QCOMPARE(mWindow->activeSessionView()->LastGotoTimestampInput(), QString{});
+        QCOMPARE(mWindow->activeSessionView()->Navigator().LastGotoTimestampInput(), QString{});
     }
 
     // Seam: relative shortcut resolves against the pinned @p now
@@ -1302,7 +1315,7 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
 
-        mWindow->activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("-1h"), pinnedNow);
+        mWindow->activeSessionView()->Navigator().ExecuteGotoTimestamp(QStringLiteral("-1h"), pinnedNow);
         QCoreApplication::processEvents();
 
         // `-1h` from `midMicros + 1h` == `midMicros` -> row 1.
@@ -1691,7 +1704,7 @@ private slots:
         SaveLayoutForTest(*model, savedPath.toStdString());
         model->Reset();
         LoadLayoutForTest(*model, savedPath.toStdString());
-        mWindow->activeSessionView()->ApplyColumnVisibility();
+        mWindow->activeSessionView()->Columns().ApplyVisibility();
         QCoreApplication::processEvents();
 
         QCOMPARE(model->rowCount(), 0);

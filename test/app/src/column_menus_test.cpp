@@ -8,6 +8,7 @@
 #include "session/session_loader.hpp"
 #include "test_services.hpp"
 #include "test_tab.hpp"
+#include "views/column_view.hpp"
 #include "window/column_menus.hpp"
 #include "window/filter_controller.hpp"
 #include "window/status_panel.hpp"
@@ -241,8 +242,8 @@ private slots:
     void TestSortMenuSaysWhyItIsEmpty()
     {
         QMenu menu;
-        mTab->view.SetColumnVisible(0, false);
-        mTab->view.SetColumnVisible(1, false);
+        mTab->view.Columns().SetVisible(0, false);
+        mTab->view.Columns().SetVisible(1, false);
         mMenus->FillSortMenu(&menu);
         QCOMPARE(menu.actions().size(), 1);
         QVERIFY(!menu.actions().front()->isEnabled());

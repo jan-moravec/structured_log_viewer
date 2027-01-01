@@ -37,7 +37,9 @@
 #include "test_window.hpp"
 #include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
+#include "views/column_view.hpp"
 #include "views/find_bar.hpp"
+#include "views/goto_navigator.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
@@ -4303,7 +4305,7 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
         const LogSession *const session = window.activeSession();
-        window.activeSessionView()->SetColumnVisible(FindColumnByKeys(*session->Model(), {"msg"}), false);
+        window.activeSessionView()->Columns().SetVisible(FindColumnByKeys(*session->Model(), {"msg"}), false);
 
         for (const bool includeHidden : {false, true})
         {
@@ -4700,15 +4702,15 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
 
-        window.activeSessionView()->ExecuteGotoLine(QStringLiteral("99"));
+        window.activeSessionView()->Navigator().ExecuteGotoLine(QStringLiteral("99"));
         QVERIFY(!window.statusBar()->currentMessage().isEmpty());
-        window.activeSessionView()->ExecuteGotoLine(QStringLiteral("2"));
+        window.activeSessionView()->Navigator().ExecuteGotoLine(QStringLiteral("2"));
         QCOMPARE(window.statusBar()->currentMessage(), QString());
 
         const auto now = std::chrono::system_clock::now();
-        window.activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("nonsense"), now);
+        window.activeSessionView()->Navigator().ExecuteGotoTimestamp(QStringLiteral("nonsense"), now);
         QVERIFY(!window.statusBar()->currentMessage().isEmpty());
-        window.activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("2026-01-02T03:04:05Z"), now);
+        window.activeSessionView()->Navigator().ExecuteGotoTimestamp(QStringLiteral("2026-01-02T03:04:05Z"), now);
         QCOMPARE(window.statusBar()->currentMessage(), QString());
     }
 

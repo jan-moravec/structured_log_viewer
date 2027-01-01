@@ -14,6 +14,7 @@
 #include "support/user_prompts.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_bar.hpp"
+#include "views/goto_navigator.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/start_page.hpp"
@@ -287,9 +288,11 @@ void MainWindow::ConnectOtherMenus()
     connect(mUi->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
     connect(mUi->actionFindNext, &QAction::triggered, mFindController, [this] { mFindController->Repeat(true); });
     connect(mUi->actionFindPrevious, &QAction::triggered, mFindController, [this] { mFindController->Repeat(false); });
-    connect(mUi->actionGotoLine, &QAction::triggered, this, [this] { activeSessionView()->PromptGotoLine(); });
+    connect(mUi->actionGotoLine, &QAction::triggered, this, [this] {
+        activeSessionView()->Navigator().PromptGotoLine();
+    });
     connect(mUi->actionGotoTimestamp, &QAction::triggered, this, [this] {
-        activeSessionView()->PromptGotoTimestamp();
+        activeSessionView()->Navigator().PromptGotoTimestamp();
     });
 
     new ViewActions(
@@ -424,9 +427,6 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
         mOpener->OpenInSeparateTabs(session);
     });
     connect(view, &LogSessionView::regexTemplatesRequested, mUi->actionRegexTemplates, &QAction::trigger);
-    connect(view, &LogSessionView::rowNotVisible, this, [this, session] {
-        ShowStatus(session, tr("Row is not currently visible."));
-    });
     mProgress->AddSession(session, view);
     view->SetStartPage(CreateStartPage());
 }

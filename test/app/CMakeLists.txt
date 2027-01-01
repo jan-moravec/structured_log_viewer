@@ -283,6 +283,24 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_session_view>
 )
 
+qt_add_executable(apptest_goto_navigator src/goto_navigator_test.cpp)
+target_link_libraries(apptest_goto_navigator PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_goto_navigator PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_goto_navigator
+    COMMAND apptest_goto_navigator
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_goto_navigator>
+)
+
+qt_add_executable(apptest_column_view src/column_view_test.cpp)
+target_link_libraries(apptest_column_view PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_column_view PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_column_view
+    COMMAND apptest_column_view
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_column_view>
+)
+
 qt_add_executable(apptest_app_settings src/app_settings_test.cpp)
 target_link_libraries(apptest_app_settings PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_app_settings PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)

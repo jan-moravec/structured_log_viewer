@@ -1,19 +1,18 @@
 #include "views/log_session_view.hpp"
-#include "views/goto_dialogs.hpp"
 
 #include "models/anchor_manager.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "models/row_order_proxy_model.hpp"
-#include "session/find_matches.hpp"
 #include "session/log_session.hpp"
 #include "session/session_description.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
 #include "support/keyboard_menu.hpp"
-#include "support/qstring_path.hpp"
 #include "theme/theme_control.hpp"
+#include "views/column_view.hpp"
+#include "views/goto_navigator.hpp"
 #include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
 #include "views/merged_logs_notice.hpp"
@@ -23,20 +22,15 @@
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/support/theme.hpp>
-#include <loglib/time/time_input.hpp>
-#include <loglib/time/time_zone_context.hpp>
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QClipboard>
-#include <QDebug>
-#include <QDialog>
 #include <QEvent>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QItemSelection>
 #include <QItemSelectionModel>
 #include <QLabel>
@@ -46,7 +40,6 @@
 #include <QPushButton>
 #include <QRect>
 #include <QScopeGuard>
-#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QString>
@@ -55,19 +48,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <optional>
-#include <ranges>
-#include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace
 {
 
-/** A column that is fitted to its text gets at most this share of the visible table. */
-constexpr double WIDEST_FITTED_SHARE = 0.6;
 /// `QProgressBar::setRange` upper bound for percent-mode ticks.
 /// Matches the shell's `PROGRESS_PERCENT_MAX` (100).
 constexpr int PROGRESS_PERCENT_MAX = 100;
@@ -166,7 +153,6 @@ void LogSessionView::Initialise()
         const LogFilterModel *const filter = mSession->FilterProxy();
         header->setSortIndicator(filter->SortColumn(), filter->SortOrder());
     });
-    connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
     connect(mSession, &LogSession::presentationChanged, this, &LogSessionView::UpdateListenStrip);
     connect(mSession->Loader(), &SessionLoader::openFailuresChanged, this, &LogSessionView::UpdateOpenFailures);
     connect(mSession->Loader(), &SessionLoader::mergedLogsChanged, this, &LogSessionView::UpdateMergedLogsNotice);
@@ -226,16 +212,20 @@ void LogSessionView::Initialise()
         header->setSortIndicatorClearable(true);
     }
 
+    mColumns = new ColumnView(*mSession, *mTableView, this);
+    connect(mColumns, &ColumnView::statusMessageRequested, this, &LogSessionView::statusMessageRequested);
+
     const auto setCellFont = [this, theme] {
         const bool follows = mSession->Source().IsLive() && mFollowsNewest;
         mTableView->SetCellFont(theme->TableFont(), follows, theme->TableZoom());
-        ReadChosenWidthsAgain();
+        mColumns->ReadChosenWidthsAgain();
     };
     setCellFont();
     connect(theme, &ThemeControl::tableFontChanged, this, setCellFont);
     mLevelCellDelegate = new LevelCellDelegate(*theme, this);
     ConnectAppearance();
-    ConnectColumns();
+    mNavigator = new GotoNavigator(*mSession, *mTableView, this);
+    connect(mNavigator, &GotoNavigator::statusMessageRequested, this, &LogSessionView::statusMessageRequested);
 }
 
 void LogSessionView::ConnectAppearance()
@@ -320,45 +310,6 @@ void LogSessionView::UpdateOverviewRail()
     {
         mOverviewRailModel->SetBucketCount(0);
     }
-}
-
-void LogSessionView::SelectSourceRow(int sourceRow)
-{
-    // Status presentation remains outside the session view.
-    if (mSession == nullptr || mTableView == nullptr)
-    {
-        return;
-    }
-    auto *model = mSession->Model();
-    auto *rowOrder = mSession->RowOrderProxy();
-    auto *filterProxy = mSession->FilterProxy();
-    if (sourceRow < 0 || sourceRow >= model->rowCount())
-    {
-        // Caller's row is stale (evicted or session swap). Surface
-        // it instead of silently no-oping. Shell wires this to a
-        // status-bar message.
-        emit rowNotVisible();
-        return;
-    }
-    const QModelIndex sourceIdx = model->index(sourceRow, 0);
-    const QModelIndex midIdx = rowOrder->mapFromSource(sourceIdx);
-    if (!midIdx.isValid())
-    {
-        emit rowNotVisible();
-        return;
-    }
-    const QModelIndex proxyIdx = mTableView->FirstShownCell(filterProxy->mapFromSource(midIdx).row());
-    if (!proxyIdx.isValid())
-    {
-        emit rowNotVisible();
-        return;
-    }
-
-    mTableView->clearSelection();
-    // Centre so the user sees context around the anchor.
-    mTableView->scrollTo(proxyIdx, QAbstractItemView::PositionAtCenter);
-    mTableView->selectionModel()->select(proxyIdx, QItemSelectionModel::Select | QItemSelectionModel::Rows);
-    mTableView->selectionModel()->setCurrentIndex(proxyIdx, QItemSelectionModel::NoUpdate);
 }
 
 void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
@@ -448,189 +399,6 @@ std::vector<std::size_t> LogSessionView::SourceRows(bool selectionOnly) const
     return rows;
 }
 
-void LogSessionView::ConnectColumns()
-{
-    // The header was connected to the model first, so it has the new columns here.
-    const LogModel *const model = mSession->Model();
-    connect(model, &QAbstractItemModel::modelReset, this, &LogSessionView::ApplyColumnVisibility);
-    // The header forgets which sections are hidden when a column moves while there are no rows.
-    connect(model, &QAbstractItemModel::columnsMoved, this, &LogSessionView::ApplyColumnVisibility);
-
-    QHeaderView *const header = mTableView->horizontalHeader();
-    connect(header, &QHeaderView::sectionMoved, this, &LogSessionView::OnHeaderSectionMoved);
-    connect(header, &QHeaderView::sortIndicatorChanged, this, [this](int column) {
-        if (column >= 0)
-        {
-            mSession->Loader()->DismissMergedLogs();
-        }
-    });
-    if (const auto *const logHeader = qobject_cast<LogHeaderView *>(header); logHeader != nullptr)
-    {
-        connect(logHeader, &LogHeaderView::widthChosen, this, &LogSessionView::RememberWidth);
-    }
-    connect(mSession, &LogSession::cleared, this, [this] { mChosenWidths.clear(); });
-
-    connect(mSession, &LogSession::configurationApplied, this, &LogSessionView::FitColumns);
-    connect(mSession, &LogSession::firstLiveRowsArrived, this, &LogSessionView::FitColumns);
-    connect(mSession->Loader(), &SessionLoader::loadingFinished, this, &LogSessionView::FitColumns);
-
-    header->setContextMenuPolicy(Qt::CustomContextMenu);
-    // The parser reads a copy of the columns while a log loads, so they cannot be moved then. The menu of the header
-    // stays, because it can still hide, filter and sort.
-    const auto lockColumns = [this, header] { header->setSectionsMovable(!mSession->Source().IsActive()); };
-    connect(mSession, &LogSession::presentationChanged, this, lockColumns);
-    lockColumns();
-}
-
-void LogSessionView::OnHeaderSectionMoved(int column, int oldPosition, int newPosition)
-{
-    if (mMovingColumn)
-    {
-        return;
-    }
-    mMovingColumn = true;
-    const auto guard = qScopeGuard([this] { mMovingColumn = false; });
-
-    // The columns move in the model, and the header always shows them in that order. If it did not, the position would
-    // name another column.
-    if (oldPosition == column)
-    {
-        mSession->Model()->MoveColumn(column, newPosition);
-    }
-    else
-    {
-        qWarning() << "The table header was not in the order of the columns. Column" << column << "was at"
-                   << oldPosition;
-        emit statusMessageRequested(tr("Couldn't apply column move; please try again."));
-    }
-    ResetHeaderOrder();
-    ApplyColumnVisibility();
-}
-
-void LogSessionView::ResetHeaderOrder()
-{
-    QHeaderView *const header = mTableView->horizontalHeader();
-    const QSignalBlocker blocker(header);
-    // Moving a section shifts only the sections after it, so one pass is enough.
-    for (int column = 0; column < header->count(); ++column)
-    {
-        header->moveSection(header->visualIndex(column), column);
-    }
-}
-
-void LogSessionView::SetColumnVisible(int column, bool visible)
-{
-    LogModel *const model = mSession->Model();
-    if (column < 0 || column >= model->columnCount())
-    {
-        return;
-    }
-    model->Table().SetColumnVisible(static_cast<std::size_t>(column), visible);
-    mSession->Loader()->DismissMergedLogs();
-    QHeaderView *const header = mTableView->horizontalHeader();
-    header->setSectionHidden(column, !visible);
-    // Nothing in the table would show that the rows are still sorted.
-    if (!visible && header->isSortIndicatorShown() && header->sortIndicatorSection() == column)
-    {
-        mTableView->sortByColumn(-1, Qt::AscendingOrder);
-    }
-    // The search looks only at visible columns.
-    mSession->Find().Invalidate();
-    mSession->MarkUnsaved();
-}
-
-void LogSessionView::ApplyColumnVisibility()
-{
-    if (mSession == nullptr)
-    {
-        return;
-    }
-    QHeaderView *const header = mTableView->horizontalHeader();
-    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
-    const std::size_t end = std::min(columns.size(), static_cast<std::size_t>(std::max(0, header->count())));
-    for (std::size_t i = 0; i < end; ++i)
-    {
-        header->setSectionHidden(static_cast<int>(i), !columns[i].visible);
-    }
-    mSession->Find().Invalidate();
-}
-
-void LogSessionView::FitColumns()
-{
-    if (!mWasShown)
-    {
-        mFitPending = true;
-        return;
-    }
-    mFitPending = false;
-    QHeaderView *const header = mTableView->horizontalHeader();
-    const int widest = static_cast<int>(mTableView->viewport()->width() * WIDEST_FITTED_SHARE);
-    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
-    for (int column = 0; column < header->count(); ++column)
-    {
-        const auto position = static_cast<std::size_t>(column);
-        if (const auto chosen =
-                position < columns.size() ? mChosenWidths.find(columns[position].keys) : mChosenWidths.end();
-            chosen != mChosenWidths.end())
-        {
-            // A hidden column keeps the width for when it is shown.
-            header->resizeSection(column, chosen->second);
-        }
-        // The last column fills the rest. Measuring a column reads rows, so skip those that are not shown.
-        else if (column < header->count() - 1 && !header->isSectionHidden(column))
-        {
-            mTableView->resizeColumnToContents(column);
-            if (header->sectionSize(column) > widest)
-            {
-                header->resizeSection(column, widest);
-            }
-        }
-    }
-}
-
-void LogSessionView::RememberWidth(int column)
-{
-    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
-    if (column >= 0 && static_cast<std::size_t>(column) < columns.size())
-    {
-        mChosenWidths[columns[static_cast<std::size_t>(column)].keys] =
-            mTableView->horizontalHeader()->sectionSize(column);
-    }
-}
-
-void LogSessionView::ReadChosenWidthsAgain()
-{
-    if (mChosenWidths.empty() || mSession == nullptr)
-    {
-        return;
-    }
-    const QHeaderView *const header = mTableView->horizontalHeader();
-    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
-    for (int column = 0; column < header->count(); ++column)
-    {
-        const auto position = static_cast<std::size_t>(column);
-        // The header does not tell the width of a hidden column.
-        if (position >= columns.size() || header->isSectionHidden(column))
-        {
-            continue;
-        }
-        if (const auto chosen = mChosenWidths.find(columns[position].keys); chosen != mChosenWidths.end())
-        {
-            chosen->second = header->sectionSize(column);
-        }
-    }
-}
-
-void LogSessionView::showEvent(QShowEvent *event)
-{
-    QWidget::showEvent(event);
-    mWasShown = true;
-    if (mFitPending)
-    {
-        FitColumns();
-    }
-}
-
 void LogSessionView::changeEvent(QEvent *event)
 {
     QWidget::changeEvent(event);
@@ -686,236 +454,6 @@ void LogSessionView::UpdateLevelColumn()
 
     mTableView->setItemDelegateForColumn(newColumn, mLevelCellDelegate);
     mInstalledLevelDelegateColumn = newColumn;
-}
-
-std::optional<LogSessionView::GotoTimestampParse> LogSessionView::ParseGotoTimestampInput(
-    const QString &input, const std::vector<std::string> &columnParseFormats, std::chrono::system_clock::time_point now
-)
-{
-    const QByteArray utf8 = input.toUtf8();
-    const auto parsed = loglib::ParseTimeInput(
-        std::string_view(utf8.constData(), static_cast<std::size_t>(utf8.size())), columnParseFormats, now
-    );
-    if (!parsed.has_value())
-    {
-        return std::nullopt;
-    }
-    return GotoTimestampParse{.micros = parsed->microseconds, .isNaive = parsed->isNaive};
-}
-
-void LogSessionView::PromptGotoLine()
-{
-    // Sticky input belongs to the session view; status rendering is external.
-    if (mSession == nullptr)
-    {
-        return;
-    }
-    auto *model = mSession->Model();
-    if (model->rowCount() == 0)
-    {
-        emit statusMessageRequested(tr("No log loaded."));
-        return;
-    }
-
-    const int rowCount = model->rowCount();
-
-    const auto dialog = goto_dialogs::ForLine(rowCount, mLastGotoLineInput, this);
-    if (dialog->exec() != QDialog::Accepted)
-    {
-        return;
-    }
-
-    const QString rawInput = dialog->textValue();
-    mLastGotoLineInput = rawInput;
-    ExecuteGotoLine(rawInput);
-}
-
-void LogSessionView::ExecuteGotoLine(const QString &input)
-{
-    // Read `rowCount` live (not captured before the modal) so a
-    // shrink while the dialog was open -- FIFO eviction or session
-    // swap -- is reflected in both the range check and the hint.
-    if (mSession == nullptr)
-    {
-        emit statusMessageRequested(tr("No log loaded."));
-        return;
-    }
-    auto *model = mSession->Model();
-    auto *rowOrder = mSession->RowOrderProxy();
-    auto *filterProxy = mSession->FilterProxy();
-    const int currentRowCount = model->rowCount();
-    if (currentRowCount == 0)
-    {
-        emit statusMessageRequested(tr("No log loaded."));
-        return;
-    }
-
-    bool ok = false;
-    const int oneBased = input.toInt(&ok);
-    if (!ok || oneBased < 1 || oneBased > currentRowCount)
-    {
-        emit statusMessageRequested(
-            tr("Line %1 is out of range (1 - %2).").arg(input, QString::number(currentRowCount))
-        );
-        return;
-    }
-
-    // Print the caller-specific "filtered out" hint before
-    // deferring to `SelectSourceRow`, which would otherwise show
-    // the generic "Row is not currently visible" fallback.
-    const int sourceRow = oneBased - 1;
-    const QModelIndex sourceIdx = model->index(sourceRow, 0);
-    const QModelIndex midIdx = rowOrder->mapFromSource(sourceIdx);
-    const bool visible = midIdx.isValid() && filterProxy->mapFromSource(midIdx).isValid();
-    if (!visible)
-    {
-        emit statusMessageRequested(tr("Line %1 is currently filtered out.").arg(QString::number(oneBased)));
-        return;
-    }
-
-    // An error from the last try no longer applies.
-    emit statusMessageRequested(QString());
-    SelectSourceRow(sourceRow);
-}
-
-void LogSessionView::GotoParseErrorLines(const QString &source, quint64 firstLine, quint64 lastLine)
-{
-    if (mSession == nullptr)
-    {
-        return;
-    }
-    auto *model = mSession->Model();
-    const auto *rowOrder = mSession->RowOrderProxy();
-    const auto *filterProxy = mSession->FilterProxy();
-
-    // Line numbers restart in every file, so the row must come from the error's own source.
-    const loglib::LogData &logData = model->Table().Data();
-    std::vector<const loglib::LineSource *> sources;
-    if (!source.isEmpty())
-    {
-        const std::filesystem::path sourcePath = logapp::QStringToFsPath(source);
-        for (const auto &candidate : logData.Sources())
-        {
-            if (candidate != nullptr && candidate->Path() == sourcePath)
-            {
-                sources.push_back(candidate.get());
-            }
-        }
-    }
-
-    // A line that did not parse has no row, so the jump goes to the first row at or after the error. Rows of one source
-    // are in line order. Error lines count from 1 and row line ids from 0.
-    int sourceRow = -1;
-    const std::span<const loglib::LogLine> lines = logData.Lines();
-    for (std::size_t i = 0; i < lines.size(); ++i)
-    {
-        if (!source.isEmpty() && std::ranges::find(sources, lines[i].Source()) == sources.end())
-        {
-            continue;
-        }
-        const quint64 line = static_cast<quint64>(lines[i].LineId()) + 1;
-        if (line >= firstLine)
-        {
-            sourceRow = static_cast<int>(i);
-            break;
-        }
-    }
-    const QString lineText =
-        firstLine == lastLine ? QString::number(firstLine) : tr("%1-%2").arg(firstLine).arg(lastLine);
-    if (sourceRow < 0)
-    {
-        emit statusMessageRequested(tr("No row at or after line %1.").arg(lineText));
-        return;
-    }
-
-    const QModelIndex midIdx = rowOrder->mapFromSource(model->index(sourceRow, 0));
-    if (!midIdx.isValid() || !filterProxy->mapFromSource(midIdx).isValid())
-    {
-        emit statusMessageRequested(tr("Line %1 is currently filtered out.").arg(lineText));
-        return;
-    }
-    SelectSourceRow(sourceRow);
-}
-
-void LogSessionView::PromptGotoTimestamp()
-{
-    // Timestamp navigation uses the same modal and status-signal pattern.
-    if (mSession == nullptr)
-    {
-        return;
-    }
-    auto *model = mSession->Model();
-    if (model->rowCount() == 0)
-    {
-        emit statusMessageRequested(tr("No log loaded."));
-        return;
-    }
-
-    const std::optional<std::size_t> timeColumn = loglib::FirstTimeColumnIndex(model->Layout());
-    if (!timeColumn.has_value())
-    {
-        emit statusMessageRequested(tr("This log has no timestamp column."));
-        return;
-    }
-
-    const auto dialog = goto_dialogs::ForTimestamp(mLastGotoTimestampInput, this);
-    if (dialog->exec() != QDialog::Accepted)
-    {
-        return;
-    }
-
-    ExecuteGotoTimestamp(dialog->textValue(), std::chrono::system_clock::now());
-}
-
-void LogSessionView::ExecuteGotoTimestamp(const QString &input, std::chrono::system_clock::time_point now)
-{
-    // Read model + config live -- mirrors `ExecuteGotoLine`.
-    if (mSession == nullptr)
-    {
-        emit statusMessageRequested(tr("No log loaded."));
-        return;
-    }
-    auto *model = mSession->Model();
-    if (model->rowCount() == 0)
-    {
-        emit statusMessageRequested(tr("No log loaded."));
-        return;
-    }
-    const auto &layout = model->Layout();
-    const std::optional<std::size_t> timeColumn = loglib::FirstTimeColumnIndex(layout);
-    if (!timeColumn.has_value())
-    {
-        emit statusMessageRequested(tr("This log has no timestamp column."));
-        return;
-    }
-    const int column = static_cast<int>(*timeColumn);
-
-    // Update the sticky input before the parse so a garbage value
-    // the user wants to correct is retained on the next open.
-    mLastGotoTimestampInput = input;
-
-    const std::optional<GotoTimestampParse> parsed =
-        ParseGotoTimestampInput(input, layout.Columns()[static_cast<std::size_t>(column)].parseFormats, now);
-    if (!parsed.has_value())
-    {
-        emit statusMessageRequested(tr("Could not parse timestamp."));
-        return;
-    }
-    // Stored cell timestamps are UTC, and a log value with no zone was
-    // read in the display zone. Naive user input is a display-zone
-    // wall-clock instant, so it needs the same local -> UTC shift.
-    // `TimeZoneContext::LocalToUtc` handles DST edge cases.
-    const int64_t targetMicros = parsed->isNaive ? model->TimeZone().LocalToUtc(parsed->micros) : parsed->micros;
-
-    const int sourceRow = FindRowAtOrAfter(*mSession->FilterProxy(), column, targetMicros);
-    if (sourceRow < 0)
-    {
-        emit statusMessageRequested(tr("No visible row at or after that time."));
-        return;
-    }
-    // An error from the last try no longer applies.
-    emit statusMessageRequested(QString());
-    SelectSourceRow(sourceRow);
 }
 
 void LogSessionView::JumpToNewestRow()
@@ -993,117 +531,6 @@ void LogSessionView::JumpToNewestRow()
     // Without this, `scrollTo` stops at the old maximum, one batch short.
     mTableView->doItemsLayout();
     mTableView->scrollTo(mTableView->FirstShownCell(proxyIndex.row()), position);
-}
-
-void LogSessionView::JumpToAnchor(bool forward)
-{
-    // Status feedback is emitted instead of rendered directly.
-    if (mSession == nullptr || mTableView == nullptr)
-    {
-        return;
-    }
-    auto *anchors = mSession->Anchors();
-    auto *model = mSession->Model();
-    auto *rowOrder = mSession->RowOrderProxy();
-    auto *filterProxy = mSession->FilterProxy();
-    if (anchors->Empty())
-    {
-        emit statusMessageRequested(tr("No anchors set."));
-        return;
-    }
-
-    const QAbstractItemModel *proxyModel = mTableView->model();
-    if (proxyModel == nullptr)
-    {
-        return;
-    }
-    const int proxyRowCount = proxyModel->rowCount();
-    if (proxyRowCount <= 0)
-    {
-        emit statusMessageRequested(tr("No anchored rows are currently visible."));
-        return;
-    }
-
-    // Enumerate anchors rather than walking every proxy row: the
-    // anchor count is bounded by user clicks while the proxy can
-    // be tens of thousands of rows deep on a streaming session.
-    const auto anchorEntries = anchors->Entries();
-    std::vector<int> anchoredProxyRows;
-    anchoredProxyRows.reserve(anchorEntries.size());
-    for (const auto &entry : anchorEntries)
-    {
-        const AnchorManager::Key key{.locator = entry.pathKey, .lineId = entry.lineId};
-        const int sourceRow = model->Anchors().RowOf(key);
-        if (sourceRow < 0)
-        {
-            // Anchor outlived its row.
-            continue;
-        }
-        const QModelIndex sourceIdx = model->index(sourceRow, 0);
-        const QModelIndex midIdx = rowOrder->mapFromSource(sourceIdx);
-        if (!midIdx.isValid())
-        {
-            continue;
-        }
-        const QModelIndex proxyIdx = filterProxy->mapFromSource(midIdx);
-        if (!proxyIdx.isValid())
-        {
-            // Anchor is filtered out.
-            continue;
-        }
-        anchoredProxyRows.push_back(proxyIdx.row());
-    }
-
-    if (anchoredProxyRows.empty())
-    {
-        // Anchors exist but every one is filtered out.
-        emit statusMessageRequested(tr("No anchored rows are currently visible."));
-        return;
-    }
-
-    // Sort into proxy-row order so next/previous match what the
-    // user sees, not insertion / lineId order.
-    std::ranges::sort(anchoredProxyRows);
-    // Dedup so cross-file lineId collisions count as one stop.
-    anchoredProxyRows.erase(std::ranges::unique(anchoredProxyRows).begin(), anchoredProxyRows.end());
-
-    // Use the current index (survives Ctrl-click selection moves);
-    // with no current index, start before / past the visible range
-    // so the first step lands on the first / last anchored row.
-    int currentProxyRow = -1;
-    if (const QModelIndex curProxy = mTableView->currentIndex(); curProxy.isValid())
-    {
-        currentProxyRow = curProxy.row();
-    }
-    if (currentProxyRow < 0)
-    {
-        currentProxyRow = forward ? -1 : proxyRowCount;
-    }
-
-    int targetProxyRow = -1;
-    if (forward)
-    {
-        // First anchor strictly past the cursor.
-        const auto it = std::ranges::upper_bound(anchoredProxyRows, currentProxyRow);
-        targetProxyRow = (it != anchoredProxyRows.end()) ? *it : anchoredProxyRows.front();
-    }
-    else
-    {
-        // Last anchor strictly before the cursor.
-        const auto it = std::ranges::lower_bound(anchoredProxyRows, currentProxyRow);
-        targetProxyRow = (it != anchoredProxyRows.begin()) ? *(it - 1) : anchoredProxyRows.back();
-    }
-
-    const QModelIndex proxyIdx = mTableView->FirstShownCell(targetProxyRow);
-    if (!proxyIdx.isValid())
-    {
-        return;
-    }
-
-    mTableView->clearSelection();
-    mTableView->scrollTo(proxyIdx, QAbstractItemView::PositionAtCenter);
-    mTableView->selectionModel()->select(proxyIdx, QItemSelectionModel::Select | QItemSelectionModel::Rows);
-    mTableView->selectionModel()->setCurrentIndex(proxyIdx, QItemSelectionModel::NoUpdate);
 }
 
 void LogSessionView::EnsureProgressStrip()

@@ -127,6 +127,8 @@ set(PROJECT_SOURCES
     include/docks/record_detail_dock.hpp
     src/docks/session_bind_context.cpp
     include/docks/session_bind_context.hpp
+    src/views/column_view.cpp
+    include/views/column_view.hpp
     src/views/column_width_scaler.cpp
     include/views/column_width_scaler.hpp
     src/views/field_name_column.cpp
@@ -137,6 +139,8 @@ set(PROJECT_SOURCES
     include/views/find_record_widget.hpp
     src/views/goto_dialogs.cpp
     include/views/goto_dialogs.hpp
+    src/views/goto_navigator.cpp
+    include/views/goto_navigator.hpp
     src/views/histogram_widget.cpp
     include/views/histogram_widget.hpp
     src/views/jump_to_tail_pill.cpp
@@ -145,6 +149,8 @@ set(PROJECT_SOURCES
     include/views/level_cell_delegate.hpp
     src/views/log_cell_delegate.cpp
     include/views/log_cell_delegate.hpp
+    src/views/log_header_view.cpp
+    include/views/log_header_view.hpp
     src/views/log_session_view.cpp
     include/views/log_session_view.hpp
     src/views/log_table_view.cpp

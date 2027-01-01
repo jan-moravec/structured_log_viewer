@@ -32,6 +32,7 @@
 #include "test_services.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_record_widget.hpp"
+#include "views/goto_navigator.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
 #include "views/log_session_view.hpp"
@@ -2343,21 +2344,21 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
 
-        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/true);
+        mWindow->activeSessionView()->Navigator().JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 0);
 
-        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/true);
+        mWindow->activeSessionView()->Navigator().JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 
         // Wrap to row 0.
-        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/true);
+        mWindow->activeSessionView()->Navigator().JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 0);
 
         // Step back to row 2.
-        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/false);
+        mWindow->activeSessionView()->Navigator().JumpToAnchor(/*forward=*/false);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 
@@ -2399,12 +2400,12 @@ private slots:
         // is proxy row `3 - 1 - 1 == 1`; middle stays middle).
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
-        mWindow->activeSessionView()->SelectSourceRow(1);
+        mWindow->activeSessionView()->Navigator().SelectSourceRow(1);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 1);
 
         // Source row 0 (earliest) -> reversed proxy row 2 (bottom).
-        mWindow->activeSessionView()->SelectSourceRow(0);
+        mWindow->activeSessionView()->Navigator().SelectSourceRow(0);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 

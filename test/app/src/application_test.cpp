@@ -16,6 +16,7 @@
 #include "settings/app_settings.hpp"
 #include "test_services.hpp"
 #include "test_window.hpp"
+#include "views/column_view.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "window/session_archive.hpp"
@@ -595,7 +596,7 @@ private slots:
             static_cast<void>(session->Anchors()->SetAnchorNote({.locator = "a.jsonl", .lineId = 1}, "note"));
         }));
         QVERIFY(changesWhat(configuration, [table] { table->sortByColumn(0, Qt::DescendingOrder); }));
-        QVERIFY(changesWhat(configuration, [window] { window->Tabs()->ViewAt(0)->SetColumnVisible(0, false); }));
+        QVERIFY(changesWhat(configuration, [window] { window->Tabs()->ViewAt(0)->Columns().SetVisible(0, false); }));
 
         QVERIFY(changesWhat(QStringLiteral("SELECT custom_title FROM tab"), [session] {
             session->SetCustomTabLabel(QStringLiteral("renamed"));

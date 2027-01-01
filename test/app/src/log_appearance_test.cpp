@@ -8,6 +8,7 @@
 #include "test_tab.hpp"
 #include "theme/color_math.hpp"
 #include "theme/theme_control.hpp"
+#include "views/log_header_view.hpp"
 #include "views/log_table_view.hpp"
 
 #include <loglib/config/filter_expression.hpp>

@@ -30,6 +30,7 @@
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
+#include "views/column_view.hpp"
 #include "views/find_record_widget.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
@@ -243,10 +244,10 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
         auto *model = mWindow->activeSession()->Model();
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, true);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, true);
 
         QVERIFY2(
             model->Layout().Columns()[static_cast<size_t>(levelCol)].visible, "Column::visible must flip back to true"
@@ -267,7 +268,7 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
         auto *model = mWindow->activeSession()->Model();
 
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, false);
 
         const QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
@@ -277,7 +278,7 @@ private slots:
         // Re-show first so the load + reapply has something to
         // do; otherwise the test would pass without the new
         // `ApplyColumnVisibility` inside `TryLoadAsConfiguration`.
-        mWindow->activeSessionView()->SetColumnVisible(levelCol, true);
+        mWindow->activeSessionView()->Columns().SetVisible(levelCol, true);
         const QHeaderView *header = mWindow->findChild<LogTableView *>()->horizontalHeader();
         QVERIFY2(header != nullptr, "view must own a horizontal header");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.

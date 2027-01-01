@@ -22,6 +22,8 @@
 #include "theme/anchor_colors.hpp"
 #include "theme/dark_outline_style.hpp"
 #include "theme/theme_control.hpp"
+#include "views/column_view.hpp"
+#include "views/goto_navigator.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
@@ -387,7 +389,7 @@ private slots:
         QCOMPARE(columns, 3);
         for (int column = 0; column < columns; ++column)
         {
-            mWindow->activeSessionView()->SetColumnVisible(column, false);
+            mWindow->activeSessionView()->Columns().SetVisible(column, false);
         }
         QVERIFY(mWindow->Action("actionManageColumns")->isEnabled());
         mWindow->Trigger("actionManageColumns");
@@ -638,11 +640,11 @@ private slots:
 
         // The user hides the column of the current cell.
         Table()->setCurrentIndex(Table()->model()->index(400, 0));
-        mWindow->activeSessionView()->SetColumnVisible(0, false);
+        mWindow->activeSessionView()->Columns().SetVisible(0, false);
         Table()->scrollToTop();
         QVERIFY(entriesOfMenuKey().contains(QStringLiteral("Show Only \"second 400\"")));
 
-        mWindow->activeSessionView()->SelectSourceRow(300);
+        mWindow->activeSessionView()->Navigator().SelectSourceRow(300);
         QVERIFY(Table()->viewport()->rect().intersects(Table()->visualRect(Table()->currentIndex())));
         mWindow->Trigger("actionCopyCell");
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("second 300"));

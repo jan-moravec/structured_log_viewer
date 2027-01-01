@@ -32,10 +32,13 @@
 #include "test_services.hpp"
 #include "theme/anchor_colors.hpp"
 #include "theme/theme_control.hpp"
+#include "views/column_view.hpp"
 #include "views/find_bar.hpp"
 #include "views/find_record_widget.hpp"
+#include "views/goto_navigator.hpp"
 #include "views/jump_to_tail_pill.hpp"
 #include "views/level_cell_delegate.hpp"
+#include "views/log_header_view.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
@@ -1629,14 +1632,14 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
 
-        mWindow->activeSessionView()->SelectSourceRow(/*sourceRow=*/3);
+        mWindow->activeSessionView()->Navigator().SelectSourceRow(/*sourceRow=*/3);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 3);
         QCOMPARE(view->selectionModel()->selectedRows().count(), 1);
         QCOMPARE(view->selectionModel()->selectedRows().first().row(), 3);
 
         // Negative rows no-op.
-        mWindow->activeSessionView()->SelectSourceRow(/*sourceRow=*/-1);
+        mWindow->activeSessionView()->Navigator().SelectSourceRow(/*sourceRow=*/-1);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 3);
 
@@ -1652,8 +1655,7 @@ private slots:
         const std::chrono::system_clock::time_point kNow =
             std::chrono::system_clock::time_point{std::chrono::microseconds{1'700'000'000'000'000LL}};
 
-        const auto naiveParse =
-            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00"), {}, kNow);
+        const auto naiveParse = GotoNavigator::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00"), {}, kNow);
         QVERIFY(naiveParse.has_value());
         QVERIFY(naiveParse->isNaive);
 
@@ -1671,7 +1673,7 @@ private slots:
         // Zoned input must NOT shift (double-shift regression pin).
         const std::vector<std::string> zonedFormats{"%FT%T%Ez"};
         const auto zonedParse =
-            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00+00:00"), zonedFormats, kNow);
+            GotoNavigator::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00+00:00"), zonedFormats, kNow);
         QVERIFY(zonedParse.has_value());
         QVERIFY(!zonedParse->isNaive);
     }
@@ -3435,7 +3437,7 @@ private slots:
         // (re-showing is owned by the `View` menu), add a filter on
         // `level` so the filter group is present, and root the menu
         // at `level` (still visible) so every group is reachable.
-        mWindow->activeSessionView()->SetColumnVisible(msgCol, false);
+        mWindow->activeSessionView()->Columns().SetVisible(msgCol, false);
         const QString filterId = QStringLiteral("order-test");
         SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();

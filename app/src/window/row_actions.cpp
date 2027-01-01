@@ -6,6 +6,7 @@
 #include "session/removed_anchors.hpp"
 #include "theme/anchor_colors.hpp"
 #include "theme/theme_control.hpp"
+#include "views/goto_navigator.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "window/disabled_reason.hpp"
@@ -93,7 +94,7 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, const Theme
         connect(jump, &QAction::triggered, this, [this, forward] {
             if (!mView.isNull())
             {
-                mView->JumpToAnchor(forward);
+                mView->Navigator().JumpToAnchor(forward);
             }
         });
         return jump;

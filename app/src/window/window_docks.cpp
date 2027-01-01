@@ -9,6 +9,7 @@
 #include "session/log_session.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/remembered_state.hpp"
+#include "views/goto_navigator.hpp"
 #include "views/log_session_view.hpp"
 #include "window/filter_controller.hpp"
 #include "window/pane_navigator.hpp"
@@ -124,7 +125,7 @@ void WindowDocks::CreateParseErrors()
         [this](const QString &source, quint64 firstLine, quint64 lastLine) {
             if (!mView.isNull())
             {
-                mView->GotoParseErrorLines(source, firstLine, lastLine);
+                mView->Navigator().GotoParseErrorLines(source, firstLine, lastLine);
             }
         }
     );
@@ -311,6 +312,6 @@ void WindowDocks::SelectRow(int sourceRow)
 {
     if (!mView.isNull())
     {
-        mView->SelectSourceRow(sourceRow);
+        mView->Navigator().SelectSourceRow(sourceRow);
     }
 }

@@ -11,6 +11,7 @@
 #include "support/column_type_mismatch.hpp"
 #include "support/menu_text.hpp"
 #include "theme/theme_control.hpp"
+#include "views/column_view.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "window/disabled_reason.hpp"
@@ -187,7 +188,7 @@ QMenu *ColumnMenus::CreateHeaderMenu(int column)
     if (clicked.visible)
     {
         OnTriggered(menu->addAction(tr("Hide \"%1\"").arg(name)), clicked, [view = mView](int current) {
-            view->SetColumnVisible(current, false);
+            view->Columns().SetVisible(current, false);
         });
     }
     QAction *const edit = menu->addAction(tr("Edit Column \"%1\"\u2026").arg(name));
@@ -224,10 +225,8 @@ void ColumnMenus::ShowManager()
     {
         mManager = new ColumnsManagerDialog(mSession->Model(), mWindow);
         const ColumnsManagerDialog *const manager = mManager;
-        const LogSessionView *const view = mView;
-        connect(
-            manager, &ColumnsManagerDialog::columnVisibilityChangeRequested, view, &LogSessionView::SetColumnVisible
-        );
+        ColumnView *const columns = &mView->Columns();
+        connect(manager, &ColumnsManagerDialog::columnVisibilityChangeRequested, columns, &ColumnView::SetVisible);
         connect(manager, &ColumnsManagerDialog::columnEditRequested, this, &ColumnMenus::EditColumn);
         connect(mTheme, &ThemeControl::themeChanged, manager, &ColumnsManagerDialog::RefreshPalette);
     }
@@ -288,7 +287,7 @@ void ColumnMenus::EditColumn(int column)
     {
         return;
     }
-    view->ApplyColumnVisibility();
-    view->FitColumns();
+    view->Columns().ApplyVisibility();
+    view->Columns().Fit();
     emit columnEdited();
 }
