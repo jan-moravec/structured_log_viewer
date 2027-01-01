@@ -75,7 +75,7 @@ std::size_t KindOf(ColumnType type)
 }
 
 /** A finite number of a field, or nothing if the field is empty or holds none. */
-std::optional<double> NumberIn(const QLineEdit &field)
+std::optional<double> ParsedNumber(const QLineEdit &field)
 {
     bool ok = false;
     const double value = QLocale::c().toDouble(field.text(), &ok);
@@ -242,7 +242,7 @@ QWidget *ConditionForm::CreateNumberPage()
         mLabels.append(label);
         form->addRow(label, field);
         connect(field, &QLineEdit::textChanged, this, [this, field, limit] {
-            Edit<NumberCondition>([field, limit](NumberCondition &numbers) { numbers.*limit = NumberIn(*field); });
+            Edit<NumberCondition>([field, limit](NumberCondition &numbers) { numbers.*limit = ParsedNumber(*field); });
         });
         return field;
     };
@@ -529,7 +529,7 @@ QString ConditionForm::Problem() const
     {
         for (const QLineEdit *const field : {mMin, mMax})
         {
-            if (!field->text().isEmpty() && !NumberIn(*field).has_value())
+            if (!field->text().isEmpty() && !ParsedNumber(*field).has_value())
             {
                 return tr("\"%1\" is not a number.").arg(field->text());
             }

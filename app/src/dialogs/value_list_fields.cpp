@@ -48,7 +48,7 @@ ValueListFields::ValueListFields(const LogModel &model, QWidget *parent)
       mModel(model),
       mSearch(new QLineEdit(this)),
       mSelectAll(new QPushButton(tr("Selec&t All"), this)),
-      mClearAll(new QPushButton(tr("Clea&r All"), this)),
+      mClearAll(new QPushButton(tr("Clea&r All"), this)), // codespell:ignore clea
       mCount(new QLabel(this)),
       mView(new QListView(this)),
       mEmpty(new QLabel(tr("No values observed for this column yet."), this)),
