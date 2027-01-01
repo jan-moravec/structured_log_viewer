@@ -48,21 +48,17 @@ constexpr int SWATCH_ICON_FALLBACK_PX = 16;
 constexpr int SWATCH_PAINT_INSET = 1;
 constexpr int SWATCH_CORNER_RADIUS = 3;
 
-// Default window size on first open (Qt persists user-resized geometry
-// on subsequent shows within the same session).
+/** The size of the window when it opens for the first time. */
 constexpr int DIALOG_INITIAL_WIDTH_PX = 720;
 constexpr int DIALOG_INITIAL_HEIGHT_PX = 480;
 
-// Six fractional digits on the Number pane's spin boxes; wider than any
-// realistic latency / count / ratio the user would type into a rule.
+/** More digits after the point than anyone types for a duration, a count or a ratio. */
 constexpr int NUMBER_SPIN_DECIMALS = 6;
 
-// Horizontal breathing room between adjacent form groups (Min/Max spin
-// pair on the Number pane; Background/Foreground swatch triad on the
-// Rendering pane). Reused so the two panes stay visually aligned.
+/** The space between two groups of fields on one line, the same for the bounds of a number and the style. */
 constexpr int FORM_GROUP_SPACING_PX = 12;
 
-/// The kind of a rule's condition, in the order of the combo and of the match panes.
+/** The kind of a rule's condition, in the order of the combo box and of the pages of the stack. */
 enum class RuleKind
 {
     Text,
@@ -72,10 +68,10 @@ enum class RuleKind
     Boolean,
 };
 
-/// Combo labels; index matches `RuleKind`. Time / Enumeration render on read-only panes in v1.
+/** The names of the kinds, in the order of RuleKind. */
 constexpr std::array<const char *, 5> TYPE_LABELS = {"Text (string)", "Time", "Enumeration", "Number", "Boolean"};
 
-/// Combo labels; index matches `TextMatch`.
+/** The names of the ways to match a text, in the order of TextMatch. */
 constexpr std::array<const char *, 4> STRING_MATCH_LABELS = {"Exactly", "Contains", "Regular expression", "Wildcard"};
 
 /** The name of a rule that the user gave none: what it looks for, if that is a text. */
@@ -358,12 +354,8 @@ HighlightRulesEditor::HighlightRulesEditor(
         layout->addStretch();
     }
 
-    // Read-only panes for Time / Enumeration. Two *separate*
-    // widgets even though the message is identical: a
-    // `QStackedWidget` only holds each `QWidget` in one slot at a
-    // time, so sharing a pointer between two slots silently
-    // shifts every `RuleKind` index past `Time` off by
-    // one.
+    // Times and lists of values have the same text, but each needs its own page. A stack holds a widget only once, and
+    // the pages after it would move.
     auto buildReadOnlyPane = [this]() -> QWidget * {
         auto *pane = new QWidget(this);
         auto *layout = new QVBoxLayout(pane);
@@ -382,8 +374,7 @@ HighlightRulesEditor::HighlightRulesEditor(
     auto *enumReadOnlyPane = buildReadOnlyPane();
 
     mMatchStack = new QStackedWidget(this);
-    // Order MUST match `RuleKind`:
-    //   0=Text, 1=Time, 2=Enumeration, 3=Number, 4=Boolean.
+    // In the order of RuleKind: text, time, enumeration, number, Boolean.
     mMatchStack->insertWidget(0, stringPane);
     mMatchStack->insertWidget(1, timeReadOnlyPane);
     mMatchStack->insertWidget(2, enumReadOnlyPane);
@@ -628,18 +619,13 @@ void HighlightRulesEditor::RepopulateColumnCombo()
     const QSignalBlocker block(mColumnCombo);
     mColumnCombo->clear();
     mColumnCombo->addItem(tr("(none)"), QVariant::fromValue(QStringList{}));
-    // Tooltip on the "(none)" slot: catches the misclick before
-    // the "(inactive)" list badge flags it post-hoc.
     mColumnCombo->setItemData(
         0, tr("Rules without a column can't match anything. Pick a column to activate this rule."), Qt::ToolTipRole
     );
     for (const auto &col : mColumns)
     {
-        // Store only the *primary* key, not the full alias list.
-        // `ResolveColumnByKeys` uses subset-match semantics, so
-        // persisting a single key keeps the rule portable across
-        // sources that share the primary key but emit different
-        // alias sets.
+        // The first key is enough to find the column, and then the rule also fits logs in which the column has other
+        // keys besides it.
         QStringList keys;
         if (!col.keys.empty())
         {

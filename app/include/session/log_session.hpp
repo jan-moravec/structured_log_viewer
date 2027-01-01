@@ -83,8 +83,8 @@ public:
     /**
      * @brief Tells whether this session may be closed or replaced without asking the user.
      *
-     * Unsaved filters do not need a question if the source can be opened again, because the session is then saved on
-     * its own. Changes in the open highlight rules editor always do, because the saved session does not contain them.
+     * Unsaved changes do not need a question if the source can be opened again, because the session is then saved on
+     * its own.
      */
     [[nodiscard]] SessionCloseDecision CloseDecision() const noexcept;
 
@@ -570,7 +570,6 @@ private:
 
     loglib::SessionView mView;
 
-    // How long matching took the last time. A large log gets a longer pause, so that typing stays smooth.
     SavedSession mSaved;
     bool mHasChangesToSave = false;
     /** @brief A save that should have moved the entry in Recent Sessions failed. */

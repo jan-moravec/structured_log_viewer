@@ -185,8 +185,9 @@ LogSession::~LogSession()
     delete mFilters;
     mFilters = nullptr;
     delete mFindMatches;
-    delete mHighlightDelay;
     mFindMatches = nullptr;
+    delete mHighlightDelay;
+    mHighlightDelay = nullptr;
     delete mAnchorRemovals;
     mAnchorRemovals = nullptr;
     delete mSortFilterProxyModel;

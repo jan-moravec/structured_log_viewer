@@ -2097,12 +2097,8 @@ private slots:
     // `OnStreamingFinished(Success)` chained to
     // `StreamNextPendingFile`, which dispatched decompression and
     // returned; the "streaming active?" guard was then false (only
-    // a decompression worker was running), so teardown ran and
-    // `mSessionMode` went Idle. On finish,
-    // `ContinueOpenAfterPrepared` saw `!IsSessionActive()` and took
-    // `BeginStreaming` instead of `AppendStreaming`, wiping the
-    // uncompressed file's rows. The fix adds
-    // `|| mDecompressionInFlight` to the guard.
+    // a decompression worker was running), so the session counted as
+    // finished and the next file replaced the rows of the first one.
     void TestQueuedCompressedFollowUpKeepsPriorRows()
     {
         auto *model = mWindow->activeSession()->Model();
@@ -2236,8 +2232,8 @@ private slots:
 
         // Pipeline must remain usable. Follow-up on a different
         // file exercises the full open path from a clean slate, so
-        // residual state (dangling watcher, stale mCurrentSource,
-        // wrong mSessionMode) surfaces as either no finish event
+        // residual state (dangling watcher, a source in the wrong
+        // state) surfaces as either no finish event
         // or rows leaking into the cancelled session.
         const QStringList followUpLines{
             QStringLiteral(R"({"idx": 0, "msg": "after-cancel-0"})"),
@@ -2379,14 +2375,9 @@ private slots:
 
     // Regression: a decompression failure at the end of a multi-file
     // queue used to be silently lost. Pre-fix, opening `[good.log,
-    // corrupt.gz]` in Append ended with the error entry stuck in
-    // `mPendingDecompressionErrors`, `mSessionMode` still `Static`,
-    // and no live worker to drain it -- user sees a wedged
-    // "Parsing corrupt.gz" state.
-    //
-    // Fix: `FinalizeAfterDecompressionIfChainTerminal` drains both
-    // error buckets under their own titles when no successor worker
-    // was armed, and settles the UI back to Idle. Prior rows survive.
+    // corrupt.gz]` in Append ended with the error never shown and
+    // the tab stuck at "Parsing corrupt.gz". The error must be
+    // reported, the source must be finished, and the rows stay.
     void TestChainTerminalDecompressionFailureSurfacesError()
     {
         auto *model = mWindow->activeSession()->Model();
@@ -2455,7 +2446,7 @@ private slots:
 
         // Regression assertion #3: the pipeline must be usable
         // again after the chain-terminal failure. Pre-fix,
-        // `mSessionMode` was stuck at `Static` with no live worker
+        // the source still counted as loading with no live worker
         // and the configuration UI stayed disabled. Re-arming a
         // fresh session via Append (which follows the "no active
         // session" branch in `StartStreamingOpenQueue`) would

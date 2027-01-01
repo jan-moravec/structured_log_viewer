@@ -4642,8 +4642,8 @@ private slots:
         const int categoryCol = StreamFixtureForColumnTests();
         QVERIFY2(categoryCol >= 0, "category column must exist after streaming");
 
-        // The fixture leaves `mSessionMode` at Idle, but the
-        // rows-shown slot only asks whether there are rows.
+        // The fixture opens no source, but the rows-shown slot only
+        // asks whether there are rows.
         QCoreApplication::processEvents();
 
         auto *label = mWindow->findChild<QLabel *>(QStringLiteral("rowsShownLabel"));

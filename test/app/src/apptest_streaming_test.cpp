@@ -1679,9 +1679,7 @@ private slots:
         JumpToTailPill *pill = tableView->findChild<JumpToTailPill *>();
         QVERIFY(pill != nullptr);
 
-        // The host slot gates the Follow re-engage on
-        // `IsLiveTailSession()`; production sets the mode in
-        // `OpenLogStream`, so tests must opt in explicitly.
+        // Scrolling to the end turns Follow Newest on only for a live source, and here no loader sets one.
         auto restore = qScopeGuard([this] { FakeSource(*mWindow->activeSession()).Finish(); });
         FakeSource(*mWindow->activeSession()).StartStream({});
 
@@ -2471,11 +2469,8 @@ private slots:
     // a static session would silently chase the newest parsed row and
     // yank the viewport away from wherever the user had scrolled.
     //
-    // The fix narrows the gate from `IsStreamingActive()` to
-    // `IsLiveTailSession()` (in both `lineCountChanged` and
-    // `userScrolledToTail`), and adds a defensive early-return inside
-    // `ScrollToNewestRowIfFollowing()` itself so any future caller
-    // of the method honours the same contract.
+    // Only a live source is followed, and `ScrollToNewestRowIfFollowing()`
+    // checks that itself too.
     //
     // The test simulates a static-mode batch arrival after the user
     // has scrolled away from the bottom and asserts the scrollbar
